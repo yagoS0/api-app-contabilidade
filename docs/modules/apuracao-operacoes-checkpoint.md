@@ -36,9 +36,22 @@ Evidências no diretório da campanha:
 
 Falhas de preparo preservadas: primeira inicialização da API não ficou pronta; segunda inicialização aprovada. Uma chamada do verificador foi recusada antes de ação por caminho ausente; corrigido o nome do artefato. Nenhuma delas repetiu cálculo fiscal. Provedor simulado: valores não homologam tributação nem comprovam prontidão produtiva.
 
+## F01 — conferência visual e transmissão Fator R, 25/11/2026
+
+Validação delimitada pelo Coordenador Geral sobre 80e859f, sem alteração funcional. T156.7/PA11: cálculo persistido aberto na central, revisão visual, Salvar (fechar), confirmação explícita da competência e uma transmissão ao provedor simulado. FS12 revisão1 e seus 12 valores conferidos no envelope; comando TRANSMITIR ligado ao cálculo original, resposta200 e vínculo causal persistidos. Nenhuma repetição do lote ou dos 79 testes.
+
+Evidências na mesma campanha:
+- `browser-factor-r-transmission-800295dd-0f12-40c2-864d-60ea73af035f/`: capturas da revisão, confirmação e resultado. Report FAIL preservado: roteiro esperava task done, mas recebeu partial após confirmação fiscal. Não executar transmit.mjs novamente; arquivos factor-r-ui-*.once.json preservados.
+- `browser-factor-r-readonly-5c868ac8-9b7f-4c3e-b511-ee70685b5e9a/report.json`: PASS, leitura PG/API e navegador, confirmação após recarga, exatamente uma transmissão e nenhuma chamada ao provedor durante recarga. Verificador exige task partial, confirmada true e pendências DOCUMENTOS/CONTABILIZACAO, com guia/extrato skipped porque a resposta simulada não foi configurada. Evidência anterior somente leitura também preservada.
+- Comando fiscal `ba2aa030-537b-4d64-84e2-40407787149e`; tarefa `4c5d8274-d861-455b-9611-aba43cd2c30c`. Cenários REVIEW/UNCERTAIN anteriores não foram repetidos. PG57514 intocado.
+
+Limites: conferência visual e salvamento explícitos comprovados; conferência ADN não executada, snapshot.conferenciaStatus permanece nulo. Não certificar conferência ADN nem homologação tributária/produção. Não há achado que justifique alteração funcional neste ensaio. Necessidade de conferir ADN pela central deve voltar ao coordenador para delimitação antes de implementar. Documentos/contabilização reais e mobile não validados por F01.
+
+Impacto operacional: nenhum; apenas checkpoint e artefatos locais. CI de 80e859f informada pelo coordenador: governança falhou por change record ausente, item C04 sob responsabilidade dele; sem alteração de gates. Descrições PR318/319 ainda mencionam lote pendente e precisam atualização pelo responsável; nenhum comentário publicado neste incremento.
+
 ## Próximo incremento
 
-Validar o caminho Fator R/FS12 de conferência e transmissão pela interface, reutilizando `prepared-factor-r-ui-transmission` (ainda parcial, não aprovado), sem repetir o lote já concluído. E3, 2027, provedor real e permissões produtivas permanecem fora desta entrega. PR319 depende da base PR318; sem merge/deploy. Código funcional mantido em ef2724e e na base 424d0588; este incremento encerra a validação integrada e atualiza somente este checkpoint.
+Coordenador: avaliar evidências F01 e delimitar conferência ADN pela central, caso exigida; separar recuperação documental/contábil do resultado fiscal confirmado. Não repetir lote ou transmissão de T156.7. E3, 2027, provedor real e permissões produtivas permanecem fora desta entrega. PR319 depende da base PR318; sem merge/deploy. Código funcional mantido em ef2724e e na base 424d0588; este incremento encerra a validação integrada e atualiza somente este checkpoint.
 
 ## Estado de execução e limites
 
