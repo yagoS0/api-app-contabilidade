@@ -1,0 +1,118 @@
+{
+  "summary": "Registro factual do diff incremental PR319 até 6cdc460, com base funcional0f2c13c: histórico fiscal confirmado em Operações, consumo do retorno E2, integração explícita de conferência ADN na central e provas locais F05. Candidata documental C04, sem aprovação integral E2.",
+  "recordedAt": "2026-12-01",
+  "recordType": "manual_factual_evidence",
+  "status": "candidate_record_pending_principal_review_and_integration_checks",
+  "runtimeReadyForHuman": false,
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "documentation",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "baseCommit": "424d0588f331e26653b32c32d43d1d42e7239209",
+  "sourceHead": "6cdc46046186f6f8a6b598273d254c5aea224527",
+  "functionalHead": "0f2c13c23462e24e92918cfa443e9b7c2c71ea1b",
+  "lastKnownRemoteHead": "80e859fbf5bc7f32910abacdc61a23a2a34760af",
+  "lastKnownRemoteHeadObservedAt": "2026-12-01",
+  "lastKnownRemoteHeadSource": "Consulta remota de01/12/2026 confirmada pelo principal ao autor C04; nenhuma publicação deste registro realizada.",
+  "pullRequest": "https://github.com/yagoS0/api-app-contabilidade/pull/319",
+  "sourcePaths": [
+    "apps/api/src/application/operacoes/OperationsConsultas.js",
+    "apps/api/src/application/operacoes/OperationsService.js",
+    "apps/api/src/application/operacoes/__tests__/OperationsService.test.js",
+    "apps/api/src/modules/fiscal/infrastructure/prisma/aplicacaoRespostaFs12.js",
+    "apps/web/src/api/real/__tests__/conferenciaAdnContrato.test.js",
+    "apps/web/src/api/real/realApi.js",
+    "apps/web/src/features/apuracao/components/FechamentoModal.jsx",
+    "apps/web/src/features/apuracao/components/__tests__/fs12B31.test.jsx",
+    "apps/web/src/features/operacoes/OperationsApproval.jsx",
+    "apps/web/src/features/operacoes/OperationsFiscalWorkspace.jsx",
+    "apps/web/src/features/operacoes/__tests__/OperationsFiscalWorkspace.test.jsx",
+    "apps/web/src/features/operacoes/__tests__/OperationsFs12Preparation.test.jsx",
+    "docs/modules/apuracao-operacoes-checkpoint.md"
+  ],
+  "sourceScope": "Lista obtida por git diff --name-only 424d0588...6cdc460, com os mesmos13 caminhos do mapa de impacto sobre0f2c13c. O commit6cdc460 acrescenta somente checkpoint F05, sem delta funcional. Não inclui este registro ou arquivos não commitados. O registro não certifica o diff completo da base E2 PR318 nem da E1 PR317.",
+  "operationalReferenceSha256": "99a27e4a2191f8243cffa662e18074ea92216bb4cad4ec0b08caa42d650cb745",
+  "operationalImpact": "C04 é somente documentação, sem alteração de regra, gate, permissão, código ou dados. O diff registrado cumpre R01/R02/R06/R19/R20/R22/R26 e seção38: conserva cálculo e confirmação fiscal causal, separa pendências documentais/contábeis e expõe a conferência ADN existente com ação e consequências explícitas. Preserva R25, fechamento contábil, resultados incertos e limites de despacho. Não cria exigência universal de ADN positivo, amplia procuração ou homologa tributação.",
+  "contracts": [
+    "Fiscal conserva identidade empresa/competência/revisão, custódia e resposta causal; confirmação fiscal não significa documentos, contabilização ou pagamento concluídos.",
+    "Operações consome snapshot e aptidão; F04 usa o POST de conferência ADN já existente, sem substituir conferência do contador ou conferência de transmissão SERPRO.",
+    "Web acrescenta adapter, estados e confirmação; abrir/recarregar não consulta ADN. Após a ação, relê snapshot/aptidão, distingue persistido:false e descarta retorno de outro contexto. Não calcula, fecha ou transmite automaticamente.",
+    "Domínios transitivos são conservadores conforme mapa. Nenhum arquivo do portal cliente foi alterado; ausência de alteração direta não certifica regressão integral de consumidores."
+  ],
+  "tests": [
+    "Provas históricas reutilizadas, não executadas por C04: .altan-governance/e2-validation/final-focal/history-api.json registra35 aprovados/2 pendentes; history-consultas-pg.json registra23 aprovados e execução PostgreSQL posterior. Checkpoint vincula a cobertura dos condicionais; não somar provas sobrepostas como testes novos.",
+    "No mesmo diretório, history-web.json:69 aprovados; transmission-ui-contract.json:14 aprovados. history-custody.json preserva21 aprovados/2 falhas; history-custody-pg-explicit-env.json registra os2 casos aprovados depois com ambiente explícito. A falha original não foi apagada nem convertida para sucesso.",
+    "batch-api.json:47 aprovados; batch-web.json:32 aprovados, total79 focais. Lote integrado, falhas parciais, recarga e reinício documentados no checkpoint com provedor simulado; não repetidos em F01/F03/F04 ou C04.",
+    "F01: campanha .altan-governance/e2e-evidence/e2-20261125-256d2053, browser-factor-r-readonly-5c868ac8-9b7f-4c3e-b511-ee70685b5e9a/report.json registra confirmação fiscal após recarga, FS12 revisão1 e um despacho. Relatório inicial browser-factor-r-transmission-800295dd-0f12-40c2-864d-60ea73af035f preservado como FAIL por esperar task done em vez de partial; documentos/contabilização pendentes não anulam confirmação. Não comprova conferência ADN.",
+    "F04: .altan-governance/e2-validation/final-focal/f04-web.json registra22 PASS reutilizados. f04-adapter-async.json registra2 PASS, sendo1 caso anterior reexecutado e1 novo: total distinto F04=23, não24. Novo caso prova202→running→done, mesma tarefa, chave de idempotência e um único POST; dublês sintéticos, sem comprovar backend/PG real.",
+    "F04 visual: .altan-governance/e2-validation/final-focal/f04-visual/report.json PASS em1440x1000 e390x844, sem overflow e uma chamada da fixture por cenário. Componente real com API em memória; não é shell completo, autenticação, PostgreSQL ou provedor reais. report-initial-timeout.json FAIL preservado; checkpoint registra correção somente do servidor da fixture e inspeção das capturas pelo executor.",
+    "F05 PostgreSQL: .altan-governance/e2-validation/final-focal/f05-adn-pg-ready.json registra7 PASS/0 falhas/0 pendentes na suíte existente conferenciaAdn.postgres.test.js. Checkpoint identifica duas conexões/retorno tardio, SQL/JSON null, cancelamento/pendência sem duplicação, rollback, mês fechado e ausência de snapshot sem fabricação. Banco real, com certificado/cliente/parser isolados por mocks nessa suíte.",
+    "F05 integrado: .altan-governance/e2e-evidence/e2-20261125-256d2053/f05-adn-ui-1796156009302/report.json registra PASS_F05_ADN_INTEGRATION, persistedReload:true, errorPersistence:true e RBAC403. Componente/adapter/API/PostgreSQL16 locais reais, montagem isolada sem shell completo e provedor ADN simulado. Fixture T156.8/PA12 com notas explicitamente vazias, sem prova de cálculo. Checkpoint registra ok persistido após clique, recarga sem consulta ADN, novo pedido503 persistindo nao_conferivel/limpando conferidaEm com evidência ok anterior preservada, erro visível e STAFF403 sem chamada ao provedor.",
+    "F05 contou2 POSTs explícitos da UI,1 leitura de sucesso e4 tentativas de leitura na falha503 por retry interno existente; não são4 intenções UI nem transmissões. Nenhum comando fiscal FS12 ou repetição de lote/F01/T156.7 foi executado. Não declarar ausência universal de retries ou alterar sua política por este ensaio.",
+    "Falhas/preparo F05 preservados: f05-adn-pg-unavailable.json antes de PostgreSQL ready; checkpoint registra falha de argumentos pg_ctl e recuperação WAL, rollback de fixture sem idempotencyKey em f05-setup-error.log e recusa CERT_CNPJ_MISMATCH em f05-adn-ui-1796155934767/report.json antes de consulta. Certificado sintético corrigido exclusivamente para a fixture, sem alterar guarda, conforme f05-certificate-correction.json. Não apagar artefatos once nem reaplicar setup/pedidos automaticamente.",
+    "Gate F04 run2026-11-25T20-29-50-977Z-d7b47d0e permanece NÃO APROVADO. interrupcao-principal.txt registra API sem URL PostgreSQL descartável:24 suítes/1600 PASS e1 suíte não iniciou; Web interrompida pelo principal. Seleção focal e fixture visual não substituem gates integrais exigíveis na integração.",
+    "C04: somente leitura de evidências, comparação dos13 caminhos entre commits e classificação de impacto; nenhum teste, build, banco, consulta fiscal ou controlador executado pelo autor deste registro."
+  ],
+  "reviews": [
+    {
+      "evidence": ".altan-governance/review-confirmed-history-static.json",
+      "status": "APPROVED_STATIC_DELIMITED",
+      "scope": "prepared-confirmed-history; revisão estática histórica, sem execução de testes",
+      "candidateManifestSha256": "8d37b3d926ddef224cabc2bf272fb8e47067e6a8fe8dd4023f3d754cf17d03e7",
+      "limitation": "Artefato não identifica nominalmente o agente; não atribuir autoria nem aprovação do HEAD completo por inferência."
+    },
+    {
+      "evidence": ".altan-governance/review-transmission-ui-contract-static.json",
+      "status": "APPROVED_STATIC_DELIMITED",
+      "scope": "prepared-transmission-ui-contract; revisão estática histórica, sem execução de testes",
+      "candidateManifestSha256": "5b3457f63fa89779af05023f934a80fc30bf1a690785d1b59ccf0973a7165873",
+      "limitation": "Artefato não identifica nominalmente o agente; escopo não abrange F04 nem E2 integral."
+    },
+    {
+      "reviewer": "/root/f04_revisao",
+      "reviewedAt": "2026-11-25",
+      "status": "static_delimited_no_blocking_findings_reported_by_coordinator",
+      "scope": "Cinco arquivos F04 locais sobre base3b035fe; sem execução de testes ou visual pelo revisor",
+      "source": "Histórico do chat de coordenação01a21451-1556-7cc1-988b-eb1f12784ddb, informação do principal ao autor C04 e docs/modules/apuracao-operacoes-checkpoint.md",
+      "limitation": "Não há arquivo persistido desse parecer nem confirmação automatizada remota. Sua portabilidade é limitada ao histórico/checkpoint. Teste async e checkpoint foram acrescentados posteriormente; não atribuir ao revisor aprovação desses deltas ou do HEAD integral."
+    }
+  ],
+  "recordAuthor": "/root/governanca_319",
+  "recordReview": "Principal /root conferiu em01/12/2026 o registro anterior e a atualização F05/sourceHead6cdc460, comparando checkpoint, relatórios PASS e caminhos do diff. Sem achados documentais impeditivos, com aceite limitado à fidelidade e ao escopo; não certifica prontidão técnica, gates finais ou E2 integral. Fonte: histórico do chat de coordenação01a21451-1556-7cc1-988b-eb1f12784ddb; não há atestado remoto. Autor do registro não certifica sua própria entrega nem o código do produto.",
+  "runtimeHistory": [
+    {
+      "runId": "2026-11-25T15-16-43-581Z-4fa57639",
+      "status": "interrompido_pelo_principal_segundo_checkpoint",
+      "limitation": "Nenhum gate integral concluído/aprovado nesse run. Preservar journal original; não promover estado nem usar finalizeRun para fabricar prontidão."
+    },
+    {
+      "runId": "2026-11-25T20-29-50-977Z-d7b47d0e",
+      "status": "interrompido_sem_aprovacao_integral",
+      "evidence": ".altan-governance/runs/2026-11-25T20-29-50-977Z-d7b47d0e/interrupcao-principal.txt"
+    }
+  ],
+  "pending": [
+    "Gates finais e publicação dependem da candidata identificada e de autorização prévia para push; conferência documental do principal não os substitui.",
+    "F05 encerra o recorte local ADN/API/PostgreSQL descrito, sem exatidão fiscal, ADN real, procuração, navegação pelo shell completo ou cancelamento ponta a ponta com XML real. Esses limites e os gates finais continuam explícitos; F05 não encerra E2 integralmente.",
+    "Gate remoto de governança do SHA80e859f falhou por change record ausente (run45690297833, job139473645058). Criar este arquivo não prova que o check remoto foi executado ou aprovado no novo SHA.",
+    "Conferir evidências e revisões pertinentes ao diff final, gates de integração exigíveis e CI; atualizar descrições PR318/319 defasadas sobre o lote quando autorizado. Não marcar E2 integralmente aprovada.",
+    "Correspondência estática catálogo/CI nesta fonte: api-regression integral não possui equivalente comprovado nas seleções API dos workflows; governance-engine inclui run-jest-batches.test.mjs, ausente do comando de governance.yml. CI tem Jest web/portal sem filtros e builds Vite via workspaces, mas essa configuração não prova execução no SHA final nem substitui automaticamente o protocolo do catálogo. Data-postgres não é selecionado pelo mapa deste diff, que não inclui domínio data; requisitos suplementares E2/F05 de PostgreSQL permanecem próprios.",
+    "Evidências sob .altan-governance são locais e ignoradas pelo Git. Referências neste registro preservam localização, não tornam logs/capturas disponíveis em outro clone. Preparar preservação/exportação revisada sem publicar logs brutos ou segredos.",
+    "Homologação fiscal real, produção, E3 e2027 permanecem fora desta candidata e sujeitos às autorizações e critérios próprios."
+  ],
+  "rollback": "Reverter somente o delta incremental posterior à base424d0588 e este registro mediante conferência do diff; preservar base E2, checkpoints, custódia, histórico, bancos, .once.json, resultados incertos e alterações alheias. Reverter UI/código não desfaz dados nem autoriza repetir atos fiscais. Nenhuma migração ou operação de dados é realizada por C04.",
+  "humanDecisions": [
+    "D005/D007 da memória canônica autorizam coordenação efetiva de Operações e acompanhamento dos próximos cinco incrementos, respeitando o escopo concreto.",
+    "Em01/12/2026 o principal encaminhou prioridade autorizada pelo proprietário para C04: regularizar registro factual e preparar candidata; após entrega F05 autorizou consolidação até6cdc460, mantendo base funcional0f2c13c e sem certificar prontidão.",
+    "Nenhum push, merge, deploy, migração produtiva, transmissão/consulta fiscal real ou alteração de dados reais autorizado ou executado por este incremento."
+  ]
+}
