@@ -2867,6 +2867,9 @@ export function createRealApi() {
       );
     },
     // Q15 — fechamento
+    async conferirNotasAdnFechamento(companyId, competencia) {
+      return background.request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/conferencia`, { method: 'POST' });
+    },
     async getAptidaoFiscalFechamento(companyId, competencia) {
       return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/aptidao`);
     },
