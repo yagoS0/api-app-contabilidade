@@ -1,8 +1,8 @@
 {
-  "summary": "Registro factual do diff incremental PR319 até 6cdc460, com base funcional0f2c13c: histórico fiscal confirmado em Operações, consumo do retorno E2, integração explícita de conferência ADN na central e provas locais F05. Candidata documental C04, sem aprovação integral E2.",
-  "recordedAt": "2026-12-01",
+  "summary": "Consolidação documental da candidata a8a0257: fechamento dos gates locais aceito pelo proprietário, API integral PASS em fb70911 e demais gates verdes reutilizados; preparação de integração PR317/318/319, sem aprovação de publicação ou homologação fiscal real.",
+  "recordedAt": "2026-12-02",
   "recordType": "manual_factual_evidence",
-  "status": "candidate_record_pending_principal_review_and_integration_checks",
+  "status": "local_gates_closed_remote_integration_preparation",
   "runtimeReadyForHuman": false,
   "risk": "high",
   "domains": [
@@ -18,17 +18,19 @@
     "web"
   ],
   "baseCommit": "424d0588f331e26653b32c32d43d1d42e7239209",
-  "sourceHead": "6cdc46046186f6f8a6b598273d254c5aea224527",
+  "sourceHead": "a8a025730db06994db3d60958a47c41e7947e7a9",
   "functionalHead": "0f2c13c23462e24e92918cfa443e9b7c2c71ea1b",
   "lastKnownRemoteHead": "80e859fbf5bc7f32910abacdc61a23a2a34760af",
-  "lastKnownRemoteHeadObservedAt": "2026-12-01",
-  "lastKnownRemoteHeadSource": "Consulta remota de01/12/2026 confirmada pelo principal ao autor C04; nenhuma publicação deste registro realizada.",
+  "lastKnownRemoteHeadObservedAt": "2026-12-02",
+  "lastKnownRemoteHeadSource": "Consulta GitHub do principal em02/12/2026: PR319 aberto/draft, remoto80e859f; candidata local12commits adiante, sem publicação.",
   "pullRequest": "https://github.com/yagoS0/api-app-contabilidade/pull/319",
   "sourcePaths": [
     "apps/api/src/application/operacoes/OperationsConsultas.js",
     "apps/api/src/application/operacoes/OperationsService.js",
+    "apps/api/src/application/operacoes/__tests__/OperationsCalculationService.postgres.test.js",
     "apps/api/src/application/operacoes/__tests__/OperationsService.test.js",
     "apps/api/src/modules/fiscal/infrastructure/prisma/aplicacaoRespostaFs12.js",
+    "apps/api/src/routes/firm/__tests__/operationsConsultas.test.js",
     "apps/web/src/api/real/__tests__/conferenciaAdnContrato.test.js",
     "apps/web/src/api/real/realApi.js",
     "apps/web/src/features/apuracao/components/FechamentoModal.jsx",
@@ -39,7 +41,7 @@
     "apps/web/src/features/operacoes/__tests__/OperationsFs12Preparation.test.jsx",
     "docs/modules/apuracao-operacoes-checkpoint.md"
   ],
-  "sourceScope": "Lista obtida por git diff --name-only 424d0588...6cdc460, com os mesmos13 caminhos do mapa de impacto sobre0f2c13c. O commit6cdc460 acrescenta somente checkpoint F05, sem delta funcional. Não inclui este registro ou arquivos não commitados. O registro não certifica o diff completo da base E2 PR318 nem da E1 PR317.",
+  "sourceScope": "Diff nominal424d0588..a8a0257, excluindo o próprio registro. Atualização documental posterior de matriz/checkpoint/registro não muda fonte produtiva, mas requer revisão documental. Não certifica por inferência a matriz completa nem o diff da base PR318.",
   "operationalReferenceSha256": "99a27e4a2191f8243cffa662e18074ea92216bb4cad4ec0b08caa42d650cb745",
   "operationalImpact": "C04 é somente documentação, sem alteração de regra, gate, permissão, código ou dados. O diff registrado cumpre R01/R02/R06/R19/R20/R22/R26 e seção38: conserva cálculo e confirmação fiscal causal, separa pendências documentais/contábeis e expõe a conferência ADN existente com ação e consequências explícitas. Preserva R25, fechamento contábil, resultados incertos e limites de despacho. Não cria exigência universal de ADN positivo, amplia procuração ou homologa tributação.",
   "contracts": [
@@ -60,7 +62,9 @@
     "F05 contou2 POSTs explícitos da UI,1 leitura de sucesso e4 tentativas de leitura na falha503 por retry interno existente; não são4 intenções UI nem transmissões. Nenhum comando fiscal FS12 ou repetição de lote/F01/T156.7 foi executado. Não declarar ausência universal de retries ou alterar sua política por este ensaio.",
     "Falhas/preparo F05 preservados: f05-adn-pg-unavailable.json antes de PostgreSQL ready; checkpoint registra falha de argumentos pg_ctl e recuperação WAL, rollback de fixture sem idempotencyKey em f05-setup-error.log e recusa CERT_CNPJ_MISMATCH em f05-adn-ui-1796155934767/report.json antes de consulta. Certificado sintético corrigido exclusivamente para a fixture, sem alterar guarda, conforme f05-certificate-correction.json. Não apagar artefatos once nem reaplicar setup/pedidos automaticamente.",
     "Gate F04 run2026-11-25T20-29-50-977Z-d7b47d0e permanece NÃO APROVADO. interrupcao-principal.txt registra API sem URL PostgreSQL descartável:24 suítes/1600 PASS e1 suíte não iniciou; Web interrompida pelo principal. Seleção focal e fixture visual não substituem gates integrais exigíveis na integração.",
-    "C04: somente leitura de evidências, comparação dos13 caminhos entre commits e classificação de impacto; nenhum teste, build, banco, consulta fiscal ou controlador executado pelo autor deste registro."
+    "C04: somente leitura de evidências, comparação dos13 caminhos entre commits e classificação de impacto; nenhum teste, build, banco, consulta fiscal ou controlador executado pelo autor deste registro.",
+    "F07: API original PASS na fontefb7091167d32486852bafbaea6fab1d898e8d509,34lotes/840entradas:820suítes/13991testes PASS,20suítes/170testes ignorados;exit0,777438ms,limite1200000ms,sem timeout/storageStop. Evidências candidate-fb70911-api-20261202/state.json e test-batches/api-mK722g/manifest.json/batch-*.json. Perfil nominalPG16 vigente; flags opcionais ausentes.",
+    "Gates8372428 reutilizados por equivalência: estruturaC04,governança88,Web607suítes/7215testes,Portal102/1610 e ambosbuilds. Delta atéfb70911 somente2testesAPI/checkpoint; a8a0257 somente checkpoint desdefb70911. Nenhum gate repetido nesta consolidação."
   ],
   "reviews": [
     {
@@ -84,6 +88,14 @@
       "scope": "Cinco arquivos F04 locais sobre base3b035fe; sem execução de testes ou visual pelo revisor",
       "source": "Histórico do chat de coordenação01a21451-1556-7cc1-988b-eb1f12784ddb, informação do principal ao autor C04 e docs/modules/apuracao-operacoes-checkpoint.md",
       "limitation": "Não há arquivo persistido desse parecer nem confirmação automatizada remota. Sua portabilidade é limitada ao histórico/checkpoint. Teste async e checkpoint foram acrescentados posteriormente; não atribuir ao revisor aprovação desses deltas ou do HEAD integral."
+    },
+    {
+      "reviewer": "/root/e2_review",
+      "reviewedAt": "2026-12-02",
+      "status": "approved_gate_evidence_and_test_delta",
+      "scope": "Expectativa exata autorId da sessão contra query forjada; focal4PASS; agregação independente34JSONs/API e equivalência dos verdes",
+      "source": "Parecer nativo recebido pelo principal e registrado em D025/F07",
+      "limitation": "Não certifica automaticamente T156-T162,CI remota,provedor real,produção ou runtimeReadyForHuman."
     }
   ],
   "recordAuthor": "/root/governanca_319",
@@ -101,18 +113,103 @@
     }
   ],
   "pending": [
-    "Gates finais e publicação dependem da candidata identificada e de autorização prévia para push; conferência documental do principal não os substitui.",
-    "F05 encerra o recorte local ADN/API/PostgreSQL descrito, sem exatidão fiscal, ADN real, procuração, navegação pelo shell completo ou cancelamento ponta a ponta com XML real. Esses limites e os gates finais continuam explícitos; F05 não encerra E2 integralmente.",
-    "Gate remoto de governança do SHA80e859f falhou por change record ausente (run45690297833, job139473645058). Criar este arquivo não prova que o check remoto foi executado ou aprovado no novo SHA.",
-    "Conferir evidências e revisões pertinentes ao diff final, gates de integração exigíveis e CI; atualizar descrições PR318/319 defasadas sobre o lote quando autorizado. Não marcar E2 integralmente aprovada.",
-    "Correspondência estática catálogo/CI nesta fonte: api-regression integral não possui equivalente comprovado nas seleções API dos workflows; governance-engine inclui run-jest-batches.test.mjs, ausente do comando de governance.yml. CI tem Jest web/portal sem filtros e builds Vite via workspaces, mas essa configuração não prova execução no SHA final nem substitui automaticamente o protocolo do catálogo. Data-postgres não é selecionado pelo mapa deste diff, que não inclui domínio data; requisitos suplementares E2/F05 de PostgreSQL permanecem próprios.",
-    "Evidências sob .altan-governance são locais e ignoradas pelo Git. Referências neste registro preservam localização, não tornam logs/capturas disponíveis em outro clone. Preparar preservação/exportação revisada sem publicar logs brutos ou segredos.",
-    "Homologação fiscal real, produção, E3 e2027 permanecem fora desta candidata e sujeitos às autorizações e critérios próprios."
+    "Consolidar matriz nominal T156-T162 e pendências E1 sem inferir PASS de totais; manter lacunas identificadas no documento apuracao-e2-pendencias-2027-e3.md.",
+    "Regularizar registro de impacto do PR318 em alteração documental delimitada sobre sua própria branch, com revisão independente, propagação aditiva à319 e conferência de equivalência; não reescrever SHAs nem publicar por este registro.",
+    "Atualizar descrições defasadas PR318/319 e publicar candidata/documentação somente após autorização de push e CI remota. Governança remota antiga319 falhou por ausência de registro; C04 local não constitui PASS remoto.",
+    "Antes de merge: conferir nova base/SHA,diff final,checks obrigatórios estritos,threads resolvidas,estado de implantação automática e autorização humana. Proteção clássica não pôde ser lida pelo conector(403); rulesets ativos conhecidos não provam ausência de controles adicionais.",
+    "Antes de publicação funcional: confirmar destino e configuração real de deploy,versão atual,plano da migração aditiva20261118000000_add_fs12_comando_custodia,backup e reversão compatível preservando custódia. Não reativar Railway por consequência.",
+    "Artefatos locais ignorados permanecem preservados; não publicar logs brutos ou credenciais. Homologação fiscal real,coberturaPG opcional,E3 e2027 permanecem separados."
   ],
   "rollback": "Reverter somente o delta incremental posterior à base424d0588 e este registro mediante conferência do diff; preservar base E2, checkpoints, custódia, histórico, bancos, .once.json, resultados incertos e alterações alheias. Reverter UI/código não desfaz dados nem autoriza repetir atos fiscais. Nenhuma migração ou operação de dados é realizada por C04.",
   "humanDecisions": [
     "D005/D007 da memória canônica autorizam coordenação efetiva de Operações e acompanhamento dos próximos cinco incrementos, respeitando o escopo concreto.",
     "Em01/12/2026 o principal encaminhou prioridade autorizada pelo proprietário para C04: regularizar registro factual e preparar candidata; após entrega F05 autorizou consolidação até6cdc460, mantendo base funcional0f2c13c e sem certificar prontidão.",
-    "Nenhum push, merge, deploy, migração produtiva, transmissão/consulta fiscal real ou alteração de dados reais autorizado ou executado por este incremento."
-  ]
+    "Nenhum push, merge, deploy, migração produtiva, transmissão/consulta fiscal real ou alteração de dados reais autorizado ou executado por este incremento.",
+    "02/12/2026: proprietário aceitou fechamento dos gates locais e autorizou consolidação nominal/preparação de integração a partir dea8a0257; não autorizou push,CI remota,merge ou publicação."
+  ],
+  "historicalRecordScope": {
+    "recordedAt": "2026-12-01",
+    "sourceHead": "6cdc46046186f6f8a6b598273d254c5aea224527",
+    "summary": "Registro factual do diff incremental PR319 até 6cdc460, com base funcional0f2c13c: histórico fiscal confirmado em Operações, consumo do retorno E2, integração explícita de conferência ADN na central e provas locais F05. Candidata documental C04, sem aprovação integral E2.",
+    "pending": [
+      "Gates finais e publicação dependem da candidata identificada e de autorização prévia para push; conferência documental do principal não os substitui.",
+      "F05 encerra o recorte local ADN/API/PostgreSQL descrito, sem exatidão fiscal, ADN real, procuração, navegação pelo shell completo ou cancelamento ponta a ponta com XML real. Esses limites e os gates finais continuam explícitos; F05 não encerra E2 integralmente.",
+      "Gate remoto de governança do SHA80e859f falhou por change record ausente (run45690297833, job139473645058). Criar este arquivo não prova que o check remoto foi executado ou aprovado no novo SHA.",
+      "Conferir evidências e revisões pertinentes ao diff final, gates de integração exigíveis e CI; atualizar descrições PR318/319 defasadas sobre o lote quando autorizado. Não marcar E2 integralmente aprovada.",
+      "Correspondência estática catálogo/CI nesta fonte: api-regression integral não possui equivalente comprovado nas seleções API dos workflows; governance-engine inclui run-jest-batches.test.mjs, ausente do comando de governance.yml. CI tem Jest web/portal sem filtros e builds Vite via workspaces, mas essa configuração não prova execução no SHA final nem substitui automaticamente o protocolo do catálogo. Data-postgres não é selecionado pelo mapa deste diff, que não inclui domínio data; requisitos suplementares E2/F05 de PostgreSQL permanecem próprios.",
+      "Evidências sob .altan-governance são locais e ignoradas pelo Git. Referências neste registro preservam localização, não tornam logs/capturas disponíveis em outro clone. Preparar preservação/exportação revisada sem publicar logs brutos ou segredos.",
+      "Homologação fiscal real, produção, E3 e2027 permanecem fora desta candidata e sujeitos às autorizações e critérios próprios."
+    ],
+    "sourcePaths": [
+      "apps/api/src/application/operacoes/OperationsConsultas.js",
+      "apps/api/src/application/operacoes/OperationsService.js",
+      "apps/api/src/application/operacoes/__tests__/OperationsService.test.js",
+      "apps/api/src/modules/fiscal/infrastructure/prisma/aplicacaoRespostaFs12.js",
+      "apps/web/src/api/real/__tests__/conferenciaAdnContrato.test.js",
+      "apps/web/src/api/real/realApi.js",
+      "apps/web/src/features/apuracao/components/FechamentoModal.jsx",
+      "apps/web/src/features/apuracao/components/__tests__/fs12B31.test.jsx",
+      "apps/web/src/features/operacoes/OperationsApproval.jsx",
+      "apps/web/src/features/operacoes/OperationsFiscalWorkspace.jsx",
+      "apps/web/src/features/operacoes/__tests__/OperationsFiscalWorkspace.test.jsx",
+      "apps/web/src/features/operacoes/__tests__/OperationsFs12Preparation.test.jsx",
+      "docs/modules/apuracao-operacoes-checkpoint.md"
+    ],
+    "sourceScope": "Lista obtida por git diff --name-only 424d0588...6cdc460, com os mesmos13 caminhos do mapa de impacto sobre0f2c13c. O commit6cdc460 acrescenta somente checkpoint F05, sem delta funcional. Não inclui este registro ou arquivos não commitados. O registro não certifica o diff completo da base E2 PR318 nem da E1 PR317."
+  },
+  "integrationPreparation": {
+    "observedAt": "2026-12-02",
+    "source": "Metadados GitHub/rulesets e logs consultados pelo principal; fonte local conferida pelo autor documental",
+    "main": "eee0040be6245c7842926de125ee2e9b66291db9",
+    "baseCurrent": true,
+    "prs": [
+      {
+        "number": 317,
+        "head": "3bb3f0bba27678268fc42a8be00637ab21b97d9a",
+        "base": "main",
+        "draft": true,
+        "ci": "7workflows success no SHA"
+      },
+      {
+        "number": 318,
+        "head": "424d0588f331e26653b32c32d43d1d42e7239209",
+        "base": "codex/apuracao-e1-validacao-20261124",
+        "draft": true,
+        "ci": "governance failure: Missing affected domains em3records; demais6workflows success"
+      },
+      {
+        "number": 319,
+        "head": "80e859fbf5bc7f32910abacdc61a23a2a34760af",
+        "base": "codex/apuracao-e2-base-20261125",
+        "draft": true,
+        "ci": "governance failure: Add/update a change record; demais6workflows success; a8a0257 não publicado"
+      }
+    ],
+    "requiredChecks": [
+      "governance",
+      "accounting-regression",
+      "validate",
+      "usability-regression",
+      "whatsapp-regression",
+      "whatsapp-postgres",
+      "confirmation-postgres",
+      "lead-postgres",
+      "coleta-cbs-postgres"
+    ],
+    "rulesets": [
+      25262137,
+      25262565
+    ],
+    "strictBase": true,
+    "sequence": "Preparar correção documental318 e propagação319; autorizar push/CI; publicar refs exatas e aguardar CI da candidata; confirmar deploy automático; autorizar merge317→main; retarget318→main,conciliar base sem reescrever história,aguardar checks e merge; retarget319→main,conferir árvore e checks,merge; publicação funcional separada com plano de migração/reversão.",
+    "mergeMethod": "Preferir merge commits para preservar ancestralidade; squash/rebase não são necessários e reescreveriam a cadeia. Reconferir regras/SHAs imediatamente antes de cada ação.",
+    "ciReuse": "CI remota obrigatória não é dispensada pelos verdes locais. Seus seletores API não equivalem aos13991testes. Executar somente eventos/checks exigidos; não rerodar gates locais sem delta pertinente.",
+    "deployment": "Consulta de configuração Railway pelo principal confirmou API e contador-front com fonte neste repositório/main e frontend app.altan.company,sem staged. AutoDeploy efetivo não exposto: merge requer autorização de publicação compatível ou comprovação de separação/pausa por fluxo autorizado. DigitalOcean manual;tagsv* publicamGHCR/ECR. Nenhuma configuração remota alterada.",
+    "authorizations": [
+      "push das branches/SHA concretos e atualização de metadados PR",
+      "CI remota automática decorrente do push/retarget e eventuais reexecuções justificadas",
+      "merge individual317/318/319 condicionado aos checks e base atual",
+      "publicação/deploy e migração produtiva delimitados,sem atos fiscais reais"
+    ]
+  }
 }
