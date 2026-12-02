@@ -21,19 +21,28 @@ import { lerOperacaoExterna, salvarOperacaoExterna } from '../OperationsExternal
 const raw=process.env.ALTAN_GOVERNANCE_TEST_DATABASE_URL; if(!raw) throw Error('Banco descartável obrigatório.');
 const url=new URL(raw); if(!['127.0.0.1','localhost'].includes(url.hostname)||!url.pathname.endsWith('_governance_test')||url.searchParams.has('host')) throw Error('Banco não autorizado.');
 const mockPg=new PrismaClient({datasources:{db:{url:raw}}});const pg=mockPg;afterAll(()=>pg.$disconnect());
-async function fixture(regime,run){const id=randomUUID(),companyId=randomUUID(),clientId=randomUUID(),userId=randomUUID();
+// One synthetic fiscal identity per fixture, shared by both company records and collection doubles.
+function fixtureCnpj() {
+ const digits = ('99' + (BigInt('0x' + randomUUID().replace(/-/g, '')) % 10000000000n).toString().padStart(10, '0')).split('').map(Number);
+ for (const weights of [[5,4,3,2,9,8,7,6,5,4,3,2], [6,5,4,3,2,9,8,7,6,5,4,3,2]]) {
+  const remainder = digits.reduce((sum, digit, index) => sum + digit * weights[index], 0) % 11;
+  digits.push(remainder < 2 ? 0 : 11 - remainder);
+ }
+ return digits.join('');
+}
+async function fixture(regime,run){const id=randomUUID(),companyId=randomUUID(),clientId=randomUUID(),userId=randomUUID(),cnpj=fixtureCnpj();
 try{
  await pg.user.create({data:{id:userId,email:`${userId}@example.test`,passwordHash:'synthetic',role:'admin',accountType:'FIRM',status:'active'}});
  await pg.client.create({data:{id:clientId,name:'TEST',email:`${clientId}@example.test`,login:clientId,passwordHash:'synthetic'}});
- await pg.company.create({data:{id:companyId,clientId,cnpj:id.replace(/\D/g,'').padEnd(14,'0').slice(0,14),razaoSocial:'TEST',atividades:[],regimeTributario:regime}});
- await pg.portalClient.create({data:{id,companyId,cnpj:'12345678000199',razao:'TEST',status:'ATIVA'}});
+ await pg.company.create({data:{id:companyId,clientId,cnpj,razaoSocial:'TEST',atividades:[],regimeTributario:regime}});
+ await pg.portalClient.create({data:{id,companyId,cnpj,razao:'TEST',status:'ATIVA'}});
  await pg.regimeHistorico.create({data:{companyId,regime,vigenciaInicio:new Date('2020-01-01T00:00:00Z')}});
  await pg.cadastroFiscal.create({data:{portalClientId:id,regime:'SIMPLES_NACIONAL',regimeApuracao:'COMPETENCIA',cnaePrincipal:'6201501',usaFatorR:false}});
  await pg.appSetting.create({data:{key:`ciclo_simples_config:${id}`,value:{enabled:false,fontes:['NFSE']}}});
- await run({id,userId,companyId});
+ await run({id,userId,companyId,cnpj});
 }finally{await assertFixtureCanBeCleaned(userId);await pg.appSetting.deleteMany({where:{OR:[{key:{contains:id}},{key:{startsWith:`operations_request:${userId}:`}}]}});await pg.portalClient.deleteMany({where:{id}});await pg.company.deleteMany({where:{id:companyId}});await pg.client.deleteMany({where:{id:clientId}});await pg.user.deleteMany({where:{id:userId}});}}
-test('PostgreSQL reserva, persiste cálculo, recupera pedido exato e não repete transporte',async()=>fixture('SIMPLES',async({id,userId})=>{
- const deps={audit:async()=>({empresa:{portalClientId:id},competencia:'2026-10',totalAchados:0,foraDaConferencia:{total:0},manutencao:{notasNaoLidas:0},perguntas:[1,2,3].map(id=>({id:String(id),situacao:'CONFERIDA',achados:[],naoAvaliadas:[]}))}),context:async()=>({hash:'stable'}),collect:jest.fn(async()=>({ok:true,complete:true,partial:false,cnpj:'12345678000199'})),getDados:async()=>({atividades:[{idAtividade:'1',valorInterno:100,valorExterno:0,sujeitoFatorR:false}],faturamento:{total:100},rbt12:1000,rbt12Origem:'EXTRATO_PGDAS'}),calculate:jest.fn(async a=>{await a.manualOperation.beforeDispatch();await a.manualOperation.verify();return{ok:true,calculoId:'synthetic',dasValor:6};})};
+test('PostgreSQL reserva, persiste cálculo, recupera pedido exato e não repete transporte',async()=>fixture('SIMPLES',async({id,userId,cnpj})=>{
+ const deps={audit:async()=>({empresa:{portalClientId:id},competencia:'2026-10',totalAchados:0,foraDaConferencia:{total:0},manutencao:{notasNaoLidas:0},perguntas:[1,2,3].map(id=>({id:String(id),situacao:'CONFERIDA',achados:[],naoAvaliadas:[]}))}),context:async()=>({hash:'stable'}),collect:jest.fn(async()=>({ok:true,complete:true,partial:false,cnpj})),getDados:async()=>({atividades:[{idAtividade:'1',valorInterno:100,valorExterno:0,sujeitoFatorR:false}],faturamento:{total:100},rbt12:1000,rbt12Origem:'EXTRATO_PGDAS'}),calculate:jest.fn(async a=>{await a.manualOperation.beforeDispatch();await a.manualOperation.verify();return{ok:true,calculoId:'synthetic',dasValor:6};})};
  const preview=await prepararCalculoOperacoes(pg,id,'2026-10',deps);expect(preview.canCalculate).toBe(true);
  const args={companyId:id,competencia:'2026-10',userId,requestId:randomUUID(),confirmCompetencia:'2026-10',expectedRevision:preview.revision};
  expect((await executarCalculoOperacoes(pg,args,deps)).status).toBe('CALCULATED');expect((await executarCalculoOperacoes(pg,args,deps)).status).toBe('CALCULATED');expect(deps.calculate).toHaveBeenCalledTimes(1);expect((await lerResultadoCalculoOperacoes(pg,id,'2026-10',args.requestId)).attempt.calculation.imposto).toBe(6);
@@ -70,18 +79,18 @@ test('Presumido rollback após escrita de tarefa preserva histórico anterior in
 }));
 
 
-async function seedRealBase({id,companyId}) {
+async function seedRealBase({id,companyId,cnpj}) {
  const activityId=randomUUID(), numericId=900000+Math.floor(Math.random()*900000);
  await pg.company.update({where:{id:companyId},data:{codigosServicoNacional:['010101']}});
  await pg.atividadePgdasd.create({data:{id:activityId,idAtividade:numericId,descricao:'SINTÉTICO sem validade fiscal',anexoImplicito:'III',mercado:'INTERNO',sujeitoFatorR:false,tipoReceita:'SERVICO_ANEXO_III',vigenciaInicio:new Date('2026-10-01')}});
  const months=Array.from({length:12},(_,i)=>new Date(Date.UTC(2025,9+i,1)).toISOString().slice(0,7));
  const rows=months.map(pa=>`${pa.slice(5)}/${pa.slice(0,4)}`);
  await pg.companyMonthlyCircular.create({data:{portalClientId:id,competencia:'2026-10',pgdasDeclaracaoFileId:'synthetic-no-document',metadata:{parsedPgdas:{rawText:'2.2.1) Mercado Interno '+rows.map(m=>m+' 100,00').join(' ')+' 2.2.2) Mercado Externo '+rows.map(m=>m+' 0,00').join(' ')+' 2.3)'}}}});
- const collect=jest.fn(async()=>{await pg.portalInvoice.create({data:{clientId:id,type:'NFSE',papel:'EMIT',statusEfetivo:'autorizada',competencia:new Date('2026-10-01'),issueDate:new Date('2026-10-15'),total:100,cTribNac:'010101',issqnBaseCalculo:100,issqnAliquota:2,issqnValor:2,camposFiscaisExtraidosEm:new Date(),itens:{create:{valor:100,tipoReceita:'SERVICO_ANEXO_III',flagExportacao:false}}}});return{ok:true,complete:true,partial:false,cnpj:'12345678000199'};});
+ const collect=jest.fn(async()=>{await pg.portalInvoice.create({data:{clientId:id,type:'NFSE',papel:'EMIT',statusEfetivo:'autorizada',competencia:new Date('2026-10-01'),issueDate:new Date('2026-10-15'),total:100,cTribNac:'010101',issqnBaseCalculo:100,issqnAliquota:2,issqnValor:2,camposFiscaisExtraidosEm:new Date(),itens:{create:{valor:100,tipoReceita:'SERVICO_ANEXO_III',flagExportacao:false}}}});return{ok:true,complete:true,partial:false,cnpj};});
  return {activityId,collect};
 }
-test.each([true,false])('novo fluxo real: cache RBT anterior=%s, auditoria, snapshot e conferência',async cacheAnterior=>fixture('SIMPLES',async({id,userId,companyId})=>{
- const seed=await seedRealBase({id,companyId});mockSimular.mockClear();
+test.each([true,false])('novo fluxo real: cache RBT anterior=%s, auditoria, snapshot e conferência',async cacheAnterior=>fixture('SIMPLES',async({id,userId,companyId,cnpj})=>{
+ const seed=await seedRealBase({id,companyId,cnpj});mockSimular.mockClear();
  try {
   // Cache previamente consultado é evidência local real, não substituição do getDados.
   if(cacheAnterior) await getRbt12({portalClientId:id,competencia:'2026-10',db:pg});
@@ -109,8 +118,8 @@ test.each([true,false])('novo fluxo real: cache RBT anterior=%s, auditoria, snap
 }));
 
 
-test('base RBT sem extrato completo permanece revisão sem simular nem inventar zero',async()=>fixture('SIMPLES',async({id,userId,companyId})=>{
- const seed=await seedRealBase({id,companyId});mockSimular.mockClear();
+test('base RBT sem extrato completo permanece revisão sem simular nem inventar zero',async()=>fixture('SIMPLES',async({id,userId,companyId,cnpj})=>{
+ const seed=await seedRealBase({id,companyId,cnpj});mockSimular.mockClear();
  try{
   await pg.companyMonthlyCircular.deleteMany({where:{portalClientId:id}});
   const deps={collect:seed.collect};const preview=await prepararCalculoOperacoes(pg,id,'2026-10',deps);
@@ -125,8 +134,8 @@ async function assertFixtureCanBeCleaned(ownerId) {
  if(running.length) throw Error(`Fixture PRESERVED: owner ${ownerId} still has running tasks ${running.map(t=>t.id).join(',')}; do not delete rows until work stops. Investigate the isolated test database.`);
 }
 
-test('E1 PostgreSQL: alteração de receita invalida confirmação; recálculo e nova conferência persistem sem transmissão', async () => fixture('SIMPLES', async ({ id, userId, companyId }) => {
- const seed = await seedRealBase({ id, companyId });
+test('E1 PostgreSQL: alteração de receita invalida confirmação; recálculo e nova conferência persistem sem transmissão', async () => fixture('SIMPLES', async ({ id, userId, companyId, cnpj }) => {
+ const seed = await seedRealBase({ id, companyId, cnpj });
  mockSimular.mockClear();
  const deps = { collect: seed.collect };
  const calculate = async () => {
@@ -157,7 +166,7 @@ test('E1 PostgreSQL: alteração de receita invalida confirmação; recálculo e
   expect(transmit).not.toHaveBeenCalled();
   expect(await pg.appSetting.count({ where:{ key:{ startsWith:`operations_execution:${id}:2026-10:` } } })).toBe(0);
   // A segunda coleta concluída não reimporta a nota nem duplica a receita.
-  seed.collect.mockImplementation(async () => ({ ok:true, complete:true, partial:false, cnpj:'12345678000199' }));
+  seed.collect.mockImplementation(async () => ({ ok:true, complete:true, partial:false, cnpj }));
   mockSimular.mockResolvedValueOnce({ dasValor:12, raw:{ synthetic:true, revision:2 } });
   const second = await calculate();
   expect(second).toMatchObject({ status:'CALCULATED', calculation:{ receita:200, imposto:12 } });
@@ -212,8 +221,8 @@ async function readFinishedTask(app, taskId) {
  throw Error('Synthetic async task did not finish; inspect persisted task before cleanup');
 }
 
-test('HTTP async + PostgreSQL: cálculo 202, resultado persistido, replay e confirmação sem transmissão', async () => fixture('SIMPLES', async ({id,userId,companyId}) => {
- const seed=await seedRealBase({id,companyId}); mockSimular.mockClear();
+test('HTTP async + PostgreSQL: cálculo 202, resultado persistido, replay e confirmação sem transmissão', async () => fixture('SIMPLES', async ({id,userId,companyId,cnpj}) => {
+ const seed=await seedRealBase({id,companyId,cnpj}); mockSimular.mockClear();
  const app=express();app.use(express.json());
  app.use((req,_res,next)=>{req.auth={user:{id:userId,role:'admin',accountType:'FIRM'}};next();});
  app.use(createOperationsRouter({prisma:pg,requireFirmCompanyAccess,calculationDependencies:{collect:seed.collect}}));

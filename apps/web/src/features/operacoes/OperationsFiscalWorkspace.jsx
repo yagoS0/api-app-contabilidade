@@ -11,6 +11,7 @@ function FiscalWorkspace({ api, item, competencia, onClose, onChanged, onBusyCha
   const [busy, setBusy] = useState(false), [formBusy, setFormBusy] = useState(false), [externalBusy, setExternalBusy] = useState(false);
   const [form, setForm] = useState(null), [action, setAction] = useState(null), [reason, setReason] = useState(''), [message, setMessage] = useState('');
   const [fiscalMessages,setFiscalMessages] = useState([]);
+  const [adnError, setAdnError] = useState('');
   const context = useRef({ api }), generation = useRef(0), lock = useRef(false), heading = useRef(null);
   if (context.current?.api !== api) context.current = { api };
   const occupied = busy || formBusy || externalBusy, allowed = canWrite(item.companyId);
@@ -26,11 +27,11 @@ function FiscalWorkspace({ api, item, competencia, onClose, onChanged, onBusyCha
     finally { if (context.current === current && version === generation.current) setReading(false); }
   }
   useEffect(() => { context.current = { api }; heading.current?.focus(); void reload(); return () => { generation.current++; context.current = null; }; }, [api]);
-  const externalApi = useMemo(() => ({ ...api, registrarEntregaPgdasExterna: typeof api.registrarEntregaPgdasExterna === 'function' ? async (...args) => {
+  const externalApi = useMemo(() => ({ ...api, registrarEntregaPgdasExterna: data?.aptidao?.fiscal?.estado !== 'CONFIRMADA' && typeof api.registrarEntregaPgdasExterna === 'function' ? async (...args) => {
     const current = context.current; setExternalBusy(true);
     try { return await api.registrarEntregaPgdasExterna(...args); }
     finally { if (context.current === current) setExternalBusy(false); }
-  } : undefined }), [api]);
+  } : undefined }), [api, data?.aptidao?.fiscal?.estado]);
   async function perform() {
     if (lock.current || occupied || reading || error || !allowed || !action) return;
     const current = context.current, chosen = action;
@@ -48,6 +49,32 @@ function FiscalWorkspace({ api, item, competencia, onClose, onChanged, onBusyCha
     finally { lock.current = false; if (context.current === current) setBusy(false); }
   }
   const apt = data?.aptidao, blocked = occupied || reading || !!error || !allowed;
+  const snapshot = data?.fechamento?.snapshot;
+  const adn = snapshot?.conferenciaResultado;
+  const adnLabels = { ok: 'OK', divergente: 'Divergente', nao_conferivel: 'Não conferível' };
+  async function conferAdn() {
+    if (lock.current || blocked || form || action !== 'adn' || typeof api.conferirNotasAdnFechamento !== 'function') return;
+    const current = context.current;
+    lock.current = true; setBusy(true); setAdnError(''); setMessage('');
+    let failure = '';
+    try {
+      const out = await api.conferirNotasAdnFechamento(item.companyId, competencia);
+      if (context.current !== current) return;
+      if (out?.ok !== true || !adnLabels[out.conferencia?.status]) throw Error(out?.message || 'Resultado ADN não confirmado.');
+      if (out.conferencia.persistido !== true) failure = 'Resultado ADN não salvo. Confira o estado persistido abaixo antes de continuar.';
+      else setMessage('Resultado ADN registrado. Confira o estado e as pendências atualizados.');
+    } catch (e) {
+      failure = e.message || 'Não foi possível concluir a conferência ADN.';
+    } finally {
+      if (context.current === current) {
+        setAction(null);
+        // Mesmo uma falha pode ocorrer após persistir evidência no serviço.
+        await reload();
+        if (context.current === current) { setAdnError(failure); setBusy(false); }
+      }
+      lock.current = false;
+    }
+  }
   return <section className="operacoes-conferencia-detalhe" aria-label="Apuração na central de Operações">
     <h3 ref={heading} tabIndex={-1}>{item.name} · {competencia}</h3>
     {reading && <p role="status">Conferindo apuração e tentativa fiscal…</p>}
@@ -59,18 +86,35 @@ function FiscalWorkspace({ api, item, competencia, onClose, onChanged, onBusyCha
       {(apt.impedimentos || []).map((text, i) => <p key={i}>{typeof text === 'string' ? text : text.mensagem || text.message || 'Aptidão pendente'}</p>)}
       {(apt.pendencias || []).map((p, i) => <p key={i}>Pendência: {typeof p === 'string' ? p : p.motivo || p.message || 'Conferir evidência'}</p>)}
     </>}
+    <section aria-label="Conferência de notas ADN">
+      <h4>Conferência de notas ADN</h4>
+      {data && <p>Estado salvo: {snapshot?.conferenciaStatus == null ? 'Não realizada' : adnLabels[snapshot.conferenciaStatus] || 'A verificar'}.</p>}
+      {snapshot?.conferidaEm && <p>Conferida em: {new Date(snapshot.conferidaEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} (Brasília).</p>}
+      {adn?.motivo && <p>Motivo: {adn.ultimaTentativa?.message || adn.motivo} ({adn.motivo}).</p>}
+      {adn?.ultimaTentativa?.em && <p>Última tentativa: {new Date(adn.ultimaTentativa.em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} (Brasília).</p>}
+      {['ok', 'divergente'].includes(snapshot?.conferenciaStatus) && Array.isArray(adn?.faltantes) && <details><summary>{adn.faltantes.length} notas faltantes na base local</summary><ul>{adn.faltantes.map(chave => <li key={chave} style={{ overflowWrap: 'anywhere' }}>{chave}</li>)}</ul></details>}
+      {adn?.marcadasCanceladas > 0 && <p>{adn.marcadasCanceladas} notas atualizadas como canceladas. Revise a base e a aptidão do cálculo antes de continuar.</p>}
+      {adnError && <p role="alert">Erro na conferência ADN: {adnError}</p>}
+      <Button variant="secondary" disabled={blocked || !!form || typeof api.conferirNotasAdnFechamento !== 'function'} onClick={() => setAction('adn')}>Conferir notas ADN</Button>
+      {action === 'adn' && <section aria-label="Confirmar conferência ADN">
+        <p>Consultar notas ADN de {item.name}, competência {competencia}? Cancelamentos comprovados podem atualizar notas locais e gerar pendências de revisão. Mês contábil fechado permanece protegido. Esta ação não fecha, calcula, transmite nem confirma a conferência do contador.</p>
+        <Button variant="secondary" disabled={busy} onClick={() => setAction(null)}>Cancelar conferência ADN</Button>
+        <Button disabled={blocked} onClick={conferAdn}>Confirmar consulta ADN</Button>
+      </section>}
+      {busy && action === 'adn' && <p role="status">Conferindo notas ADN…</p>}
+    </section>
     <div className="operacoes-acoes"><Button variant="secondary" disabled={occupied || reading} onClick={reload}>Recarregar estado fiscal</Button>
       <Button variant="secondary" disabled={blocked || form != null} onClick={() => setForm('calcular')}>Preparar cálculo individual</Button>
       <Button variant="secondary" disabled={blocked || apt?.capacidades?.retificar !== true} onClick={() => setAction('retificar')}>Reabrir para retificar</Button>
       <Button variant="secondary" disabled={blocked || apt?.capacidades?.reconciliar !== true} onClick={() => setAction('reconciliar')}>Conferir transmissão</Button>
       <Button variant="secondary" disabled={blocked || apt?.capacidades?.reconciliar !== true} onClick={() => setAction('encerrar')}>Encerrar tentativa não enviada</Button>
     </div>
-    {action && <section aria-label="Confirmar ação fiscal"><p>{action === 'retificar' ? 'Reabrir preserva a declaração anterior. A transmissão da retificadora exige outra confirmação.' : action === 'encerrar' ? 'Confirmar encerramento da tentativa desta empresa e competência exibidas acima. O servidor somente encerrará se comprovar ausência de despacho; uma tentativa enviada ou incerta permanece protegida. Esta ação não transmite nem libera reenvio por ausência de resposta.' : 'Consultar/conferir a tentativa não autoriza reenviá-la. A consulta externa pode consumir o serviço contratado.'}</p>
+    {action && action !== 'adn' && <section aria-label="Confirmar ação fiscal"><p>{action === 'retificar' ? 'Reabrir preserva a declaração anterior. A transmissão da retificadora exige outra confirmação.' : action === 'encerrar' ? 'Confirmar encerramento da tentativa desta empresa e competência exibidas acima. O servidor somente encerrará se comprovar ausência de despacho; uma tentativa enviada ou incerta permanece protegida. Esta ação não transmite nem libera reenvio por ausência de resposta.' : 'Consultar/conferir a tentativa não autoriza reenviá-la. A consulta externa pode consumir o serviço contratado.'}</p>
       {action === 'retificar' && <label>Motivo da reabertura<textarea value={reason} disabled={busy} onChange={e => setReason(e.target.value)} /></label>}
       <Button variant="secondary" disabled={busy} onClick={() => setAction(null)}>Cancelar ação</Button>
       <Button disabled={blocked || action === 'retificar' && !reason.trim()} onClick={perform}>Confirmar {action === 'retificar' ? 'reabertura' : action === 'encerrar' ? 'encerramento sem despacho' : 'conferência'}</Button>
     </section>}
-    {!form && data && <FluxoPgdasPanel api={externalApi} dados={data.fechamento} companyId={item.companyId} competencia={competencia} razao={item.name} ocupado={blocked || ['DESCONHECIDA', 'EM_PROCESSAMENTO'].includes(apt?.fiscal?.estado)} onChanged={reload} />}
+    {!form && data && <section aria-label="Consulta documental"><h4>Consulta documental</h4>{apt?.fiscal?.estado === 'CONFIRMADA' && <p>A transmissão está confirmada pela resposta fiscal preservada. A situação abaixo se refere à consulta documental: um índice inconclusivo ou documento pendente não desfaz essa confirmação. Não registre esta declaração como realizada fora da Altan.</p>}<FluxoPgdasPanel api={externalApi} dados={data.fechamento} companyId={item.companyId} competencia={competencia} razao={item.name} ocupado={blocked || ['DESCONHECIDA', 'EM_PROCESSAMENTO'].includes(apt?.fiscal?.estado)} onChanged={reload} /></section>}
     {form && <FechamentoModal embedded disabled={!allowed || !!error} api={api} portalClientId={item.companyId} competencia={competencia} razao={item.name} retificar={form === 'retificar'} onBusyChange={setFormBusy} onChanged={reload} onClose={() => { if (!occupied) { setForm(null); void reload(); } }} />}
     {form && <Button variant="secondary" disabled={occupied} onClick={() => { setForm(null); void reload(); }}>Voltar à situação fiscal</Button>}
     <Button variant="secondary" disabled={occupied} onClick={() => { onChanged?.(); onClose?.(); }}>Voltar às operações</Button>

@@ -2,11 +2,11 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { OperationsFiscalWorkspace } from '../OperationsFiscalWorkspace';
 // These boundary doubles test workspace lifecycle only, not the fiscal form or transport.
 jest.mock('../../apuracao/components/FechamentoModal', () => ({ FechamentoModal: props => <section aria-label="Formulário compartilhado"><span>{props.portalClientId}</span><button onClick={props.onChanged}>Cálculo persistido</button></section> }));
-jest.mock('../../apuracao/components/FluxoPgdasPanel', () => ({ FluxoPgdasPanel: props => <button disabled={props.ocupado}>Registrar fora da Altan</button> }));
+jest.mock('../../apuracao/components/FluxoPgdasPanel', () => ({ FluxoPgdasPanel: props => <button disabled={props.ocupado || !props.api?.registrarEntregaPgdasExterna}>Registrar fora da Altan</button> }));
 const pa='2026-11', item={companyId:'a',name:'Empresa A'};
 const aptitude = (id='a',patch={}) => ({ok:true,aptidao:{portalClientId:id,competencia:pa,fs12:{revisao:1},fiscal:{estado:'NAO_TRANSMITIDA'},capacidades:{calcular:true,transmitir:false,retificar:false,reconciliar:false},impedimentos:[],pendencias:[],...patch}});
 function setup(patch={},props={}) {
- const api={getAptidaoFiscalFechamento:jest.fn(async()=>aptitude()),getFechamento:jest.fn(async()=>({ok:true,dados:{}})),conferirTransmissaoFechamento:jest.fn(async()=>({ok:true})),...patch};
+ const api={registrarEntregaPgdasExterna:jest.fn(),getAptidaoFiscalFechamento:jest.fn(async()=>aptitude()),getFechamento:jest.fn(async()=>({ok:true,dados:{}})),conferirTransmissaoFechamento:jest.fn(async()=>({ok:true})),...patch};
  const options={api,item,competencia:pa,canWrite:()=>true,...props};
  return {...render(<OperationsFiscalWorkspace {...options}/>),api,options};
 }
@@ -91,4 +91,83 @@ test('encerramento recusado mantém desconhecido e não anuncia sucesso',async()
  fireEvent.click(screen.getByRole('button',{name:'Encerrar tentativa não enviada'}));fireEvent.click(screen.getByRole('button',{name:'Confirmar encerramento sem despacho'}));
  expect(await screen.findByRole('alert')).toHaveTextContent('Resultado não confirmado');
  expect(screen.getByText(/Resultado desconhecido/)).toBeInTheDocument();
+});
+test('confirmação causal não vira entrega externa quando consulta documental é inconclusiva',async()=>{
+ const {api}=setup({getAptidaoFiscalFechamento:jest.fn(async()=>aptitude('a',{fiscal:{estado:'CONFIRMADA',motivo:'Resposta causal preservada.'},capacidades:{calcular:false,transmitir:false,retificar:true},pendencias:['Documentos pendentes']})),getFechamento:jest.fn(async()=>({ok:true,dados:{fluxoPgdas:{transmissao:{estado:'INCONCLUSIVA'}}}}))});
+ expect(await screen.findByText(/A transmissão está confirmada pela resposta fiscal preservada/)).toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Registrar fora da Altan'})).toBeDisabled();
+ expect(screen.getByRole('button',{name:'Reabrir para retificar'})).toBeEnabled();
+ expect(api.registrarEntregaPgdasExterna).not.toHaveBeenCalled();
+});
+const savedAdn = (status, resultado = {}) => ({ok:true,dados:{snapshot:{conferenciaStatus:status,conferenciaResultado:resultado,conferidaEm:status==='ok'?'2026-11-25T12:00:00Z':null}}});
+async function openAdn() {
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Conferir notas ADN'})).toBeEnabled());
+ fireEvent.click(screen.getByRole('button',{name:'Conferir notas ADN'}));
+}
+test('ADN só consulta após confirmação, trava duplo clique e relê as duas fontes',async()=>{
+ let release; const pending=new Promise(resolve=>{release=resolve;});
+ const {api}=setup({conferirNotasAdnFechamento:jest.fn(()=>pending),getFechamento:jest.fn().mockResolvedValueOnce(savedAdn(null)).mockResolvedValue(savedAdn('ok',{faltantes:[],marcadasCanceladas:1}))});
+ await openAdn();
+ expect(screen.getByText('Estado salvo: Não realizada.')).toBeInTheDocument();
+ expect(api.conferirNotasAdnFechamento).not.toHaveBeenCalled();
+ expect(screen.getByRole('region',{name:'Confirmar conferência ADN'})).toHaveTextContent('Cancelamentos comprovados');
+ const confirm=screen.getByRole('button',{name:'Confirmar consulta ADN'});
+ fireEvent.click(confirm);fireEvent.click(confirm);
+ expect(api.conferirNotasAdnFechamento).toHaveBeenCalledTimes(1);
+ expect(api.conferirNotasAdnFechamento).toHaveBeenCalledWith('a',pa);
+ await act(async()=>release({ok:true,conferencia:{status:'ok',persistido:true}}));
+ expect(await screen.findByText('Estado salvo: OK.')).toBeInTheDocument();
+ expect(screen.getByText(/Revise a base e a aptidão/)).toBeInTheDocument();
+ expect(api.getAptidaoFiscalFechamento).toHaveBeenCalledTimes(2);
+ expect(api.getFechamento).toHaveBeenCalledTimes(2);
+ expect(api.conferirTransmissaoFechamento).not.toHaveBeenCalled();
+});
+test.each(['ok','divergente','nao_conferivel'])('ADN restaura estado salvo %s sem consulta',async status=>{
+ const {api}=setup({conferirNotasAdnFechamento:jest.fn(),getFechamento:jest.fn(async()=>savedAdn(status,{faltantes:['chave-sintetica'],motivo:'NO_COMPANY_CERT'}))});
+ expect(await screen.findByText(`Estado salvo: ${{ok:'OK',divergente:'Divergente',nao_conferivel:'Não conferível'}[status]}.`)).toBeInTheDocument();
+ if(status !== 'nao_conferivel') expect(screen.getByText('1 notas faltantes na base local')).toBeInTheDocument();
+ else expect(screen.queryByText('1 notas faltantes na base local')).not.toBeInTheDocument();
+ expect(screen.getByText(/NO_COMPANY_CERT/)).toBeInTheDocument();
+ expect(api.conferirNotasAdnFechamento).not.toHaveBeenCalled();
+});
+test('ADN sem permissão não consulta; cancelar confirmação também não',async()=>{
+ const {api,rerender,options}=setup({conferirNotasAdnFechamento:jest.fn()},{canWrite:()=>false});
+ await screen.findByText('Estado salvo: Não realizada.');
+ expect(screen.getByRole('button',{name:'Conferir notas ADN'})).toBeDisabled();
+ rerender(<OperationsFiscalWorkspace {...options} canWrite={()=>true}/>);
+ await openAdn();fireEvent.click(screen.getByRole('button',{name:'Cancelar conferência ADN'}));
+ expect(api.conferirNotasAdnFechamento).not.toHaveBeenCalled();
+});
+test.each([false, 'fechado', 'vazio'])('ADN falha/persistência %s relê sem inventar sucesso nem desfazer confirmação fiscal',async failure=>{
+ const {api}=setup({conferirNotasAdnFechamento:jest.fn(async()=>{
+  if(failure==='fechado') throw Error('Mês contábil fechado. Use Corrigir mês fechado.');
+  return failure==='vazio'?undefined:{ok:true,conferencia:{status:'ok',persistido:false}};
+ }),getAptidaoFiscalFechamento:jest.fn(async()=>aptitude('a',{fiscal:{estado:'CONFIRMADA'},pendencias:['Documentos pendentes']}))});
+ await openAdn();fireEvent.click(screen.getByRole('button',{name:'Confirmar consulta ADN'}));
+ expect(await screen.findByRole('alert')).toHaveTextContent(failure===false?'não salvo':failure==='fechado'?'Mês contábil fechado':'não confirmado');
+ expect(screen.queryByText(/Resultado ADN registrado/)).not.toBeInTheDocument();
+ expect(screen.getByText('Estado salvo: Não realizada.')).toBeInTheDocument();
+ expect(screen.getByText('Pendência: Documentos pendentes')).toBeInTheDocument();
+ expect(screen.getByText(/A transmissão está confirmada pela resposta fiscal preservada/)).toBeInTheDocument();
+ expect(api.getFechamento).toHaveBeenCalledTimes(2);
+ expect(api.conferirTransmissaoFechamento).not.toHaveBeenCalled();
+});
+test.each(['empresa','competencia'])('ADN descarta retorno após troca de %s',async kind=>{
+ let release;const pending=new Promise(resolve=>{release=resolve;});
+ const {api,options,rerender}=setup({conferirNotasAdnFechamento:jest.fn(()=>pending),getAptidaoFiscalFechamento:jest.fn(async(id,competencia)=>({...aptitude(id),aptidao:{...aptitude(id).aptidao,competencia}}))});
+ await openAdn();fireEvent.click(screen.getByRole('button',{name:'Confirmar consulta ADN'}));
+ rerender(<OperationsFiscalWorkspace {...options} item={kind==='empresa'?{companyId:'b',name:'Empresa B'}:item} competencia={kind==='competencia'?'2026-12':pa}/>);
+ await waitFor(()=>expect(api.getFechamento).toHaveBeenCalledTimes(2));
+ await act(async()=>release({ok:true,conferencia:{status:'ok',persistido:true}}));
+ expect(screen.queryByText(/Resultado ADN registrado/)).not.toBeInTheDocument();
+ expect(api.getFechamento).toHaveBeenCalledTimes(2);
+ expect(screen.getByText('Estado salvo: Não realizada.')).toBeInTheDocument();
+});
+
+test('cancelamento ADN relê aptidão obsoleta sem despachar e conserva pendência',async()=>{
+ const {api}=setup({conferirNotasAdnFechamento:jest.fn(async()=>({ok:true,conferencia:{status:'ok',persistido:true}})),getAptidaoFiscalFechamento:jest.fn().mockResolvedValueOnce(aptitude()).mockResolvedValue(aptitude('a',{capacidades:{calcular:false,transmitir:false,retificar:false},impedimentos:['Base alterada: revise o cálculo'],pendencias:['Nota cancelada após apuração']})),getFechamento:jest.fn(async()=>savedAdn('ok',{faltantes:[],marcadasCanceladas:1})),transmitirFechamento:jest.fn(),calcularFechamento:jest.fn(),salvarFechamento:jest.fn(),conferirApuracao:jest.fn()});
+ await openAdn();fireEvent.click(screen.getByRole('button',{name:'Confirmar consulta ADN'}));
+ expect(await screen.findByText('Base alterada: revise o cálculo')).toBeInTheDocument();
+ expect(screen.getByText('Pendência: Nota cancelada após apuração')).toBeInTheDocument();
+ for(const command of ['transmitirFechamento','calcularFechamento','salvarFechamento','conferirApuracao']) expect(api[command]).not.toHaveBeenCalled();
 });
