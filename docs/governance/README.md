@@ -1,5 +1,58 @@
 # Desenvolvimento pelo Orquestrador Principal
 
+## Execução remota dos gates — D052
+
+O CLI usa modo remoto por padrão: implementação e snapshot locais, pausa
+`awaiting_remote`, commit/push/PR pelo Principal, catálogo obrigatório em CI e
+revisões independentes sobre a candidata commitada. Testes focais locais são
+proporcionais ao diff; regressões amplas não são repetidas localmente. O modo
+legado `--gate-mode local` permanece explícito para contextos autorizados; não
+contorna a diretriz nem a proibição concreta de regressões locais desta entrega.
+
+Preparação: `node scripts/governance/orchestrate.mjs --request-file <pedido> --root <checkout>`.
+Após `awaiting_remote`, o journal informa `baseCommit`. Para uma candidata já
+commitada, não executar novamente planejador/executor: usar diretamente a revisão
+abaixo, com a base real do PR, sem inventar alterações locais.
+
+`node scripts/governance/orchestrate.mjs --request-file <pedido> --root <checkout> --base <SHA-base-40> --repository <owner/repo> --remote-run <run-id> --trusted-governance <SHA-governanca-revisada-40>`
+
+A âncora `trusted-governance` é escolhida pelo Principal **após revisão externa
+independente** da adaptação de governança; não é aprovação produzida pelo executor.
+O runtime, catálogo, políticas, workflows, perfis e lockfile devem coincidir com
+essa revisão. Registros derivados em `docs/governance/changes` não alteram a âncora.
+Mudanças nesses componentes exigem nova revisão externa antes da retomada.
+
+O job existente `CI / usability-regression` executa a seleção exata do catálogo
+inalterado pelo mapa transitivo e diff base/HEAD, incluindo
+discovery e contagem de passed/pending/todo do runner, em Node 20, Linux, TZ Brasília,
+NODE_ENV test, integrações desligadas e PostgreSQL sintético loopback já disponível
+na CI. A antiga execução integral web/portal e os subconjuntos desse job são
+substituídos, não duplicados. Outros checks protegidos conservam seus contextos de
+merge, scripts e bancos específicos. Nenhuma infraestrutura produtiva é criada.
+
+O verificador consulta a API GitHub por HTTPS autenticado, usando GH_TOKEN/GITHUB_TOKEN
+já disponível ou o credential helper Git existente, somente em memória. Não imprime
+credenciais nem as encaminha ao host do redirecionamento do artefato. Autenticação
+indisponível bloqueia; não instalar ferramentas ou copiar tokens para documentos.
+Confere repositório, PR aberto e atualizado, base/head/árvore, revisão do workflow,
+job/steps/attempt concluídos, artefato nominal não expirado e digest do ZIP. O ZIP
+contém somente `evidence.json`; são conferidos catálogo, lockfile, ambiente,
+manifests e resultados completos. Fonte local suja, falha, cobertura incompleta,
+artefato divergente e parecer inconclusivo impedem aprovação. Git tree/blobs dão
+identidade portátil Windows/Linux; o fingerprint de bytes locais continua guardando
+a imutabilidade durante revisão. Nenhum resultado de teste autodeclarado substitui CI.
+
+Revisões rejeitadas não relançam regressões locais: corrigir, produzir novo SHA e
+obter evidência pertinente. Evidência remota imutável pode ser reutilizada quando
+SHA, árvore, contexto e critérios permanecem idênticos. O registro final identifica
+explicitamente o SHA/árvore testados; seu commit posterior de metadados não é
+declarado testado e não permite incluir alteração funcional sem nova validação.
+Logs/artefatos permanecem privados; retenção CI 14 dias. Expiração exige evidência
+verificável nova, nunca aceitação de uma cópia autodeclarada.
+
+Impacto restrito à execução e comprovação dos gates; regras fiscais, catálogo,
+proteções de branch e autorização de merge/deploy permanecem inalterados.
+
 O usuário faz pedidos normais ao chat do ALTAN. O agente principal assume a coordenação:
 descobre o escopo, aciona executores e juízes, executa testes, devolve reprovações para
 correção e apresenta somente a síntese e decisões humanas necessárias. Não é preciso

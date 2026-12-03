@@ -64,7 +64,7 @@ jobs:
 
   usability-regression:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
     services:
       postgres:
         image: postgres:15
@@ -79,47 +79,44 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       ALTAN_GOVERNANCE_TEST_DATABASE_URL: postgresql://usability_test:fixture_only_ci@127.0.0.1:55490/usability_governance_test
+      DATABASE_URL: postgresql://usability_test:fixture_only_ci@127.0.0.1:55490/usability_governance_test
+      TEST_CICLO_PG_URL: postgresql://usability_test:fixture_only_ci@127.0.0.1:55490/usability_governance_test
+      ALTAN_TESTE_POSTGRES: '1'
+      NODE_ENV: test
       # Set before Jest starts: changing process.env.TZ inside jsdom does not
       # change the worker's native timezone. Date regressions expect UTC-3.
       TZ: America/Sao_Paulo
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      - run: npm ci --include=dev
       - run: npm run prisma:generate -w @contabilidade/api
       - name: Migrate disposable usability database
         env:
           DATABASE_URL: ${{ env.ALTAN_GOVERNANCE_TEST_DATABASE_URL }}
         run: npm run prisma:migrate:deploy -w @contabilidade/api
-      - name: Calendar rules and exceptions
-        working-directory: apps/api
-        run: node ../../node_modules/jest/bin/jest.js --runInBand --silent --testPathPatterns='obrigacoes|dre|fluxo|Fluxo|tarefasSerie|tarefasEdicaoService|emailLogin|emailCodeRoutes|tokenSecurity|recuperacaoSenha|trocaDeSenhaRegistrada|senhaDoPortalPeloEscritorio|loginCarrega|emailAuthenticationTransport'
-      - name: NFS-e fiscal preview and municipal rules
-        working-directory: apps/api
-        run: node ../../node_modules/jest/bin/jest.js --runInBand --silent --testPathPatterns='application/nfse|regimeHistorico|nfsePayload|perfisEmissaoRota|parametrosMunicipaisRota|notaDetalhe|fiscal/nbs'
-      - name: Fiscal schedules, persisted authorization and payment notices
-        working-directory: apps/api
-        run: node ../../node_modules/jest/bin/jest.js --runInBand --silent --testPathPatterns='application/operacoes/|pgdasHistorico|serproPgdasdAgenda|capturaDocumental|routineSchedule|scheduledRoutineService|runRoutineLoop|pagamentoWhatsappAgenda|application/fiscal/serpro/|CompanyRotinasService|rotinasAgendaValidacao|avisoPagamento|confirmarPagamentoWhatsapp|solicitarPagamentosWhatsapp|leituraComprovanteCliente|guiaDoAvisoCliente|pagamentoAutomatico|ConsultaPagamentoAutomatica|pagamentosPaginacao|parcelaPagamento|pagtoweb|companyProvisioning|varreduraNotasLocalWorker|dfeNotasWorkerIntervaloAdn'
-      - name: Apuracao guards and CBS IBS preparation without external calls
-        working-directory: apps/api
-        run: node ../../node_modules/jest/bin/jest.js --runInBand --silent --testPathPatterns='apuracaoConsumo|[Cc]oleta[Cc]bs|[Cc]bs|[Ii]bs|[Mm]ensalConsumo|reformaCadastro|verificarNfse|reformaFiscal|regimeDoPresumido|calculoLpLigacao|apuracaoPresumido|capturaLpSemDuplicarInss|exigirRegimeLp|apuracaoLpRota|recalculoRegistroRota|procedenciaDas|apuracaoBatchVinculo'
-      - name: Installment management and accounting reversals
-        working-directory: apps/api
-        run: node ../../node_modules/jest/bin/jest.js --runInBand --silent --testPathPatterns='application/accounting/parcelamento/__tests__|estornoBaixa|saldoProvisaoEstorno'
-      - name: Capture failures and closing results without external calls
-        working-directory: apps/api
+      - name: Remote evidence refusal contracts
+        run: node --test scripts/governance/remote-evidence.test.mjs
+      - name: Run unchanged mandatory catalog
         env:
-          DATABASE_URL: ${{ env.ALTAN_GOVERNANCE_TEST_DATABASE_URL }}
-        run: node ../../node_modules/jest/bin/jest.js --runInBand --silent --testPathPatterns='adn.*test|application/notas/apuracao/v2/__tests__|ManualTaskService|apuracaoTarefas'
-      - name: Accountant frontend regression
-        working-directory: apps/web
-        run: node ../../node_modules/jest/bin/jest.js --runInBand --silent
-      - name: Client portal regression
-        working-directory: apps/portal-cliente-web
-        run: node ../../node_modules/jest/bin/jest.js --runInBand --silent
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/governance/remote-evidence.mjs produce "$BASE_SHA"
+      - name: Upload authenticated catalog evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: altan-gates-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          path: .altan-governance/remote/evidence.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
 
   whatsapp-regression:
     runs-on: ubuntu-latest

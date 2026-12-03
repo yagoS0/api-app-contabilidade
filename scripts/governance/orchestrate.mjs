@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { plan, validateRecord } from './check.mjs';
 import { resolveOperationalReference } from './operational.mjs';
+import { clean, verifyGitHubEvidence, recheckGitHubEvidence } from './remote-evidence.mjs';
 const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 
 const objectSchema = properties => ({type:'object', additionalProperties:false, properties, required:Object.keys(properties)});
@@ -74,6 +75,7 @@ export function finalizeRun(root, runDir) {
     rollback:'Revert only the recorded source delta using baseline-sources in run ' + basename(runDir) + '; preserve unrelated preexisting changes.',
     humanDecisions:['Review final integration diff and mandatory CI checks before merge or publication; technical approval does not authorize external actions.'],
     sourceFingerprint:state.sourceFingerprint, sourcePaths:state.changedPaths, runId:basename(runDir),
+    ...(state.remote ? {remoteEvidence:state.remote,recordNotice:'This record was generated after verification. The tested/reviewed commit and tree are remoteEvidence.head/tree; the metadata commit is not claimed as tested.'} : {}),
   };
   const errors = validateRecord(record,state.impact);
   if (errors.length) throw Error('Invalid generated change record: ' + errors.join('; '));
@@ -150,8 +152,10 @@ function validateCatalog(catalog,root) {
   }
 }
 
-export async function runOrchestration({root = process.cwd(), request, adapter = createCodexAdapter(), maxCorrections = 2, maxCalls = 40, timeoutMs = 600000} = {}) {
+export async function runOrchestration({root = process.cwd(), request, adapter = createCodexAdapter(), maxCorrections = 2, maxCalls = 40, timeoutMs = 600000, gateMode = 'local'} = {}) {
   root = realpathSync(root);
+  if (!['local','remote'].includes(gateMode)) throw Error('Invalid gate mode');
+  if (gateMode === 'remote') clean(root);
   if (typeof request !== 'string' || !request.trim()) throw Error('A request is required');
   if (!Number.isInteger(maxCorrections) || maxCorrections < 0 || maxCorrections > 2 || !Number.isInteger(maxCalls) || maxCalls < 1 || !Number.isInteger(timeoutMs) || timeoutMs < 1) throw Error('Invalid limits');
   const stateRoot = resolve(root,'.altan-governance');
@@ -166,6 +170,7 @@ export async function runOrchestration({root = process.cwd(), request, adapter =
     mkdirSync(runDir,{recursive:true});
     writeFileSync(lock,JSON.stringify({pid:process.pid,runDir}));
     const baseline = snapshot(root), baseFingerprint = fingerprint(baseline);
+    state.baseCommit = git(root,['rev-parse','HEAD']).trim();
     const dirtyAtStart = new Set([...git(root,['diff','--name-only','--no-renames','-z']).split('\0'),...git(root,['diff','--cached','--name-only','--no-renames','-z']).split('\0'),...git(root,['ls-files','--others','--exclude-standard','-z']).split('\0')].filter(Boolean));
     save(resolve(runDir,'baseline.json'),baseline);
     const governanceRoot = existsSync(resolve(root,'docs/governance/gates.json')) && existsSync(resolve(root,'docs/governance/domains.json')) ? root : sourceRoot;
@@ -224,6 +229,12 @@ export async function runOrchestration({root = process.cwd(), request, adapter =
       save(resolve(runDir,`round-${roundIndex}-snapshot.json`),current);
       round.sources = captureSources(root,proposed.paths,resolve(runDir,`round-${roundIndex}-sources`));
       writeFileSync(resolve(runDir,`round-${roundIndex}.diff`),git(root,['diff','--no-ext-diff','--binary','HEAD','--',...changed]));
+      if (gateMode === 'remote') {
+        state.status = 'awaiting_remote';
+        state.sourceFingerprint = round.fingerprint;
+        state.summary = 'Implementation captured; no local regression executed. Principal must commit, push and obtain authenticated catalog CI, then review the committed delta with --base and --remote-run.';
+        persist(); return state;
+      }
       state.status = 'testing'; persist();
       for (const gate of selected) {
         const result = await runCommand(gate.command[0],gate.command.slice(1),{cwd:resolve(root,gate.cwd),env:{...testEnv,...gate.env},timeoutMs:gate.timeoutMs,logPrefix:resolve(runDir,`round-${roundIndex}-gate-${gate.id}`)});
@@ -253,15 +264,82 @@ export async function runOrchestration({root = process.cwd(), request, adapter =
   } finally { closeSync(lock); unlinkSync(lockPath); }
 }
 
+// A committed candidate is reconstructed from Git, never from executor-supplied gates.
+// This also supports resuming an awaiting_remote implementation after commit/push.
+export async function reviewCommittedRemote({root = process.cwd(), request, base, repository, remoteRun, trustedGovernance, adapter = createCodexAdapter(), timeoutMs = 600000} = {}) {
+  root = realpathSync(root); clean(root);
+  if (!/^[a-f0-9]{40}$/.test(base || '') || typeof request !== 'string' || !request.trim()) throw Error('Exact baseline and request required');
+  git(root,['merge-base','--is-ancestor',base,'HEAD']);
+  const changed = git(root,['diff','--name-only','--no-renames','-z',base,'HEAD']).split('\0').filter(Boolean);
+  if (!changed.length || !changed.every(safePath)) throw Error('Empty or unsafe committed delta');
+  const stateRoot=resolve(root,'.altan-governance'); mkdirSync(stateRoot,{recursive:true});
+  const lockPath=resolve(stateRoot,'orchestrator.lock'), lock=openSync(lockPath,'wx');
+  const runDir=resolve(stateRoot,'runs',new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomUUID().slice(0,8));
+  mkdirSync(runDir,{recursive:true}); writeFileSync(lock,JSON.stringify({pid:process.pid,runDir}));
+  const state={version:1,status:'verifying_remote',request,baseCommit:base,runDir,calls:[],rounds:[],changedPaths:changed,createdAt:new Date().toISOString()};
+  const persist=()=>save(resolve(runDir,'state.json'),state);
+  try {
+    const operational=resolveOperationalReference(root);
+    state.operationalReference={path:operational.path,sha256:operational.sha256,source:operational.source};
+    const impact=plan(changed,json(resolve(root,'docs/governance/domains.json'))); state.impact=impact;
+    if(impact.unknown.length || impact.risk==='critical') throw Error('Committed candidate requires scope/critical-risk resolution');
+    const localFingerprint=fingerprint(snapshot(root));
+    const verified=await verifyGitHubEvidence({root,repository,runId:remoteRun,base,trustedGovernance});
+    if(fingerprint(snapshot(root))!==localFingerprint) throw Error('Sources changed during authentication');
+    state.remote=verified.provenance;
+    const baselineManifest={};
+    for(const path of changed) {
+      if(/(^|\/)(\.env(?:\..*)?|[^/]*\.(?:pem|key|p12|pfx))$/i.test(path)) throw Error('Sensitive baseline source');
+      const listing=git(root,['ls-tree',base,'--',path]);
+      if(!listing) {baselineManifest[path]={exists:false}; continue;}
+      if(!/^100(644|755) blob /.test(listing)) throw Error('Baseline source must be ordinary file');
+      const content=execFileSync('git',['show',`${base}:${path}`],{cwd:root,maxBuffer:2*1024*1024});
+      if(content.includes(0)) throw Error('Binary baseline needs manual review');
+      const target=resolve(runDir,'baseline-sources',path); mkdirSync(dirname(target),{recursive:true}); writeFileSync(target,content);
+      baselineManifest[path]={exists:true,sha256:hash(content),evidence:target};
+    }
+    mkdirSync(resolve(runDir,'baseline-sources'),{recursive:true}); save(resolve(runDir,'baseline-sources/manifest.json'),baselineManifest);
+    state.baselineSources=baselineManifest;
+    const round={index:0,fingerprint:localFingerprint,gates:verified.report.gates.map(g=>({...g,passed:true,fingerprint:localFingerprint,logPrefix:resolve(verified.target,'.altan-governance/remote',g.id)})),reviews:[]};
+    state.rounds.push(round); round.sources=captureSources(root,changed,resolve(runDir,'round-0-sources'));
+    save(resolve(runDir,'round-0-snapshot.json'),snapshot(root));
+    writeFileSync(resolve(runDir,'round-0.diff'),git(root,['diff','--no-ext-diff','--binary',base,'HEAD'])); persist();
+    const jobs=impact.domains.map(d=>({role:'altan_domain_reviewer',domains:[d]}));
+    jobs.push(...impact.reviewers.filter(r=>!['altan_system_reviewer','altan_domain_reviewer'].includes(r)).map(role=>({role,domains:impact.domains})));
+    jobs.push({role:'altan_system_reviewer',domains:impact.domains});
+    for(const job of jobs) {
+      if(job.role==='altan_system_reviewer' && round.reviews.some(r=>r.verdict!=='approved')) break;
+      const callId=String(state.calls.length+1).padStart(3,'0')+'-'+job.role;
+      const profilePath=resolve(root,'.codex/agents',job.role+'.toml');
+      const prompt=`You are an independent read-only Altan reviewer. Do not delegate, launch the controller, run regressions, edit, merge, deploy or contact external providers. Read applicable AGENTS/CLAUDE and docs/governance/POLICY.md. Review the actual committed delta ${base}..HEAD and baseline/current manifests in ${runDir}. Operational reference ${operational.path} (${operational.sha256}):\n${operational.content}\nRequest: ${request}\nRole: ${job.role}; domains: ${JSON.stringify(job.domains)}\nProfile: ${existsSync(profilePath)?readFileSync(profilePath,'utf8'):''}\nAuthenticated remote evidence: ${JSON.stringify(verified.provenance)}. Raw gate logs and discovery/results: ${verified.target}. Skips/pending remain unexecuted, never passes. Inspect evidence and actual code; reject concrete defects, report missing coverage as inconclusive. Prior reviews: ${JSON.stringify(round.reviews)}. This runtime/governance change cannot approve itself; the external reviewed governance anchor is ${trustedGovernance}.`;
+      writeFileSync(resolve(runDir,callId+'.prompt.txt'),prompt);
+      state.status='reviewer'; state.calls.push({callId,kind:'reviewer',...job,status:'running',fingerprint:localFingerprint}); persist();
+      const result=await adapter({kind:'reviewer',...job,prompt,schema:schemas.reviewer,root,runDir,callId,timeoutMs});
+      validateResponse('reviewer',result,job.domains);
+      clean(root); if(fingerprint(snapshot(root))!==localFingerprint) throw Error('Reviewer changed candidate');
+      state.calls.at(-1).status='completed'; state.calls.at(-1).result=result;
+      round.reviews.push({...job,...result,fingerprint:localFingerprint}); persist();
+    }
+    if(round.reviews.some(r=>r.verdict!=='approved') || round.reviews.at(-1)?.role!=='altan_system_reviewer') throw Error('Independent reviews rejected or inconclusive; corrections require a new SHA and CI');
+    // Reauthenticate after reviews so a force-push/base update cannot silently retain approval.
+    await recheckGitHubEvidence(root,verified);
+    state.status='technical_passed'; state.sourceFingerprint=localFingerprint; persist();
+    return finalizeRun(root,runDir);
+  } catch(error) {state.status='escalated';state.error=error.message;persist();return state;}
+  finally {closeSync(lock);unlinkSync(lockPath);}
+}
+
 async function main() {
   const args = process.argv.slice(2), options = {};
   for (let i=0;i<args.length;i+=2) {
-    if (!['--root','--request','--request-file'].includes(args[i]) || !args[i+1] || options[args[i]]) throw Error('Usage: orchestrate.mjs --request TEXT | --request-file FILE [--root DIR]');
+    if (!['--root','--request','--request-file','--gate-mode','--base','--repository','--remote-run','--trusted-governance'].includes(args[i]) || !args[i+1] || options[args[i]]) throw Error('Invalid controller arguments');
     options[args[i]] = args[i+1];
   }
   if (options['--request'] && options['--request-file']) throw Error('Choose request or request-file');
-  const result = await runOrchestration({root:options['--root'],request:options['--request-file'] ? readFileSync(resolve(options['--request-file']),'utf8') : options['--request']});
+  const common={root:options['--root'],request:options['--request-file'] ? readFileSync(resolve(options['--request-file']),'utf8') : options['--request']};
+  if(!options['--remote-run'] && ['--base','--repository','--trusted-governance'].some(k=>options[k])) throw Error('Remote review arguments require --remote-run');
+  const result = options['--remote-run'] ? await reviewCommittedRemote({...common,base:options['--base'],repository:options['--repository'],remoteRun:options['--remote-run'],trustedGovernance:options['--trusted-governance']}) : await runOrchestration({...common,gateMode:options['--gate-mode'] || 'remote'});
   console.log(JSON.stringify({status:result.status,summary:result.summary,error:result.error,runDir:result.runDir,calls:result.calls.length,rounds:result.rounds.length},null,2));
-  if (result.status !== 'ready_for_human') process.exitCode = 1;
+  if (!['ready_for_human','awaiting_remote'].includes(result.status)) process.exitCode = 1;
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(error => { console.error(error.message); process.exitCode = 1; });

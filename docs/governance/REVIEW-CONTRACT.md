@@ -1,5 +1,14 @@
 # Contrato de tarefa e parecer
 
+No modo remoto D052, o Principal fornece base e candidata commitadas, a âncora de
+governança revisada independentemente, identificação GitHub de run/attempt/artefato,
+digest autenticado e evidências verificadas pelo controlador. O revisor lê fontes
+baseline/atuais e resultados brutos, inclusive discovery e pending/todo. Não executa
+novamente regressões, nem aceita somente o resumo do executor. O parecer continua
+obrigatório por domínio, técnico e sistêmico; remoto não dispensa nenhum deles.
+Ausência, divergência ou expiração de prova significa inconclusivo/bloqueado.
+O commit do registro derivado não muda retroativamente o SHA declarado como testado.
+
 Orquestrador fornece: objetivo, domínio, base/HEAD e diff (incluindo alterações locais),
 caminhos permitidos, regras aprovadas, critérios de aceite, dependências, comandos
 isolados e proibições de efeitos externos. Revisor recebe acesso ao código completo

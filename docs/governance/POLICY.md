@@ -1,5 +1,18 @@
 # Política de risco e aprovação
 
+### Complemento aprovado D052 — gates remotos verificáveis
+
+Testes focais locais proporcionais ao diff; regressões amplas na CI existente e
+reutilização de evidências equivalentes. O controlador pausa antes dos gates locais
+no modo remoto e retoma somente as revisões após verificar a fonte GitHub autenticada
+e o contrato descrito no README. O catálogo obrigatório não é reduzido. Pending/todo
+continuam distintos de passes; regressão falha não pode ser substituída por teste focal.
+Governança/workflow alterados exigem revisão externa independente antes de servirem
+de âncora confiável. Não editar journal para converter evidência em aprovação.
+O registro de entrega distingue SHA/árvore realmente testados de metadados posteriores.
+Mudanças funcionais invalidam a reutilização. Nenhuma autorização de merge, deploy,
+acesso produtivo, atos fiscais ou retomada das automações decorre deste complemento.
+
 Esta política governa o desenvolvimento; não altera regras fiscais ou contábeis.
 A autorização do usuário para implementar esta governança cobre arquivos, testes e
 documentação locais. Publicação, atos externos e mudanças de negócio pendentes são
