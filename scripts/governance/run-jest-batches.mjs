@@ -2,10 +2,61 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const BATCH_SIZE = 25;
 // Leave ten seconds for child-tree termination before the unchanged outer gate.
 const TIMEOUT_MS = 1190000;
+export const custodySuite = 'src/modules/fiscal/infrastructure/prisma/__tests__/fs12ComandoCustodia.postgres.test.js';
+export const ciDatabaseProfiles = Object.freeze({
+  pilot: {database:'altan_piloto_governance_test',username:'usability_test',clientPort:'55490'},
+  custody: {database:'altan_rotinas_governance_test',username:'altan_test',clientPort:'54661'},
+});
+export function useCiDatabaseProfiles(cwd, env=process.env) {
+  return env.CI==='true' && env.GITHUB_ACTIONS==='true' && env.GITHUB_JOB==='usability-regression'
+    && path.basename(cwd)==='api' && path.basename(path.dirname(cwd))==='apps'
+    && fs.existsSync(path.resolve(cwd,'../../docs/governance/gates.json'))
+    && fs.existsSync(path.join(cwd,'package.json')) && JSON.parse(fs.readFileSync(path.join(cwd,'package.json'),'utf8')).name==='@contabilidade/api';
+}
+export function profileEnvironment(source, profile) {
+  const expected=ciDatabaseProfiles[profile];
+  if(!expected)throw Error('Unknown CI database profile');
+  const raw=profile==='custody'?source.ALTAN_CUSTODY_TEST_DATABASE_URL:source.ALTAN_GOVERNANCE_TEST_DATABASE_URL;
+  let url;try{url=new URL(raw);}catch{throw Error('Explicit CI database profile URL required');}
+  if(source.NODE_ENV!=='test' || !['postgres:','postgresql:'].includes(url.protocol) || url.hostname!=='127.0.0.1' || url.port!==expected.clientPort || url.pathname!=='/'+expected.database || url.username!==expected.username || url.search || url.hash)throw Error('CI database profile destination refused');
+  const env={...source,DATABASE_URL:raw,ALTAN_GOVERNANCE_TEST_DATABASE_URL:raw,TEST_CICLO_PG_URL:raw};
+  delete env.ALTAN_CUSTODY_TEST_DATABASE_URL;
+  return env;
+}
+export function validateDatabaseIdentity(profile, actual) {
+  const expected=ciDatabaseProfiles[profile];
+  if(!expected || !actual || actual.name!==expected.database || actual.username!==expected.username || actual.address!=='172.18.0.2' || Number(actual.port)!==5432 || !/^16[0-9]{4}$/.test(String(actual.versionNumber)))throw Error('CI PostgreSQL identity refused');
+  return {profile,host:'127.0.0.1',clientPort:expected.clientPort,database:expected.database,username:expected.username,server:{name:actual.name,username:actual.username,address:actual.address,port:Number(actual.port),versionNumber:String(actual.versionNumber)}};
+}
+export function profileBatches(files,cwd,enabled) {
+  const batches=[];
+  for(const file of files) {
+    const profile=enabled?(path.relative(cwd,file).replaceAll('\\','/')===custodySuite?'custody':'pilot'):null;
+    let batch=batches.at(-1);
+    if(!batch || batch.profile!==profile || batch.files.length>=BATCH_SIZE || profile==='custody') {batch={profile,files:[]};batches.push(batch);}
+    batch.files.push(file);
+  }
+  return batches;
+}
+async function observeDatabaseProfiles(env) {
+  const {Client}=createRequire(import.meta.url)('pg'), result={};
+  for(const profile of Object.keys(ciDatabaseProfiles)) {
+    const scoped=profileEnvironment(env,profile);
+    const client=new Client({connectionString:scoped.DATABASE_URL,connectionTimeoutMillis:10000,query_timeout:10000});
+    try {
+      await client.connect();
+      const {rows:[actual]}=await client.query("SELECT current_database() AS name,current_user AS username,host(inet_server_addr()) AS address,inet_server_port() AS port,current_setting('server_version_num') AS \"versionNumber\"");
+      result[profile]=validateDatabaseIdentity(profile,actual);
+    } catch {throw Error('CI PostgreSQL profile observation failed: '+profile);}
+    finally {await client.end();}
+  }
+  return result;
+}
 
 // Windows readers (including virus scanners) can briefly lock the destination.
 // Never unlink it: readers must see either the previous or the complete new file.
@@ -32,12 +83,12 @@ export async function saveManifestAtomically(directory, manifest, deadline, {
   }
 }
 
-function command(args, cwd, deadline, signal) {
+function command(args, cwd, deadline, signal, env) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('Execução interrompida'));
     const remaining = deadline - Date.now();
     if (remaining <= 0) return reject(new Error('Tempo total esgotado'));
-    const child = spawn(process.execPath, args, { cwd, shell: false, windowsHide: true, detached: process.platform !== 'win32' });
+    const child = spawn(process.execPath, args, { cwd, env, shell: false, windowsHide: true, detached: process.platform !== 'win32' });
     let stdout = '', stderr = '', failure;
     const killTree = () => {
       if (!child.pid) return;
@@ -127,8 +178,8 @@ export async function runJestBatches({ cwd = process.cwd(), jestPath, evidenceRo
     saveQueue = saveQueue.then(() => saveManifestAtomically(directory, snapshot, deadline));
     return saveQueue;
   };
-  async function execute(args, label) {
-    const result = await command([jestPath, ...args], cwd, deadline, controller.signal);
+  async function execute(args, label, env) {
+    const result = await command([jestPath, ...args], cwd, deadline, controller.signal, env);
     fs.writeFileSync(path.join(directory, `${label}.stdout.log`), result.stdout);
     fs.writeFileSync(path.join(directory, `${label}.stderr.log`), result.stderr);
     if (result.error || result.code !== 0 || result.signal) throw new Error(`${label}: ${result.error || `exit=${result.code}, signal=${result.signal}`}`);
@@ -147,21 +198,22 @@ export async function runJestBatches({ cwd = process.cwd(), jestPath, evidenceRo
     const keys = discovered.map(name => suitePath(name, cwd));
     if (new Set(keys).size !== keys.length) throw new Error('Discovery duplicada');
     manifest.discovered = discovered;
+    const profiled=useCiDatabaseProfiles(cwd);
+    if(profiled)manifest.databaseProfiles=await observeDatabaseProfiles(process.env);
     await save();
     const covered = [];
     const totals = { numTotalTestSuites: 0, numPassedTestSuites: 0, numPendingTestSuites: 0, numTotalTests: 0, numPassedTests: 0, numPendingTests: 0, numTodoTests: 0 };
-    const offsets = Array.from({ length: Math.ceil(discovered.length / BATCH_SIZE) }, (_, index) => index * BATCH_SIZE);
+    const batches = profileBatches(discovered,cwd,profiled);
     // Private cache per lane avoids concurrent writes to Jest's transform/performance caches.
     const caches = Array.from({ length: concurrency }, (_, lane) => path.join(directory, `jest-cache-${lane}`));
-    await runBatchQueue(offsets, concurrency, async (offset, index, lane) => {
-      const files = discovered.slice(offset, offset + BATCH_SIZE);
+    await runBatchQueue(batches, concurrency, async ({files,profile}, index, lane) => {
       const label = `batch-${index + 1}`;
       const outputFile = path.join(directory, `${label}.json`);
-      const batch = { files, status: 'running' };
+      const batch = { files, status: 'running', ...(profile?{databaseProfile:profile}:{}) };
       manifest.batches[index] = batch;
       await save();
       // Relative argv keeps Windows command length bounded without changing the selected files.
-      await execute(['--runInBand', ...(concurrency === 2 ? ['--cacheDirectory', caches[lane]] : []), '--silent', '--json', '--outputFile', outputFile, '--runTestsByPath', ...files.map(file => `.${path.sep}${path.relative(cwd, file)}`)], label);
+      await execute(['--runInBand', ...(concurrency === 2 ? ['--cacheDirectory', caches[lane]] : []), '--silent', '--json', '--outputFile', outputFile, '--runTestsByPath', ...files.map(file => `.${path.sep}${path.relative(cwd, file)}`)], label, profile?profileEnvironment(process.env,profile):undefined);
       const report = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
       if (report.success !== true || report.wasInterrupted === true || report.numFailedTests !== 0 || report.numFailedTestSuites !== 0 || !Array.isArray(report.testResults)) throw new Error(`${label}: testes reprovados ou resultado inválido`);
       const assertions = { passed: 0, pending: 0, todo: 0 };
@@ -174,7 +226,7 @@ export async function runJestBatches({ cwd = process.cwd(), jestPath, evidenceRo
         }
         return suitePath(result.name, cwd);
       });
-      const expected = keys.slice(offset, offset + BATCH_SIZE);
+      const expected = files.map(file=>suitePath(file,cwd));
       if (actual.length !== expected.length || new Set(actual).size !== actual.length || actual.some(key => !expected.includes(key)) || report.numTotalTestSuites !== files.length) throw new Error(`${label}: cobertura de suítes divergente`);
       for (const key of Object.keys(totals)) {
         if (!Number.isSafeInteger(report[key]) || report[key] < 0) throw new Error(`${label}: contagem inválida ${key}`);

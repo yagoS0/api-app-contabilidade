@@ -5,7 +5,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { validateReport, validateRun, readArtifact, workflowPath, identity, clean, selectArtifact, verifyGitHubEvidence, recheckGitHubEvidence } from './remote-evidence.mjs';
+import { validateReport, validateRun, readArtifact, workflowPath, identity, clean, selectArtifact, verifyGitHubEvidence, recheckGitHubEvidence, validateProfileManifest } from './remote-evidence.mjs';
+import { ciDatabaseProfiles, custodySuite, validateDatabaseIdentity } from './run-jest-batches.mjs';
 import { runOrchestration } from './orchestrate.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 function fixture() {
@@ -16,7 +17,8 @@ function fixture() {
   for(const app of ['api','web','portal-cliente-web']) {
     const prefix=`.altan-governance/test-batches/${app}-fixture/`, path=`/runner/apps/${app}/a.test.js`;
     const totals={numTotalTestSuites:1,numPassedTestSuites:1,numPendingTestSuites:0,numTotalTests:3,numPassedTests:1,numPendingTests:1,numTodoTests:1};
-    files.set(prefix+'manifest.json',Buffer.from(JSON.stringify({status:'passed',discovered:[path],batches:[{files:[path],status:'passed'}],totals})));
+    const profiles=Object.fromEntries(Object.entries(ciDatabaseProfiles).map(([id,p])=>[id,validateDatabaseIdentity(id,{name:p.database,username:p.username,address:'172.18.0.2',port:5432,versionNumber:'160010'})]));
+    files.set(prefix+'manifest.json',Buffer.from(JSON.stringify({status:'passed',cwd:`/runner/apps/${app}`,discovered:[path],batches:[{files:[path],status:'passed',...(app==='api'?{databaseProfile:'pilot'}:{})}],...(app==='api'?{databaseProfiles:profiles}:{}),totals})));
     files.set(prefix+'batch-1.json',Buffer.from(JSON.stringify({success:true,wasInterrupted:false,numFailedTests:0,numFailedTestSuites:0,...totals,testResults:[{name:path,status:'focused',assertionResults:[{status:'passed'},{status:'pending'},{status:'todo'}]}]})));
   }
   for(const [name,bytes] of files) report.files[name]=hash(bytes);
@@ -24,6 +26,15 @@ function fixture() {
 }
 test('accepts complete authenticated-shape evidence without relabeling pending/todo',()=>{
   const f=fixture(); assert.equal(validateReport(f.report,f.expected,f.catalog,f.files),f.report);
+});
+test('CI profile manifest refuses reassignment, mixed custody batch and forged observed server',()=>{
+  const f=fixture(), manifest=JSON.parse(f.files.get('.altan-governance/test-batches/api-fixture/manifest.json'));
+  const custody=manifest.cwd+'/'+custodySuite;
+  manifest.batches.push({files:[custody],status:'passed',databaseProfile:'custody'});
+  validateProfileManifest(manifest);
+  for(const mutate of [m=>m.batches[0].databaseProfile='custody',m=>m.batches[1].databaseProfile='pilot',m=>m.batches[1].files.push(m.cwd+'/other.test.js'),m=>m.databaseProfiles.custody.server.address='172.18.0.3',m=>m.databaseProfiles.pilot.server.versionNumber='150014',m=>delete m.databaseProfiles.custody,m=>m.databaseProfiles.custody.clientPort='55490']) {
+    const altered=structuredClone(manifest);mutate(altered);assert.throws(()=>validateProfileManifest(altered));
+  }
 });
 for(const key of ['head','tree','lock','catalog','fingerprint','base','repository','runId','attempt','event','workflow']) test('rejects stale or mismatched '+key,()=>{
   const f=fixture(); f.report[key]='different'; assert.throws(()=>validateReport(f.report,f.expected,f.catalog,f.files),/identity mismatch/);

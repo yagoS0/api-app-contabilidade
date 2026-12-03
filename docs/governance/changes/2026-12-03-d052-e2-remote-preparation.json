@@ -20,7 +20,9 @@
     "Governance: 23 pure contracts plus 2 importer/pause contracts passed; initial fixture permission failure resolved; evidence .altan-governance/tmp/d052.",
     "Functional: 36 unchanged focal cases plus 14 final company-period mock cases passed.",
     "Browser synthetic: real competence selector, reload, keyboard, back/forward, restricted history, desktop and 390x844 inspected. Known-regime full-app visual scenario remains unexercised.",
-    "Controller run 2026-12-03T20-51-26-058Z-69820562 stopped awaiting_remote. Mandatory CI catalog and final domain/systemic review PENDING; this preparation record does not certify readiness."
+    "Controller run 2026-12-03T20-51-26-058Z-69820562 stopped awaiting_remote. Mandatory CI catalog and final domain/systemic review PENDING; this preparation record does not certify readiness.",
+    "First CI 47202383803 refused API batch4 (14 environment-guard failures); web7247/portal1610/builds/governance passed. No failed gate imported.",
+    "Reviewed same-service PG16 profiles adaptation: runner3, remote verifier24, PostgreSQL guard32 focal cases passed. Existing PG15 topology preserved; fiscal assertions/catalog/timeouts/concurrency unchanged. Real profile topology still requires CI."
   ],
   "rollback": "Revert only corrective/governance commits in this branch. Production dc7cc71 and migrations unchanged; four automations running and NFS-e paused.",
   "humanDecisions": [
@@ -29,6 +31,7 @@
   "reviewedGovernance": "3552b44c967cb677d0f1e949adaa993b06913c92",
   "reviews": [
     "remote_gate_security_review approved governance delta for commit.",
-    "stabilization_root_causes approved functional delta for push/CI after P2 mock correction; no final readiness claimed."
+    "stabilization_root_causes approved functional delta for push/CI after P2 mock correction; no final readiness claimed.",
+    "remote_gate_security_review approved seven-path exact-profile adaptation after physical logs/source hashes; no readiness claimed."
   ]
 }

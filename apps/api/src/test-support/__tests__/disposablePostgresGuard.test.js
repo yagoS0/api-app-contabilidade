@@ -5,6 +5,18 @@ const actual={name:'usability_governance_test',username:'usability_test',port:54
 test('accepts only the explicit existing CI Docker service identity',()=>{
  expect(()=>assertDisposablePostgres({raw,env,actual})).not.toThrow();
 });
+test('accepts the reviewed PG16 pilot identity without widening other Docker destinations',()=>{
+ const pilotRaw=raw.replace('/usability_governance_test','/altan_piloto_governance_test');
+ const pilot={...actual,name:'altan_piloto_governance_test',versionNumber:'160010'};
+ expect(()=>assertDisposablePostgres({raw:pilotRaw,env,actual:pilot})).not.toThrow();
+ for(const [key,value] of [['name','other_governance_test'],['username','altan_test'],['address','172.18.0.3'],['port',54661],['versionNumber','150014'],['versionNumber','170001']]) {
+  expect(()=>assertDisposablePostgres({raw:pilotRaw,env,actual:{...pilot,[key]:value}})).toThrow();
+ }
+ for(const connection of [pilotRaw.replace('55490','54661'),pilotRaw.replace('127.0.0.1','localhost'),pilotRaw.replace('usability_test@','altan_test@'),pilotRaw.replace('altan_piloto','altan_rotinas')]) {
+  expect(()=>assertDisposablePostgres({raw:connection,env,actual:pilot})).toThrow();
+ }
+ expect(()=>assertDisposablePostgres({raw:pilotRaw,env:{...env,GITHUB_JOB:'other'},actual:pilot})).toThrow();
+});
 test.each(['127.0.0.1','::1','::ffff:127.0.0.1'])('preserves local loopback guard: %s',address=>{
  expect(()=>assertDisposablePostgres({raw:'postgresql://altan_test@127.0.0.1:54661/altan_rotinas_governance_test',env:{NODE_ENV:'test'},actual:{name:'altan_rotinas_governance_test',username:'altan_test',address}})).not.toThrow();
 });

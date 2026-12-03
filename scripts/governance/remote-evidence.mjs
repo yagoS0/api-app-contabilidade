@@ -6,6 +6,7 @@ import { inflateRawSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { runCommand } from './orchestrate.mjs';
 import { plan } from './check.mjs';
+import { custodySuite, ciDatabaseProfiles, validateDatabaseIdentity } from './run-jest-batches.mjs';
 
 export const workflowPath = '.github/workflows/ci.yml';
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -115,6 +116,7 @@ export function validateReport(report, expected, catalog, files) {
     requireThat(manifests.length===1,'Missing or ambiguous discovery: '+app);
     const [name,bytes]=manifests[0], manifest=JSON.parse(bytes);
     requireThat(manifest.status==='passed' && manifest.discovered?.length>0 && manifest.batches?.length>0 && manifest.batches.every(b=>b.status==='passed'),'Incomplete discovery: '+app);
+    if(app==='api')validateProfileManifest(manifest);
     const discovered=manifest.discovered, covered=manifest.batches.flatMap(b=>b.files);
     requireThat(new Set(discovered).size===discovered.length && covered.length===discovered.length && new Set(covered).size===covered.length && covered.every(p=>discovered.includes(p)),'Discovery coverage mismatch');
     const totals={numTotalTestSuites:0,numPassedTestSuites:0,numPendingTestSuites:0,numTotalTests:0,numPassedTests:0,numPendingTests:0,numTodoTests:0};
@@ -141,6 +143,25 @@ export function validateReport(report, expected, catalog, files) {
     requireThat(totals.numTotalTests>0 && Object.entries(totals).every(([key,value])=>manifest.totals?.[key]===value),'Manifest totals mismatch');
   }
   return report;
+}
+
+export function validateProfileManifest(manifest) {
+  requireThat(typeof manifest.cwd==='string' && manifest.cwd.startsWith('/') && manifest.cwd.endsWith('/apps/api'),'Invalid profiled workspace');
+  requireThat(manifest.databaseProfiles && Object.keys(manifest.databaseProfiles).sort().join(',')==='custody,pilot','Missing observed CI database profiles');
+  for(const profile of Object.keys(ciDatabaseProfiles)) {
+    const observed=manifest.databaseProfiles[profile];
+    const expected=validateDatabaseIdentity(profile,observed?.server);
+    requireThat(Object.keys(observed).length===Object.keys(expected).length && Object.entries(expected).every(([key,value])=>key==='server'||observed[key]===value),'Database profile identity mismatch');
+  }
+  for(const batch of manifest.batches) {
+    requireThat(Array.isArray(batch.files) && batch.files.length>0,'Empty profiled batch');
+    const relatives=batch.files.map(file=>{
+      requireThat(typeof file==='string' && file.startsWith(manifest.cwd+'/'),'Profiled suite outside workspace');
+      return file.slice(manifest.cwd.length+1);
+    });
+    const custody=relatives.includes(custodySuite);
+    requireThat(batch.databaseProfile===(custody?'custody':'pilot') && (!custody || relatives.length===1),'Suite database profile mismatch');
+  }
 }
 
 export function validateRun(run, {repository,head}) {

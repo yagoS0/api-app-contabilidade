@@ -67,20 +67,22 @@ jobs:
     timeout-minutes: 90
     services:
       postgres:
-        image: postgres:15
+        image: postgres:16
         env:
           POSTGRES_USER: usability_test
           POSTGRES_PASSWORD: fixture_only_ci
-          POSTGRES_DB: usability_governance_test
+          POSTGRES_DB: altan_piloto_governance_test
         ports:
           - 55490:5432
+          - 54661:5432
         options: >-
-          --health-cmd "pg_isready -U usability_test -d usability_governance_test"
+          --health-cmd "pg_isready -U usability_test -d altan_piloto_governance_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      ALTAN_GOVERNANCE_TEST_DATABASE_URL: postgresql://usability_test:fixture_only_ci@127.0.0.1:55490/usability_governance_test
-      DATABASE_URL: postgresql://usability_test:fixture_only_ci@127.0.0.1:55490/usability_governance_test
-      TEST_CICLO_PG_URL: postgresql://usability_test:fixture_only_ci@127.0.0.1:55490/usability_governance_test
+      ALTAN_GOVERNANCE_TEST_DATABASE_URL: postgresql://usability_test:fixture_only_ci@127.0.0.1:55490/altan_piloto_governance_test
+      DATABASE_URL: postgresql://usability_test:fixture_only_ci@127.0.0.1:55490/altan_piloto_governance_test
+      TEST_CICLO_PG_URL: postgresql://usability_test:fixture_only_ci@127.0.0.1:55490/altan_piloto_governance_test
+      ALTAN_CUSTODY_TEST_DATABASE_URL: postgresql://altan_test:fixture_only_ci@127.0.0.1:54661/altan_rotinas_governance_test
       ALTAN_TESTE_POSTGRES: '1'
       NODE_ENV: test
       # Set before Jest starts: changing process.env.TZ inside jsdom does not
@@ -98,9 +100,21 @@ jobs:
           cache: npm
       - run: npm ci --include=dev
       - run: npm run prisma:generate -w @contabilidade/api
+      - name: Prepare custody database in the same disposable PostgreSQL service
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: >-
+          docker exec "$POSTGRES_CONTAINER" psql -U usability_test -d postgres -v ON_ERROR_STOP=1
+          -c "CREATE ROLE altan_test LOGIN PASSWORD 'fixture_only_ci' NOSUPERUSER NOCREATEDB NOCREATEROLE;"
+          -c "CREATE DATABASE altan_rotinas_governance_test OWNER altan_test;"
+          -c "REVOKE ALL ON DATABASE altan_rotinas_governance_test FROM PUBLIC;"
       - name: Migrate disposable usability database
         env:
           DATABASE_URL: ${{ env.ALTAN_GOVERNANCE_TEST_DATABASE_URL }}
+        run: npm run prisma:migrate:deploy -w @contabilidade/api
+      - name: Migrate disposable custody database
+        env:
+          DATABASE_URL: ${{ env.ALTAN_CUSTODY_TEST_DATABASE_URL }}
         run: npm run prisma:migrate:deploy -w @contabilidade/api
       - name: Remote evidence refusal contracts
         run: node --test scripts/governance/remote-evidence.test.mjs
