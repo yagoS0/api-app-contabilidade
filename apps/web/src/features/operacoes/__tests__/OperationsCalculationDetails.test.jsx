@@ -298,3 +298,52 @@ test('transmissão sem leitor de guias informa indisponibilidade fora das tags s
  expect(api.saveCompanyOperation).not.toHaveBeenCalled();
  expect(api.executeCompanyOperation).not.toHaveBeenCalled();
 });
+
+test('historical documents without execution remain downloadable with explicit origin and no invented calculation',async()=>{
+ const item={companyId:'a',competencia:'2026-10',origem:'HISTORICO',versionId:'a'.repeat(64),numeroDeclaracao:'123',receitaBruta:0,dasTotal:0,legado:true,documentos:{extrato:true,recibo:true}};
+ const api={getOperationsTransmissionDocuments:jest.fn(async()=>({ok:true,companyId:'a',competencia:'2026-10',items:[],historicalItems:[item],confirmation:null})),downloadOperationsTransmissionDocuments:jest.fn(async()=>{throw Error('download sintético');})};
+ render(<OperationsTransmissionTable api={api} rows={[transmissionRows[0]]} visibleRows={[transmissionRows[0]]} competencia="2026-10"/>);
+ await waitFor(()=>expect(screen.getByRole('checkbox',{name:'Selecionar extrato de Empresa a'})).toBeEnabled());
+ expect(screen.getByText('Histórico · sem vínculo com execução')).toBeVisible();
+ fireEvent.click(screen.getByRole('button',{name:'Baixar extrato · Disponível'}));
+ await waitFor(()=>expect(api.downloadOperationsTransmissionDocuments).toHaveBeenCalledWith([{companyId:'a',competencia:'2026-10',origem:'HISTORICO',versionId:item.versionId,tipo:'extrato'}],false));
+ await screen.findByText(/Download não confirmado: download sintético/);
+ fireEvent.click(screen.getByRole('button',{name:'Detalhes da transmissão de Empresa a'}));
+ expect(screen.getByText(/Documento histórico consultável/)).toBeVisible();
+ expect(screen.queryByText('calc-historico')).not.toBeInTheDocument();
+});
+
+test('historical DTO cannot smuggle execution proof or another tenant',async()=>{
+ const api={getOperationsTransmissionDocuments:jest.fn(async()=>({ok:true,companyId:'a',competencia:'2026-10',items:[],historicalItems:[{companyId:'other',competencia:'2026-10',origem:'HISTORICO',versionId:'a'.repeat(64),calculoId:'forged',documentos:{extrato:true}}]}))};
+ render(<OperationsTransmissionTable api={api} rows={[transmissionRows[0]]} visibleRows={[transmissionRows[0]]} competencia="2026-10"/>);
+ await screen.findByText('Identidade do histórico incompatível.');
+ expect(screen.getByRole('checkbox',{name:'Selecionar extrato de Empresa a'})).toBeDisabled();
+});
+
+test('current historical rectification supplies values and batch download instead of the earlier linked declaration', async () => {
+ const response = transmissionResponse('a', '2026-10');
+ response.items[0].atual = false;
+ const versionId = 'c'.repeat(64);
+ response.historicalItems = [{ companyId: 'a', competencia: '2026-10', origem: 'HISTORICO', atual: true, versionId, numeroDeclaracao: '124', receitaBruta: 300, dasTotal: 30, documentos: { extrato: true, recibo: true } }];
+ const api = { getOperationsTransmissionDocuments: jest.fn(async () => response), downloadOperationsTransmissionDocuments: jest.fn(async () => { throw Error('download sintético'); }) };
+ render(<OperationsTransmissionTable api={api} rows={[transmissionRows[0]]} visibleRows={[transmissionRows[0]]} competencia="2026-10" />);
+ await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Selecionar extrato de Empresa a' })).toBeEnabled());
+ expect(screen.getByText(/300,00/)).toBeVisible();
+ expect(screen.queryByText(/1.200,00/)).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar extrato de Empresa a' }));
+ fireEvent.click(screen.getByRole('button', { name: 'Baixar extratos selecionados (1)' }));
+ fireEvent.click(screen.getByRole('button', { name: 'Confirmar download' }));
+ await waitFor(() => expect(api.downloadOperationsTransmissionDocuments).toHaveBeenCalledWith([{ companyId: 'a', competencia: '2026-10', origem: 'HISTORICO', versionId, tipo: 'extrato' }], true));
+ await screen.findByText(/Download não confirmado: download sintético/);
+ fireEvent.click(screen.getByRole('button', { name: 'Detalhes da transmissão de Empresa a' }));
+ const selector = screen.getByRole('combobox', { name: 'Versão de Empresa a' });
+ expect(selector).toHaveValue(`HISTORICO::${versionId}`);
+ expect(screen.getByRole('option', { name: /123 · Versão anterior/ })).toBeInTheDocument();
+ expect(screen.getByRole('option', { name: /124 · Atual na circular · Histórico sem vínculo/ })).toBeInTheDocument();
+ expect(screen.getByText('DAS').nextElementSibling).toHaveTextContent('30,00');
+ expect(screen.getByText('Cálculo').nextElementSibling).toHaveTextContent('A verificar');
+ fireEvent.change(selector, { target: { value: `EXECUCAO:r:${response.items[0].versionId}` } });
+ expect(screen.getByText('Cálculo').nextElementSibling).toHaveTextContent('calc-historico');
+ fireEvent.click(screen.getByRole('button', { name: 'Baixar extrato' }));
+ await waitFor(() => expect(api.downloadOperationsTransmissionDocuments).toHaveBeenLastCalledWith([{ companyId: 'a', competencia: '2026-10', releaseId: 'r', versionId: response.items[0].versionId, tipo: 'extrato' }], false));
+});

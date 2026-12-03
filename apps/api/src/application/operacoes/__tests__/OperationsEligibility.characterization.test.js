@@ -30,3 +30,11 @@ test('competência inválida não possui regime histórico comprovado', () => {
   expect(regimeDoPeriodo([simples], '2026-13')).toBeNull();
   expect(regimeDoPeriodo([simples], '2026-09-01')).toBeNull();
 });
+
+test('cadastro atual divergente não substitui histórico nem ausência por competência',()=>{
+ const cadastro={regime:'LUCRO_PRESUMIDO'};
+ const company={regimeTributario:'LUCRO_PRESUMIDO'};
+ expect(regimeComprovado([{regime:'SIMPLES',vigenciaInicio:'2020-01-01',vigenciaFim:'2026-10-31'},{regime:'LUCRO_PRESUMIDO',vigenciaInicio:'2026-11-01'}],'2026-10',cadastro,company)).toBe('SIMPLES');
+ expect(regimeComprovado([], '2026-10',cadastro,company)).toBeNull();
+ expect(regimeComprovado([], '2026-13',{regime:'SIMPLES_NACIONAL',dataOpcaoSN:'2020-01-01'},{regimeTributario:'SIMPLES'})).toBeNull();
+});

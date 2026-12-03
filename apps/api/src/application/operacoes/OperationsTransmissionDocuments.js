@@ -1,4 +1,4 @@
-import { arquivoHistoricoPgdas } from '../fiscal/serpro/PgdasHistoricoService.js';
+import { arquivoHistoricoPgdas, listarHistoricoPgdas } from '../fiscal/serpro/PgdasHistoricoService.js';
 
 const fail = (message, status = 422) => Object.assign(new Error(message), { status });
 const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -41,15 +41,33 @@ export async function readTransmissionDocuments(db, companyId, competencia) {
       registradaEm: proof.recordedAt || null, estadoExecucao: execution.status || null,
       documentos: { extrato: Boolean(version.declaracaoFileId), recibo: Boolean(version.reciboFileId) } });
   }
-  return { companyId, competencia, items, unavailable, confirmation, limitado: executions.length > 100 || history.length > 500 || confirmations.length > 100 };
+  // Historical consultation is independent of execution/FS12 causality. Keep it in
+  // a separate collection so existing consumers cannot promote it to execution proof.
+  const historical = await listarHistoricoPgdas(companyId, competencia, db);
+  // Current in the documentary history is presentation metadata, not proof of
+  // execution or FS12. Preserve it also when that document already has a link.
+  for (const item of items) {
+    const version = historical.versoes.find(v => v.id === item.versionId);
+    item.atual = version ? version.atual === true : null;
+  }
+  const historicalItems = historical.versoes.filter(v => hash(v.id) && !items.some(i => i.versionId === v.id)).map(v => ({
+    companyId, competencia, origem: 'HISTORICO', versionId: v.id,
+    numeroDeclaracao: v.numeroDeclaracao, receitaBruta: money(v.receitaBruta), dasTotal: money(v.dasTotal),
+    registradaEm: v.observadaEm || null, consultadaEm: v.consultadaEm || null,
+    legado: Boolean(v.legado), origemRegistro: v.origem || null, atual: v.atual === true,
+    documentos: { extrato: v.temDeclaracao === true, recibo: v.temRecibo === true },
+  }));
+  return { companyId, competencia, items, historicalItems, unavailable, confirmation,
+    limitado: executions.length > 100 || history.length > 500 || confirmations.length > 100 || historical.limitado };
 }
 
 export async function downloadTransmissionDocument(db, storage, selection) {
-  const { companyId, competencia, releaseId, versionId, tipo = 'extrato' } = selection || {};
+  const { companyId, competencia, releaseId, versionId, origem, tipo = 'extrato' } = selection || {};
   validateTransmissionContext(companyId, competencia);
-  if (!hash(versionId) || typeof releaseId !== 'string' || !['extrato', 'recibo'].includes(tipo)) throw fail('Seleção documental inválida.');
+  if (!hash(versionId) || (origem === 'HISTORICO' ? releaseId != null : typeof releaseId !== 'string') || (origem != null && origem !== 'HISTORICO') || !['extrato', 'recibo'].includes(tipo)) throw fail('Seleção documental inválida.');
   const data = await readTransmissionDocuments(db, companyId, competencia);
-  const item = data.items.find(i => i.releaseId === releaseId && i.versionId === versionId);
+  const candidates = value => origem === 'HISTORICO' ? value.historicalItems : value.items;
+  const item = candidates(data).find(i => i.releaseId === releaseId && i.versionId === versionId);
   if (!item || !item.documentos[tipo]) throw fail('Documento desta revisão indisponível.', 404);
   const key = await arquivoHistoricoPgdas(companyId, competencia, versionId, tipo === 'extrato' ? 'declaracao' : 'recibo', db);
   if (!key) throw fail('Documento desta revisão indisponível.', 404);
@@ -64,7 +82,9 @@ export async function downloadTransmissionDocument(db, storage, selection) {
     if (!Number.isInteger(pdf.numpages) || pdf.numpages < 1) throw Error('PDF sem páginas.');
   } catch { throw fail('Não foi possível validar o PDF armazenado.', 422); }
   const fresh = await readTransmissionDocuments(db, companyId, competencia);
-  if (!fresh.items.some(i => i.releaseId === releaseId && i.versionId === versionId && JSON.stringify(i) === JSON.stringify(item))) throw fail('O vínculo documental mudou. Confira novamente.', 409);
+  if (!candidates(fresh).some(i => i.releaseId === releaseId && i.versionId === versionId && JSON.stringify(i) === JSON.stringify(item))) throw fail('O vínculo documental mudou. Confira novamente.', 409);
+  const freshKey = await arquivoHistoricoPgdas(companyId, competencia, versionId, tipo === 'extrato' ? 'declaracao' : 'recibo', db);
+  if (freshKey !== key) throw fail('O documento mudou. Confira novamente.', 409);
   return { buffer, item, tipo };
 }
 
@@ -72,7 +92,7 @@ export async function downloadTransmissionDocument(db, storage, selection) {
 // identity, raw storage error or storage key in the returned manifest.
 export async function prepareTransmissionArchive(db, storage, selections, authorize) {
   if (!Array.isArray(selections) || !selections.length || selections.length > 30) throw fail('Selecione de 1 a 30 documentos.');
-  const identities = selections.map(i => JSON.stringify([i?.companyId, i?.competencia, i?.releaseId, i?.versionId, i?.tipo || 'extrato']));
+  const identities = selections.map(i => JSON.stringify([i?.companyId, i?.competencia, i?.origem || 'EXECUCAO', i?.releaseId, i?.versionId, i?.tipo || 'extrato']));
   if (new Set(identities).size !== identities.length) throw fail('Documento repetido na seleção.');
   const files = [], results = [];
   let bytes = 0;

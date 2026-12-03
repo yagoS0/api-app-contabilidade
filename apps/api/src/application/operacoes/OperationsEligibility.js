@@ -35,6 +35,7 @@ export function avaliarAuditoriaNfse(audit, companyId, competencia) {
 }
 
 export function regimeComprovado(history, competencia, cadastro, company) {
+  if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(competencia || '')) return null;
   if (history?.length) {
     const normal = regimeDoPeriodo(history, competencia);
     if (normal || competencia < '2026-11' || !['2026-11','2026-12'].includes(competencia)) return normal;
@@ -47,4 +48,21 @@ export function regimeComprovado(history, competencia, cadastro, company) {
   if (cadastro?.regime === 'SIMPLES_NACIONAL' && ['SIMPLES', 'SIMPLES_NACIONAL'].includes(company?.regimeTributario)
       && opcao && opcao <= `${competencia}-01`) return 'SIMPLES';
   return null;
+}
+
+// Read-only projection for the individual assessment. Authorization belongs to the caller.
+// Cadastro alone never proves a historical regime.
+export async function lerRegimeDaCompetencia(db, companyId, competencia) {
+  if (!companyId || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(competencia || '')) {
+    throw Object.assign(new Error('Empresa ou competência inválida.'), { status: 422 });
+  }
+  const portal = await db.portalClient.findUnique({ where: { id: companyId }, select: { companyId: true } });
+  if (!portal) throw Object.assign(new Error('Empresa não encontrada.'), { status: 404 });
+  const [history, cadastro, company] = await Promise.all([
+    portal.companyId ? db.regimeHistorico.findMany({ where: { companyId: portal.companyId }, orderBy: { vigenciaInicio: 'asc' } }) : [],
+    db.cadastroFiscal.findUnique({ where: { portalClientId: companyId } }),
+    portal.companyId ? db.company.findUnique({ where: { id: portal.companyId } }) : null,
+  ]);
+  const regime = regimeComprovado(history, competencia, cadastro, company);
+  return { companyId, competencia, regime, motivo: regime ? null : 'Regime a conferir na competência. O cadastro atual não comprova o enquadramento histórico.' };
 }

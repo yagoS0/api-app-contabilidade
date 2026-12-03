@@ -111,3 +111,20 @@ test('evidence belonging to another company cannot confirm or transmit', async (
   expect(flow.writes()).toEqual([]);
   expect(flow.unexpected).toEqual([]);
 });
+
+test('real client routes regime and historical download independently of execution identifiers',async()=>{
+ const calls=[];
+ global.fetch=jest.fn(async(url,options={})=>{
+   calls.push({path:new URL(url,'http://localhost').pathname,method:options.method||'GET',body:options.body});
+   if(String(url).endsWith('/regime')) return {ok:true,status:200,json:async()=>({ok:true,companyId:'a',competencia:'2026-10',regime:null})};
+   return {ok:true,status:200,blob:async()=>new Blob(['synthetic'],{type:'application/pdf'}),headers:{get:()=>null}};
+ });
+ const api=createRealApi();
+ expect((await api.getOperationsRegime('a','2026-10')).regime).toBeNull();
+ const item={companyId:'a',competencia:'2026-10',origem:'HISTORICO',versionId:'a'.repeat(64),tipo:'extrato'};
+ await api.downloadOperationsTransmissionDocuments([item],false);
+ await api.downloadOperationsTransmissionDocuments([item],true);
+ expect(calls.map(c=>c.path)).toEqual(['/firm/companies/a/operacoes/2026-10/regime',`/firm/companies/a/operacoes/2026-10/transmission-history/${item.versionId}/extrato`,'/firm/operacoes/transmission-documents/zip']);
+ expect(JSON.parse(calls[2].body)).toEqual({items:[item]});
+ expect(calls[1].method).toBe('GET');
+});

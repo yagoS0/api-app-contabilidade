@@ -1,5 +1,5 @@
-jest.mock('../../fiscal/serpro/PgdasHistoricoService.js', () => ({ arquivoHistoricoPgdas: jest.fn(async () => 'private/file.pdf') }));
-import { arquivoHistoricoPgdas } from '../../fiscal/serpro/PgdasHistoricoService.js';
+jest.mock('../../fiscal/serpro/PgdasHistoricoService.js', () => ({ arquivoHistoricoPgdas: jest.fn(async () => 'private/file.pdf'), listarHistoricoPgdas: jest.fn(async () => ({versoes:[],limitado:false})) }));
+import { arquivoHistoricoPgdas, listarHistoricoPgdas } from '../../fiscal/serpro/PgdasHistoricoService.js';
 import { readTransmissionDocuments, downloadTransmissionDocument, prepareTransmissionArchive } from '../OperationsTransmissionDocuments.js';
 
 // Minimal real PDF, with object offsets and cross-reference table, no fiscal data.
@@ -22,7 +22,7 @@ function setup() {
   const storage = { downloadBuffer: jest.fn(async () => pdfFixture()) };
   return { selection, version, execution, records, db, storage };
 }
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => { jest.clearAllMocks(); listarHistoricoPgdas.mockResolvedValue({versoes:[],limitado:false}); });
 test('binds historical values to calculation/document identity, never current reopened snapshot or storage keys', async () => {
   const { db } = setup();
   const data = await readTransmissionDocuments(db, 'a', '2026-10');
@@ -90,4 +90,54 @@ test('confirmation comes only from a persisted confirm result, never schedule ti
  const f=setup();f.records.push({key:'operations_request:u:confirm',value:{companyId:'a',competencia:'2026-10',action:'confirm',userId:'u',result:{companyId:'a',competencia:'2026-10',status:'CONFIRMED',changedAt:'2026-11-01T12:00:00Z',fingerprint:'revision'}}});
  expect((await readTransmissionDocuments(f.db,'a','2026-10')).confirmation).toEqual({at:'2026-11-01T12:00:00Z',by:'u',fingerprint:'revision'});
  f.records.at(-1).value.action='schedule';expect((await readTransmissionDocuments(f.db,'a','2026-10')).confirmation).toBeNull();
+});
+
+test('historical consultation without execution preserves zero and never invents calculation or FS12 binding', async () => {
+  const f = setup(); f.records.splice(0, 1);
+  listarHistoricoPgdas.mockResolvedValue({versoes:[{id:f.selection.versionId,numeroDeclaracao:'123',receitaBruta:0,dasTotal:17,temDeclaracao:true,temRecibo:true,legado:true,origem:'REGISTRO_ATUAL'}]});
+  const data = await readTransmissionDocuments(f.db,'a','2026-10');
+  expect(data.items).toEqual([]); expect(data.confirmation).toBeNull();
+  expect(data.historicalItems).toEqual([expect.objectContaining({origem:'HISTORICO',receitaBruta:0,legado:true})]);
+  expect(data.historicalItems[0]).not.toHaveProperty('releaseId');
+  expect(data.historicalItems[0]).not.toHaveProperty('calculoId');
+  const {releaseId,...selection} = f.selection;
+  const historical = {...selection,origem:'HISTORICO'};
+  await expect(downloadTransmissionDocument(f.db,f.storage,historical)).resolves.toHaveProperty('buffer');
+  const archive = await prepareTransmissionArchive(f.db,f.storage,[historical],async()=>true);
+  expect(archive.manifest).toMatchObject({completo:true,incluidos:1});
+  await expect(downloadTransmissionDocument(f.db,f.storage,{...historical,releaseId})).rejects.toMatchObject({status:422});
+  await expect(downloadTransmissionDocument(f.db,f.storage,f.selection)).rejects.toMatchObject({status:404});
+});
+
+test('historical version changed during storage read is not downloaded as the selected version', async () => {
+  const f = setup(); f.records.splice(0,1);
+  const version={id:f.selection.versionId,numeroDeclaracao:'123',temDeclaracao:true};
+  listarHistoricoPgdas.mockResolvedValueOnce({versoes:[version]}).mockResolvedValueOnce({versoes:[]});
+  const {releaseId,...selection}=f.selection;
+  await expect(downloadTransmissionDocument(f.db,f.storage,{...selection,origem:'HISTORICO'})).rejects.toMatchObject({status:409});
+});
+
+test('current rectification remains historical while the earlier declaration retains its execution link', async () => {
+  const f = setup();
+  const currentId = 'c'.repeat(64);
+  listarHistoricoPgdas.mockResolvedValue({ versoes: [
+    { id: currentId, numeroDeclaracao: '124', atual: true, receitaBruta: 300, dasTotal: 30, temDeclaracao: true },
+    { id: f.version.id, numeroDeclaracao: '123', atual: false, temDeclaracao: true },
+  ] });
+  const data = await readTransmissionDocuments(f.db, 'a', '2026-10');
+  expect(data.items).toEqual([expect.objectContaining({ versionId: f.version.id, atual: false, calculoId: 'old-calculation' })]);
+  expect(data.historicalItems).toEqual([expect.objectContaining({ versionId: currentId, atual: true, origem: 'HISTORICO', dasTotal: 30 })]);
+  expect(data.historicalItems[0]).not.toHaveProperty('calculoId');
+  expect(data.historicalItems[0]).not.toHaveProperty('releaseId');
+  const archive = await prepareTransmissionArchive(f.db, f.storage, [{ companyId: 'a', competencia: '2026-10', origem: 'HISTORICO', versionId: currentId, tipo: 'extrato' }], async () => true);
+  expect(archive.manifest).toMatchObject({ completo: true, results: [expect.objectContaining({ versionId: currentId })] });
+  expect(arquivoHistoricoPgdas).toHaveBeenCalledWith('a', '2026-10', currentId, 'declaracao', f.db);
+  expect(f.db.apuracaoSnapshot.findUnique).not.toHaveBeenCalled();
+});
+test('historical storage reference changed during download is refused even when DTO stays equal',async()=>{
+ const f=setup();f.records.splice(0,1);
+ listarHistoricoPgdas.mockResolvedValue({versoes:[{id:f.selection.versionId,numeroDeclaracao:'123',temDeclaracao:true}]});
+ arquivoHistoricoPgdas.mockResolvedValueOnce('private/original').mockResolvedValueOnce('private/replacement');
+ const {releaseId,...selection}=f.selection;
+ await expect(downloadTransmissionDocument(f.db,f.storage,{...selection,origem:'HISTORICO'})).rejects.toMatchObject({status:409});
 });

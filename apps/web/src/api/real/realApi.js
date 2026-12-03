@@ -1336,6 +1336,9 @@ export function createRealApi() {
     previewOperationsGuideSend(companyId, competencia, body) {
       return request(`/firm/companies/${encodeURIComponent(companyId)}/operacoes/${encodeURIComponent(competencia)}/guide-evidence/preview`, { method: 'POST', body: JSON.stringify(body) });
     },
+    getOperationsRegime(companyId, competencia) {
+      return request(`/firm/companies/${encodeURIComponent(companyId)}/operacoes/${encodeURIComponent(competencia)}/regime`);
+    },
     getOperationsTransmissionDocuments(companyId, competencia) {
       return request(`/firm/companies/${encodeURIComponent(companyId)}/operacoes/${encodeURIComponent(competencia)}/transmission-documents`);
     },
@@ -1343,7 +1346,8 @@ export function createRealApi() {
       const token = accessToken || readStoredToken();
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
       const item = items[0];
-      const path = zip ? '/firm/operacoes/transmission-documents/zip' : `/firm/companies/${encodeURIComponent(item.companyId)}/operacoes/${encodeURIComponent(item.competencia)}/transmission-documents/${encodeURIComponent(item.releaseId)}/${encodeURIComponent(item.versionId)}/${encodeURIComponent(item.tipo || 'extrato')}`;
+      const documentPath = item?.origem === 'HISTORICO' ? 'transmission-history' : `transmission-documents/${encodeURIComponent(item?.releaseId)}`;
+      const path = zip ? '/firm/operacoes/transmission-documents/zip' : `/firm/companies/${encodeURIComponent(item.companyId)}/operacoes/${encodeURIComponent(item.competencia)}/${documentPath}/${encodeURIComponent(item.versionId)}/${encodeURIComponent(item.tipo || 'extrato')}`;
       if (zip) headers['Content-Type'] = 'application/json';
       const response = await fetch(`${getApiBaseUrl()}${path}`, { method: zip ? 'POST' : 'GET', headers, ...(zip ? { body: JSON.stringify({ items }) } : {}) });
       if (!response.ok) throw Error((await response.json().catch(() => ({}))).message || 'Download indisponível.');
