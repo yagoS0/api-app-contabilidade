@@ -94,7 +94,7 @@ test.each([false, true])('real page/client: confirmation then explicit release/t
     fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: /^Transmitido / }));
     await waitFor(() => expect(screen.getByRole('dialog', { name: /^Transmitido ·/ })).toBeVisible());
-    expect(await screen.findByText('Vínculo indisponível. Confira o histórico na apuração.')).toBeVisible();
+    expect(await screen.findByText('Nenhum documento salvo disponível. Confira o histórico na apuração.')).toBeVisible();
     expect(screen.getByRole('checkbox', { name: 'Selecionar extrato de CDA' })).toBeDisabled();
   }
   expect(flow.writes()).toHaveLength(3);

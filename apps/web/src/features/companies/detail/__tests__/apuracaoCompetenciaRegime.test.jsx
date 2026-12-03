@@ -4,7 +4,15 @@ import { CompanyDetailPage } from '../pages/renderCompanyDetailPage';
 import { WorkspaceNavigation } from '../../../../app/navigation/WorkspaceNavigation.shared';
 
 const mockRegime = jest.fn();
-jest.mock('../../../../api/client', () => ({createApiClient:()=>({getOperationsRegime:(...args)=>mockRegime(...args)})}));
+const mockHistorico = jest.fn();
+const mockPdf = jest.fn();
+const mockSync = jest.fn();
+jest.mock('../../../../api/client', () => ({createApiClient:()=>({
+ getOperationsRegime:(...args)=>mockRegime(...args),
+ getPgdasHistorico:(...args)=>mockHistorico(...args),
+ fetchPgdasPdfBlob:(...args)=>mockPdf(...args),
+ syncPgdasCircular:(...args)=>mockSync(...args),
+})}));
 jest.mock('../../../apuracao-v2/hooks/useApuracaoV2',()=>({useApuracaoV2:()=>({})}));
 jest.mock('../../../apuracao-v2/pages/renderApuracaoV2Tab',()=>({ApuracaoV2Tab:({competencia})=><p>Simples: {competencia}</p>}));
 jest.mock('../../../apuracao-lp/components/ApuracaoLpTab',()=>({ApuracaoLpTab:({competencia})=><p>Presumido: {competencia}</p>}));
@@ -17,7 +25,14 @@ function Tela({id='a',search='?competencia=2026-10&origem=operacoes',globalPerio
  <CompanyDetailPage company={{selectedCompany:{companyId:id,razao:'Sintética',legacyCompany:{regimeTributario:'LUCRO_PRESUMIDO'}},companyDetailTab:'cadastroFiscal',setCompanyDetailTab:jest.fn()}} circularPanel={{competencia:period,onCompetenciaChange:setPeriod}} feedback={{}}/>
  </WorkspaceNavigation.Provider>;
 }
-beforeEach(()=>{mockRegime.mockReset();mockRegime.mockImplementation(async(companyId,competencia)=>({ok:true,companyId,competencia,regime:'SIMPLES'}));});
+beforeEach(()=>{
+ mockRegime.mockReset();mockRegime.mockImplementation(async(companyId,competencia)=>({ok:true,companyId,competencia,regime:'SIMPLES'}));
+ mockHistorico.mockReset();mockPdf.mockReset();mockSync.mockReset();
+ mockHistorico.mockResolvedValue({ok:true,versoes:[
+  {id:'atual',numeroDeclaracao:'RETIFICADORA',atual:true,temDeclaracao:true,temRecibo:true},
+  {id:'antiga',numeroDeclaracao:'ORIGINAL',atual:false,temDeclaracao:true,temRecibo:true},
+ ]});
+});
 
 test('competência selecionada atualiza URL, preserva parâmetros e sobrevive à remontagem',async()=>{
  const view=render(<Tela/>);
@@ -62,6 +77,79 @@ test('URL inválida não consulta competência substituta',async()=>{
  render(<Tela search="?competencia=2026-13"/>);
  expect(screen.getByRole('alert')).toHaveTextContent('Competência inválida');
  expect(mockRegime).not.toHaveBeenCalled();
+ expect(screen.queryByRole('button',{name:'Documentos PGDAS-D salvos'})).not.toBeInTheDocument();
  fireEvent.change(screen.getByLabelText('Competência de teste'),{target:{value:'2026-10'}});
  expect(await screen.findByText('Simples: 2026-10')).toBeVisible();
+});
+
+test.each([null, 'MEI', 'erro'])('regime %s preserva leitura explícita por versão e bloqueia sincronização', async regime => {
+ if (regime === 'erro') mockRegime.mockRejectedValue(Error('Leitura indisponível'));
+ else mockRegime.mockImplementation(async(companyId,competencia)=>({ok:true,companyId,competencia,regime}));
+ render(<Tela/>);
+ await screen.findByText(regime === 'erro' ? 'Leitura indisponível' : regime === 'MEI' ? 'Apuração do MEI não disponível neste módulo.' : 'Regime a conferir na competência.');
+ expect(mockHistorico).not.toHaveBeenCalled();
+ expect(screen.queryByText(/Presumido:|Simples:/)).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Documentos PGDAS-D salvos'}));
+ expect(await screen.findByText('Declaração RETIFICADORA · Registro atual')).toBeVisible();
+ expect(mockHistorico).toHaveBeenCalledWith('a','2026-10');
+ const sync=screen.getByRole('button',{name:'Conferir na Receita'});
+ expect(sync).toBeDisabled();fireEvent.click(sync);
+ expect(mockSync).not.toHaveBeenCalled();
+ expect(screen.queryByRole('button',{name:'Confirmar consulta paga'})).not.toBeInTheDocument();
+ // The real history component requests the chosen saved version through the
+ // existing authenticated API; a server ACL refusal stays visible.
+ mockPdf.mockRejectedValue({code:'forbidden'});
+ fireEvent.click(screen.getByRole('button',{name:'Declaração PDF ORIGINAL, versão 2'}));
+ await screen.findByText('Você não tem acesso a esta empresa.');
+ expect(mockPdf).toHaveBeenCalledWith('a','2026-10','declaracao','antiga');
+ expect(screen.getByRole('button',{name:'Declaração PDF RETIFICADORA, versão 1'})).toBeEnabled();
+});
+
+test.each(['empresa', 'competencia'])('trocar %s fecha histórico e descarta leitura tardia da origem', async contexto => {
+ mockRegime.mockImplementation(async(companyId,competencia)=>({ok:true,companyId,competencia,regime:null}));
+ let finish;
+ mockHistorico.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+ const view=render(<Tela/>);
+ await screen.findByText('Regime a conferir na competência.');
+ fireEvent.click(screen.getByRole('button',{name:'Documentos PGDAS-D salvos'}));
+ await waitFor(()=>expect(mockHistorico).toHaveBeenCalledWith('a','2026-10'));
+ if (contexto === 'empresa') view.rerender(<Tela id="b"/>);
+ else fireEvent.change(screen.getByLabelText('Competência de teste'),{target:{value:'2026-11'}});
+ await screen.findByText('Regime a conferir na competência.');
+ expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+ await act(async()=>finish({ok:true,versoes:[{id:'velha',numeroDeclaracao:'ORIGEM'}]}));
+ fireEvent.click(screen.getByRole('button',{name:'Documentos PGDAS-D salvos'}));
+ await screen.findByText('Declaração RETIFICADORA · Registro atual');
+ expect(mockHistorico).toHaveBeenLastCalledWith(contexto === 'empresa' ? 'b' : 'a',contexto === 'empresa' ? '2026-10' : '2026-11');
+ expect(screen.queryByText('Declaração ORIGEM')).not.toBeInTheDocument();
+ expect(mockSync).not.toHaveBeenCalled();
+});
+
+test('PDF salvo abre a versão solicitada mesmo sem comprovação de regime', async () => {
+ mockRegime.mockImplementation(async(companyId,competencia)=>({ok:true,companyId,competencia,regime:null}));
+ const blob=new Blob(['PDF sintético'],{type:'application/pdf'});
+ mockPdf.mockResolvedValue(blob);
+ const originalCreate=URL.createObjectURL, originalRevoke=URL.revokeObjectURL;
+ URL.createObjectURL=jest.fn(()=> 'blob:sintetico');
+ URL.revokeObjectURL=jest.fn();
+ const open=jest.spyOn(window,'open').mockImplementation(()=>null);
+ try {
+  render(<Tela/>);
+  await screen.findByText('Regime a conferir na competência.');
+  fireEvent.click(screen.getByRole('button',{name:'Documentos PGDAS-D salvos'}));
+  const pdf=await screen.findByRole('button',{name:'Recibo PDF RETIFICADORA, versão 1'});
+  jest.useFakeTimers();
+  fireEvent.click(pdf);
+  await act(async()=>{});
+  expect(mockPdf).toHaveBeenCalledWith('a','2026-10','recibo','atual');
+  expect(URL.createObjectURL).toHaveBeenCalledWith(blob);
+  expect(open).toHaveBeenCalledWith('blob:sintetico','_blank','noopener');
+  expect(mockSync).not.toHaveBeenCalled();
+  act(()=>jest.advanceTimersByTime(60000));
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:sintetico');
+ } finally {
+  jest.useRealTimers();open.mockRestore();
+  if (originalCreate) URL.createObjectURL=originalCreate; else delete URL.createObjectURL;
+  if (originalRevoke) URL.revokeObjectURL=originalRevoke; else delete URL.revokeObjectURL;
+ }
 });

@@ -5,6 +5,19 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { createElement } from 'react';
+import { render, screen } from '@testing-library/react';
+import { CompanyDetailPage } from '../../../companies/detail/pages/renderCompanyDetailPage';
+
+const mockSimples = jest.fn(() => null);
+const mockPresumido = jest.fn(() => null);
+jest.mock('../../../../api/client', () => ({ createApiClient: () => ({
+  getOperationsRegime: async (companyId, competencia) => ({ ok: true, companyId, competencia, regime: 'REAL' }),
+}) }));
+jest.mock('../../../apuracao-v2/hooks/useApuracaoV2', () => ({ useApuracaoV2: () => ({}) }));
+jest.mock('../../../apuracao-v2/pages/renderApuracaoV2Tab', () => ({ ApuracaoV2Tab: props => mockSimples(props) }));
+jest.mock('../../components/ApuracaoLpTab', () => ({ ApuracaoLpTab: props => mockPresumido(props) }));
+jest.mock('../../../companies/detail/components/renderCompanyDetailHeader', () => ({ CompanySectionHeader: () => null }));
 import {
   APURACAO, apuracaoDoRegime, apuracaoDaEmpresa, regimeDaEmpresa,
   telaDeApuracao, mostraApuracaoDoSimples, mostraApuracaoDoPresumido,
@@ -92,15 +105,14 @@ describe("⚠⚠ QUAL TELA — e `DESCONHECIDO` continua no Simples, DE PROPÓSI
 });
 
 describe("⚠⚠ O ESPELHO DO BACKEND ESTÁ AMARRADO", () => {
-  it('o dispatcher apresenta Lucro Real antes de montar telas que consultam SN ou LP', () => {
-    const fonte = fs.readFileSync(path.resolve(__dirname, '../../../companies/detail/pages/renderCompanyDetailPage.jsx'), 'utf8');
-    const inicio = fonte.indexOf('telaDeApuracao(selectedCompany) === APURACAO.NAO_SUPORTADO');
-    const fim = fonte.indexOf('telaDeApuracao(selectedCompany) === APURACAO.PRESUMIDO');
-    expect(inicio).toBeGreaterThan(-1);
-    expect(inicio).toBeLessThan(fim);
-    const ramo = fonte.slice(inicio, fim);
-    expect(ramo).toContain('Apuração do Lucro Real não disponível');
-    expect(ramo).not.toMatch(/<ApuracaoLpTab|<ApuracaoPage/);
+  it('o dispatcher apresenta Lucro Real sem montar consumidores SN ou LP', async () => {
+    render(createElement(CompanyDetailPage, {
+      company: { selectedCompany: { companyId: 'real-test', legacyCompany: { regimeTributario: 'SIMPLES' } }, companyDetailTab: 'cadastroFiscal' },
+      circularPanel: { competencia: '2026-10' }, feedback: {},
+    }));
+    expect(await screen.findByText('Apuração do Lucro Real não disponível')).toBeVisible();
+    expect(mockSimples).not.toHaveBeenCalled();
+    expect(mockPresumido).not.toHaveBeenCalled();
   });
   // `regimeDoPresumido.js` mora no `apps/api` e não é importável daqui (os dois apps não
   // compartilham código). A amarração é TEXTUAL, no molde de `duasTabelasDeAnexo.test.js`. Sem ela,

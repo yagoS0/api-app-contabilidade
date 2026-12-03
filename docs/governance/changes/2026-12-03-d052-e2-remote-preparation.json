@@ -1,0 +1,34 @@
+{
+  "summary": "D052: corrected E2 competence, monthly regime and historical documents; equivalent authenticated remote gates",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "ci",
+    "commercial",
+    "communication",
+    "documentation",
+    "fiscal",
+    "governance",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "operationalImpact": "No fiscal/accounting rule change. Historical reads preserved without regime proof; fiscal commands remain blocked. Section39 now prefers local focal and CI full validation with unchanged mandatory coverage and independent review.",
+  "tests": [
+    "Governance: 23 pure contracts plus 2 importer/pause contracts passed; initial fixture permission failure resolved; evidence .altan-governance/tmp/d052.",
+    "Functional: 36 unchanged focal cases plus 14 final company-period mock cases passed.",
+    "Browser synthetic: real competence selector, reload, keyboard, back/forward, restricted history, desktop and 390x844 inspected. Known-regime full-app visual scenario remains unexercised.",
+    "Controller run 2026-12-03T20-51-26-058Z-69820562 stopped awaiting_remote. Mandatory CI catalog and final domain/systemic review PENDING; this preparation record does not certify readiness."
+  ],
+  "rollback": "Revert only corrective/governance commits in this branch. Production dc7cc71 and migrations unchanged; four automations running and NFS-e paused.",
+  "humanDecisions": [
+    "D052 authorizes reviewed push and CI. No merge or deploy. NFS-e resumption requires specific authorization for real eligible emissions."
+  ],
+  "reviewedGovernance": "3552b44c967cb677d0f1e949adaa993b06913c92",
+  "reviews": [
+    "remote_gate_security_review approved governance delta for commit.",
+    "stabilization_root_causes approved functional delta for push/CI after P2 mock correction; no final readiness claimed."
+  ]
+}

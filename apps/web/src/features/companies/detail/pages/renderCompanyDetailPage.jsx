@@ -108,6 +108,20 @@ const ApuracaoLpTab = lazy(() =>
 const ApuracaoV2Tab = lazy(() =>
   import("../../../apuracao-v2/pages/renderApuracaoV2Tab").then((m) => ({ default: m.ApuracaoV2Tab }))
 );
+const HistoricoPgdas = lazy(() =>
+  import("../../../apuracao-v2/components/HistoricoPgdas").then((m) => ({ default: m.HistoricoPgdas }))
+);
+
+function DocumentosPgdasSalvos({ api, companyId, competencia }) {
+  const [aberto, setAberto] = useState(false);
+  return <>
+    <Button variant="secondary" onClick={() => setAberto(true)}>Documentos PGDAS-D salvos</Button>
+    {aberto && <ErrorBoundary><Suspense fallback={<CompanyTabLoading />}>
+      <HistoricoPgdas api={api} companyId={companyId} competencia={competencia}
+        bloqueado={true} onClose={() => setAberto(false)} />
+    </Suspense></ErrorBoundary>}
+  </>;
+}
 // Q41: aba Situação Fiscal (SITFIS)
 const SitfisTab = lazy(() =>
   import("../../../fiscal/sitfis/components/renderSitfisTab").then((m) => ({ default: m.SitfisTab }))
@@ -1030,7 +1044,11 @@ function CompanyDetailContent({
         <p role={invalidApuracaoPeriod || regimeAtual?.error ? "alert" : "status"}>
           {invalidApuracaoPeriod ? 'Competência inválida na URL. Selecione um período válido.' : regimeAtual?.error || (!regimeAtual ? 'Conferindo regime da competência…' : regimeApuracao === 'MEI' ? 'Apuração do MEI não disponível neste módulo.' : regimeAtual.value.motivo || 'Regime a conferir na competência.')}
         </p>
-        {regimeAtual && <Button variant="secondary" onClick={() => setRegimeRetry(value => value + 1)}>Conferir regime novamente</Button>}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+          {regimeAtual && <Button variant="secondary" onClick={() => setRegimeRetry(value => value + 1)}>Conferir regime novamente</Button>}
+          {!invalidApuracaoPeriod && companyId && <DocumentosPgdasSalvos
+            key={`${companyId}:${apuracaoPeriod}`} api={apuracaoV2Api} companyId={companyId} competencia={apuracaoPeriod} />}
+        </div>
       </section>
     </CompanyTabLayout>;
   }
