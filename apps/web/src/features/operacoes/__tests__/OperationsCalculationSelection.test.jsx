@@ -94,7 +94,7 @@ test('seleção preserva empresa fora da busca e não confunde seleção com apt
   expect(screen.getByText('2 selecionadas · 1 fora da busca')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Conferir selecionadas' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Calcular selecionadas' }));
-  await screen.findByText('1 aptas · 1 bloqueadas');
+  await screen.findByText('1 aptas · 1 bloqueadas no filtro · 1 selecionadas no lote');
   expect(api.previewOperationsCalculation).toHaveBeenCalledTimes(2);
   expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
 });

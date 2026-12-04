@@ -46,7 +46,7 @@ function CalculationPreparation({ api, items, competencia, footerTarget, onClose
           const previous = value.lastAttempt;
           if (validIdentity(previous, item, competencia) && typeof previous.requestId === 'string' && previous.requestId.length > 0 && statusLabels[previous.status]) commandIds.current.set(item.companyId, previous.requestId);
           setValues(old => ({ ...old, [item.companyId]: value }));
-        } catch (error) { if (active()) setValues(old => ({ ...old, [item.companyId]: { canCalculate: false, blockers: [error.message || 'Não foi possível preparar o cálculo.'] } })); }
+        } catch (error) { if (active()) setValues(old => ({ ...old, [item.companyId]: { previewError: error.message || 'Não foi possível preparar o cálculo.' } })); }
       }
       if (active()) setBusy(false);
     })();
@@ -57,7 +57,7 @@ function CalculationPreparation({ api, items, competencia, footerTarget, onClose
     const context = origin.current, item = fs12Item;
     fs12Changed.current = true;
     setZeroConfirmed(old => ({ ...old, [item.companyId]: false }));
-    setValues(old => ({ ...old, [item.companyId]: { ...old[item.companyId], canCalculate: false, blockers: ['Folha confirmada. Atualizando a prévia…'] } }));
+    setValues(old => ({ ...old, [item.companyId]: { ...old[item.companyId], canCalculate: undefined, previewLoading: true, blockers: ['Folha confirmada. Atualizando a prévia…'] } }));
     setBusy(true);
     try {
       const value = await api.previewOperationsCalculation(item.companyId, competencia);
@@ -65,7 +65,7 @@ function CalculationPreparation({ api, items, competencia, footerTarget, onClose
       if (!validIdentity(value, item, competencia) || !value.revision || typeof value.canCalculate !== 'boolean' || !Array.isArray(value.blockers)) throw Error('Prévia incompatível. Atualize antes de calcular.');
       setValues(old => ({ ...old, [item.companyId]: value }));
     } catch (error) {
-      if (origin.current === context) setValues(old => ({ ...old, [item.companyId]: { ...old[item.companyId], canCalculate: false, blockers: [error.message || 'Não foi possível atualizar a prévia.'] } }));
+      if (origin.current === context) setValues(old => ({ ...old, [item.companyId]: { ...old[item.companyId], canCalculate: undefined, previewLoading: false, previewError: error.message || 'Não foi possível atualizar a prévia.' } }));
     } finally { if (origin.current === context) setBusy(false); }
   }
   function closeFs12() {
@@ -79,8 +79,24 @@ function CalculationPreparation({ api, items, competencia, footerTarget, onClose
     if (fs12Changed.current) onChanged?.();
     onClose?.();
   }
-  const eligible = items.filter(item => values[item.companyId]?.canCalculate === true && !excluded[item.companyId]);
-  const visibleItems = items.filter(item => (item.name+' '+(item.cnpj || '')).toLocaleLowerCase('pt-BR').includes(query.toLocaleLowerCase('pt-BR')) && (filter === 'all' || (filter === 'ready' ? values[item.companyId]?.canCalculate === true : values[item.companyId]?.canCalculate === false))).sort((a,b)=>(order === 'name-desc' ? -1 : 1) * a.name.localeCompare(b.name,'pt-BR'));
+  // Server aptitude, local access and user selection are separate dimensions.
+  const availability = item => {
+    const value = values[item.companyId];
+    if (value?.previewError) return 'unavailable';
+    if (!value || value.previewLoading) return 'loading';
+    if (!access.current(item.companyId) || value.canCalculate === false) return 'blocked';
+    return value.canCalculate === true ? 'ready' : 'unavailable';
+  };
+  const eligible = items.filter(item => availability(item) === 'ready' && !excluded[item.companyId]);
+  const visibleItems = items.filter(item => (item.name+' '+(item.cnpj || '')).toLocaleLowerCase('pt-BR').includes(query.toLocaleLowerCase('pt-BR')) && (filter === 'all' || availability(item) === filter)).sort((a,b)=>(order === 'name-desc' ? -1 : 1) * a.name.localeCompare(b.name,'pt-BR'));
+  const visibleReady = visibleItems.filter(item => availability(item) === 'ready');
+  const countVisible = state => visibleItems.filter(item => availability(item) === state).length;
+  const outsideFilter = eligible.filter(item => !visibleItems.some(visible => visible.companyId === item.companyId)).length;
+  const previewSummary = [    `${visibleReady.length} aptas · ${countVisible('blocked')} bloqueadas no filtro`,
+    countVisible('loading') ? `${countVisible('loading')} em leitura` : null,
+    countVisible('unavailable') ? `${countVisible('unavailable')} com leitura indisponível` : null,
+    `${eligible.length} selecionadas no lote${outsideFilter ? ` · ${outsideFilter} fora do filtro` : ''}`,
+  ].filter(Boolean).join(' · ');
   async function execute() {
     if (lock.current || busy || fs12Busy || fs12Item || phase !== 'preview' || !eligible.length) return;
     if (disabled) { setMessage('Atualize as empresas e as conferências antes de iniciar o cálculo.'); return; }
@@ -127,7 +143,7 @@ function CalculationPreparation({ api, items, competencia, footerTarget, onClose
     } catch (error) { if (origin.current === context) setMessage(error.message || 'Não foi possível consultar a tentativa.'); }
     finally { lock.current = false; if (origin.current === context) setBusy(false); }
   }
-  const footer = <div className="operacoes-stage-footer"><span>{phase === 'preview' ? `${eligible.length} aptas · ${items.length - eligible.length} bloqueadas` : `${submittedIds.current.size} enviada(s) para cálculo · ${items.length - submittedIds.current.size} não enviada(s)`}</span><Button variant="secondary" disabled={busy || fs12Busy} onClick={closePreparation}>Voltar</Button>{phase === 'preview' && <Button disabled={disabled || busy || !eligible.length} onClick={execute}>{compact ? 'Calcular selecionadas' : 'Confirmar cálculo'} ({eligible.length})</Button>}</div>;
+  const footer = <div className="operacoes-stage-footer"><span>{phase === 'preview' ? previewSummary : `${submittedIds.current.size} enviada(s) para cálculo · ${items.length - submittedIds.current.size} não enviada(s)`}</span><Button variant="secondary" disabled={busy || fs12Busy} onClick={closePreparation}>Voltar</Button>{phase === 'preview' && <Button disabled={disabled || busy || !eligible.length} onClick={execute}>{compact ? 'Calcular selecionadas' : 'Confirmar cálculo'} ({eligible.length})</Button>}</div>;
   if (fs12Item) {
     const back = <div className="operacoes-stage-footer"><Button variant="secondary" disabled={busy || fs12Busy} onClick={closeFs12}>Voltar às empresas selecionadas</Button></div>;
     return <section className="operacoes-conferencia-detalhe" aria-label="Preparar folha em Operações">
@@ -137,7 +153,9 @@ function CalculationPreparation({ api, items, competencia, footerTarget, onClose
         competencia={competencia} razao={fs12Item.name} onConfirmed={reloadAfterFs12} onBusyChange={setFs12Busy}
         disabled={disabled || busy || !access.current(fs12Item.companyId)} />
       {busy && <p role="status">Atualizando a prévia após a confirmação da folha…</p>}
-      {(values[fs12Item.companyId]?.blockers || []).map(reason => <p key={reason}>{reason}</p>)}
+      {values[fs12Item.companyId]?.previewError
+        ? <p role="alert">{values[fs12Item.companyId].previewError}</p>
+        : (values[fs12Item.companyId]?.blockers || []).map(reason => <p key={reason}>{reason}</p>)}
       {footerTarget ? createPortal(back, footerTarget) : back}
     </section>;
   }
@@ -148,15 +166,15 @@ function CalculationPreparation({ api, items, competencia, footerTarget, onClose
     {busy && <p role="status">{phase === 'preview' ? 'Preparando empresas selecionadas…' : 'Processando. Aguarde o resultado antes de repetir.'}</p>}
     {message && <p ref={resultHeading} tabIndex={-1} role="status">{message}</p>}
     <div className="operacoes-stage-filters"><label className="operacoes-rotinas-filtros"><span className="operacoes-sr-only">Buscar empresa</span><input type="search" placeholder="Buscar empresa ou CNPJ…" value={query} onChange={e=>setQuery(e.target.value)} disabled={busy}/></label><label className="operacoes-rotinas-filtros"><span className="operacoes-sr-only">Situação do cálculo</span><select value={filter} onChange={e=>setFilter(e.target.value)} disabled={busy}><option value="all">Todas</option><option value="ready">Prontas para calcular</option><option value="blocked">Com impedimento de cálculo</option></select></label><select aria-label="Ordenar empresas" value={order} onChange={e=>setOrder(e.target.value)} disabled={busy}><option value="name">Empresa A–Z</option><option value="name-desc">Empresa Z–A</option></select><span className="operacoes-filter-count">{visibleItems.length} empresas</span></div>
-    <div className="operacoes-tabela-scroll" role="region" aria-label="Resultados do cálculo selecionado" tabIndex={0}><table className="operacoes-tabela operacoes-calculation-cards"><thead><tr><th className="operacoes-coluna-selecao"><input type="checkbox" aria-label="Selecionar cálculos elegíveis do filtro" disabled={busy || phase !== 'preview' || disabled || !visibleItems.some(item=>values[item.companyId]?.canCalculate)} checked={visibleItems.some(item=>values[item.companyId]?.canCalculate) && visibleItems.filter(item=>values[item.companyId]?.canCalculate).every(item=>!excluded[item.companyId])} onChange={e=>setExcluded(old=>({...old,...Object.fromEntries(visibleItems.filter(item=>values[item.companyId]?.canCalculate).map(item=>[item.companyId,!e.target.checked]))}))}/></th><th>Empresa / CNPJ</th><th>Receita</th><th>Imposto</th><th>Folha · 12 meses</th><th>Situação</th><th><span className="operacoes-sr-only">Ações</span></th></tr></thead>{visibleItems.map(item => {
+    <div className="operacoes-tabela-scroll" role="region" aria-label="Resultados do cálculo selecionado" tabIndex={0}><table className="operacoes-tabela operacoes-calculation-cards"><thead><tr><th className="operacoes-coluna-selecao"><input type="checkbox" aria-label="Selecionar cálculos elegíveis do filtro" disabled={busy || phase !== 'preview' || disabled || visibleReady.length === 0} checked={visibleReady.length > 0 && visibleReady.every(item=>!excluded[item.companyId])} onChange={e=>setExcluded(old=>({...old,...Object.fromEntries(visibleReady.map(item=>[item.companyId,!e.target.checked]))}))}/></th><th>Empresa / CNPJ</th><th>Receita</th><th>Imposto</th><th>Folha · 12 meses</th><th>Situação</th><th><span className="operacoes-sr-only">Ações</span></th></tr></thead>{visibleItems.map(item => {
       const value = values[item.companyId], calculation = value?.calculation, base = value?.baseAtual;
       const receita = phase === 'preview' && base ? base.receita : calculation?.receita ?? (calculation?.receitaInterna != null && calculation?.receitaExterna != null ? Number(calculation.receitaInterna) + Number(calculation.receitaExterna) : null);
       const zeroAvailable = base ? base.semMovimentoDisponivel === true && base.receita === 0 : receita === 0;
-      const payroll = value?.aptidaoFiscal?.fs12, reason = value?.reason || value?.blockers?.join(' · ');
-      const state = value?.status ? statusLabels[value.status] || (value.status === 'RUNNING' ? 'Em processamento' : 'Etapa do cálculo não reconhecida; atualize a leitura') : value ? value.canCalculate ? 'Pronta para calcular' : 'Cálculo não iniciado' : 'Lendo base do cálculo…';
+      const payroll = value?.aptidaoFiscal?.fs12, reason = value?.previewError || value?.reason || (!access.current(item.companyId) ? 'Seu acesso permite somente consulta; cálculo indisponível.' : value?.blockers?.join(' · '));
+      const state = value?.previewError ? 'Leitura da prévia indisponível' : !value || value.previewLoading ? 'Lendo base do cálculo…' : !access.current(item.companyId) ? 'Consulta sem permissão de cálculo' : value?.status ? statusLabels[value.status] || (value.status === 'RUNNING' ? 'Em processamento' : 'Etapa do cálculo não reconhecida; atualize a leitura') : value ? value.canCalculate ? 'Pronta para calcular' : 'Cálculo não iniciado' : 'Lendo base do cálculo…';
       const details = !compact || expanded[item.companyId];
       return <tbody key={item.companyId} className="operacoes-company-calculation"><tr>
-        <td className="operacoes-coluna-selecao"><input type="checkbox" aria-label={'Selecionar cálculo de '+item.name} checked={value?.canCalculate === true && !excluded[item.companyId]} disabled={disabled || busy || phase !== 'preview' || !value?.canCalculate || !access.current(item.companyId)} onChange={e=>setExcluded(old=>({...old,[item.companyId]:!e.target.checked}))}/></td>
+        <td className="operacoes-coluna-selecao"><input type="checkbox" aria-label={'Selecionar cálculo de '+item.name} checked={availability(item) === 'ready' && !excluded[item.companyId]} disabled={disabled || busy || phase !== 'preview' || availability(item) !== 'ready'} onChange={e=>setExcluded(old=>({...old,[item.companyId]:!e.target.checked}))}/></td>
         <th scope="row"><strong>{item.name}</strong><small>{item.cnpj || '—'}</small></th><td data-label="Receita">{operationMoney(receita,'—')}</td><td data-label="Imposto">{operationMoney(calculation?.imposto ?? calculation?.dasValor,'—')}</td><td data-label="Folha · 12 meses" title="Série vigente; confira a janela e revisão no detalhe">{operationPayroll(payroll) ?? '—'}</td><td data-label="Situação" className={compact ? 'operacoes-calculation-state' : undefined}>{!(compact && reason && !value?.status) && state}{reason && <p role="alert" className={compact ? 'operacoes-calculation-reason' : undefined} title={compact ? reason : undefined}>{reason}</p>}{!reason && value?.canCalculate === false && <p>Prévia sem motivo de recusa. Atualize antes de calcular.</p>}</td>
         <td><Button variant="secondary" size="sm" aria-expanded={!!details} aria-label={'Detalhes do cálculo de '+item.name+(compact && reason ? ' · consultar motivo completo' : '')} onClick={()=>setExpanded(old=>({...old,[item.companyId]:!old[item.companyId]}))}>Detalhes</Button></td></tr>
         {details && <tr><td colSpan={7}><section aria-label={'Detalhes do cálculo de '+item.name} className="operacoes-calculation-details">
