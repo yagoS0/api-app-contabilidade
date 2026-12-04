@@ -1,0 +1,39 @@
+{
+  "summary": "D058 — metodologia proporcional D057 no controlador existente; candidata de governança antes do piloto visual.",
+  "risk": "high",
+  "domains": [
+    "ci",
+    "documentation",
+    "governance",
+    "web"
+  ],
+  "operationalImpact": "Implementa seção39 D057/D058 em todas as frentes inclusive Emissor: classificação conservadora por diff/consumidores, revisão combinada quando adequada, seleção CI recomputada, progresso2+2 limitado, rastreabilidade e bloqueio de evidência incompleta. Não altera funcionalidade produtiva/fiscal, automações ou autoriza merge/deploy. Seções40/41/41.1 reconciliadas apenas documentalmente.",
+  "rollback": "Reverter este incremento de governança antes de uso, preservando versão produtiva8cc01f20, candidata E2 e runtime D054. Nenhum deploy ou dado alterado.",
+  "tests": [
+    "node --test scripts/governance/check.test.mjs scripts/governance/orchestrate.test.mjs scripts/governance/remote-evidence.test.mjs: 74/74 PASS, 0 skipped/todo, 43.6s; .altan-governance/d058-focal.log SHA256 3b346725f4f06eaeee9f2c688f9206508c00fafa672a8f5c343e56e697dc4671",
+    "Após achados finais: node --test --test-name-pattern=D058 nos mesmos3arquivos: 10 PASS, 0 FAIL,67 não selecionados; 7.2s; .altan-governance/d058-delta-focal.log SHA256 53bc9128f62bf3347524a231c7ccfae0ee730958e647e5d16ab1d571d9ddf4d1",
+    "YAML ci.yml/governance.yml parseado com js-yaml existente; contextos dependentes sempre executam e falham quando seleção inválida. Sem PostgreSQL/regressões amplas locais."
+  ],
+  "humanDecisions": [
+    "D057 aprovado: implementação, revisão independente, focais, push e CI autorizados. Merge e publicação dependem de autorização consolidada.",
+    "Revisão independente d058_independent_review aprovada contra base8cc01f20; achados CI failclosed/revisor médio/finalização corrigidos e provas inspecionadas. CI remota ainda pendente; não autoriza merge/deploy."
+  ],
+  "base": "8cc01f20d11de33278ee963f8e9b8d39b721cfaa",
+  "reviewStatus": "approved-independent-source-review",
+  "efficiency": {
+    "samePilotBaseline": {
+      "reviews": 7,
+      "catalogGates": 6
+    },
+    "verifiedLayout": {
+      "reviews": 1,
+      "catalogGates": 2
+    },
+    "conditions": "Prova CSS restrita + parecer independente com desktop/mobile/mouse/teclado/consumidores; governança e build permanecem. CI demais contextos N/A explícito, sem resultado de teste fictício. Piloto ainda não executado."
+  },
+  "limitations": [
+    "Classificação automática reduzida somente para layout CSS comprovado; demais mudanças conservam mapa.",
+    "Rodadas remotas2+2 supervisionadas pelo Principal no registro; sem novo controlador de tentativas.",
+    "Teste visual real do piloto ainda obrigatório; fixtures sintéticas do controlador não homologam interface."
+  ]
+}

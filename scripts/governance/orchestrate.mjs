@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync, openSync, closeSync
 import { resolve, relative, dirname, basename, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
-import { plan, validateRecord } from './check.mjs';
+import { plan, effectivePlan, committedPlan, reviewJobs, selectGates, validateRecord } from './check.mjs';
 import { resolveOperationalReference } from './operational.mjs';
 import { clean, verifyGitHubEvidence, recheckGitHubEvidence } from './remote-evidence.mjs';
 const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)),'../..');
@@ -14,7 +14,14 @@ export const schemas = {
   planner: objectSchema({paths:strings, summary:string, risks:strings}),
   executor: objectSchema({summary:string}),
   reviewer: objectSchema({verdict:{type:'string', enum:['approved','rejected','inconclusive']}, findings:strings, reviewedDomains:strings, summary:string}),
+  layoutReviewer: objectSchema({verdict:{type:'string', enum:['approved','rejected','inconclusive']}, findings:strings, reviewedDomains:strings, summary:string,
+    visualChecks:strings, visualEvidence:strings}),
 };
+export const requiredVisualChecks = ['pointer','keyboard','desktop','mobile','consumers'];
+export function validateVisualReview(result) {
+  if (result.verdict !== 'approved') return;
+  if (!Array.isArray(result.visualChecks) || requiredVisualChecks.some(c=>!result.visualChecks.includes(c)) || !Array.isArray(result.visualEvidence) || !result.visualEvidence.length || result.visualEvidence.some(e=>typeof e!=='string' || !e.trim())) throw Error('Missing independent visual evidence or checks');
+}
 const hash = value => createHash('sha256').update(value).digest('hex');
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
 const save = (path, value) => {
@@ -67,7 +74,12 @@ export function finalizeRun(root, runDir) {
   if (state.status !== 'technical_passed') throw Error('Run has not passed technical review');
   if (fingerprint(snapshot(root)) !== state.sourceFingerprint) throw Error('Source changed before record finalization');
   const round = state.rounds.at(-1);
-  if (!round?.gates.length || !round?.reviews.length || round.gates.some(g => !g.passed || g.fingerprint !== state.sourceFingerprint) || round.reviews.some(r => r.verdict !== 'approved' || r.fingerprint !== state.sourceFingerprint) || round.reviews.at(-1).role !== 'altan_system_reviewer') throw Error('Incomplete current-source review evidence');
+  if (!round?.gates.length || !round?.reviews.length || round.gates.some(g => !g.passed || g.fingerprint !== state.sourceFingerprint) || round.reviews.some(r => r.verdict !== 'approved' || r.fingerprint !== state.sourceFingerprint)) throw Error('Incomplete current-source review evidence');
+  const jobs = reviewJobs(state.impact), key = job => JSON.stringify([job.role,[...job.domains].sort()]);
+  if (JSON.stringify(round.reviews.map(key).sort()) !== JSON.stringify(jobs.map(key).sort()) || round.reviews.some(r=>r.domains.some(d=>!r.reviewedDomains.includes(d)))) throw Error('Incomplete required review coverage');
+  if (state.impact.classification === 'verified-layout') round.reviews.forEach(validateVisualReview);
+  const expectedGates = selectGates(json(resolve(existsSync(resolve(root,'docs/governance/gates.json')) && existsSync(resolve(root,'docs/governance/domains.json')) ? root : sourceRoot,'docs/governance/gates.json')),state.impact).map(g=>g.id).sort();
+  if (JSON.stringify(round.gates.map(g=>g.id).sort()) !== JSON.stringify(expectedGates)) throw Error('Incomplete required gate coverage');
   const record = {
     summary:state.request, risk:state.impact.risk, domains:state.impact.domains,
     operationalImpact:'Implementation reviewed against the requested behavior and operational reference; see independent findings and source evidence in run ' + basename(runDir),
@@ -152,12 +164,22 @@ function validateCatalog(catalog,root) {
   }
 }
 
-export async function runOrchestration({root = process.cwd(), request, adapter = createCodexAdapter(), maxCorrections = 2, maxCalls = 40, timeoutMs = 600000, gateMode = 'local'} = {}) {
+export function correctionProgress(previous, current) {
+  const failed = round => new Set([
+    ...round.gates.filter(g=>!g.passed).map(g=>'gate:'+g.id),
+    ...round.reviews.filter(r=>r.verdict!=='approved').flatMap(r=>r.findings.length ? r.findings.map(f=>`${r.role}:${r.domains.join(',')}:${f}`) : [`${r.role}:${r.domains.join(',')}:${r.verdict}:${r.summary}`]),
+  ]);
+  if (!previous || previous.fingerprint === current.fingerprint || previous.impactSignature !== current.impactSignature || previous.testSignature !== current.testSignature) return false;
+  const before=failed(previous), after=failed(current);
+  return before.size > after.size && [...after].every(id=>before.has(id));
+}
+
+export async function runOrchestration({root = process.cwd(), request, adapter = createCodexAdapter(), maxCorrections = 4, maxCalls = 40, timeoutMs = 600000, gateMode = 'local'} = {}) {
   root = realpathSync(root);
   if (!['local','remote'].includes(gateMode)) throw Error('Invalid gate mode');
   if (gateMode === 'remote') clean(root);
   if (typeof request !== 'string' || !request.trim()) throw Error('A request is required');
-  if (!Number.isInteger(maxCorrections) || maxCorrections < 0 || maxCorrections > 2 || !Number.isInteger(maxCalls) || maxCalls < 1 || !Number.isInteger(timeoutMs) || timeoutMs < 1) throw Error('Invalid limits');
+  if (!Number.isInteger(maxCorrections) || maxCorrections < 0 || maxCorrections > 4 || !Number.isInteger(maxCalls) || maxCalls < 1 || maxCalls > 40 || !Number.isInteger(timeoutMs) || timeoutMs < 1) throw Error('Invalid limits');
   const stateRoot = resolve(root,'.altan-governance');
   mkdirSync(stateRoot,{recursive:true});
   const lockPath = resolve(stateRoot,'orchestrator.lock');
@@ -195,11 +217,13 @@ export async function runOrchestration({root = process.cwd(), request, adapter =
       let profile = '';
       const profilePath = resolve(governanceRoot,'.codex/agents',role + '.toml');
       if (/^altan_[a-z_]+$/.test(role) && existsSync(profilePath)) profile = readFileSync(profilePath,'utf8');
-      const prompt = `${common}\nROLE: ${role}\nREQUIRED DOMAINS: ${JSON.stringify(domains)}\nPROFILE:\n${profile}\n${instructions}`;
+      const visual = kind === 'reviewer' && state.impact?.classification === 'verified-layout';
+      const prompt = `${common}\nROLE: ${role}\nREQUIRED DOMAINS: ${JSON.stringify(domains)}\nPROFILE:\n${profile}\n${instructions}${visual ? '\nCombined technical/UI/UX review: CSS classification is not evidence of usable controls. Independently inspect actual pointer, keyboard, desktop, mobile and consumer evidence against this fingerprint. Return visualChecks with these five IDs and visualEvidence with precise observed source/artifact references. Executor narrative alone is insufficient; missing real visual evidence means inconclusive. Never execute fiscal/production effects.' : ''}`;
       writeFileSync(resolve(runDir,callId + '.prompt.txt'),prompt);
-      const result = await adapter({kind,role,domains,prompt,schema:schemas[kind],root,runDir,callId,timeoutMs});
+      const result = await adapter({kind,role,domains,prompt,schema:visual ? schemas.layoutReviewer : schemas[kind],root,runDir,callId,timeoutMs});
       if (kind !== 'executor' && fingerprint(snapshot(root)) !== fingerprint(before)) throw Error(`Read-only agent ${role} mutated repository; approval stale`);
       validateResponse(kind,result,domains);
+      if (visual) validateVisualReview(result);
       entry.status = 'completed'; entry.result = result; persist();
       return result;
     }
@@ -213,19 +237,24 @@ export async function runOrchestration({root = process.cwd(), request, adapter =
     const baselineSources = captureSources(root,proposed.paths,resolve(runDir,'baseline-sources'));
     state.baselineSources = baselineSources;
     if (impact.risk === 'critical' || proposed.risks.some(r => /^BLOCKED:/i.test(r))) throw Error('Plan requires a human decision: ' + proposed.risks.join('; '));
-    const selected = catalog.gates.filter(g => g.domains.includes('*') || g.domains.some(d => impact.domains.includes(d)));
-    if (!selected.length || impact.domains.some(d => !selected.some(g => g.domains.includes('*') || g.domains.includes(d)))) throw Error('Affected domains lack trusted test coverage');
+    let selected = selectGates(catalog,impact);
     let feedback = [];
     for (let roundIndex = 0; roundIndex <= maxCorrections; roundIndex++) {
+      if (roundIndex > 2 && !correctionProgress(state.rounds.at(-2),state.rounds.at(-1))) throw Error('Correction limit: additional correction requires demonstrated progress with unchanged scope and tests');
       const round = {index:roundIndex,gates:[],reviews:[]}; state.rounds.push(round);
       await call('executor','altan_implementer',impact.domains,`Implement the requested change. Allowed exact paths: ${JSON.stringify(proposed.paths)}. Do not modify any other path or governance/configuration. Preserve preexisting work. This is round ${roundIndex}. Correct these actual failures/findings: ${JSON.stringify(feedback)}. Return summary; do not claim reviewer approvals.`);
       const current = snapshot(root), changed = difference(baseline,current);
       state.changedPaths = changed;
       if (!changed.length) throw Error('Executor produced no change');
       if (changed.some(p => protectedPath(p) || !proposed.paths.includes(p))) throw Error('Executor changed protected or out-of-plan paths: ' + changed.filter(p => protectedPath(p) || !proposed.paths.includes(p)).join(', '));
-      impact = plan([...proposed.paths,...changed],map); state.impact = impact;
+      const sources = Object.fromEntries(changed.map(path=>[path,{before:baselineSources[path]?.exists ? readFileSync(resolve(runDir,'baseline-sources',path),'utf8') : undefined,after:existsSync(resolve(root,path)) && lstatSync(resolve(root,path)).isFile() ? readFileSync(resolve(root,path),'utf8') : undefined}]));
+      impact = effectivePlan(changed,map,sources); state.impact = impact;
       if (impact.unknown.length) throw Error('Unmapped implementation paths');
+      if (impact.risk === 'critical') throw Error('Material scope requires critical-risk resolution');
+      selected = selectGates(catalog,impact);
       round.fingerprint = fingerprint(current);
+      round.impactSignature = JSON.stringify([impact.files,impact.domains,impact.risk,impact.classification]);
+      round.testSignature = fingerprint(Object.fromEntries(Object.entries(current).filter(([path])=>/test|spec|governance|package.*json/i.test(path))));
       save(resolve(runDir,`round-${roundIndex}-snapshot.json`),current);
       round.sources = captureSources(root,proposed.paths,resolve(runDir,`round-${roundIndex}-sources`));
       writeFileSync(resolve(runDir,`round-${roundIndex}.diff`),git(root,['diff','--no-ext-diff','--binary','HEAD','--',...changed]));
@@ -242,15 +271,13 @@ export async function runOrchestration({root = process.cwd(), request, adapter =
       }
       if (fingerprint(snapshot(root)) !== round.fingerprint) throw Error('Test execution changed repository; evidence stale');
       feedback = round.gates.filter(g => !g.passed).map(g => `Gate ${g.id} failed; inspect ${g.logPrefix}.stdout.log and .stderr.log`);
-      const jobs = impact.domains.map(d => ({role:'altan_domain_reviewer',domains:[d]}));
-      jobs.push(...impact.reviewers.filter(r => !['altan_system_reviewer','altan_domain_reviewer'].includes(r)).map(role => ({role,domains:impact.domains})));
+      const jobs = reviewJobs(impact);
       async function review(job) {
-        const result = await call('reviewer',job.role,job.domains,`Read-only independent review of current implementation, including cross-domain contracts and requested behavior. Inspect actual changed files: ${JSON.stringify(changed)}. Compare actual baseline source contents and manifest (absent means newly created file) at ${resolve(runDir,'baseline-sources')} against current-round source contents/manifest at ${resolve(runDir,`round-${roundIndex}-sources`)}. The HEAD diff is supplementary and may omit new files; manifests and source copies cover them. Current fingerprint: ${round.fingerprint}. Gate results: ${JSON.stringify(round.gates)}. The controller has already executed these actual gates. Read their stdout/stderr log files and inspect test source plus implementation; do NOT reexecute tests in this read-only session (Windows sandbox can deny subprocess/path access). Identify missing test coverage as a finding; never pretend to have executed tests yourself. Prior specialist reviews: ${JSON.stringify(round.reviews)}. Do not approve merely because tests pass. Reject defects with concrete findings; inconclusive if evidence missing. Return all required reviewedDomains.`);
+        const result = await call('reviewer',job.role,job.domains,`Read-only independent combined domain/technical review of current implementation, including security, backend contracts, UI/UX where affected, downstream consumers and requested behavior. Inspect actual changed files: ${JSON.stringify(changed)}. Compare actual baseline source contents and manifest (absent means newly created file) at ${resolve(runDir,'baseline-sources')} against current-round source contents/manifest at ${resolve(runDir,`round-${roundIndex}-sources`)}. The HEAD diff is supplementary and may omit new files; manifests and source copies cover them. Current fingerprint: ${round.fingerprint}. Gate results: ${JSON.stringify(round.gates)}. The controller has already executed these actual gates. Read their stdout/stderr log files and inspect test source plus implementation; do NOT reexecute tests in this read-only session (Windows sandbox can deny subprocess/path access). Identify missing test coverage as a finding; never pretend to have executed tests yourself. Prior specialist reviews: ${JSON.stringify(round.reviews)}. Do not approve merely because tests pass. Reject defects with concrete findings; inconclusive if evidence missing. Return all required reviewedDomains.`);
         round.reviews.push({role:job.role,domains:job.domains,fingerprint:round.fingerprint,...result}); persist();
         if (result.verdict !== 'approved') feedback.push(`${job.role} (${job.domains.join(',')}): ${result.verdict}: ${result.findings.join('; ')} ${result.summary}`);
       }
-      for (const job of jobs) await review(job);
-      if (!feedback.length) await review({role:'altan_system_reviewer',domains:impact.domains});
+      for (const job of jobs) if (job.role !== 'altan_system_reviewer' || !feedback.length) await review(job);
       if (fingerprint(snapshot(root)) !== round.fingerprint) throw Error('Repository changed after review; evidence stale');
       if (!feedback.length) {
         state.status = 'technical_passed'; state.sourceFingerprint = round.fingerprint;
@@ -295,7 +322,7 @@ export async function reviewCommittedRemote({root = process.cwd(), request, base
   try {
     const operational=resolveOperationalReference(root);
     state.operationalReference={path:operational.path,sha256:operational.sha256,source:operational.source};
-    const impact=plan(changed,json(resolve(root,'docs/governance/domains.json'))); state.impact=impact;
+    const impact=committedPlan(root,base); state.impact=impact;
     if(impact.unknown.length || impact.risk==='critical') throw Error('Committed candidate requires scope/critical-risk resolution');
     const localFingerprint=fingerprint(snapshot(root));
     const verified=await verifyGitHubEvidence({root,repository,runId:remoteRun,base,trustedGovernance});
@@ -318,23 +345,24 @@ export async function reviewCommittedRemote({root = process.cwd(), request, base
     state.rounds.push(round); round.sources=captureSources(root,changed,resolve(runDir,'round-0-sources'));
     save(resolve(runDir,'round-0-snapshot.json'),snapshot(root));
     writeFileSync(resolve(runDir,'round-0.diff'),git(root,['diff','--no-ext-diff','--binary',base,'HEAD'])); persist();
-    const jobs=impact.domains.map(d=>({role:'altan_domain_reviewer',domains:[d]}));
-    jobs.push(...impact.reviewers.filter(r=>!['altan_system_reviewer','altan_domain_reviewer'].includes(r)).map(role=>({role,domains:impact.domains})));
-    jobs.push({role:'altan_system_reviewer',domains:impact.domains});
+    const jobs=reviewJobs(impact);
     for(const job of jobs) {
       if(job.role==='altan_system_reviewer' && round.reviews.some(r=>r.verdict!=='approved')) break;
       const callId=String(state.calls.length+1).padStart(3,'0')+'-'+job.role;
       const profilePath=resolve(root,'.codex/agents',job.role+'.toml');
       const prompt=`You are an independent read-only Altan reviewer. Do not delegate, launch the controller, run regressions, edit, merge, deploy or contact external providers. Read applicable AGENTS/CLAUDE and docs/governance/POLICY.md. Review the actual committed delta ${base}..HEAD and baseline/current manifests in ${runDir}. Operational reference ${operational.path} (${operational.sha256}):\n${operational.content}\nRequest: ${request}\nRole: ${job.role}; domains: ${JSON.stringify(job.domains)}\nProfile: ${existsSync(profilePath)?readFileSync(profilePath,'utf8'):''}\nAuthenticated remote evidence: ${JSON.stringify(verified.provenance)}. Raw gate logs and discovery/results: ${verified.target}. Skips/pending remain unexecuted, never passes. Inspect evidence and actual code; reject concrete defects, report missing coverage as inconclusive. Prior reviews: ${JSON.stringify(round.reviews)}. This runtime/governance change cannot approve itself; the external reviewed governance anchor is ${trustedGovernance}.`;
-      writeFileSync(resolve(runDir,callId+'.prompt.txt'),prompt);
       state.status='reviewer'; state.calls.push({callId,kind:'reviewer',...job,status:'running',fingerprint:localFingerprint}); persist();
-      const result=await adapter({kind:'reviewer',...job,prompt,schema:schemas.reviewer,root,runDir,callId,timeoutMs});
+      const visual = impact.classification === 'verified-layout';
+      const reviewPrompt = prompt + '\nCover domain, technical, security and downstream consumers, including UI/UX where affected; a combined review does not waive specialist findings.' + (visual ? '\nCombined technical/UI/UX review. Require actual pointer, keyboard, desktop, mobile and consumers evidence bound to this candidate; return visualChecks with those IDs and visualEvidence with precise inspected references. CSS classification/author narrative alone is not proof; absent real visual validation is inconclusive.' : '');
+      writeFileSync(resolve(runDir,callId+'.prompt.txt'),reviewPrompt);
+      const result=await adapter({kind:'reviewer',...job,prompt:reviewPrompt,schema:visual ? schemas.layoutReviewer : schemas.reviewer,root,runDir,callId,timeoutMs});
       validateResponse('reviewer',result,job.domains);
+      if (visual) validateVisualReview(result);
       clean(root); if(fingerprint(snapshot(root))!==localFingerprint) throw Error('Reviewer changed candidate');
       state.calls.at(-1).status='completed'; state.calls.at(-1).result=result;
       round.reviews.push({...job,...result,fingerprint:localFingerprint}); persist();
     }
-    if(round.reviews.some(r=>r.verdict!=='approved') || round.reviews.at(-1)?.role!=='altan_system_reviewer') throw Error('Independent reviews rejected or inconclusive; corrections require a new SHA and CI');
+    if(round.reviews.some(r=>r.verdict!=='approved') || round.reviews.length!==jobs.length) throw Error('Independent reviews rejected or inconclusive; corrections require a new SHA and CI');
     // Reauthenticate after reviews so a force-push/base update cannot silently retain approval.
     await recheckGitHubEvidence(root,verified);
     state.status='technical_passed'; state.sourceFingerprint=localFingerprint; persist();

@@ -77,7 +77,7 @@ depende de o usuário selecionar perfis ou de descoberta automática da interfac
 
 Fluxo efetivo: pedido → inspeção/planejamento → mapa transitivo → executor → testes
 reais do catálogo → juízes dos domínios e técnicos → juiz sistêmico → registro.
-Reprovação ou teste falho retorna ao executor com os achados. Há até duas correções,
+Reprovação ou teste falho retorna ao executor com os achados. Há duas correções ordinárias e até duas adicionais mediante progresso D057,
 limite de 40 chamadas e timeout por chamada. O processamento é sequencial por padrão,
 com um único escritor. Sem consenso fundamentado, a entrega é escalada ao Principal.
 O usuário recebe a decisão concreta que falta, não a tarefa de coordenar agentes.
@@ -168,3 +168,7 @@ Fontes oficiais verificadas em 16/10/2026:
 - https://learn.chatgpt.com/docs/agent-configuration/agents-md
 - https://learn.chatgpt.com/docs/non-interactive-mode
 - https://learn.chatgpt.com/docs/cli/reference
+
+## Metodologia proporcional D057/D058
+
+A diretriz normativa aplica-se a todas as frentes, inclusive Emissor Fiscal. Este incremento implementa a candidata do controlador; não declara publicação em todos os clones. POLICY e REVIEW-CONTRACT definem risco, revisão combinada, prova visual, reclassificação material e orçamento 2+2. O catálogo permanece íntegro: apresentação CSS comprovada seleciona governança e build do aplicativo, com parecer independente visual/técnico. Falta de prova conserva o mapa restritivo. Evidências remotas incluem classificação e seleção recomputadas dos blobs Git; etiqueta do executor não basta. Um registro de mudança reúne provas e decisões, referenciando artefatos sem duplicação.

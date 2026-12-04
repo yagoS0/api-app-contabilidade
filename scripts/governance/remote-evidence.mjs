@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { runCommand } from './orchestrate.mjs';
-import { plan } from './check.mjs';
+import { committedPlan, selectGates } from './check.mjs';
 import { custodySuites, ciDatabaseProfiles, validateDatabaseIdentity } from './run-jest-batches.mjs';
 
 export const workflowPath = '.github/workflows/ci.yml';
@@ -15,11 +15,10 @@ const git = (root, args) => execFileSync('git', args, {cwd:root, encoding:'utf8'
 const requireThat = (ok, message) => { if (!ok) throw Error(message); };
 const commit = value => /^[a-f0-9]{40}$/.test(value || '');
 export function selectedCatalog(root,base) {
-  const paths=git(root,['diff','--name-only','--no-renames','-z',base,'HEAD']).split('\0').filter(Boolean);
-  const impact=plan(paths,json(resolve(root,'docs/governance/domains.json')));
-  requireThat(paths.length>0 && !impact.unknown.length,'Unknown or empty CI scope');
+  const impact=committedPlan(root,base);
+  requireThat(impact.files.length>0 && !impact.unknown.length,'Unknown or empty CI scope');
   const catalog=json(resolve(root,'docs/governance/gates.json'));
-  return {...catalog,gates:catalog.gates.filter(g=>g.domains.includes('*') || g.domains.some(d=>impact.domains.includes(d)))};
+  return {...catalog,selection:{risk:impact.risk,classification:impact.classification,files:impact.files,domains:impact.domains},gates:selectGates(catalog,impact)};
 }
 export function identity(root) {
   return {head:git(root,['rev-parse','HEAD']),tree:git(root,['rev-parse','HEAD^{tree}']),
@@ -53,6 +52,7 @@ export async function produceEvidence(root, base) {
   const report = {version:1,...before,base,repository:process.env.GITHUB_REPOSITORY,runId:process.env.GITHUB_RUN_ID,
     attempt:process.env.GITHUB_RUN_ATTEMPT,event:process.env.GITHUB_EVENT_NAME,workflow:workflowPath,workflowSha:process.env.GITHUB_WORKFLOW_SHA,environment:environmentRecord(env),gates:[],files:{}};
   const catalog = selectedCatalog(root,base);
+  report.selection = catalog.selection;
   // Same affected-domain selection as the controller, from actual committed paths.
   for (const gate of catalog.gates) {
     const args = gate.command.map(s => s.replaceAll('{root}',root).replaceAll('{governanceRoot}',root));
@@ -101,6 +101,7 @@ export function readArtifact(buffer, digest) {
 }
 
 export function validateReport(report, expected, catalog, files) {
+  requireThat(JSON.stringify(report.selection)===JSON.stringify(catalog.selection),'Evidence selection mismatch');
   for(const key of ['head','tree','lock','catalog','fingerprint','base','repository','runId','attempt','event','workflow']) requireThat(report[key]===expected[key], 'Evidence identity mismatch: '+key);
   requireThat(report.version===1 && report.environment?.node?.startsWith('20.') && report.environment.platform==='linux' && report.environment.TZ==='America/Sao_Paulo' && report.environment.NODE_ENV==='test','Incompatible test environment');
   requireThat(JSON.stringify(report.environment.integrations)===JSON.stringify(expected.integrations),'Integration flags mismatch');

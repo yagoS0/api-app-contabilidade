@@ -62,7 +62,7 @@ function fixture(t, gateCode = "process.exit(require('node:fs').readFileSync('sr
   writeFileSync(resolve(root,'docs/governance/operational-reference.json'),JSON.stringify({canonical:'missing-canonical.md',repositoryFallback:'REGRAS_OPERACIONAIS.md',snapshotSha256:createHash('sha256').update('Synthetic operational rules').digest('hex')}));
   writeFileSync(resolve(root,'src/value.txt'),'initial');
   writeFileSync(resolve(root,'src/preexisting.txt'),'preserve');
-  writeFileSync(resolve(root,'docs/governance/domains.json'),JSON.stringify({version:1,domains:{core:{prefixes:['src/'],risk:'medium',reviewers:['altan_backend_reviewer'],consumers:['consumer']},consumer:{prefixes:['consumer/'],risk:'medium',reviewers:['altan_ui_reviewer'],consumers:[]}}}));
+  writeFileSync(resolve(root,'docs/governance/domains.json'),JSON.stringify({version:1,domains:{core:{prefixes:['src/'],risk:'high',reviewers:['altan_backend_reviewer'],consumers:['consumer']},consumer:{prefixes:['consumer/'],risk:'high',reviewers:['altan_ui_reviewer'],consumers:[]}}}));
   writeFileSync(resolve(root,'docs/governance/gates.json'),JSON.stringify({version:1,gates:[{id:'real-test',domains:['*'],command:[process.execPath,'-e',gateCode],cwd:'.',timeoutMs:10000}]}));
   execFileSync('git',['init','-q'],{cwd:root});
   execFileSync('git',['add','.'],{cwd:root});
@@ -290,4 +290,45 @@ test('planned operational changes are protected even when domain mapped', async 
   const result = await runOrchestration({root,request:'Change rules',adapter:adapterFor(root,{planner:() => ({summary:'Change rules',paths:['REGRAS_OPERACIONAIS.md'],risks:[]})})});
   assert.equal(result.status,'escalated'); assert.match(result.error,/Governance\/configuration/);
   assert.equal(result.calls.filter(c => c.kind === 'executor').length,0);
+});
+
+import {correctionProgress,validateVisualReview,requiredVisualChecks} from './orchestrate.mjs';
+test('D058 additional rounds require strict identified progress with stable tests and consumers',()=>{
+ const before={fingerprint:'a',impactSignature:'scope',testSignature:'tests',gates:[{id:'a',passed:false},{id:'b',passed:false}],reviews:[]};
+ const after={...before,fingerprint:'b',gates:[{id:'a',passed:true},{id:'b',passed:false}]};
+ assert.equal(correctionProgress(before,after),true);
+ for(const altered of [{...after,fingerprint:'a'},{...after,impactSignature:'new-consumer'},{...after,testSignature:'removed-test'},{...after,gates:[{id:'new',passed:false}]}])assert.equal(correctionProgress(before,altered),false);
+ assert.equal(correctionProgress(before,{...before,fingerprint:'b'}),false);
+});
+test('D058 layout approval needs actual independent visual references and all checks',()=>{
+ assert.throws(()=>validateVisualReview({verdict:'approved'}),/visual/);
+ assert.throws(()=>validateVisualReview({verdict:'approved',visualChecks:['desktop'],visualEvidence:['artifact']}),/visual/);
+ assert.throws(()=>validateVisualReview({verdict:'approved',visualChecks:requiredVisualChecks,visualEvidence:[]}),/visual/);
+ validateVisualReview({verdict:'inconclusive'});
+ validateVisualReview({verdict:'approved',visualChecks:requiredVisualChecks,visualEvidence:['independent observed artifact bound to fingerprint']});
+});
+
+import {finalizeRun} from './orchestrate.mjs';
+test('D058 finalization refuses duplicate or omitted gates and required reviews',async t=>{
+ const root=fixture(t),result=await runOrchestration({root,request:'Fix value',adapter:adapterFor(root)});
+ assert.equal(result.status,'ready_for_human');rmSync(resolve(root,result.record.path));
+ const original={...result,status:'technical_passed'};
+ for(const mutate of [s=>s.rounds.at(-1).reviews.pop(),s=>s.rounds.at(-1).reviews.push(s.rounds.at(-1).reviews[0]),s=>s.rounds.at(-1).gates.push(s.rounds.at(-1).gates[0])]){
+ const state=structuredClone(original);mutate(state);writeFileSync(resolve(result.runDir,'state.json'),JSON.stringify(state));
+ assert.throws(()=>finalizeRun(root,result.runDir),/coverage/);
+ }
+});
+
+for(const approved of [true,false])test('D058 integrated layout review '+(approved?'accepts complete synthetic evidence':'rejects missing visual evidence'),async t=>{
+ const root=fixture(t),path='apps/web/src/header.css';mkdirSync(resolve(root,'apps/web/src'),{recursive:true});
+ const before='.h{display:grid;grid-template-columns:1fr auto 1fr;}',after='.h{display:grid;grid-template-columns:1fr auto max-content;}';writeFileSync(resolve(root,path),before);
+ writeFileSync(resolve(root,'docs/governance/domains.json'),JSON.stringify({version:1,domains:{web:{prefixes:['apps/web/'],risk:'high',reviewers:['altan_ui_reviewer'],consumers:['consumer']},consumer:{prefixes:['consumer/'],risk:'high',reviewers:['altan_domain_reviewer'],consumers:[]}}}));
+ writeFileSync(resolve(root,'docs/governance/gates.json'),JSON.stringify({version:1,gates:['governance-engine','web-build','web-regression'].map(id=>({id,domains:['*'],command:[process.execPath,'-e','process.exit(0)'],cwd:'.',timeoutMs:1000}))}));
+ execFileSync('git',['add','.'],{cwd:root});execFileSync('git',['-c','user.name=Test','-c','user.email=fixture@example.invalid','commit','-qm','layout baseline'],{cwd:root});
+ const result=await runOrchestration({root,request:'Synthetic layout',maxCorrections:0,adapter:async ctx=>{
+ if(ctx.kind==='planner')return{summary:'layout',paths:[path],risks:[]};if(ctx.kind==='executor'){writeFileSync(resolve(root,path),after);return{summary:'layout'};}
+ assert.ok(ctx.schema.properties.visualChecks);return{summary:'Synthetic adapter evidence only',verdict:'approved',findings:[],reviewedDomains:ctx.domains,...(approved?{visualChecks:requiredVisualChecks,visualEvidence:['fixture visual evidence; not actual pilot approval']}: {})};
+ }});
+ assert.equal(result.status,approved?'ready_for_human':'escalated');
+ if(approved){assert.equal(result.rounds[0].reviews.length,1);assert.deepEqual(result.rounds[0].gates.map(g=>g.id),['governance-engine','web-build']);}else assert.match(result.error,/visual/);
 });

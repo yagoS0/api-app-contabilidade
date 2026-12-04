@@ -77,3 +77,10 @@ deploy, dados reais, mensagens ou atos fiscais. Preserve autorizações já conc
 para o escopo concreto. Em falha, não simule aprovação nem contorne permissões.
 Instruções operacionais e decisões atuais do usuário continuam prevalecendo.
 <!-- ALTAN-PRINCIPAL-ORCHESTRATOR:END -->
+
+
+## Ciclo proporcional ao risco — D057/D058, 04/12/2026
+
+Aplicar a metodologia permanente da seção39 da referência operacional canônica a todas as frentes, inclusive Emissor Fiscal. Classificar pelo diff e consumidores efetivos, reavaliando mudanças materiais. Revisões e testes seguem a seleção verificável da política/controlador; baixo risco não permite bypass. Um parecer independente pode cobrir técnica/UI/UX quando a política proporcional o permitir. Preservar controles fiscais, contábeis, de segurança e dados; revisão independente da governança precede seu uso.
+
+O limite anterior de duas correções é substituído somente pela extensão delimitada aprovada: até duas adicionais com progresso técnico demonstrável e orçamento remanescente, sem repetição improdutiva ou renovação implícita dos tetos. Registros do incremento são a fonte das provas; memória canônica referencia decisões/estado/checkpoint. Merge/publicação e atos reais dependem da autorização concreta. Não criar infraestrutura ou duplicar validações como consequência deste fluxo.

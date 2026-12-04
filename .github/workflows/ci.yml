@@ -6,52 +6,107 @@ on:
     branches: [main, dev]
 
 jobs:
-  api-boot-without-migration:
+  scope:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      layout: ${{ steps.scope.outputs.layout }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/governance/check.mjs ci-scope --base "$BASE_SHA" --head "$HEAD_SHA" --comparison trees
+
+
+  api-boot-without-migration:
+    needs: scope
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require successful verified scope
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          LAYOUT: ${{ needs.scope.outputs.layout }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          case "$LAYOUT" in true|false) ;; *) exit 1;; esac
+      - uses: actions/checkout@v4
+        if: needs.scope.outputs.layout != 'true'
+      - uses: actions/setup-node@v4
+        if: needs.scope.outputs.layout != 'true'
+        with:
+          node-version: 20
       - name: Build real API image
+        if: needs.scope.outputs.layout != 'true'
         run: docker build -t altan-boot-test:ci .
       - name: Prepare disposable PostgreSQL 16 image
+        if: needs.scope.outputs.layout != 'true'
         run: docker pull postgres:16
       - name: Verify boot and restart without migration or automatic provisions
+        if: needs.scope.outputs.layout != 'true'
         env:
           ALTAN_TEST_DOCKER: '1'
         run: node --test apps/api/scripts/start-prod-sem-migracao.test.mjs
 
+      - name: Verified layout applicability
+        if: needs.scope.outputs.layout == 'true'
+        run: echo 'Not applicable to verified CSS layout; no regression result claimed. Governance, app build and independent visual review remain required.'
+
   validate:
+    needs: scope
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Require successful verified scope
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          LAYOUT: ${{ needs.scope.outputs.layout }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          case "$LAYOUT" in true|false) ;; *) exit 1;; esac
       - name: Checkout
+        if: needs.scope.outputs.layout != 'true'
         uses: actions/checkout@v4
 
       - name: Setup Node
+        if: needs.scope.outputs.layout != 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
 
       - name: Install dependencies
+        if: needs.scope.outputs.layout != 'true'
         run: npm ci
 
       - name: Prisma schema validate
+        if: needs.scope.outputs.layout != 'true'
         env:
           # validate only reads the schema; it does not connect to a database.
           DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/schema_validation
         run: npx prisma validate --schema apps/api/prisma/schema.prisma
 
       - name: Audit migrations for destructive SQL
+        if: needs.scope.outputs.layout != 'true'
         run: npm run prisma:migrations:audit -w @contabilidade/api
 
       - name: Prisma client generate
+        if: needs.scope.outputs.layout != 'true'
         run: npm run prisma:generate -w @contabilidade/api
 
       - name: Syntax check API critical files
+        if: needs.scope.outputs.layout != 'true'
         run: >
           node --check apps/api/src/server.js &&
           node --check apps/api/src/routes/firm/index.js &&
@@ -60,14 +115,21 @@ jobs:
           node --check apps/api/src/routes/adn.js
 
       - name: Build workspaces
+        if: needs.scope.outputs.layout != 'true'
         run: npm run build
 
+      - name: Verified layout applicability
+        if: needs.scope.outputs.layout == 'true'
+        run: echo 'Not applicable to verified CSS layout; no regression result claimed. Governance, app build and independent visual review remain required.'
+
   usability-regression:
+    needs: scope
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 90
     services:
       postgres:
-        image: postgres:16
+        image: ${{ needs.scope.outputs.layout != 'true' && 'postgres:16' || '' }}
         env:
           POSTGRES_USER: usability_test
           POSTGRES_PASSWORD: fixture_only_ci
@@ -89,6 +151,13 @@ jobs:
       # change the worker's native timezone. Date regressions expect UTC-3.
       TZ: America/Sao_Paulo
     steps:
+      - name: Require successful verified scope
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          LAYOUT: ${{ needs.scope.outputs.layout }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          case "$LAYOUT" in true|false) ;; *) exit 1;; esac
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -101,6 +170,7 @@ jobs:
       - run: npm ci --include=dev
       - run: npm run prisma:generate -w @contabilidade/api
       - name: Prepare custody database in the same disposable PostgreSQL service
+        if: needs.scope.outputs.layout != 'true'
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: >-
@@ -109,10 +179,12 @@ jobs:
           -c "CREATE DATABASE altan_rotinas_governance_test OWNER altan_test;"
           -c "REVOKE ALL ON DATABASE altan_rotinas_governance_test FROM PUBLIC;"
       - name: Migrate disposable usability database
+        if: needs.scope.outputs.layout != 'true'
         env:
           DATABASE_URL: ${{ env.ALTAN_GOVERNANCE_TEST_DATABASE_URL }}
         run: npm run prisma:migrate:deploy -w @contabilidade/api
       - name: Migrate disposable custody database
+        if: needs.scope.outputs.layout != 'true'
         env:
           DATABASE_URL: ${{ env.ALTAN_CUSTODY_TEST_DATABASE_URL }}
         run: npm run prisma:migrate:deploy -w @contabilidade/api
@@ -133,11 +205,13 @@ jobs:
           retention-days: 14
 
   whatsapp-regression:
+    needs: scope
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
       comercial-postgres:
-        image: postgres:15
+        image: ${{ needs.scope.outputs.layout != 'true' && 'postgres:15' || '' }}
         env:
           POSTGRES_USER: comercial_test
           POSTGRES_PASSWORD: fixture_only_ci
@@ -150,41 +224,65 @@ jobs:
     env:
       ALTAN_GOVERNANCE_TEST_DATABASE_URL: postgresql://comercial_test:fixture_only_ci@127.0.0.1:55489/comercial_20261021_governance_test
     steps:
+      - name: Require successful verified scope
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          LAYOUT: ${{ needs.scope.outputs.layout }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          case "$LAYOUT" in true|false) ;; *) exit 1;; esac
       - uses: actions/checkout@v4
+        if: needs.scope.outputs.layout != 'true'
       - uses: actions/setup-node@v4
+        if: needs.scope.outputs.layout != 'true'
         with:
           node-version: 20
           cache: npm
       - run: npm ci
+        if: needs.scope.outputs.layout != 'true'
       - name: Generate Prisma client
+        if: needs.scope.outputs.layout != 'true'
         run: npm run prisma:generate -w @contabilidade/api
       - name: Conversation evaluation isolation and budget guards
+        if: needs.scope.outputs.layout != 'true'
         run: node --test apps/api/scripts/eval-whatsapp-conversacao.test.mjs
       - name: OpenAI lead lab isolation and budget accounting without network
+        if: needs.scope.outputs.layout != 'true'
         run: node --test apps/api/scripts/__tests__/*.test.mjs
       - name: Invoice preparation and public registration lookups without network
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/api
         run: node ../../node_modules/jest/bin/jest.js --runInBand --testPathPatterns='src/application/tomador|preparacaoFiscalDoCliente'
       - name: Migrate disposable commercial database
+        if: needs.scope.outputs.layout != 'true'
         env:
           DATABASE_URL: ${{ env.ALTAN_GOVERNANCE_TEST_DATABASE_URL }}
         run: npm run prisma:migrate:deploy -w @contabilidade/api
       - name: Commercial proposals, PDFs and contract forms without external calls
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/api
         run: node ../../node_modules/jest/bin/jest.js --runInBand --silent --testPathPatterns='application/onboarding/__tests__'
       - name: WhatsApp, guides and AI backend regression
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/api
         run: node ../../node_modules/jest/bin/jest.js --runInBand --testPathPatterns='[Ww]hatsapp|assistente|envioGuia|envioTentativas|classificacaoPorIa|corrigirValorGuia|guiaEmailDestinatarios|destinatarioDaGuia|envioSemFila|envioPendenteNull|GuideReleaseBatch|liberacaoGuiasCanais'
       - name: WhatsApp and AI frontend regression
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/web
         run: node ../../node_modules/jest/bin/jest.js --runInBand --testPathPatterns='[Ww]hatsapp|liberarComCanais|canalDeEnvio|envioNaTela|colunaEnvio|reenviarGuia|classificacaoIa|botaoDeIa|clientFallbackAtendimento|pollingEntrega|[Cc]orrigirValor|conferenciaNaTela|ofxImport'
 
+      - name: Verified layout applicability
+        if: needs.scope.outputs.layout == 'true'
+        run: echo 'Not applicable to verified CSS layout; no regression result claimed. Governance, app build and independent visual review remain required.'
+
   coleta-cbs-postgres:
+    needs: scope
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:15
+        image: ${{ needs.scope.outputs.layout != 'true' && 'postgres:15' || '' }}
         env:
           POSTGRES_USER: coleta_cbs_test
           POSTGRES_PASSWORD: ci_test_only
@@ -197,26 +295,46 @@ jobs:
     env:
       DATABASE_URL: postgresql://coleta_cbs_test:ci_test_only@127.0.0.1:55441/coleta_cbs_check
     steps:
+      - name: Require successful verified scope
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          LAYOUT: ${{ needs.scope.outputs.layout }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          case "$LAYOUT" in true|false) ;; *) exit 1;; esac
       - uses: actions/checkout@v4
+        if: needs.scope.outputs.layout != 'true'
       - uses: actions/setup-node@v4
+        if: needs.scope.outputs.layout != 'true'
         with:
           node-version: 20
           cache: npm
       - run: npm ci
+        if: needs.scope.outputs.layout != 'true'
       - run: npm run prisma:generate -w @contabilidade/api
+        if: needs.scope.outputs.layout != 'true'
       - name: Apply migrations to disposable database
+        if: needs.scope.outputs.layout != 'true'
         run: npm run prisma:migrate:deploy -w @contabilidade/api
       - name: Verify CBS isolation, concurrency, encrypted evidence and idempotency without network
+        if: needs.scope.outputs.layout != 'true'
         run: node apps/api/scripts/verify-coleta-cbs-postgres.mjs "$DATABASE_URL" "$GITHUB_WORKSPACE/node_modules/.prisma/client"
       - name: Verify monthly ledger, partial allocation and immutable history without network
+        if: needs.scope.outputs.layout != 'true'
         run: node apps/api/scripts/verify-mensal-consumo-postgres.mjs "$DATABASE_URL" "$GITHUB_WORKSPACE/node_modules/.prisma/client"
 
+      - name: Verified layout applicability
+        if: needs.scope.outputs.layout == 'true'
+        run: echo 'Not applicable to verified CSS layout; no regression result claimed. Governance, app build and independent visual review remain required.'
+
   whatsapp-postgres:
+    needs: scope
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:15
+        image: ${{ needs.scope.outputs.layout != 'true' && 'postgres:15' || '' }}
         env:
           POSTGRES_USER: whatsapp_check
           POSTGRES_PASSWORD: ci_test_only
@@ -229,16 +347,29 @@ jobs:
     env:
       DATABASE_URL: postgresql://whatsapp_check:ci_test_only@127.0.0.1:55439/whatsapp_delivery_check
     steps:
+      - name: Require successful verified scope
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          LAYOUT: ${{ needs.scope.outputs.layout }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          case "$LAYOUT" in true|false) ;; *) exit 1;; esac
       - uses: actions/checkout@v4
+        if: needs.scope.outputs.layout != 'true'
       - uses: actions/setup-node@v4
+        if: needs.scope.outputs.layout != 'true'
         with:
           node-version: 20
           cache: npm
       - run: npm ci
+        if: needs.scope.outputs.layout != 'true'
       - run: npm run prisma:generate -w @contabilidade/api
+        if: needs.scope.outputs.layout != 'true'
       - name: Apply complete migration history to disposable PostgreSQL
+        if: needs.scope.outputs.layout != 'true'
         run: npm run prisma:migrate:deploy -w @contabilidade/api
       - name: Verify SERPRO reservations, unified calendar and legacy retirement in PostgreSQL
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/api
         run: |
           node scripts/verify-serpro-reservations-postgres.js --url "$DATABASE_URL"
@@ -248,15 +379,19 @@ jobs:
           node scripts/verify-email-login-postgres.js --url "$DATABASE_URL"
           node scripts/verify-guia-pagamento-whatsapp-postgres.js --url "$DATABASE_URL"
       - name: Verify concurrent delivery and delayed callbacks
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/api
         run: node scripts/verify-whatsapp-delivery-postgres.js --url "$DATABASE_URL"
       - name: Verify mobile chat drafts, send reservations and push outbox without external calls
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/api
         run: node scripts/verify-atendimento-pwa-postgres.js "$DATABASE_URL"
       - name: Verify broadcast approval, deduplication and durable sending without external calls
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/api
         run: node scripts/verify-whatsapp-comunicados-postgres.js --url "$DATABASE_URL"
       - name: Verify contact identity, channels and commercial journey without external calls
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/api
         env:
           WHATSAPP_IDENTIDADE_V2: "1"
@@ -269,21 +404,29 @@ jobs:
           node scripts/verify-lead-entry-postgres.js "$DATABASE_URL"
           node scripts/verify-lead-entry-postgres.js "$DATABASE_URL" --commercial
       - name: Verify manual evidence journey to signed contract without external calls
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/api
         run: node scripts/checks-jornada-manual-postgres.js "$DATABASE_URL"
       - name: OpenAI lead persistence, human handoff and concurrent budget without network
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/api
         run: node scripts/verify-leads-openai-postgres.mjs "$DATABASE_URL"
       - name: Verify atomic OFX imports and tenant isolation
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/api
         run: node scripts/verify-whatsapp-ofx-postgres.js --url "$DATABASE_URL"
       - name: Verify durable inbox, AI leases and budget recovery
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/api
         env:
           WHATSAPP_TEST_DATABASE_URL: postgresql://whatsapp_check:ci_test_only@127.0.0.1:55439/whatsapp_delivery_check
         run: node scripts/verify-whatsapp-inbound-postgres.js
       - name: Verify recipient refusal, authorization and final transport gate without network
+        if: needs.scope.outputs.layout != 'true'
         working-directory: apps/api
         env:
           LOG_LEVEL: fatal
         run: node scripts/verify-consentimento-whatsapp-dev.mjs
+      - name: Verified layout applicability
+        if: needs.scope.outputs.layout == 'true'
+        run: echo 'Not applicable to verified CSS layout; no regression result claimed. Governance, app build and independent visual review remain required.'
