@@ -1,0 +1,20 @@
+{
+  "summary": "D058 piloto: reserva largura intrínseca das ações do cabeçalho para impedir sobreposição com Documentos.",
+  "risk": "low",
+  "domains": [
+    "operations",
+    "portal",
+    "web"
+  ],
+  "operationalImpact": "Somente duas declarações CSS grid-template-columns; JSX, handlers, rotas, contratos, dados e regras fiscais inalterados. Consumidores do cabeçalho compartilhado preservados. Critérios: clique, teclado, responsividade, competência após recarga.",
+  "rollback": "Reverter somente o commit visual. Produção8cc01f20 não alterada; merge/deploy dependem de autorização consolidada.",
+  "tests": [
+    "Controlador run2026-12-04T17-09-45-320Z-abba815e: planejamento e implementação concluídos, awaiting_remote,2chamadas,1rodada. Sem regressão local.",
+    "CI autenticada e validação visual real pendentes neste commit; não são declaradas aprovadas."
+  ],
+  "humanDecisions": [
+    "D057/D058 autorizam implementar/revisar/testar/push/CI; merge e publicação não autorizados."
+  ],
+  "base": "7daa6a2c8f065c1a5a1f3d260cec263214e4b0b5",
+  "governanceReview": "Adaptação revisada independentemente por d058_independent_review antes do piloto."
+}
