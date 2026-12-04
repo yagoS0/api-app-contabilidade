@@ -90,3 +90,40 @@ test('Git diff includes rename source, destination, deletions and local new file
     assert.deepEqual(changedPaths(undefined,undefined,cwd).sort(),['after.txt','new file.txt']);
   } finally { rmSync(cwd,{recursive:true,force:true}); }
 });
+
+import {isLayoutOnly,effectivePlan,reviewJobs,selectGates} from './check.mjs';
+const cssPath='apps/web/src/features/companies/detail/components/company-workspace.css';
+const cssBefore='.header { display: grid; grid-template-columns: 1fr auto 1fr; }';
+const cssAfter='.header { display: grid; grid-template-columns: 1fr auto max-content; }';
+test('D058 layout proof preserves consumers and selects combined review plus build',()=>{
+ assert.equal(isLayoutOnly(cssBefore,cssAfter),true);
+ const impact=effectivePlan([cssPath],map,{[cssPath]:{before:cssBefore,after:cssAfter}});
+ assert.equal(impact.risk,'low'); assert.deepEqual(impact.domains,plan([cssPath],map).domains);
+ assert.equal(reviewJobs(impact).length,1);
+ const catalog=JSON.parse(readFileSync(new URL('../../docs/governance/gates.json',import.meta.url)));
+ assert.deepEqual(selectGates(catalog,impact).map(g=>g.id).sort(),['governance-engine','web-build']);
+ assert.equal(reviewJobs({...impact,risk:'medium'}).length,1);
+ assert.ok(reviewJobs({...impact,risk:'high',reviewers:['altan_ui_reviewer']}).length>1);
+});
+test('D058 presentation proof rejects semantic changes, incomplete sources and mixed scope',()=>{
+ for(const after of [cssAfter.replace('display: grid','display: none'),cssAfter.replace('.header','.other'),cssAfter+' .new {margin: 1px;}',cssAfter.replace('max-content','var(--secret)'),cssAfter.replace('max-content','-99999px'),cssAfter.replace('max-content','url(example)'),cssAfter.slice(0,-1)])assert.equal(isLayoutOnly(cssBefore,after),false,after);
+ assert.equal(effectivePlan([cssPath],map).classification,'conservative-map');
+ assert.equal(effectivePlan([cssPath,'apps/web/src/test.js'],map,{[cssPath]:{before:cssBefore,after:cssAfter}}).classification,'conservative-map');
+ assert.equal(isLayoutOnly('@media(min-width:800px){.a{display:none;margin:1px;}}','@media(min-width:900px){.a{display:none;margin:1px;}}'),false);
+ assert.equal(isLayoutOnly('.a{margin:1px;}', '.a{margin:2px;/* display:none; */}'),true);
+ assert.equal(isLayoutOnly('.a{margin:1px;}', '.a{margin:2px;display:none;}'),false);
+});
+
+test('D058 CI contexts fail closed when scope is unavailable and preserve full path',()=>{
+ for(const workflow of ['ci.yml','governance.yml']){
+ const text=readFileSync(new URL('../../.github/workflows/'+workflow,import.meta.url),'utf8');
+ const jobs=text.split(/(?=^  [a-z][a-z-]+:\n)/m).filter(b=>b.includes('    needs: scope\n'));
+ assert.ok(jobs.length>0);
+ for(const job of jobs){assert.match(job,/    if: always\(\)/);assert.match(job,/test "\$SCOPE_RESULT" = success/);assert.match(job,/case "\$LAYOUT" in true\|false\)/);assert.match(job,/Not applicable|Run unchanged mandatory catalog/);}
+ assert.doesNotMatch(text,/image: postgres:/);
+ }
+});
+
+test('D058 medium API retains technical reviewer despite UI consumers',()=>{
+ assert.equal(reviewJobs({risk:'medium',direct:['api'],domains:['api','web','portal'],reviewers:['altan_backend_reviewer','altan_ui_reviewer']})[0].role,'altan_backend_reviewer');
+});

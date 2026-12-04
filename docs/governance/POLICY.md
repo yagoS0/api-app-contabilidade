@@ -25,8 +25,9 @@ ações distintas. Decisões anteriores só valem para o escopo em que foram con
 | high | Contabilidade, fiscal, autenticação, dados, contratos compartilhados, CI/governança | Revisores dos afetados + sistêmico; aprovação humana na integração |
 | critical | Destruição de dados, mudança de permissões sensíveis, ato fiscal, envio/cobrança real | Preparar plano/testes/rollback; decisão humana explícita para a ação real |
 
-O classificador estabelece um piso por caminho, não compreende semântica nem concede
-aprovação. Ele deve ser elevado quando o conteúdo exigir. Até uma alteração em docs
+O mapa conserva o piso quando falta prova do impacto efetivo. D057 permite a prova
+restrita de apresentação descrita abaixo; classificação não concede aprovação.
+O risco deve ser elevado quando conteúdo ou consumidores exigirem. Até uma alteração em docs
 pode ser critical se redefinir autorização de produção. Caminho desconhecido bloqueia
 o gate de impacto até mapear sua responsabilidade; não inserir regra universal para
 silenciar o bloqueio. Mudanças AGENTS/CLAUDE são de governança mesmo em subpastas.
@@ -38,8 +39,8 @@ Um domínio afetado entrega parecer antes da integração; não é necessário p
 permissão humana para cada inspeção ou correção reversível já autorizada.
 
 Não há votação: defeito crítico/alto fundamentado impede aprovação técnica; divergência
-recebe cenário reproduzível. Duas rodadas sem convergência levam ao usuário com opções,
-consequências e recomendação. Escopo adicional volta ao mapa. Um único escritor por
+recebe cenário reproduzível. Após duas correções, até duas adicionais exigem progresso
+demonstrável conforme D057; repetição improdutiva gera checkpoint. Escopo adicional volta ao mapa. Um único escritor por
 arquivo; revisores não corrigem sua própria revisão. Parecer identifica base e diff;
 alteração posterior exige renovar a revisão afetada. Não inventar revisores, identidades,
 testes ou aprovações. Sem subagentes disponíveis, registrar a revisão como pendente.
@@ -82,3 +83,46 @@ sem aprovação de uma segunda conta. O Principal registra a autorização human
 aplicável e não confunde parecer de IA com essa autorização. Não usar bypass de
 checks. GitHub não verifica consentimento dado em chat: essa parte é responsabilidade
 do Principal e do proprietário. Autorização de integração desta governança já concedida.
+## D057/D058 — metodologia permanente proporcional ao impacto
+Aplicável a todas as frentes, inclusive Emissor Fiscal. Fluxo: incremento e aceite →
+implementação → testes focais → revisão proporcional → PR/CI → integração/publicação
+autorizadas → homologação focal. Preservar integridade fiscal, contábil, segurança,
+dados, independência de revisão, fonte confiável e identidade SHA/árvore.
+
+| Risco | Revisões e validações |
+| --- | --- |
+| Baixo: apresentação sem alteração de lógica/contratos | Um parecer independente combinado técnico/UI/UX cobrindo todos os consumidores; build afetado e validação real de clique, teclado, desktop/celular |
+| Médio: comportamento local compatível | Um parecer independente combinado com todos os domínios afetados; testes comportamentais e catálogo das áreas afetadas |
+| Alto: regras, contratos, permissão, dados relevantes, governança | Pareceres especializados afetados e sistêmico; catálogo e integrações pertinentes |
+| Crítico: custódia, migração produtiva, transmissão/irreversível | Controles do alto, plano/validação isolada/reversão e autorização específica da operação |
+
+O runtime inicial comprova baixo apenas para deltas CSS em arquivos existentes,
+restritos às declarações de layout aceitas e breakpoints de blocos exclusivamente
+de layout. Seletores, regras, fontes externas, ocultação explícita e código permanecem
+inalterados; arquivos novos/deletados, escapes ou sintaxe não comprovável conservam
+o piso. Isso não prova usabilidade: geometria pode encobrir controles. O parecer exige
+evidência visual real da candidata, com pointer/keyboard/desktop/mobile/consumers;
+sem ela é inconclusivo. Não usar texto do executor como prova nem reescrever o diff
+para escapar dos controles. Outros casos visuais/textuais conservam piso até prova
+compatível implementada/revisada, não recebem dispensa manual.
+
+Classificação e seleção são recompostas após implementação e no CI/verificador pelos
+blobs exatos base/HEAD. Mudança material de escopo ou consumidores exige reavaliação;
+fora da allowlist interrompe, sem autorização implícita. Catálogo e assertivas não
+são reduzidos: apenas regressões API/web/portal deixam de aplicar-se ao layout
+comprovado, mantendo governance-engine e build da aplicação alterada. Checks
+protegidos adicionais conservam seus contextos e declaração explícita de aplicabilidade.
+
+Duas correções ordinárias; terceira/quarta somente se fonte mudou, escopo/risco/
+consumidores e testes permanecem iguais, e o conjunto identificado de falhas/achados
+diminuiu estritamente sem novos problemas. Remover/mudar teste não demonstra progresso.
+Teto total40chamadas e timeout existentes preservados. No fluxo remoto o Principal
+aplica o mesmo limite no registro único entre candidatas/CI; reiniciar sessão não
+renova orçamento. Sem progresso, parar com checkpoint; pedir decisão humana somente
+quando faltar autorização, decisão de negócio ou houver mudança material de risco.
+
+Um registro de incremento referencia journal/provas/revisões/autorização/publicação/
+homologação/ressalvas; memória canônica conserva estado e ponteiro, sem transcrição.
+Reuso exige equivalência comprovada; não atribuir teste antigo ao novo SHA. Aprovação
+consolidada vale somente para versão/escopo/condições autorizados. Nada autoriza
+merge/deploy, ativação de rotinas ou atos fiscais por parecer técnico.

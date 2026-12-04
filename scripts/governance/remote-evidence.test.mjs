@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { validateReport, validateRun, readArtifact, workflowPath, identity, clean, selectArtifact, verifyGitHubEvidence, recheckGitHubEvidence, validateProfileManifest } from './remote-evidence.mjs';
+import { validateReport, validateRun, readArtifact, workflowPath, identity, clean, selectArtifact, verifyGitHubEvidence, recheckGitHubEvidence, validateProfileManifest, selectedCatalog } from './remote-evidence.mjs';
 import { ciDatabaseProfiles, custodySuites, validateDatabaseIdentity } from './run-jest-batches.mjs';
 import { runOrchestration } from './orchestrate.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
@@ -125,7 +125,7 @@ test('authenticated importer refuses altered jobs, digest, integration tree, par
   // CRLF worktree bytes must not change the Git-blob identity or hide real edits.
   const before=identity(root);writeFileSync(resolve(root,'package-lock.json'),'{}\r\n');git(['add','package-lock.json']);assert.equal(git(['status','--porcelain']), '');clean(root);assert.equal(identity(root).lock,before.lock);
   const head=before.head, mergeSha='d'.repeat(40), repository='owner/repo';
-  const report={...f.report,...before,base,repository,workflowSha:mergeSha};
+  const report={...f.report,...before,base,repository,workflowSha:mergeSha,selection:selectedCatalog(root,base).selection};
   const bytes=zip('evidence.json',Buffer.from(JSON.stringify({report,files:Object.fromEntries([...f.files].map(([name,value])=>[name,value.toString('base64')]))})));
   const run={id:123,repository:{full_name:repository},head_repository:{full_name:repository},head_sha:head,event:'pull_request',path:workflowPath,status:'completed',conclusion:'success',run_attempt:1,workflow_id:99,pull_requests:[{number:1}]};
   const pr={number:1,state:'open',head:{sha:head,repo:{full_name:repository}},base:{sha:base},merge_commit_sha:mergeSha};
@@ -158,4 +158,11 @@ test('authenticated importer refuses altered jobs, digest, integration tree, par
     else await assert.rejects(operation,scenario==='integration-tree'||scenario==='missing-integration-tree'?/GitHub integration tree differs/:scenario==='parents'?/Workflow merge ancestry mismatch/:undefined);
     mock.mock.restore();
   }
+});
+
+test('D058 remote report refuses forged classification or selection',()=>{
+ const f=fixture();f.catalog.selection={risk:'high',classification:'conservative-map',files:['apps/api/a.js'],domains:['fiscal']};
+ f.report.selection={...f.catalog.selection,risk:'low'};
+ assert.throws(()=>validateReport(f.report,f.expected,f.catalog,f.files),/selection/);
+ f.report.selection=f.catalog.selection;validateReport(f.report,f.expected,f.catalog,f.files);
 });
