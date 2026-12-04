@@ -23,6 +23,24 @@ function fixture() {
 }
 async function command(f) {return {companyId:'a',competencia:'2026-10',userId:'user',requestId:'request-123',confirmCompetencia:'2026-10',expectedRevision:(await prepararCalculoOperacoes(f.db,'a','2026-10',f.deps)).revision};}
 
+test.each([0, 250, null])('D061 prévia distingue base corrente %p da simulação anterior sem efeitos', async receita => {
+ const f=fixture();
+ f.setSnapshot({estado:'calculada',idempotencyKey:'anterior',receitaInterna:900,receitaExterna:0,dasSimuladoSerpro:54});
+ f.deps.getDados.mockResolvedValue({faturamento:{total:receita},semMovimentoDisponivel:receita===0,rbt12:1000,rbt12Origem:'EXTRATO_PGDAS',semClassificacao:0,disparidades:[]});
+ const out=await prepararCalculoOperacoes(f.db,'a','2026-10',f.deps);
+ expect(out.baseAtual).toMatchObject({origem:'BASE_LOCAL_DA_COMPETENCIA',receita,semMovimentoDisponivel:receita===0});
+ expect(out.calculation).toMatchObject({receitaInterna:900,calculoId:'anterior',origem:'Simulação salva'});
+ expect(f.deps.getDados).toHaveBeenCalledWith({portalClientId:'a',competencia:'2026-10',db:f.db,preparacaoAutomatica:true});
+ expect(f.deps.collect).not.toHaveBeenCalled();expect(f.deps.calculate).not.toHaveBeenCalled();expect(f.deps.prepareRbt).not.toHaveBeenCalled();expect(f.db.appSetting.upsert).not.toHaveBeenCalled();
+});
+
+test('D061 base zero sem snapshot disponibiliza conferência explícita sem declarar ausência de movimento',async()=>{
+ const f=fixture();f.deps.getDados.mockResolvedValue({faturamento:{total:0},semMovimentoDisponivel:true});
+ const out=await prepararCalculoOperacoes(f.db,'a','2026-10',f.deps);
+ expect(out.calculation).toBeNull();expect(out.baseAtual).toMatchObject({receita:0,semMovimentoDisponivel:true,rbt12:null});
+ expect(out.baseAtual.semMovimento).toBeUndefined();expect(f.db.appSetting.upsert).not.toHaveBeenCalled();
+});
+
 test('P2a: pausa empresarial aparece separada da aptidão preliminar e não dispara efeitos', async () => {
  const f = fixture();
  f.settings.set('company_automation_policy:a', { paused: true, version: 1, reason: 'Fixture de pausa', updatedBy: 'user', updatedAt: '2026-10-01T10:00:00Z', resumedAt: null });

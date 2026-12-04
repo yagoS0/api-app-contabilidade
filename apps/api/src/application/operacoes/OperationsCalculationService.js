@@ -66,17 +66,30 @@ async function inputs(db, companyId, competencia, deps) {
 }
 const resultView = value => value ? { companyId: value.companyId, competencia: value.competencia, attemptId: value.attemptId, requestId: value.attemptId, status: value.status, startedAt: value.startedAt, updatedAt: value.updatedAt || null, audit: value.audit || null, warnings: value.warnings || [], calculation: value.calculation || null, reason: value.reason || null, errorCode: value.errorCode || null } : null;
 export async function lerResultadoCalculoOperacoes(db, companyId, competencia, requestId) { identity(companyId, competencia); if (requestId && !/^[\w-]{8,100}$/.test(requestId)) throw fail("Pedido inválido.", 422); return { companyId, competencia, attempt: resultView(await read(db, keyFor(companyId, competencia) + (requestId ? `:request:${requestId}` : ""))) }; }
-async function previewInTransaction(tx, companyId, competencia, d) {
+async function previewInTransaction(tx, companyId, competencia, d, includeBase = false) {
     const i = await inputs(tx, companyId, competencia, d), context = await d.context({ portalClientId: companyId, competencia }, tx);
+    // The fiscal reader supplies the current local base. This mode neither persists
+    // RBT nor contacts providers; a saved simulation remains a separate fact.
+    let baseAtual = null;
+    if (includeBase && i.regime === 'SIMPLES') {
+      const dados = await d.getDados({ portalClientId: companyId, competencia, db: tx, preparacaoAutomatica: true });
+      baseAtual = { origem: 'BASE_LOCAL_DA_COMPETENCIA', receita: finite(dados.faturamento?.total) ? Number(dados.faturamento.total) : null,
+        semMovimentoDisponivel: dados.semMovimentoDisponivel === true,
+        rbt12: finite(dados.rbt12) ? Number(dados.rbt12) : null, rbt12Origem: dados.rbt12Origem || null,
+        distribuicaoIndefinida: dados.prefillValor?.indefinido === true,
+        motivoDistribuicao: dados.prefillValor?.motivo || null, semClassificacao: dados.semClassificacao ?? null,
+        divergencias: Array.isArray(dados.disparidades) ? dados.disparidades : [],
+        aviso: 'Base local; a execução confere coleta, classificação e completude antes da simulação.' };
+    }
     const revision = hash([i.inputHash, context, i.snapshot, i.audit, i.attempt]);
     return { companyId, competencia, revision, scope: 'NFSE', aptidaoFiscal: i.aptidaoFiscal, canCalculate: !i.blockers.length, regime: i.regime, routine: i.routine,
       audit: i.auditSummary, blockers: i.blockers, warnings: i.auditSummary.warnings || [],
       calculation: i.snapshot ? { receitaInterna: i.snapshot.receitaInterna, receitaExterna: i.snapshot.receitaExterna, imposto: i.snapshot.dasSimuladoSerpro, calculoId: i.snapshot.idempotencyKey, origem: 'Simulação salva' } : null,
-      lastAttempt: resultView(i.attempt), external: i.regime === 'PRESUMIDO' };
+      baseAtual, lastAttempt: resultView(i.attempt), external: i.regime === 'PRESUMIDO' };
 }
 export async function prepararCalculoOperacoes(db, companyId, competencia, dependencies = {}) {
  identity(companyId, competencia); const d = { ...defaults, ...dependencies };
- return db.$transaction(tx => previewInTransaction(tx, companyId, competencia, d), { isolationLevel: 'RepeatableRead', timeout: 20000 });
+ return db.$transaction(tx => previewInTransaction(tx, companyId, competencia, d, true), { isolationLevel: 'RepeatableRead', timeout: 20000 });
 }
 function form(dados, cadastro, aptidaoFiscal, competencia, confirmSemMovimento) {
   const atividades = dados.atividades;

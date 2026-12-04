@@ -34,6 +34,51 @@ async function fillAndConfirm() {
 }
 beforeEach(() => Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: jest.fn(() => 'fixture-fs12-12345678') }));
 
+test.each([0, 125050])('folha parcial exige complemento, confirma revisão e calcula sem transmitir (%s centavos)', async cents => {
+  const api = apiFixture();
+  let saved = null;
+  api.getFs12Confirmacoes.mockImplementation(async (p, c) => {
+    const out = response(p, c, saved);
+    out.fs12.politica.janela.competencias = ['2026-09', '2026-10'];
+    return out;
+  });
+  api.confirmarFs12Fechamento.mockImplementation(async (p, c, input) => {
+    saved = { ...confirmation(p, c), serie: input.serie, totalCentavos: cents };
+    return { ok: true, confirmacao: saved, autorizaEfeitoFiscal: false };
+  });
+  api.previewOperationsCalculation.mockImplementation(async (p, c) => ({
+    companyId: p, competencia: c, regime: 'SIMPLES', revision: saved ? 'new-revision' : contexto,
+    canCalculate: !!saved, blockers: saved ? [] : ['Folha incompleta: confirme os meses exigidos.'],
+  }));
+  api.executeOperationsCalculation.mockImplementation(async (p, c, input) => ({
+    companyId: p, competencia: c, requestId: input.requestId, status: 'CALCULATED',
+    calculation: { receita: 1000, imposto: 60 }, audit: { status: 'COMPLETE', totalAchados: 0 },
+  }));
+  const view = render(<OperationsCalculationBatch api={api} items={items.slice(0, 1)} competencia={competencia} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Preparar folha de Empresa A' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Preparar folha de Empresa A' }));
+  fireEvent.change(await screen.findByLabelText('Folha 09/2026'), { target: { value: '0' } });
+  expect(screen.getByLabelText('Folha 10/2026')).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Confirmar valores da folha' })).toBeDisabled();
+  expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Folha 10/2026'), { target: { value: String(cents / 100) } });
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar valores da folha' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Conferi os meses e valores desta apuração.' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar declaração manual' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Voltar às empresas selecionadas' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Voltar às empresas selecionadas' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar cálculo (1)' }));
+  expect(await screen.findByText('Calculado')).toBeInTheDocument();
+  expect(api.executeOperationsCalculation).toHaveBeenCalledWith('p1', competencia, expect.objectContaining({ expectedRevision: 'new-revision' }));
+  expect(saved.serie).toEqual([{ mes: '2026-09', valorCentavos: 0 }, { mes: '2026-10', valorCentavos: cents }]);
+  view.unmount();
+  render(<Fs12DeclaratoriaPanel api={api} portalClientId="p1" competencia={competencia} />);
+  await screen.findByText('Confirmada');
+  expect(screen.getByLabelText('Folha 09/2026')).toHaveValue('0,00');
+  expect(api.confirmarFs12Fechamento).toHaveBeenCalledTimes(1);
+  expect(api.executeOperationsCalculation).toHaveBeenCalledTimes(1);
+});
+
 test.each([{ selected: items.slice(0, 1) }, { selected: items }])('Operações prepara folha individual/lote, relê prévia e preserva bloqueio fiscal', async ({ selected }) => {
   const api = apiFixture(), onChanged = jest.fn(), onClose = jest.fn();
   render(<OperationsCalculationBatch api={api} items={selected} competencia={competencia} onChanged={onChanged} onClose={onClose} />);

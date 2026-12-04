@@ -44,7 +44,7 @@ export function transmissaoConfirmadaDoResultado(result, {portalClientId,compete
     || result.snapshot.estado !== 'transmitida' || result.snapshot.numeroDeclaracao !== numero)) return null;
   return {...t,numeroDeclaracao:numero,origem:t.evidencia?.origem || t.origem};
 }
-export function FechamentoModal({ api, feedback, portalClientId, competencia, razao, retificar = false, onClose, onChanged, embedded = false, onBusyChange, disabled = false }) {
+export function FechamentoModal({ api, feedback, portalClientId, competencia, razao, retificar = false, onClose, onChanged, embedded = false, onBusyChange, disabled = false, calculationOnly = false }) {
   const contexto = portalClientId + ':' + competencia;
   const contextoAtual = useRef(contexto); contextoAtual.current = contexto;
   const revisao = useRef(0);
@@ -414,7 +414,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   }
 
   async function handleTransmitir() {
-    if (motivoTransmitirBloqueado) return;
+    if (calculationOnly || motivoTransmitirBloqueado) return;
     if (operacao.current || disabled || fs12Busy || !resultado?.calculoId) return;
     if (confirmComp !== competencia) { feedback?.notifyError?.("Digite a competência exata."); return; }
     operacao.current = true;
@@ -848,16 +848,16 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                 variant={resultado ? "secondary" : "primary"}>{acting ? "…" : (declaracaoZerada && semMovimento ? "🧮 Calcular sem movimento" : "🧮 Calcular (simulação)")}</Button>
               <Button onClick={handleSalvar} disabled={disabled || acting || fs12Busy || !resultado?.calculoId}
                 variant="secondary" title={!resultado ? "Calcule antes de salvar" : ""}>💾 Salvar (fechar)</Button>
-              <Button onClick={() => setShowTransmit(true)} disabled={disabled || acting || fs12Busy || !resultado?.calculoId || Boolean(motivoTransmitirBloqueado)}
+              {!calculationOnly && <Button onClick={() => setShowTransmit(true)} disabled={disabled || acting || fs12Busy || !resultado?.calculoId || Boolean(motivoTransmitirBloqueado)}
                 variant={resultado ? "primary" : "secondary"} title={!resultado ? "Calcule antes de transmitir" : ""}>
                 {retificar ? "🔄 Retransmitir (retificadora)" : "📤 Apurar/Transmitir"}
-              </Button>
+              </Button>}
             </div>
 
             {/* Confirmação de transmissão individual.
                 ⚠ A cor era `var(--danger)`, que NÃO é `--state-danger` (`#FF5757`) — dois vermelhos
                 quase iguais convivendo no mesmo app é como se perde a régua de "isto bloqueia". */}
-            {showTransmit && (
+            {!calculationOnly && showTransmit && (
               <div className="fechamento-confirmacao" style={{ padding: 16, background: "var(--state-danger-surface)", border: "1px solid var(--state-danger)", borderRadius: "var(--radius-sm)", display: "flex", flexDirection: "column", gap: 8 }}>
                 <div style={{ color: "var(--state-danger)", fontSize: "0.85rem", fontWeight: 600 }}>
                   {retificar

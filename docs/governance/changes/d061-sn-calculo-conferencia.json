@@ -1,0 +1,63 @@
+{
+  "summary": "D061: cálculo e conferência SN individual/lote com os modais aprovados, sem incluir transmissão.",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "base": "722f49c27d93e57f61ca4132a5c798b7b5365def",
+  "operationalImpact": "Aplica R01/R02/R05/R13-R15/R19-R22 e FS12 das seções36-38. Preserva estados canônicos; confirmação humana, evidência fiscal, documentos/guias e contabilidade separados. Não modifica tributação, schema, integrações ou automações. D060/D061 aprovam fidelidade ao pacote e texto Confirmar cálculos. Operações compõe contratos existentes, sem assumir regras fiscais.",
+  "rollback": "Reverter somente o incremento integrado se futuramente autorizado. Nenhuma migração ou publicação neste trabalho; produção frontend722f49c/API8cc01f20 e configurações preservadas.",
+  "humanDecisions": [
+    "D061 autoriza implementação, testes proporcionais, revisão independente, PR/push/CI. Merge e publicação requerem autorização consolidada; atos fiscais reais não autorizados. Quatro automações permanecem ativas, recorrência NFS-e pausada."
+  ],
+  "tests": [
+    "Controlador inicial run2026-12-04T21-14-17-946Z-8fcad990: planner/executor, awaiting_remote. Nenhuma regressão local integral.",
+    "Primeiro delta web: 7 suítes focais,100 testes aprovados; .altan-governance/d061-focal-web-1.json. Não certifica a candidata posterior.",
+    "Revisão focal independente d061_focal_review rejeitou completude inicial: projeção de base corrente e separação da confirmação humana dos impedimentos exclusivos de transmissão. Correção em andamento; não declarar aprovação.",
+    "Inspeção CUA1280x720 rejeitou fidelidade inicial: altura442 versus322 na referência10, barra/filtros/ações/cores divergentes. Correção em andamento.",
+    "CI PostgreSQL, aceite visual final e revisões finais pendentes. Não alegar durabilidade de banco a partir do harness em memória.",
+    "Backend focal:77pass/2skip/2HTTP bloqueados pelo socket local em d061-focal-api-1.json; reexecução somente dos2HTTP em d061-focal-api-http.json:2pass/37não selecionados. Total79aprovados,2skip existentes; nenhuma prova PostgreSQL local.",
+    "Revisão independente d061_focal_review: backend3serviços+3testes aprovado estaticamente após correção; confirmationBlocked fail-closed, release protegido, baseAtual só leitura local. CI/PG e UI final continuam pendentes.",
+    "Segunda rodada focal web:103aprovados/15falhos,8suítes; d061-focal-web-2.json. Falhas concretas agrupadas: sincronização/contratos de fixtures, seletores, acesso ao workspace individual e preservação de empresas LP bloqueadas. Não aprovado; correção focal em andamento.",
+    "CUA sintético: confirmação explícita concluiu com Alteração salva; zero somente com confirmação e elegibilidade; desconhecido apresenta traço e motivo; lote separa calculado de incerto. Modal compacto desktop1280x720 e mobile390x844 observado, Escape devolve foco ao disparador. Fixture em memória não comprova durabilidade PostgreSQL. Sem API real ou transmissão.",
+    "Evidência focal final web:118 testes únicos aprovados, reutilizando4suítes intactas de web2(48),3corrigidas de web3(54) e ApprovalIntegration web4(16). Rodada web3 reduziu15falhas a1seletor ambíguo, web4 zerou; mesmas assertivas/escopo, sem regressão integral local.",
+    "Revisão independente frontend d061_focal_review: parecer estático favorável; contagem de envios corrigida e fixture alinhado à prévia real. Persistência/versionamento backend aprovados focalmente; PostgreSQL e catálogo remoto continuam obrigatórios."
+  ],
+  "designReference": {
+    "zip": "output/ALTAN-Operacoes-e-Modais-20261204.zip",
+    "sha256": "2758843b5a0df354b13ede6a310e85c5ce83e73c8903e244d35b50dcbb0a02c2",
+    "references": [
+      "02-calcular.jpg",
+      "10-previa-isolada-confirmar.jpg"
+    ],
+    "allowedSemanticChange": "Confirmar cálculos; transmissão distinta",
+    "scope": "Somente componentes necessários de cálculo/conferência; não redesign geral"
+  },
+  "reusedEvidence": [
+    "docs/modules/apuracao-e2-pendencias-2027-e3.md: matriz nominal e limites. Provas antigas não são atribuídas ao novo SHA.",
+    ".altan-governance/e2e-evidence/e2-20261125-256d2053/browser-batch-v2-299381a5-2ce4-4a6d-b79e-5200ce6a1bca/report.json: PASS_BATCH_UI_RELOAD_PARTIAL_RESULTS.",
+    ".altan-governance/e2e-evidence/e2-20261125-256d2053/operations-batch-reconciliation-after-restart-98ef84ea-6748-4c83-98d0-4ae0c88c59db.json: PASS_BATCH_RECONCILIATION.",
+    ".altan-governance/e2-validation/final-focal/pg-9.json:14/14; B31 autoria/revisão/replay/zero e série incompleta, válido somente para trechos não alterados."
+  ],
+  "resources": "Checkout/dependências/CI existentes. Prévia Vite temporária em loopback, API sintética em memória, sem banco ou provedor. Sem instalação/worktree/cluster. Artefato D059 preservado em ALTAN/tmp/d059-preserved-runtime-2026-12-04T17-21-35-258Z-01808652.json.",
+  "correctionRounds": [
+    {
+      "round": 1,
+      "reason": "Lacunas concretas funcionais e visuais encontradas antes da CI",
+      "status": "corrected_backend_and_visual; focal_followup_pending"
+    },
+    {
+      "round": 2,
+      "reason": "Falhas concretas da rodada web2 e rodapé de envio detectado em CUA; correção conjunta antes de CI",
+      "status": "resolved; web3 failures15to1, web4 zero; no scope change"
+    }
+  ]
+}

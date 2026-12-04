@@ -6,6 +6,14 @@ const items = [{ companyId: 'a', name: 'Empresa A' }, { companyId: 'b', name: 'E
 const competencia = '2026-10';
 const preview = id => ({ companyId: id, competencia, revision: `revision-${id}`, canCalculate: id === 'a', blockers: id === 'a' ? [] : ['Apuração externa do Lucro Presumido.'], regime: id === 'a' ? 'SIMPLES' : 'PRESUMIDO' });
 beforeAll(() => { if (!crypto.randomUUID) crypto.randomUUID = () => 'request-ficticio'; });
+
+test.each([0, 200, null])('ausência de movimento usa receita atual %s, não snapshot anterior zero', async receita => {
+  setup({ previewOperationsCalculation: jest.fn(async id => ({ ...preview(id), regime: 'SIMPLES', calculation: { receita: 0 }, baseAtual: { receita, semMovimentoDisponivel: receita === 0 } })) });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Confirmar cálculo (1)' })).toBeEnabled());
+  const zero = screen.queryByRole('checkbox', { name: /Conferi ausência de receita de Empresa A/ });
+  if (receita === 0) expect(zero).toBeEnabled();
+  else expect(zero).not.toBeInTheDocument();
+});
 function setup(overrides = {}, props = {}) {
   const api = { previewOperationsCalculation: jest.fn(async id => preview(id)), executeOperationsCalculation: jest.fn(async (id, pa, input) => ({ companyId: id, competencia, requestId: input.requestId, status: 'CALCULATED', calculation: { receita: 1000, imposto: 60 }, audit: { status: 'COMPLETE', totalAchados: 0 }, warnings: ['Anexo alterado; conferir.'] })), getOperationsCalculationResult: jest.fn(), ...overrides };
   const onChanged = jest.fn();
@@ -21,6 +29,7 @@ test('prévia não escreve; comando coleta somente aptas e apresenta cálculo/au
   expect(await screen.findByText('Calculado')).toBeInTheDocument();
   expect(screen.getByText('Auditoria concluída · 0 achados')).toBeInTheDocument();
   expect(screen.getByText('Anexo alterado; conferir.')).toBeInTheDocument();
+  expect(screen.getByText('1 enviada(s) para cálculo · 1 não enviada(s)')).toBeVisible();
   expect(api.executeOperationsCalculation).toHaveBeenCalledTimes(1);
   expect(api.executeOperationsCalculation).toHaveBeenCalledWith('a', competencia, { expectedRevision: 'revision-a', requestId: expect.any(String), confirmCompetencia: competencia });
   expect(onChanged).toHaveBeenCalledTimes(1);
@@ -51,8 +60,8 @@ test('E1 duas aptas: falha da primeira preserva sucesso da segunda e consulta n�
   await waitFor(() => expect(screen.getByRole('button', { name:'Confirmar cálculo (2)' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name:'Confirmar cálculo (2)' }));
   await screen.findByText('Calculado');
-  const failedRow = screen.getByRole('rowheader', { name:'Empresa A' }).closest('tr');
-  const successfulRow = screen.getByRole('rowheader', { name:'Empresa B' }).closest('tr');
+  const failedRow = screen.getByRole('rowheader', { name:/^Empresa A/ }).closest('tbody');
+  const successfulRow = screen.getByRole('rowheader', { name:/^Empresa B/ }).closest('tbody');
   expect(within(failedRow).getByText('Resultado a conferir')).toBeInTheDocument();
   expect(within(successfulRow).getByText('Calculado')).toBeInTheDocument();
   expect(within(successfulRow).queryByRole('alert')).not.toBeInTheDocument();
@@ -137,7 +146,7 @@ test('falha ao criar identidade do cálculo é visível, libera Voltar e não co
   crypto.randomUUID = () => { throw Error('Identidade indisponível'); };
   try {
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar cálculo (1)' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Identidade indisponível');
+    expect(await within(screen.getByRole('rowheader',{name:/^Empresa A/}).closest('tbody')).findByRole('alert')).toHaveTextContent('Identidade indisponível');
     expect(screen.getByRole('button', { name: 'Voltar' })).toBeEnabled();
     expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Conferir resultado' })).not.toBeInTheDocument();
@@ -155,7 +164,7 @@ test.each([undefined, { ok: false }])('resposta vazia ou negativa de cálculo %j
   const { api, onChanged } = setup({ executeOperationsCalculation: jest.fn(async () => response) });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Confirmar cálculo (1)' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar cálculo (1)' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Resultado não confirmado');
+  expect(await within(screen.getByRole('rowheader',{name:/^Empresa A/}).closest('tbody')).findByRole('alert')).toHaveTextContent('Resultado não confirmado');
   expect(screen.getByRole('button', { name: 'Voltar' })).toBeEnabled();
   expect(api.executeOperationsCalculation).toHaveBeenCalledTimes(1);
   expect(onChanged).not.toHaveBeenCalled();

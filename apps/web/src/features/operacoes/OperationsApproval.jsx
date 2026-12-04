@@ -1,8 +1,9 @@
+import { OperationsStageContext } from './OperationsStageModal';
 import { OperationsFiscalWorkspace } from './OperationsFiscalWorkspace';
 import { OperationsTablePagination } from './OperationsContextualTable';
 import { orderOperationsRows } from './useOperationsTableContext';
 import { createPortal } from 'react-dom';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { operationsReadQueue } from './operationsReadQueue';
 import { useOperationsEvidence } from './useOperationsEvidence';
 import { Button } from '../../components/ui/Button';
@@ -10,12 +11,14 @@ import { Modal } from '../../components/ui/Modal';
 import { InternalLink } from '../../components/ui/InternalLink';
 import { companyTabPath } from '../companies/detail/lib/rotasDaEmpresa';
 import { CalculationEvidence } from './OperationsCalculationDetails';
-import { readCalculationDetails, approvalEvidenceError, operationDate, operationInstant, calculationColumns, operationMoney as money } from './operationsDetails';
+import { readCalculationDetails, approvalEvidenceError, operationDate, operationInstant, calculationColumns, operationPayroll, operationMoney } from './operationsDetails';
 
 import { OperationsBatch } from './OperationsBatch';
 import { OperationsCalculationBatch } from './OperationsCalculationBatch';
 import { OperationsExternalBatch } from './OperationsExternalBatch';
 
+const money = value => operationMoney(value, '—');
+const confirmationBlock = value => value && Object.hasOwn(value, 'confirmationBlocked') ? value.confirmationBlocked : value?.blocked;
 const labels = { PENDING: 'A conferir', IN_REVIEW: 'Em revisão', CONFIRMED: 'Confirmada', INVALIDATED: 'Dados alterados · revisar', RELEASED: 'Liberada · aguardando execução', EXECUTED: 'Execução concluída', ATTENTION: 'Conferir resultado em Tarefas' };
 
 function ApprovalDialog({ embedded, titulo, children, rodape, focusRef, footerTarget, ...props }) {
@@ -37,11 +40,13 @@ function historicalEvidenceError(operation) {
     && typeof h.dasValor === 'number' && Number.isFinite(h.dasValor)) return null;
   return error;
 }
-export function OperationsApproval({ api, rows, competencia, onChanged, onBusyChange, embedded = false, stage = null, evidence: suppliedEvidence = null, footerTarget, contextual = false, tableContext, modalStage = false, unavailable = false }) {
+export function OperationsApproval({ api, rows, competencia, onChanged, onBusyChange, embedded = false, stage = null, evidence: suppliedEvidence = null, footerTarget, contextual = false, tableContext, modalStage = false, unavailable = false, onClose }) {
+  const stageContext = useContext(OperationsStageContext);
   const [data, setData] = useState({}), [error, setError] = useState(''), [mutationBusy, setBusy] = useState(false);
   const [routineBusy, setRoutineBusy] = useState(false), [routineDetail, setRoutineDetail] = useState(false);
   const [detailBusy, setDetailBusy] = useState(false);
   const [command, setCommand] = useState(null), [commandBusy, setCommandBusy] = useState(false);
+  useEffect(() => { if (modalStage && stage === 'calculado') stageContext?.setTitle(command?.kind === 'calculate' ? 'Calcular' : command?.kind === 'workspace' ? 'Preparar cálculo' : 'Confirmar cálculos'); }, [command?.kind, modalStage, stage, stageContext?.setTitle]);
   const busy = mutationBusy || routineBusy || detailBusy || commandBusy;
   const [selected, setSelected] = useState(null), [schedule, setSchedule] = useState(''), [batch, setBatch] = useState(null);
   const [message, setMessage] = useState('');
@@ -50,6 +55,8 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
   const stageFilter = tableContext?.filter || localStageFilter;
   const setStageFilter = tableContext?.setFilter || setLocalStageFilter;
   const [localQuery, setLocalQuery] = useState(''), [confirmPreview, setConfirmPreview] = useState(null);
+  const [localOrder, setLocalOrder] = useState('name');
+  const compact = modalStage && stage === 'calculado';
   const query = tableContext?.query ?? localQuery;
   const setQuery = tableContext?.setQuery || setLocalQuery;
   const [confirmation, setConfirmation] = useState({});
@@ -125,7 +132,7 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
       if (open === 'detail') {
         setSelected(loaded[0].companyId); setSchedule(loaded[0].schedule || '');
       } else {
-        if (loaded.some(value => value.revision !== items.find(item => item.companyId === value.companyId)?.revision || !writable.current.has(value.companyId) || approvalEvidenceError(value) || value.blocked || (value.execution && value.execution.status !== 'DONE') || (stage !== 'calculado' && value.status !== 'CONFIRMED'))) {
+        if (loaded.some(value => value.revision !== items.find(item => item.companyId === value.companyId)?.revision || !writable.current.has(value.companyId) || approvalEvidenceError(value) || (stage === 'calculado' ? confirmationBlock(value) : value.blocked) || (value.execution && value.execution.status !== 'DONE') || (stage !== 'calculado' && value.status !== 'CONFIRMED'))) {
           setChecked({});
           throw Error('Revisão, acesso ou evidências mudaram. Confira os detalhes antes de preparar novamente.');
         }
@@ -176,8 +183,8 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
     }
     if (stage && ['confirm', 'release'].includes(action) && items.some(item => data[item.companyId]?.regime !== 'SIMPLES')) { setError('Confirmação e transmissão disponíveis somente para o Simples comprovado na competência.'); return; }
     if (['confirm', 'release'].includes(action)) {
-      const blocked = items.map(item => data[item.companyId]).find(value => approvalEvidenceError(value) || value.blocked || (value.execution && value.execution.status !== 'DONE'));
-      if (blocked) { setError(blocked.blocked || approvalEvidenceError(blocked) || 'Há uma execução pendente ou de resultado incerto. Confira Tarefas antes de continuar.'); return; }
+      const blocked = items.map(item => data[item.companyId]).find(value => approvalEvidenceError(value) || (action === 'confirm' ? confirmationBlock(value) : value.blocked) || (value.execution && value.execution.status !== 'DONE'));
+      if (blocked) { setError((action === 'confirm' ? confirmationBlock(blocked) : blocked.blocked) || approvalEvidenceError(blocked) || 'Há uma execução pendente ou de resultado incerto. Confira Tarefas antes de continuar.'); return; }
     }
     if (typeof api.saveCompanyOperation !== 'function' || (action === 'release' && typeof api.executeCompanyOperation !== 'function')) {
       setError('Ação indisponível neste ambiente. Abra a apuração da empresa para conferir os dados.'); return;
@@ -185,13 +192,15 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
     const origin = context.current;
     lock.current = true; setBusy(true); setError(''); setMessage('');
     let count = 0;
+    const failures = [];
     try {
       for (const item of items) {
+        try {
         if (context.current !== origin) return;
         if (!writable.current.has(item.companyId)) throw Error('Seu acesso mudou. Esta empresa permite somente consulta.');
         let value = action === 'release' && item.status === 'RELEASED' ? item : await api.saveCompanyOperation(item.companyId, competencia, { action, expectedRevision: item.revision, requestId: crypto.randomUUID(), ...(action === 'schedule' ? { schedule: schedule || null } : {}) });
         if (context.current !== origin) return;
-        if (!value || value.ok === false || value.companyId !== item.companyId || value.competencia !== competencia || !value.revision || !value.status) throw Error('Não foi possível confirmar a alteração persistida.');
+        if (!value || value.ok === false || value.companyId !== item.companyId || value.competencia !== competencia || !value.revision || !value.status || (action === 'confirm' && value.status !== 'CONFIRMED')) throw Error('Não foi possível confirmar a alteração persistida.');
         if (action === 'release' && api.executeCompanyOperation) {
           if (value.status !== 'RELEASED' || value.blocked) throw Error('Liberação não comprovada. Atualize a conferência antes de executar.');
           if (!writable.current.has(item.companyId)) throw Error('Seu acesso mudou. Confira a liberação salva antes de continuar.');
@@ -201,12 +210,21 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
           value = await api.getCompanyOperation(item.companyId, competencia);
           if (context.current !== origin) return;
         }
-        if (!value || value.ok === false || value.companyId !== item.companyId || value.competencia !== competencia || !value.revision || !value.status) throw Error('Não foi possível confirmar a alteração persistida.');
+        if (!value || value.ok === false || value.companyId !== item.companyId || value.competencia !== competencia || !value.revision || !value.status || (action === 'confirm' && value.status !== 'CONFIRMED')) throw Error('Não foi possível confirmar a alteração persistida.');
         const details = await readCalculationDetails(api, item.companyId, competencia);
         if (context.current !== origin) return;
         setData(old => ({ ...old, [item.companyId]: { ...value, details } })); count++;
+        } catch (error) {
+          if (context.current !== origin) return;
+          if (action !== 'confirm') throw error;
+          const company = rows.find(row => row.company.companyId === item.companyId)?.company;
+          failures.push(`${company?.razao || company?.razaoSocial || item.companyId}: ${error.message || 'Resultado não confirmado.'}`);
+          // Resultado incerto exige nova leitura; não repetir sobre revisão antiga.
+          setData(old => { const next = { ...old }; delete next[item.companyId]; return next; });
+        }
       }
-      setMessage(action === 'release' ? `${count} liberação(ões) processada(s). Confira o resultado e os documentos em Tarefas.` : 'Alteração salva.');
+      if (failures.length) setError(`${count} confirmação(ões) salva(s). ${failures.join(' · ')} Atualize os dados antes de tentar novamente.`);
+      setMessage(failures.length ? '' : action === 'release' ? `${count} liberação(ões) processada(s). Confira o resultado e os documentos em Tarefas.` : 'Alteração salva.');
       onChanged?.();
     } catch (e) {
       if (context.current !== origin) return;
@@ -215,7 +233,7 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
       setData({});
     } finally { lock.current = false; setBusy(false); if (context.current === origin) { setBatch(null); setSelected(null); setChecked({}); setConfirmCompetencia(''); } }
   }
-  const confirmable = Object.values(data).filter(v => !['CONFIRMED','RELEASED','EXECUTED'].includes(v.status) && selectable(v) && !v.blocked && !v.execution && writable.current.has(v.companyId));
+  const confirmable = Object.values(data).filter(v => !['CONFIRMED','RELEASED','EXECUTED'].includes(v.status) && selectable(v) && !confirmationBlock(v) && !v.execution && writable.current.has(v.companyId));
   const stageEligible = Object.values(data).filter(value => writable.current.has(value.companyId));
   // Same scoped projection as the Calculado card. A local snapshot is required
   // for commands, but is not the only persisted evidence of an apuração.
@@ -223,7 +241,7 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
   const stageRows = sorted.filter(r => stage !== 'confirmado' || (data[r.company.companyId]?.regime === 'PRESUMIDO' ? data[r.company.companyId]?.externalSummary?.apurar?.concluida === true : ['CONFIRMED','RELEASED','EXECUTED','ATTENTION','INVALIDATED'].includes(data[r.company.companyId]?.status)))
     .filter(r => stageFilter === 'all' || (stageFilter === 'ready' ? data[r.company.companyId]?.regime==='SIMPLES' && confirmed.some(d=>d.companyId===r.company.companyId) : stageFilter === 'external' ? data[r.company.companyId]?.regime==='PRESUMIDO' : stageFilter === 'done' ? calculationState(r) === true : stageFilter === 'pending' ? calculationState(r) === false : stageFilter === 'error' ? !!data[r.company.companyId]?.blocked || !!data[r.company.companyId]?.execution && data[r.company.companyId].execution.status !== 'DONE' : calculationState(r) == null))
     .filter(r => `${r.company.razao || r.company.razaoSocial || ''} ${r.company.cnpj || ''}`.toLocaleLowerCase('pt-BR').includes(query.toLocaleLowerCase('pt-BR')));
-  const orderedStageRows = orderOperationsRows(stageRows, tableContext?.order || 'stage');
+  const orderedStageRows = orderOperationsRows(stageRows, compact ? localOrder : tableContext?.order || 'stage');
   const page = Math.min(tableContext?.page || 0, Math.max(0, Math.ceil(stageRows.length / 30) - 1));
   const visibleStageRows = contextual ? orderedStageRows.slice(page * 30, page * 30 + 30) : orderedStageRows;
   const visibleEligible = stageEligible.filter(d => stageRows.some(r => r.company.companyId === d.companyId));
@@ -235,7 +253,7 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
   function prepareCommand(kind) {
     if (busy || commandsBlocked || !stageChosen.length) return;
     returnTo.current = 'batch';
-    setCommand({ kind, items: stageChosen.map(item => ({ companyId: item.companyId, revision: item.revision, name: rows.find(row => row.company.companyId === item.companyId)?.company.razao || rows.find(row => row.company.companyId === item.companyId)?.company.razaoSocial || item.companyId })) });
+    setCommand({ kind, items: stageChosen.map(item => ({ companyId: item.companyId, revision: item.revision, cnpj: rows.find(row => row.company.companyId === item.companyId)?.company.cnpj, name: rows.find(row => row.company.companyId === item.companyId)?.company.razao || rows.find(row => row.company.companyId === item.companyId)?.company.razaoSocial || item.companyId })) });
     setConfirmPreview(null);
   }
   function closeCommand() {
@@ -244,20 +262,21 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
   }
   const outsideSearch = stageChosen.filter(d => !stageRows.some(r => r.company.companyId === d.companyId)).length;
   const stageFooter = <div className="operacoes-stage-footer">
-    {modalStage && <OperationsTablePagination page={page} total={stageRows.length} onPage={tableContext.setPage} disabled={busy || commandsBlocked}/>}
+    {modalStage && stageRows.length > 30 && <OperationsTablePagination page={page} total={stageRows.length} onPage={tableContext.setPage} disabled={busy || commandsBlocked}/>}
     <span>{stageChosen.length} selecionadas{outsideSearch > 0 && ` · ${outsideSearch} fora da busca`}</span>
     {!modalStage && <Button ref={refreshRef} variant="secondary" disabled={busy || reading || unavailable} onClick={refreshEvidence}>Atualizar conferências</Button>}
-    {stage === 'calculado' && <Button disabled={busy || commandsBlocked || !stageChosen.length || !api.previewOperationsCalculation || !api.executeOperationsCalculation} onClick={() => prepareCommand('calculate')}>Calcular selecionadas</Button>}
+    {stage === 'calculado' && (!compact || !canConfirmChosen && stageChosen.length > 0) && <Button disabled={busy || commandsBlocked || !stageChosen.some(item => item.regime === 'SIMPLES') || !api.previewOperationsCalculation || !api.executeOperationsCalculation} onClick={() => prepareCommand('calculate')}>Calcular selecionadas</Button>}
     {externalChosen.length > 0 && <Button variant="secondary" disabled={busy || commandsBlocked || externalChosen.length !== stageChosen.length || !api.getOperationsExternal || !api.saveOperationsExternal} onClick={() => prepareCommand('external')}>Registrar conclusão externa</Button>}
-    <Button ref={batchRef} variant={stage === 'calculado' ? 'secondary' : 'primary'} disabled={busy || commandsBlocked || !canConfirmChosen || !!error || (stage === 'confirmado' && !api?.executeCompanyOperation)} onClick={() => prepareSelection(stageChosen)}>{stage === 'calculado' ? 'Conferir selecionadas' : 'Transmitir selecionadas'}</Button>
+    {compact && <Button variant="secondary" disabled={busy} onClick={onClose || stageContext?.onClose}>Fechar</Button>}
+    <Button ref={batchRef} variant={compact || stage !== 'calculado' ? 'primary' : 'secondary'} disabled={busy || commandsBlocked || !canConfirmChosen || !!error || (stage === 'confirmado' && !api?.executeCompanyOperation)} onClick={() => prepareSelection(stageChosen)}>{stage === 'calculado' ? (modalStage ? `Confirmar cálculos (${stageChosen.length})` : 'Conferir selecionadas') : 'Transmitir selecionadas'}</Button>
   </div>;
   return <section aria-label="Conferência e programação de Operações">
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     {stage === 'calculado' && (!api.previewOperationsCalculation || !api.executeOperationsCalculation) && <p role="alert">Cálculo em Operações indisponível neste ambiente. Abra a apuração da empresa para conferir os dados.</p>}
     {stage === 'confirmado' && !reading && !evidence.error && !error && (!api.saveCompanyOperation || !api.executeCompanyOperation) && <p role="alert">Transmissão selecionada indisponível neste ambiente. Abra a apuração da empresa para conferir os dados.</p>}
     {contextual && !modalStage && mutationBusy && !command && !(row && current) && !batch && <Modal titulo="Operação em andamento" ocupado><p role="status">Aguarde a conclusão da operação antes de navegar. Não repita a ação.</p></Modal>}
-    {command?.kind === 'workspace' && <ApprovalDialog embedded={modalStage || !contextual} titulo="Apuração na central" tamanho="lg" ocupado={busy} aoFechar={() => !busy && closeCommand()}><OperationsFiscalWorkspace api={api} item={command.items[0]} competencia={competencia} onClose={closeCommand} onChanged={onChanged} onBusyChange={setCommandBusy} canWrite={id => !commandsBlocked && writable.current.has(id)} /></ApprovalDialog>}
-    {command?.kind === 'calculate' && <ApprovalDialog embedded={modalStage || !contextual} titulo="Calcular selecionadas" tamanho="lg" ocupado={busy} aoFechar={() => !busy && closeCommand()}><OperationsCalculationBatch onPrepareIndividual={item => setCommand({ kind: "workspace", items: [item] })} disabled={commandsBlocked} api={api} items={command.items} competencia={competencia} footerTarget={contextual && !modalStage ? undefined : footerTarget} onClose={closeCommand} onChanged={onChanged} onBusyChange={setCommandBusy} canWrite={id => !commandsBlocked && writable.current.has(id)} /></ApprovalDialog>}
+    {command?.kind === 'workspace' && <ApprovalDialog embedded={modalStage || !contextual} titulo="Apuração na central" tamanho="lg" ocupado={busy} aoFechar={() => !busy && closeCommand()}><OperationsFiscalWorkspace calculationOnly={stage === 'calculado'} api={api} item={command.items[0]} competencia={competencia} onClose={closeCommand} onChanged={onChanged} onBusyChange={setCommandBusy} canWrite={id => !commandsBlocked && writable.current.has(id)} /></ApprovalDialog>}
+    {command?.kind === 'calculate' && <ApprovalDialog embedded={modalStage || !contextual} titulo="Calcular selecionadas" tamanho="lg" ocupado={busy} aoFechar={() => !busy && closeCommand()}><OperationsCalculationBatch compact={compact} onPrepareIndividual={item => setCommand({ kind: "workspace", items: [item] })} disabled={commandsBlocked} api={api} items={command.items} competencia={competencia} footerTarget={contextual && !modalStage ? undefined : footerTarget} onClose={closeCommand} onChanged={onChanged} onBusyChange={setCommandBusy} canWrite={id => !commandsBlocked && writable.current.has(id)} /></ApprovalDialog>}
     {command?.kind === 'external' && <ApprovalDialog embedded={modalStage || !contextual} titulo="Conclusão externa" tamanho="lg" ocupado={busy} aoFechar={() => !busy && closeCommand()}><OperationsExternalBatch api={api} items={command.items} competencia={competencia} taskKey={stage === 'calculado' ? 'apurar' : 'transmitir'} footerTarget={contextual && !modalStage ? undefined : footerTarget} onClose={closeCommand} onChanged={onChanged} onBusyChange={setCommandBusy} canWrite={id => !commandsBlocked && writable.current.has(id)} /></ApprovalDialog>}
     {!command && stage !== 'calculado' && api?.previewOperationsBatch && <div hidden={embedded && detailOpen}><OperationsBatch actionsVisible={!detailOpen} footerTarget={contextual && !modalStage ? undefined : footerTarget} key={competencia} api={api} competencia={competencia} disabled={commandsBlocked || mutationBusy || detailBusy || Boolean(selected || batch)} onChanged={onChanged} embedded={embedded && (modalStage || !contextual)} restoreTriggerFocus={contextual} onBusyChange={setRoutineBusy} onDetailChange={setRoutineDetail} /></div>}
     {!stage && !(embedded && ((row && current) || batch || routineDetail)) && <><div className="operacoes-cabecalho"><h3>Apurações da competência</h3><div className="operacoes-acoes"><Button ref={refreshRef} variant="secondary" disabled={busy || reading || unavailable} onClick={refreshEvidence}>Atualizar conferências</Button>{writable.current.size > 0 && <><Button variant="secondary" disabled={busy || commandsBlocked || !confirmed.length || !!error} onClick={() => setChecked(Object.fromEntries(confirmed.map(v => [v.companyId, v.revision])))}>Selecionar elegíveis ({confirmed.length})</Button><Button ref={batchRef} variant="secondary" disabled={busy || commandsBlocked || !chosen.length || !!error} onClick={() => prepareSelection(chosen)}>Transmitir selecionadas ({chosen.length})</Button></>}</div></div>
@@ -265,13 +284,13 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
     <div className="operacoes-tabela-scroll" role="region" aria-label="Conferência das empresas" tabIndex={0}><table className="operacoes-tabela"><thead><tr><th className="operacoes-coluna-selecao">Selecionar</th><th>Empresa</th><th>Cálculo salvo</th><th>Faturamento salvo</th><th>Anexo do formulário</th><th>Conferência e pendências</th><th>Ação</th></tr></thead><tbody>{sorted.map(({ company }) => { const d = data[company.companyId], name = company.razao || company.razaoSocial || company.cnpj; return <tr key={company.companyId}><td className="operacoes-coluna-selecao"><label className="operacoes-selecao-alvo"><input type="checkbox" aria-label={`Selecionar ${name}`} disabled={busy || commandsBlocked || !confirmed.some(v => v.companyId === company.companyId)} checked={Boolean(d && checked[company.companyId] === d.revision)} onChange={e => setChecked(old => ({ ...old, [company.companyId]: e.target.checked ? d.revision : null }))} /></label></td><th scope="row">{name}</th><td>{money(d?.calculation?.dasValor)}</td><td>Interno: {money(d?.details?.snapshot?.value?.receitaInterna)}<br />Externo: {money(d?.details?.snapshot?.value?.receitaExterna)}</td><td>{d?.details?.snapshot?.value?.atividadesEscolhidas?.map(a => a.anexoImplicito ?? 'Não registrado').join(' · ') || 'Não disponível no snapshot'}</td><td>{d ? `${d.schedule ? operationDate(d.schedule) + ' · ' + d.schedule.slice(11,16) : 'Sem programação'} · ${labels[d.status] || 'A verificar'}${d.pending.length ? ` · ${d.pending.length} pendência(s) do período` : ''}` : reading ? 'Conferindo…' : 'Conferência indisponível'}{d?.blocked && <p>{d.blocked}</p>}{d && historicalEvidenceError(d) && <p role="alert">{historicalEvidenceError(d)}. Atualize a conferência ou abra a empresa para verificar.</p>}<p>Auditoria: {d?.details?.auditoria?.value ? `${d.details.auditoria.value.totalAchados ?? 'A verificar'} achados` : 'Indisponível; não equivale a aprovação'}</p></td><td><Button ref={el => { if (el) triggerRefs.current.set(company.companyId, el); else triggerRefs.current.delete(company.companyId); }} size="sm" variant="secondary" disabled={!d || busy || commandsBlocked} onClick={() => openDetail(company.companyId)}>Conferir</Button></td></tr>; })}</tbody></table></div></>}
     {stage && !command && !row && !batch && !routineDetail && <>
       {!modalStage && <p>Competência {competencia} · {stage === 'calculado' ? 'Conferir registra a revisão, sem transmitir.' : 'Fila não comprova transmissão. Liberar rotina inclui todas as confirmadas elegíveis, independentemente da seleção manual.'}</p>}
-      <div className="operacoes-stage-filters"><label className="operacoes-rotinas-filtros">Buscar empresa<input type="search" disabled={busy} value={query} onChange={e=>setQuery(e.target.value)}/></label>
-      <label className="operacoes-rotinas-filtros">Situação da etapa<select aria-label="Situação da etapa" disabled={busy} value={stageFilter} onChange={e=>setStageFilter(e.target.value)}><option value="all">Todas as empresas deste conjunto</option>{stage==='confirmado'?<><option value="ready">Prontas para transmitir</option><option value="error">Com erro ou revisão</option><option value="external">Apuração externa</option></>:<><option value="done">Calculadas</option><option value="pending">Não calculadas</option><option value="error">Atenção ou bloqueio</option><option value="unknown">A verificar</option></>}</select></label>
-      {modalStage && <Button ref={refreshRef} variant="secondary" disabled={busy || reading || unavailable} onClick={refreshEvidence}>Atualizar conferências</Button>}</div>
+      <div className="operacoes-stage-filters"><label className="operacoes-rotinas-filtros"><span className={compact ? "operacoes-sr-only" : ""}>Buscar empresa</span><input placeholder={compact ? "Buscar empresa ou CNPJ…" : undefined} type="search" disabled={busy} value={query} onChange={e=>setQuery(e.target.value)}/></label>
+      <label className="operacoes-rotinas-filtros"><span className={compact ? "operacoes-sr-only" : ""}>Situação da etapa</span><select aria-label="Situação da etapa" disabled={busy} value={stageFilter} onChange={e=>setStageFilter(e.target.value)}><option value="all">{compact ? "Todas" : "Todas as empresas deste conjunto"}</option>{stage==='confirmado'?<><option value="ready">Prontas para transmitir</option><option value="error">Com erro ou revisão</option><option value="external">Apuração externa</option></>:<><option value="done">Calculadas</option><option value="pending">Não calculadas</option><option value="error">Atenção ou bloqueio</option><option value="unknown">Sem evidência de cálculo</option></>}</select></label>
+      {compact && <><select aria-label="Ordenar empresas" disabled={busy} value={localOrder} onChange={e=>setLocalOrder(e.target.value)}><option value="name">Empresa A–Z</option><option value="name-desc">Empresa Z–A</option></select><span className="operacoes-filter-count">{stageRows.length} empresas</span></>}{modalStage && (!compact || error || evidence.error) && <Button ref={refreshRef} variant="secondary" disabled={busy || reading || unavailable} onClick={refreshEvidence}>Atualizar conferências</Button>}</div>
       {reading && <p role="status">Lendo cálculos e evidências…</p>}{detailBusy && <p role="status">Conferindo evidências selecionadas…</p>}
-      {(!modalStage || allStageChosen.length > 0) && <div className="operacoes-acoes operacoes-stage-selection">{!modalStage && <Button variant="secondary" disabled={busy || commandsBlocked || !visibleEligible.length} onClick={() => { setConfirmPreview(null); setChecked(old => ({ ...old, ...Object.fromEntries(visibleEligible.map(value => [value.companyId, value.revision])) })); }}>Selecionar todas do filtro ({visibleEligible.length})</Button>}<Button variant="secondary" disabled={busy || !allStageChosen.length} onClick={() => { setConfirmPreview(null); setChecked({}); }}>Limpar seleção</Button></div>}
-      <div ref={stageTableRef} className="operacoes-tabela-scroll" role="region" aria-label={stage === 'calculado' ? 'Cálculos para conferência' : 'Apurações confirmadas'} tabIndex={0}><table className="operacoes-tabela operacoes-approval-cards"><thead><tr><th className="operacoes-coluna-selecao"><input type="checkbox" aria-label={`Selecionar todas as elegíveis do filtro (${visibleEligible.length})`} disabled={busy||commandsBlocked||!visibleEligible.length} checked={visibleEligible.length>0&&visibleEligible.every(d=>checked[d.companyId]===d.revision)} onChange={e=>{setConfirmPreview(null);setChecked(old=>({...old,...Object.fromEntries(visibleEligible.map(d=>[d.companyId,e.target.checked?d.revision:null]))}));}}/></th><th>Empresa</th><th>{stage==='calculado'?'Receita calculada':'Receita confirmada'}</th><th>Impostos</th>{stage==='calculado'?<><th>Avisos</th><th>Erros</th></>:<th>Confirmação</th>}<th>Situação / ações</th></tr></thead><tbody>{visibleStageRows.map(stageRow=>{const {company}=stageRow;
-        const d=data[company.companyId], c=calculationColumns(d), name=company.razao||company.razaoSocial||company.cnpj;
+      {!compact && (!modalStage || allStageChosen.length > 0) && <div className="operacoes-acoes operacoes-stage-selection">{!modalStage && <Button variant="secondary" disabled={busy || commandsBlocked || !visibleEligible.length} onClick={() => { setConfirmPreview(null); setChecked(old => ({ ...old, ...Object.fromEntries(visibleEligible.map(value => [value.companyId, value.revision])) })); }}>Selecionar todas do filtro ({visibleEligible.length})</Button>}<Button variant="secondary" disabled={busy || !allStageChosen.length} onClick={() => { setConfirmPreview(null); setChecked({}); }}>Limpar seleção</Button></div>}
+      <div ref={stageTableRef} className="operacoes-tabela-scroll" role="region" aria-label={stage === 'calculado' ? 'Cálculos para conferência' : 'Apurações confirmadas'} tabIndex={0}><table className="operacoes-tabela operacoes-approval-cards"><thead><tr><th className="operacoes-coluna-selecao"><input type="checkbox" aria-label={`Selecionar todas as elegíveis do filtro (${visibleEligible.length})`} disabled={busy||commandsBlocked||!visibleEligible.length} checked={visibleEligible.length>0&&visibleEligible.every(d=>checked[d.companyId]===d.revision)} onChange={e=>{setConfirmPreview(null);setChecked(old=>({...old,...Object.fromEntries(visibleEligible.map(d=>[d.companyId,e.target.checked?d.revision:null]))}));}}/></th><th>Empresa / CNPJ</th><th>{stage==='calculado'?(modalStage ? 'Receita' : 'Receita calculada'):'Receita confirmada'}</th><th>{compact ? 'Imposto' : 'Impostos'}</th>{stage === 'calculado' && <th>Folha · 12 meses</th>}{stage==='calculado'?<th>Situação</th>:<th>Confirmação</th>}<th><span className={compact ? "operacoes-sr-only" : ""}>Ações</span></th></tr></thead><tbody>{visibleStageRows.map(stageRow=>{const {company}=stageRow;
+        const d=data[company.companyId], c=calculationColumns(compact && d ? {...d,blocked:confirmationBlock(d)} : d), name=company.razao||company.razaoSocial||company.cnpj;
         const historicalError = d?.details ? approvalEvidenceError(d, {historical:true}) : null;
         if (historicalError && !historicalEvidenceError(d)) c.errors = c.errors.filter(message => message !== historicalError);
         if (d?.blockingForNewActionOnly) {
@@ -289,12 +308,13 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
         const errorLabel = c.errors.join(' · ') || (!d ? 'Não disponível' : !calculated ? missingCalculation : 'Sem erros');
         return <tr key={company.companyId}>
           <td className="operacoes-coluna-selecao"><label className="operacoes-selecao-alvo"><input type="checkbox" aria-label={`Selecionar ${name}`} checked={!!d&&checked[company.companyId]===d.revision} disabled={busy||commandsBlocked||!stageEligible.some(v=>v.companyId===company.companyId)} onChange={e=>{setConfirmPreview(null);setChecked(old=>({...old,[company.companyId]:e.target.checked?d.revision:null}));}}/></label></td>
-          <th scope="row"><strong>{name}</strong><small>{d?.regime === 'SIMPLES' ? 'Simples Nacional' : d?.regime === 'PRESUMIDO' ? 'Lucro Presumido' : 'Regime a conferir'}{!modalStage && ` · ${d?.routine?.label || 'Rotina não comprovada'}`}</small><small>{company.cnpj || 'CNPJ não informado'}</small>{modalStage && stage === 'confirmado' && <small>{d?.routine?.label || 'Rotina não comprovada'}</small>}</th>
-          <td data-label="Receita">{d && !calculated && c.receita == null ? missingCalculation : money(c.receita)}</td>
-          <td data-label="Impostos">{c.impostos.length ? c.impostos.map(t=><div key={t.nome}>{t.nome}<span className="operacoes-valor">{money(t.valor)}</span></div>) : d && !calculated ? missingCalculation : 'Impostos indisponíveis'}</td>
-          {stage === 'calculado' ? <><td data-label="Avisos">{warningLabel}</td><td data-label="Erros">{errorLabel}</td></> : <td data-label="Confirmação">{d?.regime === 'PRESUMIDO' ? d.externalSummary?.transmitir?.concluida ? 'Entrega externa registrada' : 'Apuração externa concluída' : d ? labels[d.status] || 'A verificar' : reading ? 'Lendo…' : 'Leitura indisponível'}<small>{proof?.by || (d?.confirmationSummary?.status === 'INCOMPLETE' ? 'Histórico incompleto · conferir detalhe' : 'Autor não disponível')}</small><small>{operationInstant(proof?.at)}</small>{c.errors.length > 0 && <p role="alert">{c.errors.join(' · ')}</p>}</td>}
+          <th scope="row"><strong>{name}</strong>{!compact && <small>{d?.regime === 'SIMPLES' ? 'Simples Nacional' : d?.regime === 'PRESUMIDO' ? 'Lucro Presumido' : 'Regime a conferir'}{!modalStage && ` · ${d?.routine?.label || 'Rotina não comprovada'}`}</small>}<small>{company.cnpj || 'CNPJ não informado'}</small>{modalStage && stage === 'confirmado' && <small>{d?.routine?.label || 'Rotina não comprovada'}</small>}</th>
+          <td data-label="Receita">{money(c.receita)}</td>
+          <td data-label="Impostos">{c.impostos.length ? c.impostos.map(t=><div key={t.nome}>{!compact && t.nome}<span className="operacoes-valor">{money(t.valor)}</span></div>) : '—'}</td>
+          {stage === 'calculado' && <td data-label="Folha · 12 meses" title="Série manual vigente; confira a revisão no detalhe">{operationPayroll(d?.aptidaoFiscal?.fs12) ?? '—'}</td>}
+          {stage === 'calculado' ? <td data-label="Situação"><span title={calculated && d?.status === 'PENDING' ? 'Cálculo salvo · aguarda conferência explícita' : undefined}>{d?.regime === 'PRESUMIDO' ? 'Conferência externa · Lucro Presumido' : !d ? 'Carregando evidências do cálculo' : calculated ? (d.status === 'PENDING' ? 'Calculada' : labels[d.status] || 'Cálculo salvo · conferir') : missingCalculation}</span>{c.errors.length > 0 && <p role="alert">{errorLabel}</p>}{!compact && calculated && <details><summary>Auditoria e avisos</summary>{warningLabel}</details>}{compact && c.warnings.length > 0 && <small>{c.warnings.join(' · ')}</small>}</td> : <td data-label="Confirmação">{d?.regime === 'PRESUMIDO' ? d.externalSummary?.transmitir?.concluida ? 'Entrega externa registrada' : 'Apuração externa concluída' : d ? labels[d.status] || 'A verificar' : reading ? 'Lendo…' : 'Leitura indisponível'}<small>{proof?.by || (d?.confirmationSummary?.status === 'INCOMPLETE' ? 'Histórico incompleto · conferir detalhe' : 'Autor não disponível')}</small><small>{operationInstant(proof?.at)}</small>{c.errors.length > 0 && <p role="alert">{c.errors.join(' · ')}</p>}</td>}
           <td data-label="Ações"><div className="operacoes-acoes">
-            {competencia >= '2026-11' && d?.regime === 'SIMPLES' && <Button size="sm" variant="secondary" disabled={busy || commandsBlocked} onClick={() => { returnTo.current=company.companyId; setSelected(null); setCommand({kind:'workspace',items:[{companyId:company.companyId,name}]}); }}>Apurar na central</Button>}{modalStage && stage === 'calculado' && <><Button size="sm" variant="secondary" disabled={!d || busy || commandsBlocked || !writable.current.has(company.companyId) || !api.previewOperationsCalculation || !api.executeOperationsCalculation} onClick={() => { returnTo.current=company.companyId; setCommand({kind:'calculate',items:[{companyId:company.companyId,revision:d.revision,name}]}); }}>Calcular</Button><InternalLink className="btn btn-secondary btn-sm" href={`${companyTabPath(company.companyId, 'cadastroFiscal')}?competencia=${encodeURIComponent(competencia)}`}>Conferir</InternalLink></>}
+            {compact ? <Button ref={el => { if (el) triggerRefs.current.set(company.companyId, el); else triggerRefs.current.delete(company.companyId); }} size="sm" variant="secondary" disabled={!d || busy || commandsBlocked} onClick={() => { if (d.regime === 'PRESUMIDO') { returnTo.current = company.companyId; setCommand({kind:'external',items:[{companyId:company.companyId,name}]}); } else openDetail(company.companyId); }}>Detalhes</Button> : competencia >= '2026-11' && d?.regime === 'SIMPLES' && <Button size="sm" variant="secondary" disabled={busy || commandsBlocked} onClick={() => { returnTo.current=company.companyId; setSelected(null); setCommand({kind:'workspace',items:[{companyId:company.companyId,name}]}); }}>Apurar na central</Button>}
             {(!modalStage || stage !== 'calculado') && <><Button ref={el=>{if(el)triggerRefs.current.set(company.companyId,el);else triggerRefs.current.delete(company.companyId);}} size="sm" variant="secondary" disabled={!d||busy||commandsBlocked} onClick={()=>{if(d.regime === 'PRESUMIDO'){returnTo.current=company.companyId;setCommand({kind:'external',items:[{companyId:company.companyId,name}]});}else openDetail(company.companyId);}}>Conferir detalhes</Button>{modalStage && <InternalLink className="btn btn-secondary btn-sm" href={`${companyTabPath(company.companyId, 'cadastroFiscal')}?competencia=${encodeURIComponent(competencia)}`}>Abrir apuração</InternalLink>}</>}
           </div></td>
         </tr>;
@@ -306,8 +326,8 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
     {row && current && <ApprovalDialog footerTarget={footerTarget} focusRef={detailRef} embedded={embedded && (modalStage || !contextual)} className="operacoes-dialogo" titulo={`Conferir ${row.company.razao || row.company.razaoSocial || row.company.cnpj}`} ocupado={busy} aoFechar={() => !busy && setSelected(null)} rodape={<Button disabled={busy} variant="secondary" onClick={() => setSelected(null)}>{embedded ? 'Voltar' : 'Fechar'}</Button>}>
       <p>Competência {competencia} · {labels[current.status]}</p>
       {stage === 'confirmado' && <p>Confirmação: {confirmation[selected]?.by || 'Autor não disponível'} · {operationInstant(confirmation[selected]?.at)}</p>}
-      <p>Imposto salvo: {money(current.calculation?.dasValor)}</p><CalculationEvidence details={current.details} />
-      {current.blocked && <p role={current.blockingForNewActionOnly ? "status" : "alert"}>{current.blocked}</p>}
+      <p>Imposto salvo: {money(current.calculation?.dasValor)}</p>{compact && current.regime === 'SIMPLES' && <Button variant="secondary" disabled={busy || commandsBlocked || !canEditCurrent || !api.previewOperationsCalculation} onClick={() => { setSelected(null); setCommand({kind:'calculate',items:[{companyId:current.companyId,name:row.company.razao || row.company.razaoSocial || row.company.cnpj,cnpj:row.company.cnpj}]}); }}>Preparar cálculo</Button>}{compact && competencia >= '2026-11' && current.regime === 'SIMPLES' && <Button variant="secondary" disabled={busy || commandsBlocked || !canEditCurrent} onClick={() => { returnTo.current = current.companyId; setSelected(null); setCommand({kind:'workspace',items:[{companyId:current.companyId,name:row.company.razao || row.company.razaoSocial || row.company.cnpj}]}); }}>Apurar na central</Button>}<CalculationEvidence details={current.details} fs12={current.aptidaoFiscal?.fs12} />
+      {(stage === 'calculado' ? confirmationBlock(current) : current.blocked) && <p role="alert">{stage === 'calculado' ? confirmationBlock(current) : current.blocked}</p>}
       {evidenceError && <p role="alert">{evidenceError}. Confirmar e liberar estão indisponíveis até atualizar as evidências.</p>}
       <Button variant="secondary" disabled={busy || reading || unavailable} onClick={refreshEvidence}>Atualizar evidências</Button>
       {current.execution && <p role="status">{current.execution.message || 'Acompanhe os detalhes e documentos em Tarefas.'}</p>}
@@ -315,7 +335,7 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
       {!busy && <div className="operacoes-acoes"><InternalLink className="btn btn-secondary btn-sm" href={`${companyTabPath(selected, 'cadastroFiscal')}?competencia=${competencia}`}>Abrir central de apuração</InternalLink><InternalLink className="btn btn-secondary btn-sm" href={`${companyTabPath(selected, 'auditoria')}?competencia=${competencia}`}>Revisar notas da competência</InternalLink></div>}
       {!canEditCurrent && <p role="status">Seu acesso permite somente consultar esta apuração.</p>}
       {canEditCurrent && <><p>Confirme somente após conferir o cálculo salvo, faturamento, anexos e divergências. Confirmar registra sua conferência; não transmite. A liberação exige outra prévia explícita.</p>
-      <div className="operacoes-acoes"><Button disabled={busy || commandsBlocked || !!approvalEvidenceError(current) || !!current.blocked || (current.execution && current.execution.status !== 'DONE') || current.status === 'RELEASED'} onClick={() => change([current], 'confirm')}>Confirmar apuração</Button><Button variant="secondary" disabled={busy} onClick={() => change([current], 'review')}>Marcar para revisão</Button></div>
+      <div className="operacoes-acoes"><Button disabled={busy || commandsBlocked || !!approvalEvidenceError(current) || !!confirmationBlock(current) || (current.execution && current.execution.status !== 'DONE') || current.status === 'RELEASED'} onClick={() => change([current], 'confirm')}>Confirmar apuração</Button><Button variant="secondary" disabled={busy} onClick={() => change([current], 'review')}>Marcar para revisão</Button></div>
       {current.status === 'RELEASED' && !evidenceError && !current.blocked && !current.execution && <Button disabled={busy} onClick={() => { setBatch([current]); setSelected(null); }}>Executar liberação</Button>}
       <div className="operacoes-programacao"><label>Programar conferência <input type="datetime-local" value={schedule} disabled={busy} onChange={e => setSchedule(e.target.value)} /></label>
       <Button variant="secondary" disabled={busy} onClick={() => change([current], 'schedule')}>Salvar programação</Button></div></>}

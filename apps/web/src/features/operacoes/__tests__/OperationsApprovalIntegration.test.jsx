@@ -10,7 +10,7 @@ beforeAll(() => {
   if (!global.crypto.randomUUID) global.crypto.randomUUID = () => 'request-demo';
 });
 
-function fixture(status = 'CONFIRMED') {
+function fixture(status = 'CONFIRMED', companyList = companies, configure) {
   let resolveExecution, rejectExecution;
   let current = { regime: 'SIMPLES', companyId: 'a', competencia: '2026-09', revision: 'r1', status, pending: [], schedule: null, calculation: { calculoId: 'calculo-1', dasValor: 100 } };
   const api = {
@@ -28,7 +28,8 @@ function fixture(status = 'CONFIRMED') {
     }),
     executeCompanyOperation: jest.fn(() => new Promise((resolve, reject) => { resolveExecution = resolve; rejectExecution = reject; })),
   };
-  render(<OperationsPage api={api} companies={companies} competencia="2026-09" />);
+  configure?.(api, current);
+  render(<OperationsPage api={api} companies={companyList} competencia="2026-09" />);
   return { api, resolve: () => { current = { ...current, status: 'EXECUTED', execution: { status: 'DONE' } }; resolveExecution({ ok: true }); }, reject: () => rejectExecution(new Error('Resultado desconhecido')) };
 }
 
@@ -39,8 +40,51 @@ async function openApprovals(stage = 'Confirmado') {
   fireEvent.click(trigger);
   await waitFor(() => expect(stage === 'Calculado' ? screen.getByRole('checkbox', { name: 'Selecionar CDA' }) : screen.getByRole('button', { name: 'Conferir detalhes' })).toBeEnabled());
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
-  expect(screen.getByRole('dialog', { name: new RegExp(`^${stage} ·`) })).toBeVisible();
+  expect(screen.getByRole('dialog', { name: new RegExp(`^${stage === 'Calculado' ? 'Confirmar cálculos' : stage} ·`) })).toBeVisible();
 }
+
+test('conferência no modal Calculado mantém contexto e recusa status não confirmado', async () => {
+  const { api } = fixture('PENDING');
+  await openApprovals('Calculado');
+  fireEvent.click(screen.getByRole('button', { name: 'Detalhes', exact: true }));
+  const detail = await screen.findByRole('region', { name: 'Conferir CDA' });
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  expect(detail).toHaveTextContent('Competência 2026-09');
+  expect(api.saveCompanyOperation).not.toHaveBeenCalled();
+  fireEvent.click(within(detail).getByRole('button', { name: 'Confirmar apuração' }));
+  // The fixture deliberately returns RELEASED: a positive-shaped response is
+  // insufficient evidence for the requested human confirmation.
+  expect(await screen.findByText(/Não foi possível confirmar a alteração persistida/)).toBeInTheDocument();
+  expect(screen.queryByText('Alteração salva.')).not.toBeInTheDocument();
+  expect(api.executeCompanyOperation).not.toHaveBeenCalled();
+  expect(api.acceptOperationsBatch).not.toHaveBeenCalled();
+});
+
+test.each([false, true])('confirmação humana respeita contrato separado e resultado individual (falha=%s)', async failure => {
+  const { api } = fixture('PENDING', [...companies, { ...companies[0], companyId: 'b', razao: 'Sol' }], (api, first) => {
+  const operations = ['a', 'b'].map(companyId => ({ ...first, companyId, confirmationBlocked: null, blocked: 'Transmissão sem procuração.' }));
+  api.getCompanyOperation.mockImplementation(async id => operations.find(item => item.companyId === id));
+  api.getOperationEvidence.mockResolvedValue({ items: operations, total: 2, competencia: '2026-09' });
+  api.saveCompanyOperation.mockImplementation(async id => {
+    if (failure && id === 'a') throw Error('Revisão mudou; conferir novamente');
+    return { ...operations.find(item => item.companyId === id), status: 'CONFIRMED', revision: 'r2' };
+  });
+  });
+  await openApprovals('Calculado');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar CDA' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar Sol' }));
+  const confirm = screen.getByRole('button', { name: 'Confirmar cálculos (2)' });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirmar cálculos selecionados' }));
+  if (failure) {
+    expect(await screen.findByText(/1 confirmação\(ões\) salva\(s\).*CDA: Revisão mudou/)).toBeVisible();
+    expect(screen.queryByText('Alteração salva.')).not.toBeInTheDocument();
+  } else expect(await screen.findByText('Alteração salva.')).toBeVisible();
+  expect(api.saveCompanyOperation.mock.calls.map(([id]) => id)).toEqual(['a', 'b']);
+  expect(api.executeCompanyOperation).not.toHaveBeenCalled();
+  expect(api.acceptOperationsBatch).not.toHaveBeenCalled();
+});
 
 test('acompanhamento integrado anuncia falha de atualização sem perder o último resultado', async () => {
   const { api } = fixture();
@@ -161,12 +205,12 @@ test('confirmação inline mantém diálogo ocupado único e indicadores durante
   const indicatorName = indicator.getAttribute('aria-label');
   const indicatorValue = indicator.querySelector('strong').textContent;
   fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar CDA' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Conferir selecionadas' }));
+  fireEvent.click(screen.getByRole('button', { name: /Confirmar cálculos \(/ }));
   const confirm = await screen.findByRole('button', { name: 'Confirmar cálculos selecionados' });
   expect(api.saveCompanyOperation).not.toHaveBeenCalled();
   fireEvent.click(confirm);
   await waitFor(() => expect(api.saveCompanyOperation).toHaveBeenCalledTimes(1));
-  const dialog = screen.getByRole('dialog', { name: /^Calculado ·/ });
+  const dialog = screen.getByRole('dialog', { name: /^Confirmar cálculos ·/ });
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
   expect(indicator).toBeDisabled();
   expect(indicator).toHaveAttribute('aria-label', indicatorName);
@@ -176,8 +220,8 @@ test('confirmação inline mantém diálogo ocupado único e indicadores durante
   fireEvent.click(dialog);
   fireEvent.keyDown(document, { key: 'Tab' });
   expect(dialog).toContainElement(document.activeElement);
-  expect(screen.queryByRole('button', { name: 'Fechar' })).not.toBeInTheDocument();
-  const repeat = screen.getByRole('button', { name: 'Conferir selecionadas' });
+  expect(screen.getByRole('button', { name: 'Fechar' })).toBeDisabled();
+  const repeat = screen.getByRole('button', { name: /Confirmar cálculos \(/ });
   expect(repeat).toBeDisabled();
   fireEvent.click(repeat);
   expect(api.saveCompanyOperation).toHaveBeenCalledTimes(1);
@@ -185,7 +229,7 @@ test('confirmação inline mantém diálogo ocupado único e indicadores durante
   expect(api.acceptOperationsBatch).not.toHaveBeenCalled();
   const current = await api.getCompanyOperation.mock.results[0].value;
   await act(async () => finish({ ...current, status: 'CONFIRMED', revision: 'r2' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Fechar' })).toBeEnabled());
+  await waitFor(() => screen.getAllByRole('button', { name: 'Fechar' }).forEach(button => expect(button).toBeEnabled()));
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
   expect(indicator).toBeEnabled();
   expect(api.saveCompanyOperation).toHaveBeenCalledTimes(1);
@@ -196,7 +240,8 @@ test('cálculo indisponível informa o impedimento na página integrada', async 
   const { api } = fixture('PENDING');
   await openApprovals('Calculado');
   expect(screen.getByRole('alert')).toHaveTextContent('Cálculo em Operações indisponível neste ambiente');
-  expect(screen.getByRole('button', { name: 'Calcular', exact: true })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Detalhes', exact: true }));
+  expect(await screen.findByRole('button', { name: 'Preparar cálculo', exact: true })).toBeDisabled();
   expect(api.saveCompanyOperation).not.toHaveBeenCalled();
   expect(api.executeCompanyOperation).not.toHaveBeenCalled();
 });
@@ -205,11 +250,17 @@ test.each(['individual', 'lote'])('clique de cálculo %s abre prévia integrada 
   const { api } = fixture('PENDING');
   api.previewOperationsCalculation = jest.fn(async id => ({ companyId: id, competencia: '2026-09', revision: 'preview-r1', canCalculate: false, blockers: ['Despacho bloqueado até B3.3. Confira FS12 na Apuração.'] }));
   api.executeOperationsCalculation = jest.fn();
+  if (mode === 'lote') (await api.getCompanyOperation()).calculation = null;
   await openApprovals('Calculado');
-  if (mode === 'lote') fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar CDA' }));
-  fireEvent.click(screen.getByRole('button', { name: mode === 'lote' ? 'Calcular selecionadas' : 'Calcular', exact: true }));
+  if (mode === 'lote') {
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar CDA' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Calcular selecionadas', exact: true }));
+  } else {
+    fireEvent.click(screen.getByRole('button', { name: 'Detalhes', exact: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Preparar cálculo', exact: true }));
+  }
   expect(await screen.findByText('Despacho bloqueado até B3.3. Confira FS12 na Apuração.')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Confirmar cálculo (0)' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Calcular selecionadas (0)' })).toBeDisabled();
   expect(screen.getAllByRole('dialog')).toHaveLength(1);
   expect(api.previewOperationsCalculation).toHaveBeenCalledWith('a', '2026-09');
   expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
@@ -226,8 +277,9 @@ test.each(['success', 'error', 'empty'])('cálculo integrado apresenta %s sem co
     return { companyId: id, competencia, requestId: input.requestId, status: 'CALCULATED' };
   });
   await openApprovals('Calculado');
-  fireEvent.click(screen.getByRole('button', { name: 'Calcular', exact: true }));
-  const confirm = await screen.findByRole('button', { name: 'Confirmar cálculo (1)' });
+  fireEvent.click(screen.getByRole('button', { name: 'Detalhes', exact: true }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Preparar cálculo', exact: true }));
+  const confirm = await screen.findByRole('button', { name: 'Calcular selecionadas (1)' });
   await waitFor(() => expect(confirm).toBeEnabled());
   expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
   fireEvent.click(confirm);
@@ -238,7 +290,7 @@ test.each(['success', 'error', 'empty'])('cálculo integrado apresenta %s sem co
   expect(api.saveCompanyOperation).not.toHaveBeenCalled();
   expect(api.executeCompanyOperation).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Calcular', exact: true })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Detalhes', exact: true })).toBeEnabled());
 });
 test('recusa de confirmação continua visível com o detalhe aberto', async () => {
   const { api } = fixture('CONFIRMED');

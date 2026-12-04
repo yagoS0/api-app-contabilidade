@@ -9,7 +9,7 @@ const records = [
   { companyId: 'b', competencia, revision: 'r-b', regime: 'PRESUMIDO', status: 'PENDING', calculation: null, pending: [], externalSummary: { apurar: { concluida: true }, transmitir: { concluida: false } } },
 ];
 function fixture() { return {
-  getCompanyOperation: jest.fn(), getOperationEvidence: jest.fn(async () => ({ competencia, total: 2, items: records })),
+  getCompanyOperation: jest.fn(async id => records.find(r => r.companyId === id)), getOperationEvidence: jest.fn(async () => ({ competencia, total: 2, items: records })),
   previewOperationsCalculation: jest.fn(async id => ({ companyId: id, competencia, revision: `preview-${id}`, canCalculate: id === 'a', blockers: id === 'a' ? [] : ['Apuração externa'] })),
   executeOperationsCalculation: jest.fn(async (id, pa, input) => ({ companyId: id, competencia, requestId: input.requestId, status: 'CALCULATED' })),
   getOperationsExternal: jest.fn(async id => ({ companyId: id, competencia, regime: 'PRESUMIDO', tasks: [{ chave: 'transmitir', versao: 3, hash: 'actual', concluida: false, aguardando: [] }] })),
@@ -67,11 +67,13 @@ test('linha do modal Calculado usa motor existente só para a empresa escolhida 
   await waitFor(() => expect(screen.getByRole('checkbox',{name:'Selecionar Sem cálculo'})).toBeEnabled());
   const row = screen.getByText('Sem cálculo',{exact:true}).closest('tr');
   expect(within(row).getAllByRole('button')).toHaveLength(1);
-  expect(within(row).getByRole('link',{name:'Conferir'})).toHaveAttribute('href','/companies/a/cadastro-fiscal?competencia=2026-10');
-  expect(api.getCompanyOperation).not.toHaveBeenCalled();
+  fireEvent.click(within(row).getByRole('button',{name:'Detalhes'}));
+  const detail = await screen.findByRole('region',{name:'Conferir Sem cálculo'});
+  expect(within(detail).getByRole('link',{name:'Abrir central de apuração'})).toHaveAttribute('href','/companies/a/cadastro-fiscal?competencia=2026-10');
+  expect(api.getCompanyOperation).toHaveBeenCalledWith('a', competencia);
   expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
-  fireEvent.click(within(row).getByRole('button',{name:'Calcular'}));
-  const confirm = await screen.findByRole('button',{name:'Confirmar cálculo (1)'});
+  fireEvent.click(within(detail).getByRole('button',{name:'Preparar cálculo'}));
+  const confirm = await screen.findByRole('button',{name:'Calcular selecionadas (1)'});
   await waitFor(() => expect(confirm).toBeEnabled());
   expect(api.previewOperationsCalculation).toHaveBeenCalledTimes(1);
   expect(api.previewOperationsCalculation).toHaveBeenCalledWith('a','2026-10');

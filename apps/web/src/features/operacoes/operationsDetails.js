@@ -1,3 +1,5 @@
+import { formatarCentavosFs12 } from '../apuracao/lib/fs12Formulario';
+
 // Civil dates are validated before formatting; normalization must not invent a day.
 export function operationDate(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(String(value || ''));
@@ -9,9 +11,25 @@ export function operationDate(value) {
   return `${d}/${m}/${y}`;
 }
 
-export function operationMoney(value) {
-  if (!['number', 'string'].includes(typeof value) || String(value).trim() === '' || !Number.isFinite(Number(value))) return 'Não disponível';
+export function operationMoney(value, unavailable = 'Não disponível') {
+  if (!['number', 'string'].includes(typeof value) || String(value).trim() === '' || !Number.isFinite(Number(value))) return unavailable;
   return Number(value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+// Presentation of the series confirmed by the fiscal domain, never a new
+// eligibility decision or a reconstruction from an aggregate/previous period.
+export function operationPayroll(fs12) {
+  if (fs12?.situacao !== 'CONFIRMADA' || !Number.isInteger(fs12.revisao) || fs12.revisao < 1
+    || !Array.isArray(fs12.serie) || !fs12.serie.length) return null;
+  const months = new Set();
+  let cents = 0;
+  for (const month of fs12.serie) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month?.mes || '') || months.has(month.mes)
+      || !Number.isSafeInteger(month.valorCentavos) || month.valorCentavos < 0) return null;
+    months.add(month.mes); cents += month.valorCentavos;
+    if (!Number.isSafeInteger(cents)) return null;
+  }
+  return formatarCentavosFs12(cents);
 }
 
 export function operationInstant(value) {

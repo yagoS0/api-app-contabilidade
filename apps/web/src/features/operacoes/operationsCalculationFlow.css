@@ -1,0 +1,76 @@
+/* Approved D061 handoff. Restricted to the calculation/conference modal. */
+.operacoes-stage-modal.operacoes-calculation-flow {
+  --bg-panel:#101c32; --bg-subtle:#142640; --border:#30445e;
+  --text:#e6edf6; --text-muted:#a8b9d1; --border-focus:#5596ff;
+  font-family:Inter,system-ui,sans-serif; color:var(--text);
+  background:rgba(3,9,23,.76); backdrop-filter:blur(3px);
+}
+.operacoes-stage-modal.operacoes-calculation-flow .modal-caixa {
+  width:calc(100vw - 32px); max-width:1180px!important; max-height:calc(100dvh - 32px);
+  background:#101c32; border:1px solid #30445e; border-radius:10px;
+  display:flex; flex-direction:column; overflow:hidden;
+}
+.operacoes-stage-modal.operacoes-calculation-flow .modal-topo { padding:14px 20px 10px; gap:12px; align-items:center; border-bottom:0; }
+.operacoes-stage-modal.operacoes-calculation-flow .modal-titulo { margin:0; font-size:14px; line-height:20px; font-weight:600; }
+.operacoes-stage-modal.operacoes-calculation-flow .modal-fechar { width:32px; height:32px; min-height:32px; padding:0; border:1px solid #30445e; border-radius:5px; background:#1b2c43; color:var(--text); }
+.operacoes-stage-modal.operacoes-calculation-flow .modal-corpo { padding:2px 20px 16px; min-height:0; overflow:hidden; display:flex; flex-direction:column; }
+.operacoes-stage-modal.operacoes-calculation-flow .modal-corpo > [role=region],
+.operacoes-stage-modal.operacoes-calculation-flow [aria-label="Conferência e programação de Operações"] { display:flex; flex-direction:column; min-height:0; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-stage-filters { display:flex; flex-wrap:nowrap; align-items:center; gap:8px; margin:0 0 12px; flex:none; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-stage-filters label.operacoes-rotinas-filtros { display:block; flex:0 0 110px; margin:0; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-stage-filters label.operacoes-rotinas-filtros:first-child { flex:1 1 auto; }
+.operacoes-stage-modal.operacoes-calculation-flow :is(input:not([type=checkbox]),select,textarea) { font-family:inherit; color:#e6edf6; background:#0c192e; border:1px solid #30445e; border-radius:5px; box-shadow:none; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-stage-filters :is(input,select) { width:100%; height:34px; min-height:34px; padding:6px 10px; font-size:12px; line-height:20px; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-stage-filters > select { width:116px; flex:none; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-filter-count { white-space:nowrap; color:#a8b9d1; font-size:11px; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela-scroll { min-height:0; max-height:calc(100dvh - 220px); overflow:auto; border:1px solid #30445e; border-radius:5px; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela { width:100%; min-width:850px; border-collapse:collapse; background:#102039; table-layout:auto; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela :is(th,td) { padding:9px 10px; font-size:12px; line-height:18px; border-bottom:1px solid #30445e; vertical-align:middle; color:#e6edf6; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela thead th { position:sticky; top:0; z-index:1; font-size:10px; color:#a8b9d1; background:#1b304b; font-weight:500; text-transform:none; letter-spacing:normal; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela tbody tr:nth-child(even) { background:#142640; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela tbody tr:last-child > * { border-bottom:0; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela .operacoes-coluna-selecao { width:34px; min-width:34px; padding:9px 10px; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-selecao-alvo { min-height:22px; width:auto; padding:0; display:flex; align-items:center; }
+.operacoes-stage-modal.operacoes-calculation-flow input[type=checkbox] { width:14px; height:14px; accent-color:#3478f6; margin:0; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela :is(th[scope=row],th[scope=rowgroup]) { width:auto; max-width:none; min-width:200px; background:inherit; font-weight:500; overflow-wrap:break-word; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela thead th:nth-child(2) { width:auto; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela thead th:nth-child(7) { width:91px; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela :is(td[data-label="Receita"],td[data-label="Impostos"],td[data-label="Imposto"],td[data-label="Folha · 12 meses"]) { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela thead th:nth-child(n+3):nth-child(-n+5) { text-align:right; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela strong { font-weight:600; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela small { font-size:10px; margin-top:2px; line-height:14px; color:#a8b9d1; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-valor { display:inline; margin:0; }
+.operacoes-stage-modal.operacoes-calculation-flow .btn { min-height:30px; height:auto; padding:5px 10px; font-size:12px; line-height:18px; border-radius:5px; }
+.operacoes-stage-modal.operacoes-calculation-flow .btn-secondary { background:#1b2c43; border:1px solid #30445e; color:#e6edf6; }
+.operacoes-stage-modal.operacoes-calculation-flow .btn-primary { background:#3478f6; border:1px solid #3478f6; color:#fff; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-acoes { gap:6px; }
+.operacoes-stage-modal.operacoes-calculation-flow .modal-rodape { padding:12px 20px; border-top:1px solid #30445e; background:#101c32; flex:none; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-guide-footer-slot { width:100%; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-stage-footer { display:flex; width:100%; align-items:center; gap:8px; padding:0; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-stage-footer > span { margin-right:auto; font-size:11px; color:#a8b9d1; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-conferencia-detalhe { min-height:0; overflow:auto; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-conferencia-detalhe .operacoes-tabela-scroll { max-height:none; overflow-x:auto; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-conferencia-detalhe:has(> .operacoes-tabela-scroll) { overflow:hidden; display:flex; flex-direction:column; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-conferencia-detalhe:has(> .operacoes-tabela-scroll) > .operacoes-tabela-scroll { overflow:auto; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0; }
+.operacoes-stage-modal.operacoes-calculation-flow :is(button,input,select,textarea,a,summary):focus-visible { outline:2px solid #5596ff; outline-offset:3px; }
+@media(max-width:640px) {
+ .operacoes-stage-modal.operacoes-calculation-flow .modal-caixa { width:calc(100vw - 16px); max-height:calc(100dvh - 16px); }
+ .operacoes-stage-modal.operacoes-calculation-flow .modal-topo { padding:12px; }
+ .operacoes-stage-modal.operacoes-calculation-flow .modal-corpo { padding:0 12px 12px; }
+ .operacoes-stage-modal.operacoes-calculation-flow .operacoes-stage-filters { flex-wrap:wrap; }
+ .operacoes-stage-modal.operacoes-calculation-flow .operacoes-stage-filters label.operacoes-rotinas-filtros:first-child { flex-basis:100%; }
+ .operacoes-stage-modal.operacoes-calculation-flow .operacoes-stage-filters :is(button,input,select), .operacoes-stage-modal.operacoes-calculation-flow .btn { min-height:40px; }
+ .operacoes-stage-modal.operacoes-calculation-flow .modal-rodape { padding:10px 12px; }
+ .operacoes-stage-modal.operacoes-calculation-flow .operacoes-stage-footer { flex-wrap:wrap; }
+ .operacoes-stage-modal.operacoes-calculation-flow .operacoes-stage-footer > span { flex-basis:100%; }
+ .operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela-scroll { max-height:calc(100dvh - 270px); }
+}
+/* Reset legacy stage spacing, without altering other modals. */
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela-scroll { margin:0; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela .btn { min-width:73px; white-space:nowrap; word-break:normal; overflow-wrap:normal; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-tabela thead th:nth-child(7) { width:99px; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-stage-filters { margin:0 0 12px; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-calculation-notice { font-size:11px; line-height:16px; color:#a8b9d1; margin:0 0 10px; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-company-calculation:nth-child(odd) > tr { background:#142640; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-calculation-details { padding:8px; white-space:normal; }

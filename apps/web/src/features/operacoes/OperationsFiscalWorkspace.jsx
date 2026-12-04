@@ -6,7 +6,7 @@ const apiIds = new WeakMap(); let nextApiId = 0;
 function apiIdentity(api) { if (!apiIds.has(api)) apiIds.set(api, ++nextApiId); return apiIds.get(api); }
 const fiscalLabels = { NAO_TRANSMITIDA: 'Não transmitida', EM_PROCESSAMENTO: 'Em processamento', REJEITADA: 'Rejeitada', DESCONHECIDA: 'Resultado desconhecido', CONFIRMADA: 'Confirmada' };
 export function OperationsFiscalWorkspace(props) { return <FiscalWorkspace key={`${props.item.companyId}:${props.competencia}:${apiIdentity(props.api)}`} {...props} />; }
-function FiscalWorkspace({ api, item, competencia, onClose, onChanged, onBusyChange, canWrite = () => false }) {
+function FiscalWorkspace({ api, item, competencia, onClose, onChanged, onBusyChange, canWrite = () => false, calculationOnly = false }) {
   const [data, setData] = useState(null), [error, setError] = useState(''), [reading, setReading] = useState(true);
   const [busy, setBusy] = useState(false), [formBusy, setFormBusy] = useState(false), [externalBusy, setExternalBusy] = useState(false);
   const [form, setForm] = useState(null), [action, setAction] = useState(null), [reason, setReason] = useState(''), [message, setMessage] = useState('');
@@ -26,7 +26,7 @@ function FiscalWorkspace({ api, item, competencia, onClose, onChanged, onBusyCha
     } catch (e) { if (context.current === current && version === generation.current) setError(e.message || 'Leitura fiscal indisponível.'); }
     finally { if (context.current === current && version === generation.current) setReading(false); }
   }
-  useEffect(() => { context.current = { api }; heading.current?.focus(); void reload(); return () => { generation.current++; context.current = null; }; }, [api]);
+  useEffect(() => { context.current = { api }; heading.current?.focus(); if (!calculationOnly) void reload(); return () => { generation.current++; context.current = null; }; }, [api, calculationOnly]);
   const externalApi = useMemo(() => ({ ...api, registrarEntregaPgdasExterna: data?.aptidao?.fiscal?.estado !== 'CONFIRMADA' && typeof api.registrarEntregaPgdasExterna === 'function' ? async (...args) => {
     const current = context.current; setExternalBusy(true);
     try { return await api.registrarEntregaPgdasExterna(...args); }
@@ -75,6 +75,13 @@ function FiscalWorkspace({ api, item, competencia, onClose, onChanged, onBusyCha
       lock.current = false;
     }
   }
+  if (calculationOnly) return <section className="operacoes-conferencia-detalhe" aria-label="Preparar cálculo individual em Operações">
+    <h3 ref={heading} tabIndex={-1}>{item.name} · {competencia}</h3>
+    <p>Confira receita, atividades e folha. Calcular não confirma a conferência nem transmite.</p>
+    <FechamentoModal calculationOnly embedded api={api} portalClientId={item.companyId} competencia={competencia}
+      razao={item.name} disabled={!allowed} onBusyChange={setFormBusy} onChanged={onChanged}
+      onClose={() => { if (!occupied) { onChanged?.(); onClose?.(); } }} />
+  </section>;
   return <section className="operacoes-conferencia-detalhe" aria-label="Apuração na central de Operações">
     <h3 ref={heading} tabIndex={-1}>{item.name} · {competencia}</h3>
     {reading && <p role="status">Conferindo apuração e tentativa fiscal…</p>}
