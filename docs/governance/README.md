@@ -16,6 +16,14 @@ abaixo, com a base real do PR, sem inventar alterações locais.
 
 `node scripts/governance/orchestrate.mjs --request-file <pedido> --root <checkout> --base <SHA-base-40> --repository <owner/repo> --remote-run <run-id> --trusted-governance <SHA-governanca-revisada-40>`
 
+A base real do PR permanece a referência de comparação. A guarda de ancestralidade
+exige ancestral comum único: aceita a base ancestral da candidata ou, quando a
+topologia difere, exige identidade integral entre a árvore da base real e a do
+ancestral comum. A integração calculada pelo Git deve ocorrer sem conflito e gerar
+exatamente a árvore candidata. A árvore do merge remoto autenticado também deve
+coincidir com a árvore testada. Ambiguidade, divergência material ou falta de prova
+bloqueiam; não há exceção por PR ou SHA. Essa equivalência não autoriza reutilizar
+evidência vinculada a outro SHA nem dispensa revisões (D054).
 A âncora `trusted-governance` é escolhida pelo Principal **após revisão externa
 independente** da adaptação de governança; não é aprovação produzida pelo executor.
 O runtime, catálogo, políticas, workflows, perfis e lockfile devem coincidir com

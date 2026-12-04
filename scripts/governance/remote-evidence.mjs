@@ -227,6 +227,7 @@ export async function verifyGitHubEvidence({root,repository,runId,base,trustedGo
   requireThat(bundle.report.workflowSha===pr.merge_commit_sha,'Workflow revision is not the current PR merge revision');
   const merge=await api(`repos/${repository}/commits/${bundle.report.workflowSha}`);
   requireThat(merge.parents?.length===2 && merge.parents[0].sha===base && merge.parents[1].sha===current.head,'Workflow merge ancestry mismatch');
+  requireThat(merge.commit?.tree?.sha===current.tree,'GitHub integration tree differs from tested candidate');
   const executedWorkflow=await api(`repos/${repository}/contents/${workflowPath}?ref=${bundle.report.workflowSha}`);
   const reviewedWorkflow=execFileSync('git',['show',`HEAD:${workflowPath}`],{cwd:root});
   requireThat(executedWorkflow.encoding==='base64' && sha(Buffer.from(executedWorkflow.content,'base64'))===sha(reviewedWorkflow),'Executed workflow differs from reviewed definition');

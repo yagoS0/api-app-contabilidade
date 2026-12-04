@@ -266,17 +266,31 @@ export async function runOrchestration({root = process.cwd(), request, adapter =
 
 // A committed candidate is reconstructed from Git, never from executor-supplied gates.
 // This also supports resuming an awaiting_remote implementation after commit/push.
+export function verifyIntegrationTree(root, base, head = git(root,['rev-parse','HEAD']).trim()) {
+  if (![base,head].every(value=>/^[a-f0-9]{40}$/.test(value || ''))) throw Error('Exact integration commits required');
+  const common = git(root,['merge-base','--all',base,head]).trim().split(/\s+/);
+  if (common.length !== 1 || !/^[a-f0-9]{40}$/.test(common[0])) throw Error('Unique integration merge base required');
+  const baseTree = git(root,['rev-parse',`${base}^{tree}`]).trim();
+  const commonTree = git(root,['rev-parse',`${common[0]}^{tree}`]).trim();
+  if (common[0] !== base && baseTree !== commonTree) throw Error('Integration baseline contains untested material changes');
+  const headTree = git(root,['rev-parse',`${head}^{tree}`]).trim();
+  // Read-only merge calculation: conflicts/nonzero exit fail closed; no branch or index mutation.
+  const integrationTree = git(root,['merge-tree','--write-tree',base,head]).trim();
+  if (integrationTree !== headTree) throw Error('Integration tree differs from tested candidate');
+  return {base,head,commonBase:common[0],baseTree,commonTree,headTree,integrationTree};
+}
+
 export async function reviewCommittedRemote({root = process.cwd(), request, base, repository, remoteRun, trustedGovernance, adapter = createCodexAdapter(), timeoutMs = 600000} = {}) {
   root = realpathSync(root); clean(root);
   if (!/^[a-f0-9]{40}$/.test(base || '') || typeof request !== 'string' || !request.trim()) throw Error('Exact baseline and request required');
-  git(root,['merge-base','--is-ancestor',base,'HEAD']);
+  const integration = verifyIntegrationTree(root,base);
   const changed = git(root,['diff','--name-only','--no-renames','-z',base,'HEAD']).split('\0').filter(Boolean);
   if (!changed.length || !changed.every(safePath)) throw Error('Empty or unsafe committed delta');
   const stateRoot=resolve(root,'.altan-governance'); mkdirSync(stateRoot,{recursive:true});
   const lockPath=resolve(stateRoot,'orchestrator.lock'), lock=openSync(lockPath,'wx');
   const runDir=resolve(stateRoot,'runs',new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomUUID().slice(0,8));
   mkdirSync(runDir,{recursive:true}); writeFileSync(lock,JSON.stringify({pid:process.pid,runDir}));
-  const state={version:1,status:'verifying_remote',request,baseCommit:base,runDir,calls:[],rounds:[],changedPaths:changed,createdAt:new Date().toISOString()};
+  const state={version:1,status:'verifying_remote',request,baseCommit:base,integration,runDir,calls:[],rounds:[],changedPaths:changed,createdAt:new Date().toISOString()};
   const persist=()=>save(resolve(runDir,'state.json'),state);
   try {
     const operational=resolveOperationalReference(root);

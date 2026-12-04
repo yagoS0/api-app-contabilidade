@@ -108,7 +108,7 @@ test('remote implementation pauses before any local gate or reviewer; Git identi
   assert.equal(identity(root).tree,before.tree);assert.equal(readFileSync(resolve(root,'src/value.txt'),'utf8'),'after');
 });
 
-test('authenticated importer follows GitHub provenance and refuses altered jobs, digest and stale PR before review',async t=>{
+test('authenticated importer refuses altered jobs, digest, integration tree, parents and stale PR before review',async t=>{
   const root=mkdtempSync(resolve(tmpdir(),'altan-remote-import-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
   for(const dir of ['docs/governance','apps/api/src','.github/workflows','src'])mkdirSync(resolve(root,dir),{recursive:true});
   writeFileSync(resolve(root,'.gitignore'),'.altan-governance/\n');
@@ -132,7 +132,7 @@ test('authenticated importer follows GitHub provenance and refuses altered jobs,
   const jobs={total_count:1,jobs:[{name:'usability-regression',run_id:123,head_sha:head,status:'completed',conclusion:'success',steps:['Run unchanged mandatory catalog','Upload authenticated catalog evidence'].map(name=>({name,conclusion:'success'}))}]};
   const artifacts={total_count:1,artifacts:[{id:42,name:`altan-gates-${head}-1`,expired:false,workflow_run:{id:123,head_sha:head},digest:'sha256:'+hash(bytes)}]};
   const previous=process.env.GH_TOKEN;process.env.GH_TOKEN='synthetic-no-network';t.after(()=>{if(previous===undefined)delete process.env.GH_TOKEN;else process.env.GH_TOKEN=previous;});
-  for(const scenario of ['valid','job','digest','stale']) {
+  for(const scenario of ['valid','job','digest','stale','integration-tree','missing-integration-tree','parents']) {
     let prReads=0;const requested=[];
     const mock=t.mock.method(globalThis,'fetch',async (url,options)=>{
       assert.equal(options.headers.Authorization,'Bearer synthetic-no-network');requested.push(url.pathname);
@@ -143,7 +143,7 @@ test('authenticated importer follows GitHub provenance and refuses altered jobs,
       else if(url.pathname===prefix+'/pulls/1') {prReads++;value=scenario==='stale'&&prReads>1?{...pr,head:{...pr.head,sha:'e'.repeat(40)}}:pr;}
       else if(url.pathname===prefix+'/actions/runs/123/artifacts')value=scenario==='digest'?{...artifacts,artifacts:[{...artifacts.artifacts[0],digest:'sha256:'+'f'.repeat(64)}]}:artifacts;
       else if(url.pathname===prefix+'/actions/artifacts/42/zip')return new Response(bytes);
-      else if(url.pathname===prefix+'/commits/'+mergeSha)value={parents:[{sha:base},{sha:head}]};
+      else if(url.pathname===prefix+'/commits/'+mergeSha)value={parents:[{sha:scenario==='parents'?head:base},{sha:head}],commit:scenario==='missing-integration-tree'?{}:{tree:{sha:scenario==='integration-tree'?'e'.repeat(40):before.tree}}};
       else if(url.pathname===prefix+'/contents/'+workflowPath)value={encoding:'base64',content:Buffer.from('name: synthetic\n').toString('base64')};
       else throw Error('Unexpected network request');
       return new Response(JSON.stringify(value),{headers:{'content-type':'application/json'}});
@@ -155,7 +155,7 @@ test('authenticated importer follows GitHub provenance and refuses altered jobs,
       writeFileSync(resolve(result.target,[...f.files.keys()][0]),'tampered');
       await assert.rejects(()=>recheckGitHubEvidence(root,result),/evidence changed/);
     }
-    else await assert.rejects(operation);
+    else await assert.rejects(operation,scenario==='integration-tree'||scenario==='missing-integration-tree'?/GitHub integration tree differs/:scenario==='parents'?/Workflow merge ancestry mismatch/:undefined);
     mock.mock.restore();
   }
 });

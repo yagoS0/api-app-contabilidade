@@ -4,9 +4,55 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { codexChildEnvironment, createCodexAdapter, runOrchestration, runCommand } from './orchestrate.mjs';
+import { codexChildEnvironment, createCodexAdapter, runOrchestration, runCommand, verifyIntegrationTree } from './orchestrate.mjs';
 import { resolveOperationalReference } from './operational.mjs';
 import { createHash } from 'node:crypto';
+
+function integrationFixture(t) {
+  const root=mkdtempSync(resolve(tmpdir(),'altan-integration-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const git=args=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['pipe','pipe','pipe']}).trim();
+  git(['init','-q']);
+  const tree=value=>{writeFileSync(resolve(root,'value.txt'),value);git(['add','value.txt']);return git(['write-tree']);};
+  let sequence=0;
+  const commit=(tree,parents=[])=>git(['-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit-tree',tree,...parents.flatMap(parent=>['-p',parent]),'-m',`synthetic integration ${++sequence}`]);
+  return {root,git,tree,commit};
+}
+test('integration guard accepts an ancestral base and the exact candidate merge tree',t=>{
+  const f=integrationFixture(t), base=f.commit(f.tree('base')), head=f.commit(f.tree('candidate'),[base]);
+  const before=f.git(['write-tree']);
+  const proof=verifyIntegrationTree(f.root,base,head);
+  assert.equal(proof.commonBase,base);assert.equal(proof.integrationTree,proof.headTree);
+  assert.equal(f.git(['write-tree']),before);
+});
+test('integration guard accepts divergent history only with an unchanged base tree',t=>{
+  const f=integrationFixture(t), originalTree=f.tree('base'), common=f.commit(originalTree);
+  const base=f.commit(originalTree,[common]), head=f.commit(f.tree('candidate'),[common]);
+  const proof=verifyIntegrationTree(f.root,base,head);
+  assert.equal(proof.commonBase,common);assert.equal(proof.base,base);
+  assert.equal(proof.baseTree,proof.commonTree);assert.equal(proof.integrationTree,proof.headTree);
+});
+test('integration guard rejects material base changes even if the candidate already has the same content',t=>{
+  const f=integrationFixture(t), common=f.commit(f.tree('original')), changed=f.tree('changed');
+  const base=f.commit(changed,[common]), head=f.commit(changed,[common]);
+  // Distinct commit identities with the same tree do not excuse an untested base-side change.
+  const otherHead=f.commit(changed,[head]);
+  assert.throws(()=>verifyIntegrationTree(f.root,base,otherHead),/untested material changes/);
+});
+test('integration guard rejects conflicting material changes and unrelated histories',t=>{
+  const f=integrationFixture(t), common=f.commit(f.tree('original'));
+  const base=f.commit(f.tree('base change'),[common]), head=f.commit(f.tree('head change'),[common]);
+  assert.throws(()=>verifyIntegrationTree(f.root,base,head),/untested material changes/);
+  const unrelated=f.commit(f.tree('unrelated'));
+  assert.throws(()=>verifyIntegrationTree(f.root,base,unrelated));
+});
+test('integration guard rejects multiple merge bases even when all trees are identical',t=>{
+  const f=integrationFixture(t), tree=f.tree('same'), root=f.commit(tree);
+  const left=f.commit(tree,[root]), right=f.commit(tree,[root]);
+  const a=f.commit(tree,[left,right]), b=f.commit(tree,[right,left]);
+  assert.equal(f.git(['merge-base','--all',a,b]).split(/\s+/).length,2);
+  assert.throws(()=>verifyIntegrationTree(f.root,a,b),/Unique integration merge base/);
+});
 
 function fixture(t, gateCode = "process.exit(require('node:fs').readFileSync('src/value.txt','utf8') === 'fixed' ? 0 : 1)") {
   const root = mkdtempSync(resolve(tmpdir(),'altan-orchestration-'));
