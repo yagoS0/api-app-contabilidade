@@ -1,0 +1,45 @@
+{
+  "summary": "D052-D054: E2 corrective candidate with authenticated remote gates, exact PostgreSQL guards and verified equivalent Git ancestry",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "ci",
+    "commercial",
+    "communication",
+    "documentation",
+    "fiscal",
+    "governance",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "operationalImpact": "No fiscal/accounting rule change. Historical reads preserved without regime proof; fiscal commands remain blocked. Section39 now prefers local focal and CI full validation with unchanged mandatory coverage and independent review. D054 changes only governance equivalence checks; no fiscal/accounting/product rule changes. Real productive baseline and source-bound evidence remain mandatory.",
+  "tests": [
+    "Governance: 23 pure contracts plus 2 importer/pause contracts passed; initial fixture permission failure resolved; evidence .altan-governance/tmp/d052.",
+    "Functional: 36 unchanged focal cases plus 14 final company-period mock cases passed.",
+    "Browser synthetic: real competence selector, reload, keyboard, back/forward, restricted history, desktop and 390x844 inspected. Known-regime full-app visual scenario remains unexercised.",
+    "Controller run 2026-12-03T20-51-26-058Z-69820562 stopped awaiting_remote. Mandatory CI catalog and final domain/systemic review PENDING; this preparation record does not certify readiness.",
+    "First CI 47202383803 refused API batch4 (14 environment-guard failures); web7247/portal1610/builds/governance passed. No failed gate imported.",
+    "Reviewed same-service PG16 profiles adaptation: runner3, remote verifier24, PostgreSQL guard32 focal cases passed. Existing PG15 topology preserved; fiscal assertions/catalog/timeouts/concurrency unchanged. Real topology was subsequently proved in CI47206632551 and47209586602; those full API gates failed elsewhere and remain failed.",
+    "D053 focused guards: runner3, remote verifier24 and helper46 passed, exit0; eight source hashes checked against .altan-governance/tmp/d053/source-hashes.json. Filtered cases are not counted as passes. Jointly corrected exact destination plus observed identity before writes; Operations five cases remain inactive. New CI and final runtime reviews pending.",
+    "D053 completed: authenticated CI47309699339 on25c8140 passed API14144 (43pending), web7247, portal1610 and all six catalog gates. Final reviews blocked only by Git ancestry precondition; no readiness claimed.",
+    "D054: conventional merge simulation proved tree equality without modifying branches. Generic guard focal tests5 passed (unique ancestry, unchanged baseline, material/ambiguous/unrelated refusals); authenticated importer1 test with7 scenarios passed including missing/wrong merge tree and wrong parents. All exits0; four hashes physically verified in .altan-governance/tmp/d054. No local regression or PostgreSQL. New candidate CI and final package reviews pending."
+  ],
+  "rollback": "Revert only corrective/governance commits in this branch. Production dc7cc71 and migrations unchanged; four automations running and NFS-e paused.",
+  "humanDecisions": [
+    "D052 authorizes reviewed push and CI. No merge or deploy. NFS-e resumption requires specific authorization for real eligible emissions.",
+    "D053 authorizes focal PostgreSQL guard compatibility from1c6acb8, push and CI; no merge/deploy. NFS-e remains paused for separate emitter evolution; other four automations unchanged.",
+    "D054 authorizes minimal generic ancestry guard resolution, integration-tree verification, independent reviews, push and necessary remote CI. No merge/deploy or production automation changes."
+  ],
+  "reviewedGovernance": "D054: pg_guard_review independently approved four source/test paths and README after checking physical focal logs and hashes, based on25c8140. Principal must use resulting D054 commit as new trusted anchor; older anchors remain historical.",
+  "reviews": [
+    "remote_gate_security_review approved governance delta for commit.",
+    "stabilization_root_causes approved functional delta for push/CI after P2 mock correction; no final readiness claimed.",
+    "remote_gate_security_review approved seven-path exact-profile adaptation after physical logs/source hashes; no readiness claimed.",
+    "pg_guard_review approved D053 exact destination, actual identity, pre-write refusal/disconnect, two-suite mapping and unchanged fiscal assertions/catalog for commit/push/CI; all eight physical source hashes matched. Final package reviews remain pending.",
+    "pg_guard_review approved D054 generic ancestry and integration-tree guard: real base retained, unique merge base, immutable baseline, exact local/remote integration tree, no catalog/coverage/SHA bypass. Final runtime reviews still pending."
+  ],
+  "compatibility": "D053 only test infrastructure: guides/operations test callers retain all business assertions and cleanup; shared test-only guard adds exact custody CI tuple; runner and authenticated verifier share exact two-suite mapping. Production API/UI and fiscal contracts unchanged from candidate1c6acb8."
+}

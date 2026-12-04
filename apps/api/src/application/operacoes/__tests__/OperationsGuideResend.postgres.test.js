@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { assertDisposablePostgres, assertRotinasPostgresDestination } from '../../../test-support/disposablePostgresGuard.js';
 jest.mock('../../../infrastructure/db/prisma.js',()=>({prisma:new Proxy({}, {get:(_target,p)=>{const v=mockPg[p];return typeof v==='function'?v.bind(mockPg):v;}})}));
 jest.mock('../../guides/GuideService.js',()=>({getGuidePdfBuffer:async g=>mockLoadPdf(g)}));
 jest.mock('../../../infrastructure/mail/EmailService.js',()=>({EmailService:jest.fn().mockImplementation(()=>({send:(...args)=>mockSend(...args)}))}));
@@ -11,8 +12,12 @@ const raw=process.env.TEST_OPERATIONS_PG_URL;
 let mockPg;const mockTransport=jest.fn(async()=>({id:'synthetic-only'}));
 const mockSend=jest.fn(async payload=>{await payload.beforeDispatch?.();return mockTransport();});let mockLoadPdf;
 (raw?test:test.skip).each(['after-auth','concurrency','timeout','legacy-sending','legacy-indeterminate'])('PG %s: real selected consumer, persisted claim and fake transport',async mode=>{
- if(raw!=='postgresql://altan_test@127.0.0.1:54661/altan_rotinas_governance_test'||process.env.NODE_ENV!=='test')throw Error('Somente PostgreSQL descartável autorizado.');
+ assertRotinasPostgresDestination({raw});
  const pg=new PrismaClient({datasources:{db:{url:raw}}});mockPg=pg;
+ try{
+  const [actual]=await pg.$queryRaw`SELECT current_database() AS name, current_user AS username, host(inet_server_addr()) AS address, inet_server_port() AS port, current_setting('server_version_num') AS "versionNumber"`;
+  assertDisposablePostgres({raw,actual});
+ }catch(error){await pg.$disconnect();throw error;}
  mockSend.mockReset().mockImplementation(async payload=>{await payload.beforeDispatch?.();return mockTransport();});mockTransport.mockReset().mockResolvedValue({id:'synthetic-only'});
  const userId=randomUUID(),clientId=randomUUID(),companyId=randomUUID(),portalId=randomUUID(),guideId=randomUUID(),contactId=randomUUID();
  const prefix='operations_guide_preview:';const tokens=[];

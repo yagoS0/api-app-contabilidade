@@ -60,6 +60,7 @@ function payload(companyExtra = {}) {
 import { createClientPortalRouter } from "../../client/index.js";
 import { PrismaClient } from "@prisma/client";
 import { randomUUID, randomInt } from "node:crypto";
+import { assertDisposablePostgres } from '../../../test-support/disposablePostgresGuard.js';
 function connection() {
   const raw=process.env.ALTAN_GOVERNANCE_TEST_DATABASE_URL;
   if(process.env.NODE_ENV!=='test'||!raw)throw Error('Explicit disposable test database required');
@@ -74,8 +75,8 @@ test('rotas reais: duas recusas firm, client POST, omissões e resolução expl�
   const stop=Error('MANDATORY_SYNTHETIC_ROLLBACK'),titular={nome:'Ana Fictícia',cpf:'52998224725'};
   let passed=false;
   try {
-    const [actual]=await db.$queryRaw`SELECT current_database() AS database,host(inet_server_addr()) AS address`;
-    expect(actual.database).toBe(target.database);expect(['127.0.0.1','::1','::ffff:127.0.0.1']).toContain(actual.address);
+    const [actual]=await db.$queryRaw`SELECT current_database() AS name,current_user AS username,host(inet_server_addr()) AS address,inet_server_port() AS port,current_setting('server_version_num') AS "versionNumber"`;
+    assertDisposablePostgres({raw:target.raw,actual});
     await expect(db.$transaction(async tx=>{
       PORTAL_ID=ids.portal;COMPANY_LEGACY_ID=ids.company;CNPJ=cnpjFicticio();
       await tx.client.create({data:{id:ids.client,name:'Fixture pessoas',login:ids.client,email:`${ids.client}@example.invalid`,passwordHash:'SYNTHETIC_NOT_USABLE'}});
@@ -111,8 +112,8 @@ test.each(['firm','client','patch','delete'])('concorrência real: %s primeiro, 
  const hold=new Promise(r=>releaseFirst=r),firstLocked=new Promise(r=>firstLockedResolve=r),secondEntered=new Promise(r=>secondEnteredResolve=r);
  const pids=[],requests=[];let transactionCount=0;
  try {
-  const [actual]=await db.$queryRaw`SELECT current_database() AS database,host(inet_server_addr()) AS address`;
-  expect(actual.database).toBe(target.database);expect(['127.0.0.1','::1','::ffff:127.0.0.1']).toContain(actual.address);
+  const [actual]=await db.$queryRaw`SELECT current_database() AS name,current_user AS username,host(inet_server_addr()) AS address,inet_server_port() AS port,current_setting('server_version_num') AS "versionNumber"`;
+  assertDisposablePostgres({raw:target.raw,actual});
   PORTAL_ID=ids.portal;COMPANY_LEGACY_ID=ids.company;CNPJ=cnpjFicticio();
   await db.$transaction(async tx=>{
    await tx.client.create({data:{id:ids.client,name:'Fixture concorrência',login:ids.client,email:`${ids.client}@example.invalid`,passwordHash:'SYNTHETIC_NOT_USABLE'}});

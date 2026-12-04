@@ -8,7 +8,7 @@ import { CONFIG_EMPRESA, secaoEmpresa } from "../../../configuracoes/catalogo";
 import { CompanyAutomation } from '../../../operacoes/CompanyAutomation';
 import { GuruConferenciaPanel } from '../../../notas/components/GuruConferenciaPanel';
 import { useWorkspaceNavigation } from "../../../../app/navigation/WorkspaceNavigation.shared";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, useEffect } from "react";
 import { AppShell } from "../../../../components/layout/AppShell";
 import { DeleteCompanyModal } from "../components/DeleteCompanyModal";
 import '../../../../components/ui/Modal';
@@ -16,7 +16,7 @@ import { CompanySectionHeader } from "../components/renderCompanyDetailHeader";
 import { CompanyTabLayout, CompanyTabLoading } from "../components/CompanyTabLayout";
 // A URL das abas da empresa — a MESMA fonte que a navegação por clique usa. Ver `rotasDaEmpresa`.
 import { companyTabPath } from "../lib/rotasDaEmpresa";
-import { telaDeApuracao, APURACAO } from "../../../apuracao-lp/lib/regimeDaAba";
+
 import { CompanyFichaTab } from "../components/renderCompanyFichaTab";
 import { PageHeader } from "../../../../components/layout/PageHeader";
 import { Feedback } from "../../../../components/ui/Feedback";
@@ -101,13 +101,27 @@ const PerfilFiscalTab = lazy(() =>
   import("../../../apuracao-v2/pages/renderPerfilFiscalTab").then((m) => ({ default: m.PerfilFiscalTab }))
 );
 // A apuração do LUCRO PRESUMIDO — autônoma (faz a própria chamada), como a Conferência e o SITFIS.
-// ⚠ Ela e a `ApuracaoV2Tab` nunca renderizam juntas: `telaDeApuracao` escolhe uma das duas.
+// Ela e a `ApuracaoV2Tab` nunca renderizam juntas: a evidência de regime do período escolhe a tela.
 const ApuracaoLpTab = lazy(() =>
   import("../../../apuracao-lp/components/ApuracaoLpTab").then((m) => ({ default: m.ApuracaoLpTab }))
 );
 const ApuracaoV2Tab = lazy(() =>
   import("../../../apuracao-v2/pages/renderApuracaoV2Tab").then((m) => ({ default: m.ApuracaoV2Tab }))
 );
+const HistoricoPgdas = lazy(() =>
+  import("../../../apuracao-v2/components/HistoricoPgdas").then((m) => ({ default: m.HistoricoPgdas }))
+);
+
+function DocumentosPgdasSalvos({ api, companyId, competencia }) {
+  const [aberto, setAberto] = useState(false);
+  return <>
+    <Button variant="secondary" onClick={() => setAberto(true)}>Documentos PGDAS-D salvos</Button>
+    {aberto && <ErrorBoundary><Suspense fallback={<CompanyTabLoading />}>
+      <HistoricoPgdas api={api} companyId={companyId} competencia={competencia}
+        bloqueado={true} onClose={() => setAberto(false)} />
+    </Suspense></ErrorBoundary>}
+  </>;
+}
 // Q41: aba Situação Fiscal (SITFIS)
 const SitfisTab = lazy(() =>
   import("../../../fiscal/sitfis/components/renderSitfisTab").then((m) => ({ default: m.SitfisTab }))
@@ -427,6 +441,39 @@ function CompanyDetailContent({
       navigation.navigate(`${navigation.location.pathname}?${query}`, { replace: true });
     }
   }
+  const apuracaoUrl = companyDetailTab === "cadastroFiscal" && Boolean(companyId) &&
+    navigation?.location?.pathname === companyTabPath(encodeURIComponent(companyId), "cadastroFiscal");
+  const apuracaoQuery = new URLSearchParams(apuracaoUrl ? navigation.location.search : "");
+  const requestedApuracao = competenciaDaQuery(apuracaoQuery);
+  const invalidApuracaoPeriod = apuracaoQuery.has("competencia") && !requestedApuracao;
+  const apuracaoPeriod = requestedApuracao || circularPanel?.competencia;
+  function changeApuracaoPeriod(period) {
+    circularPanel?.onCompetenciaChange?.(period);
+    if (apuracaoUrl) {
+      apuracaoQuery.set("competencia", period);
+      navigation.navigate(`${navigation.location.pathname}?${apuracaoQuery}${navigation.location.hash || ''}`, { replace: true });
+    }
+  }
+  const [regimeResult, setRegimeResult] = useState(null);
+  const [regimeRetry, setRegimeRetry] = useState(0);
+  useEffect(() => {
+    if (companyDetailTab !== "cadastroFiscal" || !companyId || !apuracaoPeriod || invalidApuracaoPeriod) return;
+    let active = true;
+    setRegimeResult(null);
+    Promise.resolve().then(() => {
+      if (!apuracaoV2Api.getOperationsRegime) throw Error('Leitura do regime por competência indisponível.');
+      return apuracaoV2Api.getOperationsRegime(companyId, apuracaoPeriod);
+    }).then(value => {
+      if (value?.ok !== true || value.companyId !== companyId || value.competencia !== apuracaoPeriod ||
+          ![null, 'SIMPLES', 'PRESUMIDO', 'REAL', 'MEI'].includes(value.regime)) throw Error('Não foi possível conferir o regime desta competência.');
+      if (active) setRegimeResult({ companyId, competencia: apuracaoPeriod, value });
+    }).catch(error => {
+      if (active) setRegimeResult({ companyId, competencia: apuracaoPeriod, error: error.message });
+    });
+    return () => { active = false; };
+  }, [companyDetailTab, companyId, apuracaoPeriod, invalidApuracaoPeriod, regimeRetry]);
+  const regimeAtual = regimeResult?.companyId === companyId && regimeResult?.competencia === apuracaoPeriod ? regimeResult : null;
+  const regimeApuracao = regimeAtual?.value?.regime;
   // ⚠ O regime mora em `legacyCompany` (é do cadastro legado) e NUNCA no topo do payload — o
   // `buildFirmCompanyPayload` só o inclui dentro de `legacyCompany`. Ler do topo devolvia
   // `undefined` sempre, e três telas dependiam disso em silêncio: "+ Parcelamento Simples" nunca
@@ -988,19 +1035,27 @@ function CompanyDetailContent({
     );
   }
 
-  // ⚠⚠ A ABA "APURAÇÃO" DESPACHA POR REGIME desde 27/08/2026 — o Presumido tem a tela dele.
-  //
-  // ⚠ ESTE RAMO JÁ ERA ALCANÇÁVEL PELO LUCRO PRESUMIDO ANTES DA MUDANÇA: aqui nunca houve guarda de
-  // regime, então a URL `/companies/:id/cadastro-fiscal` renderizava o PGDAS-D para uma empresa do
-  // Presumido — só não havia botão que levasse até ela. Ao ligar o botão, esse ramo passa a ser
-  // percorrido de verdade, e sem o despacho a empresa do Presumido abriria a tela do Simples.
-  //
-  // Lucro Real tem estado próprio, sem montar os componentes que consultam SN/LP.
-  // Regime desconhecido conserva a apresentação legada do Simples.
-  if (companyDetailTab === "cadastroFiscal" && telaDeApuracao(selectedCompany) === APURACAO.NAO_SUPORTADO) {
+  // Resolve the same period evidence used by Operations, never the present-day cadastro.
+  if (companyDetailTab === "cadastroFiscal" && (invalidApuracaoPeriod || !regimeAtual || regimeAtual.error || !['SIMPLES', 'PRESUMIDO', 'REAL'].includes(regimeApuracao))) {
+    return <CompanyTabLayout company={selectedCompany} activeTab="cadastroFiscal" onBack={onBack}
+      onTabChange={switchTab} canEditCompany={canEditCompany} largura="trabalho" feedback={feedback}
+      competencia={apuracaoPeriod} onCompetenciaChange={changeApuracaoPeriod}>
+      <section style={{ padding: 24 }}>
+        <p role={invalidApuracaoPeriod || regimeAtual?.error ? "alert" : "status"}>
+          {invalidApuracaoPeriod ? 'Competência inválida na URL. Selecione um período válido.' : regimeAtual?.error || (!regimeAtual ? 'Conferindo regime da competência…' : regimeApuracao === 'MEI' ? 'Apuração do MEI não disponível neste módulo.' : regimeAtual.value.motivo || 'Regime a conferir na competência.')}
+        </p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+          {regimeAtual && <Button variant="secondary" onClick={() => setRegimeRetry(value => value + 1)}>Conferir regime novamente</Button>}
+          {!invalidApuracaoPeriod && companyId && <DocumentosPgdasSalvos
+            key={`${companyId}:${apuracaoPeriod}`} api={apuracaoV2Api} companyId={companyId} competencia={apuracaoPeriod} />}
+        </div>
+      </section>
+    </CompanyTabLayout>;
+  }
+  if (companyDetailTab === "cadastroFiscal" && regimeApuracao === 'REAL') {
     return (
       <CompanyTabLayout company={selectedCompany} activeTab="cadastroFiscal" onBack={onBack}
-        onTabChange={switchTab} canEditCompany={canEditCompany} largura="trabalho" feedback={feedback}>
+        onTabChange={switchTab} canEditCompany={canEditCompany} largura="trabalho" feedback={feedback} competencia={apuracaoPeriod} onCompetenciaChange={changeApuracaoPeriod}>
         <section role="status" style={{ padding: 24 }}>
           <h2>Apuração do Lucro Real não disponível</h2>
           <p>Este módulo ainda não apura o Lucro Real. Utilize o procedimento fiscal próprio deste regime.</p>
@@ -1008,7 +1063,7 @@ function CompanyDetailContent({
       </CompanyTabLayout>
     );
   }
-  if (companyDetailTab === "cadastroFiscal" && telaDeApuracao(selectedCompany) === APURACAO.PRESUMIDO) {
+  if (companyDetailTab === "cadastroFiscal" && regimeApuracao === 'PRESUMIDO') {
     return (
       <CompanyTabLayout
         company={selectedCompany}
@@ -1016,15 +1071,15 @@ function CompanyDetailContent({
         onBack={onBack}
         onTabChange={switchTab}
         canEditCompany={canEditCompany}
-        competencia={circularPanel?.competencia}
-        onCompetenciaChange={circularPanel?.onCompetenciaChange}
+        competencia={apuracaoPeriod}
+        onCompetenciaChange={changeApuracaoPeriod}
         largura="trabalho"
         feedback={feedback}
         suspense
       >
         <ApuracaoLpTab
           companyId={companyId}
-          competencia={circularPanel?.competencia}
+          competencia={apuracaoPeriod}
           razao={selectedCompany?.razao}
         />
       </CompanyTabLayout>
@@ -1042,8 +1097,8 @@ function CompanyDetailContent({
           onBack={onBack}
           onTabChange={switchTab}
           canEditCompany={canEditCompany}
-          competencia={circularPanel?.competencia}
-          onCompetenciaChange={circularPanel?.onCompetenciaChange}
+          competencia={apuracaoPeriod}
+          onCompetenciaChange={changeApuracaoPeriod}
         />
         <div style={{ flex: 1, padding: 24 }}>
           <ErrorBoundary>
@@ -1051,8 +1106,8 @@ function CompanyDetailContent({
               <ApuracaoV2TabWrapper
                 companyId={companyId} feedback={feedback} razao={selectedCompany?.razao}
                 myRole={selectedCompany?.myRole}
-                competencia={circularPanel?.competencia}
-                onCompetenciaChange={circularPanel?.onCompetenciaChange}
+                competencia={apuracaoPeriod}
+                onCompetenciaChange={changeApuracaoPeriod}
                 onAbrirPerfilFiscal={() => switchTab("perfilFiscal")}
               />
             </Suspense>

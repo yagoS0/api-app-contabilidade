@@ -3,7 +3,7 @@ import request from 'supertest';
 import PDFDocument from 'pdfkit';
 jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: { companyFirmAccess: { findUnique: jest.fn() }, user:{findUnique:jest.fn()},guide:{findUnique:jest.fn(),findFirst:jest.fn()},contatoWhatsapp:{findMany:jest.fn()},envioGuia:{findFirst:jest.fn()},appSetting:{findUnique:jest.fn(),update:jest.fn()},$transaction:jest.fn() } }));
 jest.mock('../../../application/operacoes/OperationsConsultas.js', () => ({ listarErrosConsultas: jest.fn(), listarEvidenciasOperacoes: jest.fn() }));
-jest.mock('../../../application/operacoes/OperationsService.js', () => ({ lerOperacao: jest.fn(), salvarOperacao: jest.fn() }));
+jest.mock('../../../application/operacoes/OperationsService.js', () => ({ validarCompetencia: jest.requireActual('../../../application/operacoes/OperationsService.js').validarCompetencia, lerOperacao: jest.fn(), salvarOperacao: jest.fn() }));
 jest.mock('../../../application/operacoes/OperationsExecution.js', () => ({ executarOperacao: jest.fn() }));
 jest.mock('../../../application/operacoes/OperationsManualInss.js', () => ({ lerInssManual: jest.fn(), listarInssManual: jest.fn(), salvarInssManual: jest.fn() }));
 jest.mock('../../../application/operacoes/OperationsBatchService.js', () => ({ createOperationsBatchService: jest.fn() }));
@@ -17,6 +17,7 @@ import { createOperationsRouter } from '../operacoes.js';
 import { createFirmPortalRouter } from '../index.js';
 import { runGuideEmailWorkerSelected } from '../../../workers/guideEmailWorker.js';
 import { createOperationsGuideEvidence } from '../../../application/operacoes/OperationsGuideEvidence.js';
+import { lerOperacao } from '../../../application/operacoes/OperationsService.js';
 
 let app, db, storage, user, records;
 let fixture;
@@ -37,6 +38,9 @@ beforeEach(() => {
   const version = { id: versionId, companyId: 'a', competencia: '2026-10', numeroDeclaracao: '123', declaracaoFileId: 'private/extract', reciboFileId: null, receitaBruta: 12, dasTotal: 1 };
   records = [{ key: `pgdas_historico:a:2026-10:${versionId}`, value: version }, { key: 'operations_execution:a:2026-10:r', value: { companyId: 'a', competencia: '2026-10', status: 'DONE', evolucaoDocumental: { releaseId: 'r', calculoId: 'calc', proofHash: 'b'.repeat(64), documento: { portalClientId: 'a', competencia: '2026-10', numeroDeclaracao: '123', declaracaoFileId: 'private/extract', reciboFileId: null } } } }];
   db = { appSetting: { findMany: jest.fn(async ({ where }) => records.filter(r => r.key.startsWith(where.key.startsWith))), findUnique: jest.fn(async ({ where }) => records.find(r => r.key === where.key)) } };
+  db.companyMonthlyCircular = {findUnique: jest.fn(async()=>null)};
+  db.apuracaoSnapshot = {findUnique: jest.fn(async()=>null)};
+  db.$transaction = jest.fn(async fn=>fn(db));
   storage = { downloadBuffer: jest.fn(async () => fixture) };
   app = express(); app.use(express.json()); app.use((req, res, next) => { req.auth = { user }; next(); });
   app.use(createOperationsRouter({ prisma: db, requireFirmCompanyAccess, transmissionStorage: () => storage }));
@@ -110,4 +114,74 @@ test('send-task binds the token to actual selection and propagates its server gu
  const response=await request(router).post('/companies/a/guides/send-task').send({...body,competencia:'2026-10'});
  expect(response.status).toBe(200);expect(response.body.resultados[0].email.sent).toBe(true);expect(runGuideEmailWorkerSelected).toHaveBeenCalledTimes(1);
  expect((await request(router).post('/companies/a/guides/send-task').send({...body,competencia:'2026-10'})).status).toBe(409);expect(runGuideEmailWorkerSelected).toHaveBeenCalledTimes(1);
+});
+
+test('historical GET and ZIP without execution use saved documents and retain tenant ACL', async()=>{
+ records=records.filter(r=>r.key.startsWith('pgdas_historico:'));
+ const dto=await request(app).get(base);
+ expect(dto.status).toBe(200);expect(dto.body.items).toEqual([]);
+ expect(dto.body.historicalItems).toEqual([expect.objectContaining({origem:'HISTORICO',versionId})]);
+ const path=`/companies/a/operacoes/2026-10/transmission-history/${versionId}/extrato`;
+ expect((await request(app).get(path)).status).toBe(200);
+ expect((await request(app).post('/operacoes/transmission-documents/zip').send({items:[{companyId:'a',competencia:'2026-10',origem:'HISTORICO',versionId,tipo:'extrato'}]})).status).toBe(200);
+ expect((await request(app).get(path.replace('2026-10','2026-09'))).status).toBe(404);
+ accessDb.companyFirmAccess.findUnique.mockResolvedValue(null);
+ storage.downloadBuffer.mockClear();
+ expect((await request(app).get(path)).status).toBe(403);
+ expect(storage.downloadBuffer).not.toHaveBeenCalled();expect(executarOperacao).not.toHaveBeenCalled();
+});
+
+test('legacy circular document remains consultable without writing a historical version',async()=>{
+ records=[];
+ db.companyMonthlyCircular.findUnique.mockResolvedValue({pgdasNumeroDeclaracao:'legacy',pgdasDeclaracaoFileId:'private/legacy',receitaBruta:0,dasTotal:0});
+ const dto=await request(app).get(base);
+ expect(dto.status).toBe(200);expect(dto.body.items).toEqual([]);
+ expect(dto.body.historicalItems[0]).toMatchObject({legado:true,origem:'HISTORICO',receitaBruta:0});
+ const id=dto.body.historicalItems[0].versionId;
+ expect((await request(app).get(`/companies/a/operacoes/2026-10/transmission-history/${id}/extrato`)).status).toBe(200);
+ expect(db.companyMonthlyCircular.findUnique).toHaveBeenCalledWith({where:{portalClientId_competencia:{portalClientId:'a',competencia:'2026-10'}}});
+ expect(executarOperacao).not.toHaveBeenCalled();
+});
+
+test('period regime read uses mapped Company history, rejects absent permission and does not infer cadastro',async()=>{
+ db.portalClient={findUnique:jest.fn(async()=>({companyId:'legacy-a'}))};
+ db.regimeHistorico={findMany:jest.fn(async()=>[{regime:'SIMPLES',vigenciaInicio:'2020-01-01'}])};
+ db.company={findUnique:jest.fn(async()=>({id:'legacy-a',regimeTributario:'LUCRO_PRESUMIDO'}))};
+ db.cadastroFiscal={findUnique:jest.fn(async()=>null)};
+ const path='/companies/a/operacoes/2026-10/regime';
+ expect((await request(app).get(path)).body).toMatchObject({ok:true,companyId:'a',competencia:'2026-10',regime:'SIMPLES'});
+ expect(db.regimeHistorico.findMany).toHaveBeenCalledWith({where:{companyId:'legacy-a'},orderBy:{vigenciaInicio:'asc'}});
+ db.regimeHistorico.findMany.mockResolvedValue([]);
+ expect((await request(app).get(path)).body.regime).toBeNull();
+ accessDb.companyFirmAccess.findUnique.mockResolvedValue(null);db.portalClient.findUnique.mockClear();
+ expect((await request(app).get(path)).status).toBe(403);expect(db.portalClient.findUnique).not.toHaveBeenCalled();
+ expect(executarOperacao).not.toHaveBeenCalled();
+});
+
+test.each([
+ ['historical Simples despite current Presumido', '2026-10', [{ companyId: 'legacy-a', regime: 'SIMPLES', vigenciaInicio: '2020-01-01', vigenciaFim: '2026-10-31' }, { companyId: 'legacy-a', regime: 'LUCRO_REAL', vigenciaInicio: '2026-11-01' }], 'SIMPLES'],
+ ['following period is Real despite current Presumido', '2026-11', [{ companyId: 'legacy-a', regime: 'SIMPLES', vigenciaInicio: '2020-01-01', vigenciaFim: '2026-10-31' }, { companyId: 'legacy-a', regime: 'LUCRO_REAL', vigenciaInicio: '2026-11-01' }], 'REAL'],
+ ['missing period evidence does not borrow cadastro', '2026-10', [], null],
+])('individual HTTP regime agrees with real Operations projection: %s', async (_name, competencia, history, expected) => {
+ const portal = { id: 'a', companyId: 'legacy-a' };
+ const company = { id: 'legacy-a', regimeTributario: 'LUCRO_PRESUMIDO' };
+ const cadastro = { portalClientId: 'a', regime: 'LUCRO_PRESUMIDO' };
+ const table = row => ({ findUnique: jest.fn(async () => row), findMany: jest.fn(async () => row ? [row] : []) });
+ db.portalClient = table(portal); db.company = table(company); db.cadastroFiscal = table(cadastro);
+ db.regimeHistorico = { findMany: jest.fn(async () => history) };
+ for (const name of ['portalInvoice', 'rbtExtratoCache', 'accountingEntry', 'apuracaoSnapshot', 'pendenciaPosFechamento', 'appSetting']) db[name] = table(null);
+ // The operation state is orthogonal to regime resolution. Keep commands/providers
+ // mocked, but exercise the actual batch projection and actual individual reader.
+ lerOperacao.mockResolvedValue({ companyId: 'a', competencia, fingerprint: 'synthetic', status: 'PENDING' });
+ const { listarEvidenciasOperacoes: project } = jest.requireActual('../../../application/operacoes/OperationsConsultas.js');
+ const operations = await project(db, ['a'], competencia, { autorId: 'u' });
+ const individual = await request(app).get(`/companies/a/operacoes/${competencia}/regime`);
+ expect(individual.status).toBe(200);
+ expect(operations.items).toHaveLength(1);
+ expect(operations.items[0]).toMatchObject({ companyId: 'a', competencia, regime: expected });
+ expect(individual.body).toMatchObject({ ok: true, companyId: 'a', competencia, regime: operations.items[0].regime });
+ expect(db.regimeHistorico.findMany).toHaveBeenCalledWith({ where: { companyId: { in: ['legacy-a'] } } });
+ expect(db.regimeHistorico.findMany).toHaveBeenCalledWith({ where: { companyId: 'legacy-a' }, orderBy: { vigenciaInicio: 'asc' } });
+ expect(executarOperacao).not.toHaveBeenCalled();
+ expect(storage.downloadBuffer).not.toHaveBeenCalled();
 });

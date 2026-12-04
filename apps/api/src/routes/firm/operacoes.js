@@ -1,3 +1,4 @@
+import { lerRegimeDaCompetencia } from '../../application/operacoes/OperationsEligibility.js';
 import { criarHandlerPendenciasDas446 } from './pendenciasDas446Http.js';
 import { lerOperacaoExterna, salvarOperacaoExterna } from '../../application/operacoes/OperationsExternalService.js';
 import { listarErrosConsultas, listarEvidenciasOperacoes } from '../../application/operacoes/OperationsConsultas.js';
@@ -36,6 +37,10 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
   router.post('/operacoes/lotes/aceitar', run(async req => ({ batch: await batches().accept({ userId: req.auth.user.id, previewId: req.body?.previewId, requestId: req.body?.requestId, confirmCompetencia: req.body?.confirmCompetencia }) })));
   router.get('/operacoes/lotes/:batchId', run(async req => ({ batch: await batches().get({ userId: req.auth.user.id, batchId: req.params.batchId }) })));
   const base = '/companies/:companyId/operacoes/:competencia';
+  router.get(`${base}/regime`, requireFirmCompanyAccess(), run(req => prisma.$transaction(
+    tx => lerRegimeDaCompetencia(tx, req.params.companyId, req.params.competencia),
+    { isolationLevel: 'RepeatableRead', timeout: 20000 },
+  )));
   // 4.4.5 composition applies the canonical FIRM + company ACCOUNTANT guards.
   router.get(`${base}/pendencias-das`, criarHandlerPendenciasDas446());
   router.get(`${base}/calculo/previa`, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), run(req => prepararCalculoOperacoes(prisma, req.params.companyId, req.params.competencia, { ...calculationDependencies, autorId: req.auth.user.id })));
@@ -48,10 +53,10 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
   router.get(`${base}/guide-evidence`, requireFirmCompanyAccess(), run(req => guideEvidence.read({ userId: req.auth.user.id, ...req.params, offset: Number(req.query.offset || 0) })));
   router.post(`${base}/guide-evidence/preview`, requireFirmCompanyAccess(), run(async req => ({ preview: await guideEvidence.preview({ userId: req.auth.user.id, ...req.params, items: req.body?.items, whatsappRequested: req.body?.whatsappRequested === true }) })));
   router.get(`${base}/transmission-documents`, requireFirmCompanyAccess(), run(req => readTransmissionDocuments(prisma, req.params.companyId, req.params.competencia)));
-  router.get(`${base}/transmission-documents/:releaseId/:versionId/:tipo`, requireFirmCompanyAccess(), async (req, res) => {
+  router.get([`${base}/transmission-documents/:releaseId/:versionId/:tipo`, `${base}/transmission-history/:versionId/:tipo`], requireFirmCompanyAccess(), async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     try {
-      const { buffer, tipo } = await downloadTransmissionDocument(prisma, transmissionStorage(), req.params);
+      const { buffer, tipo } = await downloadTransmissionDocument(prisma, transmissionStorage(), { ...req.params, ...(req.params.releaseId ? {} : { origem: 'HISTORICO' }) });
       const allowed = await new Promise((resolve, reject) => {
         const response = { status() { return this; }, json() { resolve(false); } };
         Promise.resolve(requireFirmCompanyAccess()(req, response, () => resolve(true))).catch(reject);
