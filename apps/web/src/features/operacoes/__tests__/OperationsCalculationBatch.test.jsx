@@ -7,6 +7,30 @@ const competencia = '2026-10';
 const preview = id => ({ companyId: id, competencia, revision: `revision-${id}`, canCalculate: id === 'a', blockers: id === 'a' ? [] : ['Apuração externa do Lucro Presumido.'], regime: id === 'a' ? 'SIMPLES' : 'PRESUMIDO' });
 beforeAll(() => { if (!crypto.randomUUID) crypto.randomUUID = () => 'request-ficticio'; });
 
+test.each([true, false])('motivo integral permanece acessível nos detalhes e padrão preservado (compact=%s)', async compact => {
+  const reason = 'Acesso de escrita indisponível para esta empresa na competência selecionada; confirme sua permissão antes de calcular.';
+  const { api } = setup({ previewOperationsCalculation: jest.fn(async id => ({ ...preview(id), canCalculate: false, blockers: [reason] })) }, { compact });
+  const row = await screen.findByRole('rowheader', { name: /^Empresa A/ });
+  await waitFor(() => expect(within(row.closest('tbody')).getByRole('alert')).toHaveTextContent(reason));
+  const group = row.closest('tbody');
+  const button = within(group).getByRole('button', { name: compact ? 'Detalhes do cálculo de Empresa A · consultar motivo completo' : 'Detalhes do cálculo de Empresa A' });
+  if (compact) {
+    expect(within(group).getByRole('alert')).toHaveAttribute('title', reason);
+    expect(within(group).queryByRole('region')).not.toBeInTheDocument();
+    button.focus();
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(within(group).getByRole('region')).toHaveTextContent(reason);
+    expect(within(group).getByRole('region')).toHaveTextContent('Cálculo não iniciado');
+  } else {
+    expect(within(group).getByRole('region')).toBeVisible();
+    expect(within(group).getByRole('alert')).not.toHaveClass('operacoes-calculation-reason');
+    expect(within(group).getByText('Cálculo não iniciado')).toBeVisible();
+  }
+  expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
+});
+
 test.each([0, 200, null])('ausência de movimento usa receita atual %s, não snapshot anterior zero', async receita => {
   setup({ previewOperationsCalculation: jest.fn(async id => ({ ...preview(id), regime: 'SIMPLES', calculation: { receita: 0 }, baseAtual: { receita, semMovimentoDisponivel: receita === 0 } })) });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Confirmar cálculo (1)' })).toBeEnabled());

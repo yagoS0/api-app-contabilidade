@@ -74,3 +74,8 @@
 .operacoes-stage-modal.operacoes-calculation-flow .operacoes-calculation-notice { font-size:11px; line-height:16px; color:#a8b9d1; margin:0 0 10px; }
 .operacoes-stage-modal.operacoes-calculation-flow .operacoes-company-calculation:nth-child(odd) > tr { background:#142640; }
 .operacoes-stage-modal.operacoes-calculation-flow .operacoes-calculation-details { padding:8px; white-space:normal; }
+
+/* Compact preparation preserves the full server reason in the existing details. */
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-calculation-compact > .operacoes-calculation-notice { margin:0; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-calculation-compact .operacoes-calculation-state { max-width:220px; }
+.operacoes-stage-modal.operacoes-calculation-flow .operacoes-calculation-compact .operacoes-calculation-reason { margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

@@ -29,7 +29,9 @@
     "Segunda rodada focal web:103aprovados/15falhos,8suítes; d061-focal-web-2.json. Falhas concretas agrupadas: sincronização/contratos de fixtures, seletores, acesso ao workspace individual e preservação de empresas LP bloqueadas. Não aprovado; correção focal em andamento.",
     "CUA sintético: confirmação explícita concluiu com Alteração salva; zero somente com confirmação e elegibilidade; desconhecido apresenta traço e motivo; lote separa calculado de incerto. Modal compacto desktop1280x720 e mobile390x844 observado, Escape devolve foco ao disparador. Fixture em memória não comprova durabilidade PostgreSQL. Sem API real ou transmissão.",
     "Evidência focal final web:118 testes únicos aprovados, reutilizando4suítes intactas de web2(48),3corrigidas de web3(54) e ApprovalIntegration web4(16). Rodada web3 reduziu15falhas a1seletor ambíguo, web4 zerou; mesmas assertivas/escopo, sem regressão integral local.",
-    "Revisão independente frontend d061_focal_review: parecer estático favorável; contagem de envios corrigida e fixture alinhado à prévia real. Persistência/versionamento backend aprovados focalmente; PostgreSQL e catálogo remoto continuam obrigatórios."
+    "Revisão independente frontend d061_focal_review: parecer estático favorável; contagem de envios corrigida e fixture alinhado à prévia real. Persistência/versionamento backend aprovados focalmente; PostgreSQL e catálogo remoto continuam obrigatórios.",
+    "Complemento visual focal:2/2 casos compact/default aprovados em d061-focal-compact-reason.json; demais20casos não repetidos. CUA924x678, dados equivalentes Atlas/Cedro/Lume: modal403px de altura após477px; motivo específico recolhido e texto integral via Detalhes/Enter. Referência382px; diferença residual de aviso explicativo/scrollbar registrada, sem altura fixa ou ocultação do motivo.",
+    "Achado aberto em CUA: desmarcar empresas aptas faz rodapé mostrar 0 aptas/3 bloqueadas, confundindo seleção com elegibilidade. Fonte: eligible filtra excluded e contador bloqueadas usa items.length-eligible.length. Não declarar candidata apta ou aprovação visual integral. Correção adicional suspensa pelo limite D057 de rodadas com novos achados."
   ],
   "designReference": {
     "zip": "output/ALTAN-Operacoes-e-Modais-20261204.zip",
@@ -58,6 +60,12 @@
       "round": 2,
       "reason": "Falhas concretas da rodada web2 e rodapé de envio detectado em CUA; correção conjunta antes de CI",
       "status": "resolved; web3 failures15to1, web4 zero; no scope change"
+    },
+    {
+      "round": 3,
+      "reason": "Fechamento focal do achado anterior de altura do modal; mesmo escopo e guardas",
+      "status": "visual improved; new selection-summary finding stops further correction under D057"
     }
-  ]
+  ],
+  "checkpoint": "PR323 draft; candidato remoto4ef0aab CI47433010485. Complemento visual local posterior não atribuído a essa CI. Produção inalterada; sem merge/deploy."
 }
