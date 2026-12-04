@@ -8,6 +8,10 @@ const BATCH_SIZE = 25;
 // Leave ten seconds for child-tree termination before the unchanged outer gate.
 const TIMEOUT_MS = 1190000;
 export const custodySuite = 'src/modules/fiscal/infrastructure/prisma/__tests__/fs12ComandoCustodia.postgres.test.js';
+export const custodySuites = Object.freeze([
+  custodySuite,
+  'src/application/guides/__tests__/CicloAcompanhamentoGuiasService.postgres.test.js',
+]);
 export const ciDatabaseProfiles = Object.freeze({
   pilot: {database:'altan_piloto_governance_test',username:'usability_test',clientPort:'55490'},
   custody: {database:'altan_rotinas_governance_test',username:'altan_test',clientPort:'54661'},
@@ -36,7 +40,7 @@ export function validateDatabaseIdentity(profile, actual) {
 export function profileBatches(files,cwd,enabled) {
   const batches=[];
   for(const file of files) {
-    const profile=enabled?(path.relative(cwd,file).replaceAll('\\','/')===custodySuite?'custody':'pilot'):null;
+    const profile=enabled?(custodySuites.includes(path.relative(cwd,file).replaceAll('\\','/'))?'custody':'pilot'):null;
     let batch=batches.at(-1);
     if(!batch || batch.profile!==profile || batch.files.length>=BATCH_SIZE || profile==='custody') {batch={profile,files:[]};batches.push(batch);}
     batch.files.push(file);

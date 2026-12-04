@@ -6,7 +6,7 @@ import { inflateRawSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { runCommand } from './orchestrate.mjs';
 import { plan } from './check.mjs';
-import { custodySuite, ciDatabaseProfiles, validateDatabaseIdentity } from './run-jest-batches.mjs';
+import { custodySuites, ciDatabaseProfiles, validateDatabaseIdentity } from './run-jest-batches.mjs';
 
 export const workflowPath = '.github/workflows/ci.yml';
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -159,7 +159,7 @@ export function validateProfileManifest(manifest) {
       requireThat(typeof file==='string' && file.startsWith(manifest.cwd+'/'),'Profiled suite outside workspace');
       return file.slice(manifest.cwd.length+1);
     });
-    const custody=relatives.includes(custodySuite);
+    const custody=relatives.some(file=>custodySuites.includes(file));
     requireThat(batch.databaseProfile===(custody?'custody':'pilot') && (!custody || relatives.length===1),'Suite database profile mismatch');
   }
 }

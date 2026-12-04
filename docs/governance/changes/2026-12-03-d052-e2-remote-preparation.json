@@ -1,5 +1,5 @@
 {
-  "summary": "D052: corrected E2 competence, monthly regime and historical documents; equivalent authenticated remote gates",
+  "summary": "D052/D053: E2 competence, monthly regime and historical documents; authenticated remote gates with compatible exact PostgreSQL guards",
   "risk": "high",
   "domains": [
     "accounting",
@@ -22,16 +22,20 @@
     "Browser synthetic: real competence selector, reload, keyboard, back/forward, restricted history, desktop and 390x844 inspected. Known-regime full-app visual scenario remains unexercised.",
     "Controller run 2026-12-03T20-51-26-058Z-69820562 stopped awaiting_remote. Mandatory CI catalog and final domain/systemic review PENDING; this preparation record does not certify readiness.",
     "First CI 47202383803 refused API batch4 (14 environment-guard failures); web7247/portal1610/builds/governance passed. No failed gate imported.",
-    "Reviewed same-service PG16 profiles adaptation: runner3, remote verifier24, PostgreSQL guard32 focal cases passed. Existing PG15 topology preserved; fiscal assertions/catalog/timeouts/concurrency unchanged. Real profile topology still requires CI."
+    "Reviewed same-service PG16 profiles adaptation: runner3, remote verifier24, PostgreSQL guard32 focal cases passed. Existing PG15 topology preserved; fiscal assertions/catalog/timeouts/concurrency unchanged. Real topology was subsequently proved in CI47206632551 and47209586602; those full API gates failed elsewhere and remain failed.",
+    "D053 focused guards: runner3, remote verifier24 and helper46 passed, exit0; eight source hashes checked against .altan-governance/tmp/d053/source-hashes.json. Filtered cases are not counted as passes. Jointly corrected exact destination plus observed identity before writes; Operations five cases remain inactive. New CI and final runtime reviews pending."
   ],
   "rollback": "Revert only corrective/governance commits in this branch. Production dc7cc71 and migrations unchanged; four automations running and NFS-e paused.",
   "humanDecisions": [
-    "D052 authorizes reviewed push and CI. No merge or deploy. NFS-e resumption requires specific authorization for real eligible emissions."
+    "D052 authorizes reviewed push and CI. No merge or deploy. NFS-e resumption requires specific authorization for real eligible emissions.",
+    "D053 authorizes focal PostgreSQL guard compatibility from1c6acb8, push and CI; no merge/deploy. NFS-e remains paused for separate emitter evolution; other four automations unchanged."
   ],
-  "reviewedGovernance": "3552b44c967cb677d0f1e949adaa993b06913c92",
+  "reviewedGovernance": "D053: pg_guard_review independently approved the eight-path delta from1c6acb8 and verified physical focal logs/source hashes on2026-12-04. Principal must use the resulting reviewed commit as trusted anchor; previous3552b44/9d1f231 are historical, not anchors for changed sources.",
   "reviews": [
     "remote_gate_security_review approved governance delta for commit.",
     "stabilization_root_causes approved functional delta for push/CI after P2 mock correction; no final readiness claimed.",
-    "remote_gate_security_review approved seven-path exact-profile adaptation after physical logs/source hashes; no readiness claimed."
-  ]
+    "remote_gate_security_review approved seven-path exact-profile adaptation after physical logs/source hashes; no readiness claimed.",
+    "pg_guard_review approved D053 exact destination, actual identity, pre-write refusal/disconnect, two-suite mapping and unchanged fiscal assertions/catalog for commit/push/CI; all eight physical source hashes matched. Final package reviews remain pending."
+  ],
+  "compatibility": "D053 only test infrastructure: guides/operations test callers retain all business assertions and cleanup; shared test-only guard adds exact custody CI tuple; runner and authenticated verifier share exact two-suite mapping. Production API/UI and fiscal contracts unchanged from candidate1c6acb8."
 }

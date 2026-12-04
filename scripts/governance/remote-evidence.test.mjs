@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { validateReport, validateRun, readArtifact, workflowPath, identity, clean, selectArtifact, verifyGitHubEvidence, recheckGitHubEvidence, validateProfileManifest } from './remote-evidence.mjs';
-import { ciDatabaseProfiles, custodySuite, validateDatabaseIdentity } from './run-jest-batches.mjs';
+import { ciDatabaseProfiles, custodySuites, validateDatabaseIdentity } from './run-jest-batches.mjs';
 import { runOrchestration } from './orchestrate.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 function fixture() {
@@ -29,10 +29,9 @@ test('accepts complete authenticated-shape evidence without relabeling pending/t
 });
 test('CI profile manifest refuses reassignment, mixed custody batch and forged observed server',()=>{
   const f=fixture(), manifest=JSON.parse(f.files.get('.altan-governance/test-batches/api-fixture/manifest.json'));
-  const custody=manifest.cwd+'/'+custodySuite;
-  manifest.batches.push({files:[custody],status:'passed',databaseProfile:'custody'});
+  for(const suite of custodySuites)manifest.batches.push({files:[manifest.cwd+'/'+suite],status:'passed',databaseProfile:'custody'});
   validateProfileManifest(manifest);
-  for(const mutate of [m=>m.batches[0].databaseProfile='custody',m=>m.batches[1].databaseProfile='pilot',m=>m.batches[1].files.push(m.cwd+'/other.test.js'),m=>m.databaseProfiles.custody.server.address='172.18.0.3',m=>m.databaseProfiles.pilot.server.versionNumber='150014',m=>delete m.databaseProfiles.custody,m=>m.databaseProfiles.custody.clientPort='55490']) {
+  for(const mutate of [m=>m.batches[0].databaseProfile='custody',m=>m.batches[1].databaseProfile='pilot',m=>m.batches[2].databaseProfile='pilot',m=>m.batches[1].files.push(m.cwd+'/other.test.js'),m=>m.batches[1].files.push(m.batches[2].files[0]),m=>m.batches[2].files=[m.cwd+'/other/CicloAcompanhamentoGuiasService.postgres.test.js'],m=>m.databaseProfiles.custody.server.address='172.18.0.3',m=>m.databaseProfiles.pilot.server.versionNumber='150014',m=>delete m.databaseProfiles.custody,m=>m.databaseProfiles.custody.clientPort='55490']) {
     const altered=structuredClone(manifest);mutate(altered);assert.throws(()=>validateProfileManifest(altered));
   }
 });

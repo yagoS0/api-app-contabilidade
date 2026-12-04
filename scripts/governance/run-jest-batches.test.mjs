@@ -3,17 +3,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runJestBatches, saveManifestAtomically, runBatchQueue, webConcurrency, profileBatches, profileEnvironment, validateDatabaseIdentity, custodySuite, useCiDatabaseProfiles } from './run-jest-batches.mjs';
+import { runJestBatches, saveManifestAtomically, runBatchQueue, webConcurrency, profileBatches, profileEnvironment, validateDatabaseIdentity, custodySuites, useCiDatabaseProfiles } from './run-jest-batches.mjs';
 
-test('CI profiles isolate only the custody suite and retain the exact discovery union',()=>{
-  const cwd=path.resolve('apps/api'), custody=path.join(cwd,custodySuite);
-  const files=[...Array.from({length:27},(_,i)=>path.join(cwd,`fixture-${i}.test.js`)),custody,...Array.from({length:27},(_,i)=>path.join(cwd,`after-${i}.test.js`))];
+test('CI profiles isolate only the two exact custody suites and retain the exact discovery union',()=>{
+  const cwd=path.resolve('apps/api'), custody=custodySuites.map(file=>path.join(cwd,file));
+  const nearMatch=path.join(cwd,'other/CicloAcompanhamentoGuiasService.postgres.test.js');
+  const files=[...Array.from({length:27},(_,i)=>path.join(cwd,`fixture-${i}.test.js`)),...custody,nearMatch,...Array.from({length:27},(_,i)=>path.join(cwd,`after-${i}.test.js`))];
   const batches=profileBatches(files,cwd,true);
   assert.deepEqual(batches.flatMap(batch=>batch.files),files);
   assert.equal(new Set(batches.flatMap(batch=>batch.files)).size,files.length);
-  assert.deepEqual(batches.filter(batch=>batch.profile==='custody').map(batch=>batch.files),[[custody]]);
-  assert.ok(batches.filter(batch=>batch.profile==='pilot').every(batch=>batch.files.length<=25&&!batch.files.includes(custody)));
-  assert.deepEqual(profileBatches(files,cwd,false).map(batch=>batch.files.length),[25,25,5]);
+  assert.deepEqual(batches.filter(batch=>batch.profile==='custody').map(batch=>batch.files),custody.map(file=>[file]));
+  assert.ok(batches.filter(batch=>batch.profile==='pilot').every(batch=>batch.files.length<=25&&!batch.files.some(file=>custody.includes(file))));
+  assert.equal(batches.find(batch=>batch.files.includes(nearMatch)).profile,'pilot');
+  assert.deepEqual(profileBatches(files,cwd,false).map(batch=>batch.files.length),[25,25,7]);
   assert.ok(profileBatches(files,cwd,false).every(batch=>batch.profile===null));
   assert.equal(useCiDatabaseProfiles(cwd,{NODE_ENV:'test'}),false);
   assert.equal(useCiDatabaseProfiles(cwd,{CI:'true',GITHUB_ACTIONS:'true',GITHUB_JOB:'other'}),false);
@@ -26,6 +28,8 @@ test('CI profile environments are scoped copies, never leak custody into the nex
   assert.equal(special.DATABASE_URL,custody);assert.equal(special.ALTAN_GOVERNANCE_TEST_DATABASE_URL,custody);
   assert.equal(normal.DATABASE_URL,pilot);assert.equal(normal.ALTAN_GOVERNANCE_TEST_DATABASE_URL,pilot);
   assert.equal(source.DATABASE_URL,pilot);assert.equal(normal.ALTAN_CUSTODY_TEST_DATABASE_URL,undefined);
+  assert.equal(special.TEST_CICLO_PG_URL,custody);assert.equal(normal.TEST_CICLO_PG_URL,pilot);
+  assert.equal(Object.hasOwn(special,'TEST_OPERATIONS_PG_URL'),false);assert.equal(Object.hasOwn(normal,'TEST_OPERATIONS_PG_URL'),false);
   for(const value of [custody.replace('54661','55490'),custody.replace('altan_test:','other:'),custody.replace('127.0.0.1','localhost'),custody+'?host=other'])assert.throws(()=>profileEnvironment({...source,ALTAN_CUSTODY_TEST_DATABASE_URL:value},'custody'));
 });
 test('CI profile observations bind exact PG16 server, database, user, address and port without credentials',()=>{

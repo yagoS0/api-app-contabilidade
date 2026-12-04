@@ -1,13 +1,18 @@
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { assertDisposablePostgres, assertRotinasPostgresDestination } from '../../../test-support/disposablePostgresGuard.js';
 import { acompanharGuia, lerAcompanhamentoGuias } from '../CicloAcompanhamentoGuiasService.js';
 import { conferirTentativaAutomaticaDespacho } from '../../fiscal/automacaoCicloFiscalContext.js';
 import { revisaoDocumentoGuia } from '../../whatsapp/EnvioDocumentoGuiaWhatsappService.js';
 import { POLITICA_ACOMPANHAMENTO_GUIAS as politica } from '../calendarioAvisosGuia.js';
 const url = process.env.TEST_CICLO_PG_URL;
 (url ? test : test.skip)('PG: prova documental R2C fictícia → consulta única concorrente → mês fechado preservado', async () => {
-  if (url !== 'postgresql://altan_test@127.0.0.1:54661/altan_rotinas_governance_test' || process.env.NODE_ENV !== 'test') throw Error('Somente o banco descartável autorizado.');
+  assertRotinasPostgresDestination({ raw: url });
   const pg = new PrismaClient({ datasources: { db: { url } } });
+  try {
+    const [actual] = await pg.$queryRaw`SELECT current_database() AS name, current_user AS username, host(inet_server_addr()) AS address, inet_server_port() AS port, current_setting('server_version_num') AS "versionNumber"`;
+    assertDisposablePostgres({ raw: url, actual });
+  } catch (error) { await pg.$disconnect(); throw error; }
   const id = `tracking-test-${randomUUID()}`, companyId = randomUUID(), clientId = randomUUID(), guideId = randomUUID();
   const configKey = `acompanhamento_guias_config:${id}`, attemptKey = `pagamento_auto_tentativa:guia:${guideId}`;
   const scheduledAt = '2026-11-24T11:00:00.000Z';
