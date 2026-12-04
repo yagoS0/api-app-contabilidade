@@ -1,20 +1,33 @@
 {
-  "summary": "D058 piloto: reserva largura intrínseca das ações do cabeçalho para impedir sobreposição com Documentos.",
+  "summary": "D058 piloto: separa navegação das ações no cabeçalho compartilhado, preservando identidade legível.",
   "risk": "low",
   "domains": [
     "operations",
     "portal",
     "web"
   ],
-  "operationalImpact": "Somente duas declarações CSS grid-template-columns; JSX, handlers, rotas, contratos, dados e regras fiscais inalterados. Consumidores do cabeçalho compartilhado preservados. Critérios: clique, teclado, responsividade, competência após recarga.",
+  "operationalImpact": "Quatro declarações CSS nas media queries existentes de1000/1200px; JSX, handlers, rotas, contratos, dados e regras fiscais inalterados. Sem impacto nas regras operacionais.",
   "rollback": "Reverter somente o commit visual. Produção8cc01f20 não alterada; merge/deploy dependem de autorização consolidada.",
   "tests": [
-    "Controlador run2026-12-04T17-09-45-320Z-abba815e: planejamento e implementação concluídos, awaiting_remote,2chamadas,1rodada. Sem regressão local.",
-    "CI autenticada e validação visual real pendentes neste commit; não são declaradas aprovadas."
+    "Controlador run2026-12-04T17-09-45-320Z-abba815e: planner+executor; primeira candidata7c7e92e rejeitada por verificação visual do principal apesar da CI verde; identidade31.7px e532px alta em1163px.",
+    "Rodada corretiva2: executor delegado corrigiu exclusivamente CSS. Mesmo escopo e orçamento do piloto. Sem regressão local; CI da nova candidata e parecer independente ainda pendentes."
   ],
   "humanDecisions": [
     "D057/D058 autorizam implementar/revisar/testar/push/CI; merge e publicação não autorizados."
   ],
   "base": "7daa6a2c8f065c1a5a1f3d260cec263214e4b0b5",
-  "governanceReview": "Adaptação revisada independentemente por d058_independent_review antes do piloto."
+  "governanceReview": "Adaptação revisada independentemente por d058_independent_review antes do piloto.",
+  "visualEvidence": {
+    "observer": "Principal independente do executor, CUA na prévia Vite existente127.0.0.1:5194; VITE_API_MODE=mock; 04/12/2026",
+    "source": "apps/web/src/features/companies/detail/components/company-workspace.css",
+    "sha256": "a2c763dce260d7e521b00ecdb8ec7a6b5de651d2697ff6c146e66839852c9c36",
+    "fixture": "Empresa sintética Klaus Nigro Tráfego Pago (demo), UUIDe9a0c5db-3461-4219-9c6f-496d67509ef0",
+    "desktop": "Screenshots reais1163x900 e1440x900: identidade/navegação/ações legíveis e sem colisão. Em1163 identidade691.609x44.75; ações325.609x34; navtop56.75, ação bottom47.375; overflowfalse.",
+    "mobile": "Screenshot390x844: identidade343x44.75; ações linha56.75..92.75; nav96.75..147.75, subtabs151.75..202.75; abas com rolagem horizontal própria, sem overflow da página. Clique Próxima competência setembro→outubro2026 permaneceu na Apuração.",
+    "breakpoints": "DOM real999/1000/1199/1200: identidade542.562/551.438/730.562/731.438px, altura44.75px em todos; ações319.062px, nav e subtabs em linhas próprias; overflowfalse em todos.",
+    "pointer": "1163px: clique semântico Competência anterior mudou novembro→outubro2026 em /cadastro-fiscal?competencia=2026-10; não abriu Documentos.",
+    "keyboard": "Enter em Competência anterior mudou outubro→setembro2026, foco permaneceu no botão; recarga completa e sessão reconstituída preservaram Setembro2026 e URLcompetencia=2026-09.",
+    "consumers": "Navegação real e screenshots em1200px: Documentos sem competência/com subtabs; Contabilidade com competência/subtabs; Configurações sem competência/sem subtabs. Cabeçalhos legíveis sem colisão; conteúdo fiscal não homologado neste piloto. Mapeamento estático CompanySectionHeader/CompanyTabLayout cobre demais consumidores.",
+    "limitations": "Prova focal de apresentação/interação, não homologação integral da Apuração. Sem tarefa ativa simulada ou ações fiscais. CSS móvel e componentes funcionais não alterados."
+  }
 }

@@ -62,8 +62,8 @@
 
 @media (min-width: 1000px) {
   .company-section-header:has(.company-header__identity) {
-    grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
-    grid-template-areas: "identity navigation actions" "sections sections sections";
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas: "identity actions" "navigation navigation" "sections sections";
     padding-top: 20px;
     column-gap: 16px;
   }
@@ -143,8 +143,8 @@
 .company-section-header .company-topbar__competencia-nav { height: 32px; width: 32px; }
 @media (min-width: 1200px) {
   .company-section-header:has(.company-header__identity) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr);
-    grid-template-areas: "identity navigation actions" "identity sections actions";
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas: "identity actions" "navigation navigation" "sections sections";
     column-gap: 16px;
   }
   .company-header__identity { grid-area: identity; }
