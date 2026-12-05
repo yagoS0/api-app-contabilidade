@@ -20,6 +20,7 @@ import { HistoricoPgdas } from "../components/HistoricoPgdas";
 // virou só "selecionar as fechadas e apurar em lote".
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { rotuloEstadoApuracao, RBT12_NOME } from "../../../lib/vocabulario";
+import { ComposicaoRbt12 } from '../components/ComposicaoRbt12';
 
 import { PANEL, fmtDate, fmtMoney } from "../../notas/components/notasStyles.shared.js";
 import { ResolverPendenciaModal } from "../components/ResolverPendenciaModal";
@@ -452,6 +453,7 @@ export function ApuracaoV2Tab({
             />
           </div>
           {calculoDesatualizado && <p role="status" style={{ margin: 0, fontSize: "0.875rem", color: "var(--state-warn)" }}>{motivoCalculoDesatualizado}</p>}
+          <ComposicaoRbt12 key={`rbt12:${companyId}:${competencia}`} api={api} companyId={companyId} competencia={competencia} />
           </section>
 
           {/* ⚠ ERRO ≠ AUSÊNCIA. Sem esta caixa, uma falha de backend deixava os KPIs em "—" com a
