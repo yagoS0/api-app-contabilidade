@@ -151,9 +151,9 @@ function normalizeSocios(raw) {
 
 /**
  * Histórico de regime com vigência, usado na emissão NFS-e. Apuração/captura —
- * elas seguem usando Company.regimeTributario (o regime atual).
+ * e no contexto mensal FS12. Preservar a identidade dos períodos é obrigatório.
  */
-export function normalizeRegimeHistorico(raw) {
+export function normalizeRegimeHistorico(raw, { preserveIdentity = false } = {}) {
   if (raw == null) return { ok: true, data: null }; // ausente = não mexer
   if (!Array.isArray(raw)) return { ok: false, error: "company_regime_historico_invalid" };
   const dataCivil = valor => {
@@ -187,7 +187,10 @@ export function normalizeRegimeHistorico(raw) {
     if (apuracaoIbsCbs && (regime !== 'SIMPLES' || vigenciaInicio < new Date('2027-01-01T00:00:00Z'))) return { ok: false, error: 'company_ibscbs_opcao_vigencia_invalid' };
     if (apuracaoIbsCbs === 'REGULAR' && !comprovanteOpcaoIbsCbs) return { ok: false, error: 'company_ibscbs_comprovante_required' };
     if (comprovanteOpcaoIbsCbs && (!apuracaoIbsCbs || comprovanteOpcaoIbsCbs.length > 300)) return { ok: false, error: 'company_ibscbs_comprovante_invalid' };
+    if (linha.updatedAt && Number.isNaN(new Date(linha.updatedAt).getTime())) return { ok: false, error: 'company_regime_historico_revisao_invalid' };
     out.push({
+      ...(preserveIdentity && linha.id ? { id: String(linha.id) } : {}),
+      ...(preserveIdentity && linha.updatedAt ? { updatedAt: new Date(linha.updatedAt) } : {}),
       apuracaoIbsCbs, comprovanteOpcaoIbsCbs,
       regime,
       vigenciaInicio,
@@ -543,7 +546,7 @@ function soCodigoDeCnae(valor) {
   return digitos.length === 7 ? digitos : null;
 }
 
-export function validateAndNormalizeCompanyProfile(input) {
+export function validateAndNormalizeCompanyProfile(input, { partial = false } = {}) {
   const company = input && typeof input === "object" ? input : {};
   const cnpj = normalizarDocumento(company.cnpj);
   const razaoSocial = asString(company.razaoSocial || company.razao);
@@ -568,14 +571,14 @@ export function validateAndNormalizeCompanyProfile(input) {
       }).filter(Boolean))]
     : [];
 
-  if (!cnpjCompativel(cnpj)) return { ok: false, error: "company_cnpj_invalid" };
-  if (!razaoSocial) return { ok: false, error: "company_razao_social_required" };
-  if (!REGIMES.has(regimeTributario)) {
+  if ((!partial || company.cnpj !== undefined) && !cnpjCompativel(cnpj)) return { ok: false, error: "company_cnpj_invalid" };
+  if ((!partial || company.razaoSocial !== undefined || company.razao !== undefined) && !razaoSocial) return { ok: false, error: "company_razao_social_required" };
+  if ((!partial || company.regimeTributario !== undefined) && !REGIMES.has(regimeTributario)) {
     return { ok: false, error: "company_regime_tributario_invalid" };
   }
-  if (!cnaePrincipal) return { ok: false, error: "company_cnae_principal_required" };
+  if ((!partial || company.cnaePrincipal !== undefined) && !cnaePrincipal) return { ok: false, error: "company_cnae_principal_required" };
 
-  const enderecoResult = normalizeEndereco(company.endereco);
+  const enderecoResult = partial && company.endereco === undefined ? { ok: true, data: undefined } : normalizeEndereco(company.endereco);
   if (!enderecoResult.ok) return enderecoResult;
 
   // ⚠⚠ `undefined` = NAO MEXER · `null`/objeto = ESCREVER. A distincao existe porque o formulario
@@ -588,6 +591,10 @@ export function validateAndNormalizeCompanyProfile(input) {
   // perda passada a recuperar — a guarda e preventiva, e passa a valer no instante em que o campo
   // do formulario (que nasce nesta mesma entrega) comecar a preenche-lo.
   const trouxeSimples = Object.prototype.hasOwnProperty.call(company || {}, "simples");
+  if (partial && trouxeSimples && (company.regimeTributario === undefined ||
+    (company.simples && (!Object.prototype.hasOwnProperty.call(company.simples, 'anexo') || !Object.prototype.hasOwnProperty.call(company.simples, 'dataOpcao'))))) {
+    return { ok: false, error: 'company_simples_contexto_incompleto', message: 'Reabra o cadastro e confira o regime, anexo e data de opção antes de salvar o bloco Simples.' };
+  }
   let simples = trouxeSimples ? null : undefined;
   if (regimeTributario === "SIMPLES") {
     const anexo = asString(company?.simples?.anexo).toUpperCase() || null;
@@ -613,7 +620,7 @@ export function validateAndNormalizeCompanyProfile(input) {
   const sociosResult = normalizeSocios(company.socios);
   if (!sociosResult.ok) return sociosResult;
 
-  const historicoResult = normalizeRegimeHistorico(company.regimeHistorico);
+  const historicoResult = normalizeRegimeHistorico(company.regimeHistorico, { preserveIdentity: partial });
   if (!historicoResult.ok) return historicoResult;
 
   // Datas da ficha: se veio algo e não parseou, é erro do usuário — não engolir.

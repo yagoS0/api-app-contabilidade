@@ -136,9 +136,6 @@ export async function executarCicloSimples(args, dependencies = {}) {
   const claim = await locked(d.db, key, async tx => {
     const before = (await tx.appSetting.findUnique({ where: { key } }))?.value || initial(portalClientId, competencia);
     if (!['NAO_INICIADO', 'AGUARDANDO_COLETA_FINAL'].includes(before.status) || before.scheduledAt === at.toISOString()) return { acquired: false, value: before };
-    // Não reservar/coletar para uma simulação incompatível; resultado incerto
-    // anterior continua retornado acima, sem reiniciar a tentativa.
-    exigirDespachoPgdasFs12Permitido({ competencia });
     if (before.scheduledAt) await tx.appSetting.create({ data: { key: `${key}:janela:${before.scheduledAt}`, value: copy(before) } });
     const value = { ...before, revision: before.revision || 1, status: 'COLETANDO', reason: 'Coleta reservada. Em caso de interrupção, confira os registros antes de continuar; a tentativa não será repetida automaticamente.', token, scheduledAt: at.toISOString(), updatedAt: now.toISOString(), coleta: {} };
     return { acquired: true, value: await save(tx, key, value) };
@@ -166,6 +163,8 @@ export async function executarCicloSimples(args, dependencies = {}) {
     await guard();
     const fresh = await currentInputs(d.db, portalClientId, competencia);
     if (hashCalculo(fresh) !== configHash) throw fail('CICLO_CONFIGURACAO_ALTERADA', 'A configuração mudou durante a coleta. Confira antes de calcular.');
+    // Coleta documental não é despacho PGDAS; a guarda precede o preparo fiscal.
+    exigirDespachoPgdasFs12Permitido({ competencia });
     const captureDeps = { db: d.db, getDados: d.getDados, contexto: d.contexto, resolverIdentidade: d.resolverIdentidade, lerInputs: tx => currentInputs(tx, portalClientId, competencia) };
     const preparo = await prepararSimplesConsistente({ portalClientId, competencia }, captureDeps);
     if (hashCalculo(preparo.inputs) !== configHash) throw fail('CICLO_CONFIGURACAO_ALTERADA', 'A seleção mudou durante o preparo.');
@@ -173,6 +172,7 @@ export async function executarCicloSimples(args, dependencies = {}) {
     const contexto = preparo.contexto;
     await guard();
     const conferirTentativa = async ({ db = d.db } = {}) => {
+      exigirDespachoPgdasFs12Permitido({ competencia });
       const state = (await db.appSetting.findUnique({ where: { key } }))?.value;
       if (!state || state.token !== token || state.revision !== claim.value.revision || state.status !== 'CALCULANDO') throw fail('AUTOMACAO_EMPRESA_TENTATIVA_ALTERADA', 'A tentativa automática mudou. Confira a revisão.');
       if (hashCalculo(await currentInputs(db, portalClientId, competencia)) !== configHash) throw fail('AUTOMACAO_EMPRESA_SELECAO_ALTERADA', 'A seleção mudou antes do despacho.');

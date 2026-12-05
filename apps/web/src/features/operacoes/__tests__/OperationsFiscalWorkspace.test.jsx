@@ -174,3 +174,9 @@ test('cancelamento ADN relê aptidão obsoleta sem despachar e conserva pendênc
  expect(screen.getByText('Pendência: Nota cancelada após apuração')).toBeInTheDocument();
  for(const command of ['transmitirFechamento','calcularFechamento','salvarFechamento','conferirApuracao']) expect(api[command]).not.toHaveBeenCalled();
 });
+
+test('orienta recuperação por coleta sem confundir conferência ou ativar rotina',async()=>{
+ const {api}=setup();
+ expect(await screen.findByText(/não importa notas faltantes/)).toHaveTextContent('Buscar em Notas da empresa');
+ expect(api.conferirTransmissaoFechamento).not.toHaveBeenCalled();
+});

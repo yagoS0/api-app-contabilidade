@@ -1,3 +1,4 @@
+import { prepararAtualizacaoRegimeHistorico, aplicarAtualizacaoRegimeHistorico } from '../../composition/atualizacaoRegimeHistorico.js';
 import { lerAgendaEventosGlobal, salvarAgendaEventosGlobal } from '../../application/fiscal/serpro/AgendaEventosService.js';
 import { createSolicitacoesRouter } from './solicitacoes.js';
 import { travarPessoasDoCadastro, exigirPessoasCompativeis } from '../../application/company/pessoasDoCadastro.js';
@@ -715,7 +716,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     },
     regimeHistorico: {
       select: {
-        id: true, regime: true, vigenciaInicio: true, vigenciaFim: true, apuracaoIbsCbs: true, comprovanteOpcaoIbsCbs: true,
+        id: true, updatedAt: true, regime: true, vigenciaInicio: true, vigenciaFim: true, apuracaoIbsCbs: true, comprovanteOpcaoIbsCbs: true,
         impostos: true, desoneracao: true, observacao: true,
       },
       orderBy: { vigenciaInicio: "asc" },
@@ -1243,16 +1244,25 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       if (!zodResult.ok) return res.status(zodResult.status).json(zodResult.body);
 
       const companyInput = body.company && typeof body.company === "object" ? body.company : body;
-      const parsedCompany = validateAndNormalizeCompanyProfile(companyInput);
+      const parsedCompany = validateAndNormalizeCompanyProfile(companyInput, { partial: true });
       if (!parsedCompany.ok) // ⚠⚠ O `details` VIAJA. `company_endereco_required_fields_missing` sempre carregou os campos
         // exatos que faltam (`companyProfile.normalizeEndereco`), e a rota os DESCARTAVA — o front
         // nao "ignorava" o detalhe, ele nunca recebia. Com ele, a tela diz "Faltam CEP e Numero"
         // em vez de "o endereco esta incompleto", que manda procurar em seis campos.
         return res.status(400).json({
           error: parsedCompany.error,
+          ...(parsedCompany.message ? { message: parsedCompany.message } : {}),
           ...(parsedCompany.details ? { details: parsedCompany.details } : {}),
         });
       const normalizedCompany = parsedCompany.data;
+      // Defaults de criação não autorizam limpar campos omitidos no PATCH.
+      for (const key of Object.keys(normalizedCompany)) {
+        if (!['descricoesEmbutidas', 'socios', 'regimeHistorico'].includes(key)
+          && !(key === 'razaoSocial' && companyInput.razao !== undefined)
+          && !(key === 'codigoServicoNacional' && companyInput.codigosServicoNacional !== undefined)
+          && !Object.prototype.hasOwnProperty.call(companyInput, key)
+          && !(key.startsWith('beneficioMunicipal') && Object.prototype.hasOwnProperty.call(companyInput, 'beneficioMunicipalNumero'))) normalizedCompany[key] = undefined;
+      }
       const ownerEmailInput = String(body.ownerEmail || "")
         .trim()
         .toLowerCase();
@@ -1265,7 +1275,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       // e a tela tem de tê-lo mostrado antes. Um truthy solto (`"false"`, `1`, `{}`) transformaria
       // qualquer chamador desatento em confirmação.
       const confirmarNovoAcessoInput = body.confirmarNovoAcesso === true;
-      const inscricaoMunicipalInput = String(companyInput.inscricaoMunicipal || "").trim() || null;
+      const inscricaoMunicipalInput = companyInput.inscricaoMunicipal === undefined ? undefined : String(companyInput.inscricaoMunicipal || "").trim() || null;
       // CNPJ é IMUTÁVEL após criação — vinculado ao certificado A1, SERPRO, NFS-e, validação de PDFs.
       // Para "trocar" CNPJ, contador deve excluir a empresa e criar uma nova.
       try {
@@ -1305,13 +1315,17 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
             err.code = "PORTAL_COMPANY_NOT_FOUND";
             throw err;
           }
+          if (normalizedCompany.cnpj && normalizarDocumento(normalizedCompany.cnpj) !== normalizarDocumento(portal.cnpj)) throw Object.assign(new Error('CNPJ não pode ser alterado.'), { code: 'COMPANY_CNPJ_IMUTAVEL' });
+          const planoHistorico = portal.companyId && (normalizedCompany.regimeHistorico !== null || companyInput.expectedCompanyId !== undefined || companyInput.expectedCompanyUpdatedAt !== undefined)
+            ? await prepararAtualizacaoRegimeHistorico(tx, portal.companyId, { ...companyInput, regimeHistorico: normalizedCompany.regimeHistorico }) : null;
+          if (!portal.companyId && companyInput.expectedCompanyId !== undefined) throw Object.assign(new Error('Vínculo da empresa alterado. Reabra o cadastro.'), { code: 'COMPANY_CADASTRO_CONFLITO' });
           // CNPJ imutável: ignoramos qualquer cnpj vindo do body e mantemos o atual.
           const portalUpdateData = {
             razao: normalizedCompany.razaoSocial,
             cnpj: portal.cnpj,
             inscricaoMunicipal: inscricaoMunicipalInput,
-            uf: normalizedCompany.endereco?.uf || null,
-            municipio: normalizedCompany.endereco?.cidade || null,
+            uf: normalizedCompany.endereco?.uf,
+            municipio: normalizedCompany.endereco?.cidade,
           };
           if (Object.prototype.hasOwnProperty.call(companyInput, "guideNotificationEmail")) {
             portalUpdateData.guideNotificationEmail = normalizedCompany.guideNotificationEmail;
@@ -1359,9 +1373,8 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
             // texto a cada "Salvar alteracoes", e esse texto e a unica fonte do `xDescServ` da DPS
             // (`features/notas/lib/descricaoSugerida.js`, o unico consumidor).
             const alteraPessoas = normalizedCompany.titular !== undefined || normalizedCompany.socios !== null;
-            const legacyAtual = alteraPessoas
-              ? await travarPessoasDoCadastro(tx, portal.companyId)
-              : await tx.company.findUnique({ where: { id: portal.companyId }, select: { atividades: true } });
+            const legacyAtual = await tx.company.findUnique({ where: { id: portal.companyId }, select: { atividades: true, cnaePrincipal: true, cnaesSecundarios: true } });
+            if (alteraPessoas) Object.assign(legacyAtual, await travarPessoasDoCadastro(tx, portal.companyId));
             const titularResultante = normalizedCompany.titular ?? legacyAtual?.titular;
             const sociosResultantes = normalizedCompany.socios ?? legacyAtual?.partners ?? [];
             if (alteraPessoas) {
@@ -1374,18 +1387,18 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
                 cnpj: portal.cnpj, // imutável — herda do PortalClient atual
 
                 nomeFantasia: normalizedCompany.nomeFantasia,
-                email: normalizedCompany.email || null,
+                email: normalizedCompany.email,
                 telefone: normalizedCompany.telefone,
-                endereco: enderecoToSingleLine(normalizedCompany.endereco),
+                endereco: normalizedCompany.endereco === undefined ? undefined : enderecoToSingleLine(normalizedCompany.endereco),
                 enderecoJson: normalizedCompany.endereco,
                 // ⚠ MESCLA, nao sobrescreve: `mesclarAtividades` preserva a linha inteira
                 // ("46.19-2-00 - Representantes comerciais…") do codigo que continua na lista, e
                 // deixa nu o codigo que nao tinha texto. ⚠⚠ NUNCA completa descricao que nao
                 // existe — `CnaeAnexo` cobre ~10% da CNAE 2.3, e inventar texto no cadastro poria
                 // uma descricao nao conferida na nota fiscal do cliente.
-                atividades: mesclarAtividades(
+                atividades: companyInput.cnaePrincipal === undefined && companyInput.cnaesSecundarios === undefined ? undefined : mesclarAtividades(
                   legacyAtual?.atividades,
-                  [normalizedCompany.cnaePrincipal, ...normalizedCompany.cnaesSecundarios],
+                  [normalizedCompany.cnaePrincipal ?? legacyAtual?.cnaePrincipal, ...(normalizedCompany.cnaesSecundarios ?? legacyAtual?.cnaesSecundarios ?? [])],
                   // ⚠ O que a CONSULTA ao CNPJ trouxe nesta edicao, se trouxe. E texto de terceiro
                   //   (BrasilAPI), entao ele so ENTRA junto do codigo — nunca decide qual codigo a
                   //   empresa tem, que continua saindo de `cnaePrincipal`/`cnaesSecundarios`.
@@ -1511,14 +1524,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
                 });
               }
             }
-            if (normalizedCompany.regimeHistorico) {
-              await tx.regimeHistorico.deleteMany({ where: { companyId: portal.companyId } });
-              if (normalizedCompany.regimeHistorico.length > 0) {
-                await tx.regimeHistorico.createMany({
-                  data: normalizedCompany.regimeHistorico.map((r) => ({ ...r, companyId: portal.companyId })),
-                });
-              }
-            }
+            if (planoHistorico) await aplicarAtualizacaoRegimeHistorico(tx, portal.companyId, planoHistorico);
             // Re-lê pra devolver sócios/histórico já atualizados (o update acima é anterior a eles).
             updatedLegacy = await tx.company.findUnique({
               where: { id: portal.companyId },
@@ -1847,6 +1853,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           //   é `timeout: 5000` / `maxWait: 2000` — contra o Postgres do Railway isso estoura como
           //   P2028, que a rota devolve como `internal_error` SEM NOME: "não salva nada", de novo,
           //   por outro caminho. Apontado na auditoria de 02/09/2026.
+          isolationLevel: "Serializable",
           timeout: 20_000,
           maxWait: 5_000,
         });
@@ -1866,6 +1873,8 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           ...(acessoVinculado ? { acessoVinculado } : {}),
         });
       } catch (err) {
+        if (err?.code === "COMPANY_CNPJ_IMUTAVEL") return res.status(400).json({ error: "cnpj_imutavel" });
+        if (["COMPANY_CADASTRO_CONFLITO", "P2034"].includes(err?.code)) return res.status(409).json({ error: "company_cadastro_conflito", message: "O cadastro mudou. Reabra a empresa antes de salvar." });
         if (err?.code === "PORTAL_COMPANY_NOT_FOUND") {
           return res.status(404).json({ error: "portal_company_not_found" });
         }

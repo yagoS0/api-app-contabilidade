@@ -256,10 +256,14 @@ describe('B3 — coordenação automática atual, sem habilitação fiscal nova'
   test.each(PERIODOS)('%s: sem Fator R ainda prepara folha vazia; repetição não recalcula', async competencia => {
     const f = automatico(competencia);
     if (competencia >= '2026-11') {
-      await expect(executarCicloSimples(f.args, f.deps)).rejects.toMatchObject({ code: competencia >= '2027-01' ? 'FS12_HOMOLOGACAO_2027_PENDENTE' : 'FS12_INTEGRACAO_B33_PENDENTE' });
+      expect(await executarCicloSimples(f.args, f.deps)).toMatchObject({ status: 'REVISAO_NECESSARIA', errorCode: competencia >= '2027-01' ? 'FS12_HOMOLOGACAO_2027_PENDENTE' : 'FS12_INTEGRACAO_B33_PENDENTE' });
       expect(f.deps.calcular).not.toHaveBeenCalled();
-      expect(f.deps.coletarAdn).not.toHaveBeenCalled();
-      expect(f.deps.db.appSetting.upsert).not.toHaveBeenCalled();
+      expect(f.deps.getDados).not.toHaveBeenCalled();
+      expect(f.deps.coletarAdn).toHaveBeenCalledTimes(1);
+      expect(f.deps.coletarAdn).toHaveBeenCalledWith({ portalClientId: f.args.portalClientId, somenteColeta: true });
+      await executarCicloSimples(f.args, f.deps);
+      expect(f.deps.coletarAdn).toHaveBeenCalledTimes(1);
+      expect(mockSimular).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled();
       return;
     }
     const result = await executarCicloSimples(f.args, f.deps);
@@ -272,8 +276,11 @@ describe('B3 — coordenação automática atual, sem habilitação fiscal nova'
   test.each(PERIODOS)('%s: Fator R exige conferência e não promove folha sugerida à prova', async competencia => {
     const f = automatico(competencia); f.dados.atividades[0].sujeitoFatorR = true;
     if (competencia >= '2026-11') {
-      await expect(executarCicloSimples(f.args, f.deps)).rejects.toMatchObject({ code: competencia >= '2027-01' ? 'FS12_HOMOLOGACAO_2027_PENDENTE' : 'FS12_INTEGRACAO_B33_PENDENTE' });
+      expect(await executarCicloSimples(f.args, f.deps)).toMatchObject({ status: 'REVISAO_NECESSARIA', errorCode: competencia >= '2027-01' ? 'FS12_HOMOLOGACAO_2027_PENDENTE' : 'FS12_INTEGRACAO_B33_PENDENTE' });
       expect(f.deps.calcular).not.toHaveBeenCalled();
+      expect(f.deps.getDados).not.toHaveBeenCalled();
+      expect(f.deps.coletarAdn).toHaveBeenCalledTimes(1);
+      expect(mockSimular).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled();
       return;
     }
     expect(await executarCicloSimples(f.args, f.deps)).toMatchObject({ status: 'REVISAO_NECESSARIA', errorCode: 'CICLO_FATOR_R_CONFERENCIA' });

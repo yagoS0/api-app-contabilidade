@@ -225,8 +225,13 @@ export function mapCompanyToEditForm(company) {
           representante: Boolean(p.representante),
         }))
       : [],
+    expectedCompanyId: legacy?.id,
+    expectedCompanyUpdatedAt: legacy?.updatedAt,
+    expectedRegimeHistorico: legacy?.regimeHistorico?.map(({ id, updatedAt }) => ({ id, updatedAt })),
     regimeHistorico: Array.isArray(legacy?.regimeHistorico)
       ? legacy.regimeHistorico.map((r) => ({
+          id: r.id,
+          updatedAt: r.updatedAt,
           regime: String(r.regime || "SIMPLES"),
           apuracaoIbsCbs: r.apuracaoIbsCbs || "",
           comprovanteOpcaoIbsCbs: r.comprovanteOpcaoIbsCbs || "",

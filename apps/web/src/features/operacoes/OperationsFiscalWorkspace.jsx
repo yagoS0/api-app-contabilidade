@@ -95,6 +95,7 @@ function FiscalWorkspace({ api, item, competencia, onClose, onChanged, onBusyCha
     </>}
     <section aria-label="Conferência de notas ADN">
       <h4>Conferência de notas ADN</h4>
+      <p>A conferência compara documentos e cancelamentos; não importa notas faltantes. Para coletá-las, use Buscar em Notas da empresa. A coleta automática depende de seleção e agenda próprias.</p>
       {data && <p>Estado salvo: {snapshot?.conferenciaStatus == null ? 'Não realizada' : adnLabels[snapshot.conferenciaStatus] || 'A verificar'}.</p>}
       {snapshot?.conferidaEm && <p>Conferida em: {new Date(snapshot.conferidaEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} (Brasília).</p>}
       {adn?.motivo && <p>Motivo: {adn.ultimaTentativa?.message || adn.motivo} ({adn.motivo}).</p>}

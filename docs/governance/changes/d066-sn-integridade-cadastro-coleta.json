@@ -1,0 +1,33 @@
+{
+  "summary": "D066: preservar vigências na atualização cadastral e separar coleta documental da guarda fiscal do ciclo Simples.",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "operationalImpact": "Sem nova regra operacional. Cadastro conserva IDs, revisões e períodos inalterados; alterações reais exigem identidade/revisão e isolamento transacional. Omissão não limpa campos, metadados não entram na criação. Coleta usa reservas, seleção, fontes e agenda existentes; capacidade fiscal continua recusada antes do cálculo. Não altera configurações/flags produtivas, transmissão, emissão, cobrança ou contabilização.",
+  "tests": [
+    "156 casos focais aprovados por composição de 8 suítes; arquivos de resultado privados .altan-governance/d066-{api,web}-{focal,correction1}.json. Nenhuma regressão integral local.",
+    "Testes PostgreSQL preparados para TEST_CICLO_PG_URL no catálogo CI existente; ainda não executados. Não converter skip em aprovação.",
+    "Revisão focal independente encontrou três defeitos (metadados na criação, parcial Simples e derivação de serviço); todos corrigidos conjuntamente e reconferidos favoravelmente. CI e revisões finais obrigatórias permanecem pendentes."
+  ],
+  "rollback": "Reverter somente o diff autorizado se futuramente integrado. Sem migration, merge, deploy ou dados produtivos alterados nesta etapa.",
+  "humanDecisions": [
+    "Implementação focal, revisão, testes proporcionais, PR/push/CI autorizados. Merge e publicação dependem de autorização consolidada. Não executar cálculos reais, consultas pagas, confirmações fiscais, transmissões, emissões ou contabilização."
+  ],
+  "correctionRounds": [
+    {
+      "round": 1,
+      "progress": "Adaptadas expectativas incompatíveis de omissão e coleta mantendo assertivas fiscais; corrigidos conjuntamente três achados da revisão. Não houve execução integral de CI anterior."
+    }
+  ],
+  "resources": "Checkout, dependências e CI existentes. Nenhuma instalação, cluster ou worktree novo. PostgreSQL somente CI. Produção c3d2182 e quatro automações ativas/NFS-e pausada preservadas.",
+  "evidenceLimits": "Não atribuir a esta candidata evidências antigas de recuperação integral ou homologação produtiva. Informações nominais e causas operacionais das empresas permanecem em relatório privado, fora do Git."
+}
