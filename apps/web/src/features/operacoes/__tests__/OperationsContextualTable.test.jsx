@@ -11,7 +11,7 @@ test('modal pagina todas as empresas e busca sem modificar indicadores', () => {
   render(<OperationsPage companies={companies} competencia={period} />);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Calculado 1/31 empresas' }));
-  const table = within(screen.getByRole('dialog', { name: 'Calculado · outubro de 2026' }));
+  const table = within(screen.getByRole('dialog', { name: 'Confirmar cálculos · 10/2026' }));
   expect(table.getAllByRole('rowheader')).toHaveLength(30);
   fireEvent.click(table.getByRole('button', { name: 'Próxima' }));
   expect(table.getAllByRole('rowheader')).toHaveLength(1);

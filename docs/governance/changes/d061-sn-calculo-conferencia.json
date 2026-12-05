@@ -36,7 +36,9 @@
     "CI47433010485 em4ef0aab terminoufalha somente web-regression:13testes emOperationsResultPreservation ecarteiraAbreNoCalendario comseletores/navegaçãoanteriores. Artefato15895676546 recuperadodoGitHub; todos arquivos embutidos conferidoscontraSHA256manifesto. API14154pass/43pending,web3210pass/13fail,portal1610pass; governance/builds passam. Evidência parcial, não aprovação total nem doSHAposterior.",
     "Continuaçãofocal: Batch24pass por composição selection-counts23+selection-access1, Selection13pass; casos de leitura/acesso/filtro/aptidão/desmarcar. ResultadoPreservation+carteira23pass por composição ci-focal-web17+ci-focal-web-residual6. ConsumidorFS12 após previewError14pass por composição fs12-consumer13+fs12-error1. Todas fontesJSON inspecionadas; não selecionados não contam, sem regressão integral local.",
     "CUA principal: desmarcar todas mantém2aptas/1bloqueada e0selecionadas; filtrarCedro mantém1selecionada fora dofiltro, comandoexplicita1. Motivo completo porEnter, ações acessíveis390x844. Fixture sintético não comprova durabilidade de banco.",
-    "Revisão visual independente d061_focal_review: referências02(924x678) e10(1280x720), dados equivalentes, desktop/mobile390, composição/cores/hierarquia/alinhamento preservados; Enter/Space/clique/cancelamento/Escape/foco observados. Aceite focal, não equivalência pixel-a-pixel: cálculo403px versus382px por aviso e scrollbar; rolagem interna17px em924 acessível, sem sobreposição. CUA própria encerrada/viewportreset. Confirmação explícita distinta de transmissão."
+    "Revisão visual independente d061_focal_review: referências02(924x678) e10(1280x720), dados equivalentes, desktop/mobile390, composição/cores/hierarquia/alinhamento preservados; Enter/Space/clique/cancelamento/Escape/foco observados. Aceite focal, não equivalência pixel-a-pixel: cálculo403px versus382px por aviso e scrollbar; rolagem interna17px em924 acessível, sem sobreposição. CUA própria encerrada/viewportreset. Confirmação explícita distinta de transmissão.",
+    "CI47450127721/81742f0: API14154pass43pending,portal1610pass,web3689pass4fail. Gate web avançou do lote5 ao6 e encontrou mesma causa residual: rótulos antigos em NavigationHttp/ContextualTable; catálogo interrompe no primeiro lote falho. Artefato15902389164 digestZIP08b59e4ac6261f8c8cdbce7521d902bc975c5933cb328fc454295be89069dd06 e SHA256 dos arquivos embutidos conferidos. Não alegar catálogo total aprovado.",
+    "Correção conjunta dos consumidores remanescentes: busca dirigida dos nomes antigos confirmou os demais usos não compactos válidos. Somente2testes alterados, sem fonte de produto/CSS. Focal batch6:11pass+1residualpass, sem repetir11aprovados; alerta específico escopado ao modal preserva identidade incorreta recusada/zero escritas, paginação e sequência HTTP. Prova visual anterior permanece equivalente pois produto inalterado."
   ],
   "designReference": {
     "zip": "output/ALTAN-Operacoes-e-Modais-20261204.zip",
@@ -74,8 +76,8 @@
     {
       "round": 4,
       "reason": "Continuação nominal autorizada: rodapé aptidão/seleção e13falhasCI identificadas conjuntamente",
-      "status": "resolved: totals fixed; CI13 failures resolved; relevant FS12 consumer error fixed; focal and independent visual accepted; remote verification pending"
+      "status": "totals and product complete; CI consumers corrected jointly through batch6; final remote evidence pending"
     }
   ],
-  "checkpoint": "Continuaçãofocal concluída para nova candidata; PR323draft até CI e revisões finais obrigatórias. Produção inalterada. Evidências4ef0aab preservadas somente para escopo equivalente, não aprovação do novoSHA."
+  "checkpoint": "PR323draft aguardando CI da revisão final dos seletores e verificação/revisões obrigatórias. Produtos e produção preservados; continuação nominal autorizada, mesma causa/escopo, progresso entre lotes demonstrado."
 }
