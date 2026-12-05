@@ -35,3 +35,13 @@ test('mudança de opção exige períodos distintos sem sobreposição', () => {
   expect(normalizeRegimeHistorico([primeiro, { ...hibrido, vigenciaInicio: '2027-07-01' }]).ok).toBe(true);
   expect(normalizeRegimeHistorico([primeiro, { ...hibrido, vigenciaInicio: '2027-06-30' }]).ok).toBe(false);
 });
+
+test('normalização preserva identidade e revisão sem inventá-las no legado',()=>{
+ const updatedAt='2026-12-01T10:00:00.000Z';
+ expect(normalizeRegimeHistorico([{...periodo,id:'periodo-a',updatedAt}], { preserveIdentity: true }).data[0]).toMatchObject({id:'periodo-a',updatedAt:new Date(updatedAt)});
+ const criacao = normalizeRegimeHistorico([{...periodo,id:'periodo-a',updatedAt}]).data[0];
+ expect(criacao).not.toHaveProperty('id');
+ expect(criacao).not.toHaveProperty('updatedAt');
+ expect(normalizeRegimeHistorico([periodo]).data[0]).not.toHaveProperty('id');
+ expect(normalizeRegimeHistorico([{...periodo,updatedAt:'inválida'}]).ok).toBe(false);
+});

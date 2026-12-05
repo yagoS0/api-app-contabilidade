@@ -64,3 +64,18 @@ test('leitura e PATCH do cadastro preservam a observação, a vigência e a insc
     global.fetch = originalFetch;
   }
 });
+
+test('edição transporta identidade e revisão; PATCH parcial não fabrica campos', async () => {
+ const originalFetch=global.fetch; global.fetch=jest.fn().mockResolvedValue({ok:true,status:200,json:async()=>({ok:true})});
+ try {
+  const updatedAt='2026-12-01T00:00:00.000Z';
+  const form=mapCompanyToEditForm({legacyCompany:{id:'company-a',updatedAt,regimeHistorico:[{...periodoComOpcao,id:'periodo-a',updatedAt}]}});
+  await createRealApi().updateCompany('portal-a',form);
+  const body=JSON.parse(global.fetch.mock.calls[0][1].body).company;
+  expect(body).toMatchObject({expectedCompanyId:'company-a',expectedCompanyUpdatedAt:updatedAt,regimeHistorico:[expect.objectContaining({id:'periodo-a',updatedAt})]});
+  await createRealApi().updateCompany('portal-a',{dataAbertura:'2020-01-01'});
+  expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({company:{dataAbertura:'2020-01-01'}});
+  await createRealApi().updateCompany('portal-a',{simplesDataOpcao:'2020-01-01'});
+  expect(JSON.parse(global.fetch.mock.calls[2][1].body)).toEqual({company:{simples:{dataOpcao:'2020-01-01'}}});
+ } finally {global.fetch=originalFetch;}
+});

@@ -396,7 +396,7 @@ describe("PATCH /firm/companies/:id — configuração de emissão de NFS-e", ()
     });
   });
 
-  test("⚠ nada é derivado: sem os campos no corpo, os três gravam NULL", async () => {
+  test("⚠ nada é derivado: omitir campos preserva os valores existentes", async () => {
     // O payload tem CNAE e endereço. Se algum dia alguém "ajudar" derivando o código de serviço do
     // CNAE (ou uma série default "1"), este teste cai — que é o ponto. A lista da LC 116 e a do
     // município NÃO existem neste repositório, e um default embutido mentiria sobre uma empresa
@@ -405,9 +405,9 @@ describe("PATCH /firm/companies/:id — configuração de emissão de NFS-e", ()
 
     expect(res.status).toBe(200);
     const { data } = dadosDoUpdateDaCompany();
-    expect(data.codigoServicoNacional).toBeNull();
-    expect(data.codigoServicoMunicipal).toBeNull();
-    expect(data.rpsSerie).toBeNull();
+    expect(data.codigoServicoNacional).toBeUndefined();
+    expect(data.codigoServicoMunicipal).toBeUndefined();
+    expect(data.rpsSerie).toBeUndefined();
   });
 
   // ── CARGA TRIBUTÁRIA APROXIMADA (Lei 12.741/2012) — pedido do dono, 18/08/2026 ──────────────

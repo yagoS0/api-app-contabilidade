@@ -153,8 +153,8 @@ function omitIfEmpty(value) {
   return v || undefined;
 }
 
-function buildCompanyPayload(input) {
-  return {
+function buildCompanyPayload(input, { partial = false } = {}) {
+  const payload = {
     // ⚠ Campo em branco vira `undefined`, NUNCA `""`. Mandar string vazia dizia ao backend "o
     // e-mail do dono é esta string", e `""` não é e-mail: o PATCH inteiro voltava
     // `validation_failed` em toda empresa, mesmo sem ninguém ter tocado nesse campo. Ausente
@@ -172,6 +172,9 @@ function buildCompanyPayload(input) {
     //   para acrescentar descricao a codigos que `cnaePrincipal`/`cnaesSecundarios` ja escolheram.
     atividadesDescritas: Array.isArray(input.atividadesDescritas) ? input.atividadesDescritas : [],
     company: {
+      expectedCompanyId: input.expectedCompanyId,
+      expectedCompanyUpdatedAt: input.expectedCompanyUpdatedAt,
+      expectedRegimeHistorico: input.expectedRegimeHistorico,
       cnpj: String(input.cnpj || "").trim(),
       razaoSocial: String(input.razaoSocial || "").trim(),
       nomeFantasia: txt(input.nomeFantasia),
@@ -291,6 +294,8 @@ function buildCompanyPayload(input) {
         ? {
             regimeHistorico: input.regimeHistorico
               .map((r) => ({
+                id: r?.id,
+                updatedAt: r?.updatedAt,
                 regime: String(r?.regime || "").trim(),
                 apuracaoIbsCbs: r?.apuracaoIbsCbs || null,
                 comprovanteOpcaoIbsCbs: String(r?.comprovanteOpcaoIbsCbs || "").trim() || null,
@@ -310,6 +315,25 @@ function buildCompanyPayload(input) {
         : {}),
     },
   };
+  if (partial) {
+    for (const key of Object.keys(payload)) {
+      if (key !== 'company' && input[key] === undefined) delete payload[key];
+    }
+    for (const key of Object.keys(payload.company)) {
+      if (key === 'endereco') {
+        const aliases = { rua: 'enderecoRua', numero: 'enderecoNumero', bairro: 'enderecoBairro', cidade: 'enderecoCidade', uf: 'enderecoUf', cep: 'enderecoCep', complemento: 'enderecoComplemento', legado: 'enderecoLegado' };
+        for (const field of Object.keys(payload.company.endereco)) if (input[aliases[field] || field] === undefined) delete payload.company.endereco[field];
+        if (!Object.keys(payload.company.endereco).length) delete payload.company.endereco;
+      } else if (key === 'simples') {
+        if (input.simplesAnexo === undefined && input.simplesDataOpcao === undefined) delete payload.company.simples;
+        else {
+          if (input.simplesAnexo === undefined) delete payload.company.simples.anexo;
+          if (input.simplesDataOpcao === undefined) delete payload.company.simples.dataOpcao;
+        }
+      } else if (input[key] === undefined) delete payload.company[key];
+    }
+  }
+  return payload;
 }
 
 // Q17: chave do token logado (mesma de App.jsx). Instâncias criadas por componentes
@@ -525,7 +549,7 @@ export function createRealApi() {
       return request(`/firm/companies/${companyId}`, {
         method: "PATCH",
         body: JSON.stringify({
-          ...buildCompanyPayload(input),
+          ...buildCompanyPayload(input, { partial: true }),
           ...(confirmarNovoAcesso === true ? { confirmarNovoAcesso: true } : {}),
         }),
       });
