@@ -16,7 +16,8 @@
   "tests": [
     "156 casos focais aprovados por composição de 8 suítes; arquivos de resultado privados .altan-governance/d066-{api,web}-{focal,correction1}.json. Nenhuma regressão integral local.",
     "Testes PostgreSQL preparados para TEST_CICLO_PG_URL no catálogo CI existente; ainda não executados. Não converter skip em aprovação.",
-    "Revisão focal independente encontrou três defeitos (metadados na criação, parcial Simples e derivação de serviço); todos corrigidos conjuntamente e reconferidos favoravelmente. CI e revisões finais obrigatórias permanecem pendentes."
+    "Revisão focal independente encontrou três defeitos (metadados na criação, parcial Simples e derivação de serviço); todos corrigidos conjuntamente e reconferidos favoravelmente. CI e revisões finais obrigatórias permanecem pendentes.",
+    "Correção2: 7 casos cadastrais e 2 casos de retorno ADN tardio passaram focalmente; 20 casos web fora do filtro não foram reexecutados. Total único focal por composição:163 passes, sem contar execuções repetidas ou skipped."
   ],
   "rollback": "Reverter somente o diff autorizado se futuramente integrado. Sem migration, merge, deploy ou dados produtivos alterados nesta etapa.",
   "humanDecisions": [
@@ -26,8 +27,13 @@
     {
       "round": 1,
       "progress": "Adaptadas expectativas incompatíveis de omissão e coleta mantendo assertivas fiscais; corrigidos conjuntamente três achados da revisão. Não houve execução integral de CI anterior."
+    },
+    {
+      "round": 2,
+      "progress": "CI47539323279 falhou em expectativa antiga de omissão do município e sincronização de teste de troca de contexto ADN. Ajustes somente nos testes, preservando limpeza explícita, isolamento e resultados tardios; nenhum código funcional modificado. Demais gates passaram somente na árvorecc2364e, sem transferir aprovação automaticamente."
     }
   ],
   "resources": "Checkout, dependências e CI existentes. Nenhuma instalação, cluster ou worktree novo. PostgreSQL somente CI. Produção c3d2182 e quatro automações ativas/NFS-e pausada preservadas.",
-  "evidenceLimits": "Não atribuir a esta candidata evidências antigas de recuperação integral ou homologação produtiva. Informações nominais e causas operacionais das empresas permanecem em relatório privado, fora do Git."
+  "evidenceLimits": "Não atribuir a esta candidata evidências antigas de recuperação integral ou homologação produtiva. Informações nominais e causas operacionais das empresas permanecem em relatório privado, fora do Git.",
+  "visualEvidence": "Parágrafo explicativo conferido no componente e CSS reais, desktop1248x720/mobile390x844, clique/Tab/Enter/Escape. Capturas originais e hashes privados em ALTAN/output/d066-custodia-cadastro/evidence.json; bancada encerrada. Produto idêntico a cc2364e, sem nova comparação integral ou homologação produtiva."
 }
