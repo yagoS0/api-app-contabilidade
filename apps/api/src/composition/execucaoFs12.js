@@ -89,7 +89,7 @@ export async function avaliarAptidaoFiscalOperacoes(entrada, { db = prisma, capa
   return { portalClientId: entrada.portalClientId, competencia: entrada.competencia,
     fs12: { exigida: entrada.competencia >= '2026-11', situacao: prova ? 'CONFIRMADA' : consulta.situacao,
       revisao: prova?.revisaoFs12 ?? consulta.revisaoVigente, contextoRevisao: prova?.contextoHash ?? consulta.contextoRevisao,
-      serie: prova?.serie ?? [] }, fiscal, declaracao, impedimentos,
+      serie: prova?.serie ?? [] }, preparacao: consulta.preparacao, fiscal, declaracao, impedimentos,
     capacidades: { calcular: apta && (fiscal.estado !== 'CONFIRMADA' || reaberta), transmitir: apta && vinculoValido && (fiscal.estado !== 'CONFIRMADA' || (reaberta && documental.snapshot?.estado === 'fechada')),
       retificar: apta && fiscal.estado === 'CONFIRMADA' && documental.snapshot?.estado === 'transmitida', reconciliar: Boolean(capacidade) && ['DESCONHECIDA','EM_PROCESSAMENTO'].includes(fiscal.estado) },
     pendencias: fiscal.estado === 'CONFIRMADA' ? ['Conferir recuperação documental e contabilização separadamente.'] : [] };

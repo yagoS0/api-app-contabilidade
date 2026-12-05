@@ -21,3 +21,15 @@ test.each([true, false])('percurso de cálculo restringe transmissão sem altera
   expect(api.transmitirFechamento).not.toHaveBeenCalled();
   expect(api.calcularFechamento).not.toHaveBeenCalled();
 });
+
+test('D063 false no prefill não comprova ausência de Fator R', async () => {
+  const api = {
+    getFechamento: jest.fn(async () => ({ok:true,dados:{cadastroCompleto:true,regimeApuracao:'COMPETENCIA',faturamento:{total:100},
+      atividades:[{idAtividade:1,sujeitoFatorR:false,valorInterno:100,valorExterno:0}],disparidades:[],entregaPgdas:{}}})),
+    listAtividadesPgdasd:jest.fn(async()=>({atividades:[]})),
+    getAptidaoFiscalFechamento:jest.fn(async()=>({ok:true,aptidao:{portalClientId:'p1',competencia:'2026-11',capacidades:{calcular:false},impedimentos:[]}})),
+  };
+  render(<FechamentoModal embedded calculationOnly api={api} portalClientId="p1" competencia="2026-11" />);
+  expect(await screen.findByText(/enquadramento não informado neste contexto/)).toBeInTheDocument();
+  expect(screen.queryByText(/nenhuma atividade selecionada está marcada como sujeita/)).not.toBeInTheDocument();
+});

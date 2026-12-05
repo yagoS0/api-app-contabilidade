@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { prepararBasesSimples } from '../../modules/fiscal/publicFs12.js';
 import { avaliarAptidaoFiscalOperacoes, recuperarFiscalFs12 } from '../../composition/execucaoFs12.js';
 import { regimeComprovado, avaliarAuditoriaNfse } from './OperationsEligibility.js';
 import { auditarCompetencia } from '../notas/auditoria/AuditoriaNotasService.js';
@@ -60,7 +61,7 @@ async function inputs(db, companyId, competencia, deps) {
   if (snapshot && !['aberta', 'calculada'].includes(snapshot.estado)) blockers.push('Apuração fechada, transmitida ou incerta. Confira a tentativa antes de calcular.');
   if (attempt && ['COLLECTING', 'CALCULATING', 'UNCERTAIN'].includes(attempt.status)) blockers.push('Tentativa em andamento ou incerta. Acompanhe o resultado antes de repetir.');
   const status = global.paused || policy.paused ? 'PAUSED' : config?.enabled === true ? 'CONFIGURED' : 'DISABLED';
-  return { portal, history, company, cadastro, config, snapshot, audit, auditSummary, regime, blockers, attempt,
+  return { portal, history, company, cadastro, config, snapshot, audit, auditSummary, regime, blockers, attempt, outside,
     aptidaoFiscal, routine: { status, label: { PAUSED: 'Rotina pausada', CONFIGURED: 'Rotina selecionada', DISABLED: 'Rotina desligada' }[status] },
     inputHash: hash([portal.id, portal.cnpj, portal.status, history, cadastro, config, outside, company?.codigosServicoNacional, ...(aptidaoFiscal ? [aptidaoFiscal.fs12] : [])]) };
 }
@@ -82,10 +83,12 @@ async function previewInTransaction(tx, companyId, competencia, d, includeBase =
         aviso: 'Base local; a execução confere coleta, classificação e completude antes da simulação.' };
     }
     const revision = hash([i.inputHash, context, i.snapshot, i.audit, i.attempt]);
+    const preparacao = prepararBasesSimples({ regime: i.regime, cadastro: i.cadastro, fontes: i.config?.fontes,
+      receitaForaNfse: i.outside > 0, folha: i.aptidaoFiscal?.preparacao, base: baseAtual });
     return { companyId, competencia, revision, scope: 'NFSE', aptidaoFiscal: i.aptidaoFiscal, canCalculate: !i.blockers.length, regime: i.regime, routine: i.routine,
       audit: i.auditSummary, blockers: i.blockers, warnings: i.auditSummary.warnings || [],
       calculation: i.snapshot ? { receitaInterna: i.snapshot.receitaInterna, receitaExterna: i.snapshot.receitaExterna, imposto: i.snapshot.dasSimuladoSerpro, calculoId: i.snapshot.idempotencyKey, origem: 'Simulação salva' } : null,
-      baseAtual, lastAttempt: resultView(i.attempt), external: i.regime === 'PRESUMIDO' };
+      baseAtual, preparacao, lastAttempt: resultView(i.attempt), external: i.regime === 'PRESUMIDO' };
 }
 export async function prepararCalculoOperacoes(db, companyId, competencia, dependencies = {}) {
  identity(companyId, competencia); const d = { ...defaults, ...dependencies };

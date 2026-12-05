@@ -11,3 +11,15 @@ test('consulta histórico escopado sem escrita e sem liberar cálculo', async ()
   expect(lerHistorico).toHaveBeenCalledWith({ ...entrada, companyId: 'c' });
   expect(result).toMatchObject({ revisaoVigente: 1, autorizaEfeitoFiscal: false, integracao: { permiteNovoCalculo: false } });
 });
+test('D063 consulta identifica cadastro antes da janela e mantém transação sem escrita', async () => {
+  const entrada = { portalClientId: 'p', competencia: '2026-11', autorId: 'u' };
+  const autorizar = jest.fn(), lerHistorico = jest.fn(async () => []);
+  const transacionar = jest.fn(fn => fn({ autorizar, lerHistorico, hash: () => 'hash', agora: () => '2026-11-16T12:00:00Z',
+    lerContexto: async () => ({ empresaId: 'c', competenciaApuracao: entrada.competencia, inicioAtividade: null, regimeDoPeriodo: null }) }));
+  const out = await consultarFs12DaApuracao(entrada, { transacionar });
+  expect(out.preparacao.permitePrepararFolha).toBe(false);
+  expect(out.preparacao.itens.map(i => i.codigo)).toEqual(['ABERTURA_NAO_COMPROVADA', 'VIGENCIA_NAO_COMPROVADA']);
+  expect(transacionar).toHaveBeenCalledWith(expect.any(Function), { escrita: false });
+  expect(autorizar).toHaveBeenCalledWith(entrada);
+  expect(lerHistorico).toHaveBeenCalledWith({ ...entrada, companyId: 'c' });
+});

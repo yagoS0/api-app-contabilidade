@@ -664,7 +664,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
 
             {/* Folha 12m (Fator-R) — só se houver atividade sujeita */}
             {novaApresentacaoFs12 && <Fs12DeclaratoriaPanel onConfirmed={folhaConfirmada} onBusyChange={setFs12Busy} calculoDisponivel={aptidao?.capacidades?.calcular === true} disabled={disabled || acting || fs12Busy} key={contexto} razao={razao} api={api} portalClientId={portalClientId}
-              competencia={competencia} temFatorR={temFatorR}
+              competencia={competencia} temFatorR={temFatorR ? true : undefined}
               referencia={formularioRecuperado?.folhaMensal12 ?? dados?.folhaMensal12}
               recuperado={Boolean(formularioRecuperado)} />}
             {temFatorR && !novaApresentacaoFs12 && (

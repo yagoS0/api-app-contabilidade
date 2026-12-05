@@ -14,6 +14,24 @@ const regimeFixtures = Object.freeze({
 
 export function operationsDesignMock(guidesByCompany) {
   return {
+    async previewOperationsCalculation(companyId, competencia) {
+      const causas = {
+        'demo-preparo-cadastro': { codigo: 'VIGENCIA_NAO_COMPROVADA', natureza: 'CADASTRO', mensagem: 'O histórico tributário não comprova todo o período. Confira datas, lacunas e sobreposições; o regime atual não substitui a vigência.', acao: { destino: 'CADASTRO_EMPRESA', rotulo: 'Conferir abertura e vigências' } },
+        'demo-preparo-fontes': { codigo: 'FONTES_NAO_CONFIGURADAS', natureza: 'CONFIGURACAO', mensagem: 'As fontes de receita não estão informadas. Selecione as fontes reais em Automação; salvar fontes não exige habilitar a rotina.', acao: { destino: 'FONTES_RECEITA', rotulo: 'Configurar fontes de receita' } },
+        'demo-preparo-folha': { codigo: 'FS12_CONFIRMACAO_AUSENTE', natureza: 'AUSENCIA', mensagem: 'Informe e confirme a folha de cada mês exigido. Valor ausente não equivale a zero ou ausência de folha.', acao: { destino: 'FOLHA', rotulo: 'Preparar folha' } },
+      };
+      if (!Object.hasOwn(causas, companyId) || competencia !== '2026-11') throw Error('Prévia sintética indisponível para este contexto.');
+      const causa = causas[companyId];
+      return { companyId, competencia, revision: 'd'.repeat(64), regime: 'SIMPLES', canCalculate: false, blockers: [causa.mensagem],
+        preparacao: { versao: 1, itens: [causa], permitePrepararFolha: companyId === 'demo-preparo-folha', autorizaCalculo: false },
+        baseAtual: { receita: null, aviso: 'Dados sintéticos; não comprovam receita nem ausência de movimento.' } };
+    },
+    async getFs12Confirmacoes(portalClientId, competencia) {
+      if (portalClientId !== 'demo-preparo-folha' || competencia !== '2026-11') throw Error('Folha sintética indisponível para este contexto.');
+      return { ok: true, fs12: { portalClientId, competencia, contextoRevisao: 'd'.repeat(64), historico: [], confirmacao: null, revisaoVigente: 0,
+        politica: { empresaId: 'demo-company-folha', competenciaApuracao: competencia, situacao: 'EXIGIDA', janela: { competencias: ['2026-09', '2026-10'] } },
+        qualidade: { totalCentavos: null }, autorizaEfeitoFiscal: false, integracao: { permiteNovoCalculo: false } } };
+    },
     async getOperationsRegime(companyId, competencia) {
       if (typeof companyId !== 'string' || !companyId.trim() || !/^\d{4}-(0[1-9]|1[0-2])$/.test(competencia || '')) {
         throw Error('Empresa e competência válidas são obrigatórias na demonstração.');
