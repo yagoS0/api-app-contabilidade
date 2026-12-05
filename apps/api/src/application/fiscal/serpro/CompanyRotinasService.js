@@ -18,6 +18,7 @@ import { aplicarRegimeRotinas } from './CompanyRoutineApplicability.js';
  */
 
 export const ROTINA_LABELS = {
+  coleta_documental_adn: "Coleta documental ADN diária",
   simples_envio_guias: "Envio automático de guias",
   simples_coleta_calculo: "Coleta e cálculo do Simples",
   das: "DAS",

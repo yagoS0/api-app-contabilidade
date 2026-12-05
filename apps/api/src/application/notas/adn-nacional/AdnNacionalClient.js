@@ -96,7 +96,7 @@ function buildHttpsAgent({ pfxBuffer, password }) {
  * @param {number} [opts.timeoutMs=20000]
  * @returns {Promise<{status, items, errors, raw}>}
  */
-export async function fetchDfeNFSe({ cnpj, ultNSU, pfxBuffer, password, env = "prod", timeoutMs = 20000, autoDiscover = false }) {
+export async function fetchDfeNFSe({ cnpj, ultNSU, pfxBuffer, password, env = "prod", timeoutMs = 20000, autoDiscover = false, beforeRequest }) {
   await conferirContextoCicloFiscal();
   const cleanCnpj = normalizarDocumento(cnpj);
   if (!cnpjCompativel(cleanCnpj)) {
@@ -141,6 +141,7 @@ export async function fetchDfeNFSe({ cnpj, ultNSU, pfxBuffer, password, env = "p
       while (true) {
         await conferirContextoCicloFiscal();
         await conferirContribuinteCicloFiscal(cleanCnpj);
+        await beforeRequest?.();
         try {
           // Q42: lote=true → retorna até 50 docs por chamada (corrige a varredura 1-em-1).
           res = await client.get(path, { params: { cnpjConsulta: cleanCnpj, ...(ADN_LOTE ? { lote: true } : {}) } });

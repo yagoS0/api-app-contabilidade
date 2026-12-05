@@ -17,6 +17,34 @@ function mensagemRotinas(erro, alternativa) {
  return mensagens[erro?.reason || erro?.error || erro?.message] || alternativa;
 }
 
+export function AgendaColetaDocumentalAdn({ api, config, disabled, onSaved }) {
+  const [enabled, setEnabled] = useState(config?.enabled === true);
+  const [hour, setHour] = useState(config?.hour ?? 7);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState('');
+  const statusRef = useRef(null), pending = useRef(null);
+  useEffect(() => { setEnabled(config?.enabled === true); setHour(config?.hour ?? 7); pending.current = null; }, [config]);
+  useEffect(() => { if (!busy && (error || saved)) statusRef.current?.focus(); }, [busy, error, saved]);
+  async function save() {
+    if (busy || disabled || !config) return;
+    setBusy(true); setError(''); setSaved('');
+    const input = pending.current || { requestId: crypto.randomUUID(), coletaDocumentalAdn: { enabled, hour, expectedRevision: config.revision ?? null } };
+    pending.current = input;
+    try {
+      const result = await api.saveRotinas(input);
+      const next = result?.coletaDocumentalAdn;
+      if (result?.ok !== true || !next?.revision || next.enabled !== enabled || next.hour !== hour) throw Error('Salvamento documental não confirmado. Recarregue para conferir.');
+      pending.current = null; onSaved(next); setSaved('Agenda documental salva. Nenhuma coleta iniciada agora.');
+    } catch (err) { setError(mensagemRotinas(err, 'Não foi possível salvar a agenda documental.')); }
+    finally { setBusy(false); }
+  }
+  return <tr style={{ borderTop: '1px solid var(--border)' }}><td style={{ padding: 6, color: 'var(--text)' }}><strong>Coleta documental ADN diária</strong><p style={{ fontSize: '.8125rem', color: 'var(--text-faint)' }}>NFS-e no ADN gratuito com A1 próprio. Seleção em Automação da empresa; cálculo e conferência independentes.</p></td>
+    <td style={{ padding: 6, textAlign: 'center' }}><label className="rotinas-checkbox-alvo"><input style={{ width: 16, height: 16 }} aria-label="Ligar coleta documental ADN diária" type="checkbox" checked={enabled} disabled={disabled || busy || !config || Boolean(pending.current)} onChange={e => { setEnabled(e.target.checked); setSaved(''); }} /></label></td>
+    <td style={{ padding: 6, textAlign: 'center' }}>Todos os dias</td><td style={{ padding: 6, textAlign: 'center' }}><input style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border)', borderRadius: 6, color: 'var(--text)', padding: '4px 6px', fontSize: '.8rem', colorScheme: 'dark' }} aria-label="Horário da coleta documental ADN diária" type="time" step="3600" value={`${String(hour).padStart(2, '0')}:00`} disabled={disabled || busy || !config || Boolean(pending.current)} onChange={e => { const value = e.target.value; if (/^\d{2}:00$/.test(value)) { setHour(Number(value.slice(0, 2))); setSaved(''); } }} /></td>
+    <td style={{ padding: 6, color: 'var(--text-muted)', fontSize: '.8rem' }}><Button disabled={disabled || busy || !config} onClick={save}>{busy ? 'Salvando…' : 'Salvar agenda documental'}</Button>
+      <p>Salvar horário não liga a rotina. Pausas prevalecem; horários perdidos não são recuperados.</p>
+      {(error || saved) && <p ref={statusRef} tabIndex={-1} role={error ? 'alert' : 'status'}>{error || saved}</p>}</td></tr>;
+}
+
 // Página "Rotinas" — QUEM faz o quê (tabela empresa × rotina) e QUANDO (agenda por rotina).
 //
 // Antes, quem capturava o quê era implícito: o worker derivava do regime (Simples→DAS+extrato,
@@ -207,6 +235,7 @@ export function RotinasPage({
     try {
       const payloadAgenda = {};
       for (const r of rotinas) {
+        if (r.key === 'coleta_documental_adn') continue;
         const cfg = agenda[r.key] || {};
         payloadAgenda[r.key] = {
           enabled: cfg.enabled === true,
@@ -359,6 +388,7 @@ export function RotinasPage({
                   <tbody>
                     {rotinas.map((r) => {
                       const cfg = agenda[r.key] || {};
+                      if (r.key === 'coleta_documental_adn') return <AgendaColetaDocumentalAdn key={r.key} api={api} config={agenda[r.key]} disabled={saving} onSaved={next => { setAgenda(old => ({ ...old, [r.key]: next })); onRefreshWorkerStatus?.(); }} />;
                       const ligada = cfg.enabled === true;
                       return (
                         <tr key={r.key} style={{ borderTop: "1px solid var(--border)", opacity: 1 }}>

@@ -42,6 +42,9 @@ async function lerAutomacaoEmpresaNoTx(db, companyId) {
     configurationValid: envioSaved == null || typeof envioSaved.enabled === 'boolean',
     blockers: applicability.regime === 'SIMPLES' ? [] : ['Confira o regime antes de habilitar novos envios automáticos.'] };
   const cicloRow = await db.appSetting.findUnique({ where: { key: `ciclo_simples_config:${companyId}` } });
+  const coletaSaved = (await db.appSetting.findUnique({ where: { key: `coleta_documental_adn_config:${companyId}` } }))?.value;
+  const coletaDocumentalAdn = { enabled: coletaSaved?.enabled === true,
+    fonte: 'ADN_DIRETO', capacidade: 'A1_PROPRIO', agenda: (await db.appSetting.findUnique({ where: { key: 'coleta_documental_adn_agenda' } }))?.value ?? null };
   const cicloSaved = cicloRow?.value;
   const fontesValidas = Array.isArray(cicloSaved?.fontes) && cicloSaved.fontes.length > 0 && cicloSaved.fontes.every(f => ["NFE", "NFSE"].includes(f)) && new Set(cicloSaved.fontes).size === cicloSaved.fontes.length;
   const cicloSimples = { enabled: cicloSaved?.enabled === true, fontes: fontesValidas ? [...cicloSaved.fontes].sort() : [],
@@ -58,13 +61,16 @@ async function lerAutomacaoEmpresaNoTx(db, companyId) {
   const acompanhamentoGuias = { enabled: trackingSaved?.enabled === true, politica: trackingSaved?.politica || null,
     limiteConsultas: trackingSaved?.limiteConsultas === 1 ? 1 : 0 };
   const agendaEventos = await lerAgendaEventosEmpresa(db, companyId);
-  const revision = createHash('sha256').update(JSON.stringify([companyId, rows.map(r => [r.rotina, r.enabled, r.updatedAt]), agenda, serproPolicy, applicability, lembretes, automationPolicy, globalAutomationPolicy, cicloSaved ?? null, envioSaved ?? null, trackingSaved ?? null, ...(agendaEventos.configured || agendaEventos.globalConfigured || agendaEventos.modeConfigured ? [agendaEventos] : [])])).digest('hex');
+  const revision = createHash('sha256').update(JSON.stringify([companyId, rows.map(r => [r.rotina, r.enabled, r.updatedAt]), agenda, serproPolicy, applicability, lembretes, automationPolicy, globalAutomationPolicy, cicloSaved ?? null, envioSaved ?? null, trackingSaved ?? null, coletaSaved ?? null, coletaDocumentalAdn.agenda, ...(agendaEventos.configured || agendaEventos.globalConfigured || agendaEventos.modeConfigured ? [agendaEventos] : [])])).digest('hex');
   return { companyId, companyName: company.razao || null, revision, agendaEventos, serproPolicy, automationPolicy, globalAutomationPolicy,
     effectiveAutomationState: globalAutomationPolicy.paused ? 'GLOBAL_PAUSED' : automationPolicy.paused ? 'COMPANY_PAUSED' : 'SUBJECT_TO_SCHEDULE',
-    acompanhamentoGuias, lembretes, cicloSimples, envioGuias, ...applicability, rotinas: ROTINA_KEYS.map(key => ({ key, label: labelRotinaAplicavel(key, ROTINA_LABELS), applicable: applicability.applicableKeys.includes(key), enabled: rows.some(r => r.rotina === key && r.enabled), agenda: agenda[key] })) };
+    coletaDocumentalAdn, acompanhamentoGuias, lembretes, cicloSimples, envioGuias, ...applicability, rotinas: ROTINA_KEYS.map(key => ({ key, label: labelRotinaAplicavel(key, ROTINA_LABELS), applicable: applicability.applicableKeys.includes(key), enabled: rows.some(r => r.rotina === key && r.enabled), agenda: agenda[key] })) };
 }
 
 export async function salvarAutomacaoEmpresa(db, companyId, userId, input, { isAdmin = false } = {}) {
+  const coletaDocumentalAdn = input?.coletaDocumentalAdn;
+  if (coletaDocumentalAdn !== undefined && (!coletaDocumentalAdn || typeof coletaDocumentalAdn.enabled !== 'boolean'
+    || Object.keys(coletaDocumentalAdn).some(k => k !== 'enabled'))) throw fail('INVALID_AUTOMATION', 'Revise a seleção documental.', 422);
   const { expectedRevision, requestId, rotinas, serproPolicy, lembretes, automationPolicy, cicloSimples, envioGuias, acompanhamentoGuias, agendaEventos } = input || {};
   const eventPatch = agendaEventos === undefined ? null : validarPatchAgendaEmpresa(agendaEventos);
   const validTracking = acompanhamentoGuias === undefined || acompanhamentoGuias && !Array.isArray(acompanhamentoGuias)
@@ -88,18 +94,18 @@ export async function salvarAutomacaoEmpresa(db, companyId, userId, input, { isA
     && automationPolicy.reason.trim().length > 0 && automationPolicy.reason.trim().length <= 300
     && Object.keys(automationPolicy).every(k => ['paused', 'reason'].includes(k));
   if (!/^[a-f0-9]{64}$/.test(expectedRevision || '') || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId || '')
-    || !validTracking || !validEnvio || !validCiclo || !validRoutines || !validPolicy || !validReminders || !validAutomationPolicy || rotinas === undefined && serproPolicy === undefined && lembretes === undefined && automationPolicy === undefined && cicloSimples === undefined && envioGuias === undefined && acompanhamentoGuias === undefined && agendaEventos === undefined) {
+    || !validTracking || !validEnvio || !validCiclo || !validRoutines || !validPolicy || !validReminders || !validAutomationPolicy || rotinas === undefined && serproPolicy === undefined && lembretes === undefined && automationPolicy === undefined && cicloSimples === undefined && envioGuias === undefined && acompanhamentoGuias === undefined && agendaEventos === undefined && coletaDocumentalAdn === undefined) {
     throw fail('INVALID_AUTOMATION', 'Revise as rotinas selecionadas e atualize a configuração antes de salvar.', 422);
   }
   const key = `company_automation_request:${userId}:${requestId}`;
   const policyInput = serproPolicy === undefined ? null : { paused: serproPolicy.paused, reason: serproPolicy.reason.trim() };
   const automationInput = automationPolicy === undefined ? null : { paused: automationPolicy.paused, reason: automationPolicy.reason.trim() };
   const cicloInput = cicloSimples === undefined ? null : { enabled: cicloSimples.enabled, fontes: [...cicloSimples.fontes].sort() };
-  const hash = createHash('sha256').update(JSON.stringify([companyId, expectedRevision, Object.entries(rotinas || {}).sort(), policyInput, lembretes ?? null, automationInput, cicloInput, envioGuias ?? null, acompanhamentoGuias ?? null, ...(agendaEventos === undefined ? [] : [eventPatch, ...(Object.hasOwn(agendaEventos, 'executionMode') ? [agendaEventos.executionMode] : [])])])).digest('hex');
+  const hash = createHash('sha256').update(JSON.stringify([companyId, expectedRevision, Object.entries(rotinas || {}).sort(), policyInput, lembretes ?? null, automationInput, cicloInput, envioGuias ?? null, acompanhamentoGuias ?? null, ...(coletaDocumentalAdn === undefined ? [] : [coletaDocumentalAdn]), ...(agendaEventos === undefined ? [] : [eventPatch, ...(Object.hasOwn(agendaEventos, 'executionMode') ? [agendaEventos.executionMode] : [])])])).digest('hex');
   return db.$transaction(async tx => {
     await bloquearPoliticaEmpresa(tx, companyId);
     let currentAdmin = isAdmin;
-    if (agendaEventos !== undefined) {
+    if (agendaEventos !== undefined || coletaDocumentalAdn !== undefined) {
       const actor = await tx.user.findUnique({ where: { id: String(userId) }, select: { role: true, status: true, accountType: true } });
       if (!actor || String(actor.status).toLowerCase() !== 'active') throw fail('ACCESS_CHANGED', 'Seu acesso precisa ser conferido.', 403);
       currentAdmin = String(actor.role).toLowerCase() === 'admin';
@@ -118,6 +124,11 @@ export async function salvarAutomacaoEmpresa(db, companyId, userId, input, { isA
     }
     const before = await lerAutomacaoEmpresaNoTx(tx, companyId);
     if (before.revision !== expectedRevision) throw fail('AUTOMATION_CHANGED', 'A configuração mudou em outra sessão. Recarregue antes de salvar.');
+    if (coletaDocumentalAdn !== undefined && coletaDocumentalAdn.enabled !== before.coletaDocumentalAdn.enabled) {
+      const configKey = `coleta_documental_adn_config:${companyId}`;
+      const value = { enabled: coletaDocumentalAdn.enabled, selectionToken: randomUUID(), updatedAt: new Date().toISOString(), updatedBy: String(userId) };
+      await tx.appSetting.upsert({ where: { key: configKey }, create: { key: configKey, value }, update: { value } });
+    }
     if (Object.entries(rotinas || {}).some(([key, enabled]) => enabled && !before.applicableKeys.includes(key))) {
       throw fail('ROUTINE_NOT_APPLICABLE', before.unavailableReason || 'Esta rotina não se aplica ao regime cadastrado da empresa. Recarregue a configuração.', 422);
     }
@@ -169,7 +180,7 @@ export async function salvarAutomacaoEmpresa(db, companyId, userId, input, { isA
     }
     if (agendaEventos !== undefined) await gravarAgendaEventosEmpresaNoTx(tx, companyId, userId, { ...(Object.hasOwn(agendaEventos, 'patch') ? { patch: eventPatch } : {}), ...(Object.hasOwn(agendaEventos, 'executionMode') ? { executionMode: agendaEventos.executionMode } : {}) }, before.agendaEventos);
     const result = { ...await lerAutomacaoEmpresaNoTx(tx, companyId), savedAt: new Date().toISOString() };
-    await tx.appSetting.create({ data: { key, value: { hash, companyId, userId, before: before.rotinas.map(r => ({ key: r.key, enabled: r.enabled })), beforeAgendaEventos: before.agendaEventos, beforeAcompanhamentoGuias: before.acompanhamentoGuias, beforeEnvioGuias: before.envioGuias, beforeLembretes: before.lembretes, beforeCicloSimples: before.cicloSimples, beforeSerproPolicy: before.serproPolicy, beforeAutomationPolicy: before.automationPolicy, result, eventId: randomUUID() } } });
+    await tx.appSetting.create({ data: { key, value: { hash, companyId, userId, before: before.rotinas.map(r => ({ key: r.key, enabled: r.enabled })), beforeColetaDocumentalAdn: before.coletaDocumentalAdn, beforeAgendaEventos: before.agendaEventos, beforeAcompanhamentoGuias: before.acompanhamentoGuias, beforeEnvioGuias: before.envioGuias, beforeLembretes: before.lembretes, beforeCicloSimples: before.cicloSimples, beforeSerproPolicy: before.serproPolicy, beforeAutomationPolicy: before.automationPolicy, result, eventId: randomUUID() } } });
     return result;
   }, { isolationLevel: 'Serializable' });
 }

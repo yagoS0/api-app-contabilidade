@@ -34,6 +34,7 @@ import { createWhatsappWebhookRouter, CAMINHO_WEBHOOK_WHATSAPP } from "./routes/
 import { runSerproPgdasdWorkerLoop } from "./workers/serproPgdasdWorker.js";
 import { runSerproDctfwebWorkerLoop } from "./workers/serproDctfwebWorker.js";
 import { runConferenciaAdnWorkerLoop } from "./workers/conferenciaAdnWorker.js";
+import { runColetaDocumentalAdnWorkerLoop } from "./workers/coletaDocumentalAdnWorker.js";
 import { iniciarWorkerVarreduraNotasLocal, pararWorkerVarreduraNotasLocal } from "./workers/varreduraNotasLocalWorker.js";
 import { seedParcelamentoFunctions } from "./application/accounting/ParcelamentoSeeds.js";
 import { seedMapaContaTributoGlobal } from "./application/accounting/parcelamento/MapaContaTributoSeeds.js";
@@ -242,6 +243,11 @@ if (SERPRO_PAYMENT_CONFIRMATION_WORKER_ENABLED) {
 // a captura permanece sob comando explícito (tela de Notas ou CLI --once).
 
 // Confere o faturamento da competência contra o ADN nacional no dia 1 do mês seguinte — pega nota
+if (process.env.COLETA_DOCUMENTAL_ADN_WORKER_ENABLED === '1') {
+  runColetaDocumentalAdnWorkerLoop().catch(err => log.error({ code: err?.code || 'ADN_WORKER_FAILED' }, 'Coleta documental ADN interrompida'));
+}
+
+// A conferência conserva flag, seleção e agenda próprias.
 // que falta e nota que o cliente cancelou no nacional (e que aqui ainda somava). Opt-in.
 if (CONFERENCIA_ADN_WORKER_ENABLED) {
   runConferenciaAdnWorkerLoop().catch((err) => {

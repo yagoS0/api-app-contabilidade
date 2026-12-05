@@ -7,7 +7,7 @@ import { lerAutomacaoEmpresa, salvarAutomacaoEmpresa } from '../../application/f
 import { empresasVisiveis } from './empresasVisiveis.js';
 import { listarRotinasOperacoes } from '../../application/operacoes/OperationsRoutines.js';
 
-export function createCompanyAutomationRouter({ prisma, requireFirmCompanyAccess }) {
+export function createCompanyAutomationRouter({ prisma, requireFirmCompanyAccess, consultarOrigemCursorAdn, confirmarOrigemCursorAdn }) {
   const router = Router();
   const run = action => async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -34,8 +34,18 @@ export function createCompanyAutomationRouter({ prisma, requireFirmCompanyAccess
   router.put(referenceBase, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), referenceRun(req => salvarReferenciaVencimento(prisma, req.params.companyId, req.auth.user.id, req.body)));
   const base = '/companies/:companyId/automacao';
   router.get('/operacoes/rotinas', run(async req => listarRotinasOperacoes(prisma, await empresasVisiveis(req))));
-  router.get(base, requireFirmCompanyAccess(), run(req => lerAutomacaoEmpresa(prisma, req.params.companyId)));
-  router.put(base, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), run(req => salvarAutomacaoEmpresa(prisma, req.params.companyId, req.auth.user.id, req.body, { isAdmin: String(req.auth.user.role).toLowerCase() === 'admin' })));
+  const snapshot = async id => ({ ...await lerAutomacaoEmpresa(prisma, id), ...(consultarOrigemCursorAdn ? { origemCursorAdn: await consultarOrigemCursorAdn(id) } : {}) });
+  router.get(base, requireFirmCompanyAccess(), run(req => snapshot(req.params.companyId)));
+  router.put(base, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), run(async req => {
+    if (Object.hasOwn(req.body || {}, 'adocaoCursorAdn')) {
+      if (!confirmarOrigemCursorAdn || Object.keys(req.body).some(k => k !== 'adocaoCursorAdn')) throw Object.assign(new Error('Confirme a origem separadamente das configurações.'), { code: 'ADN_ORIGEM_INVALIDA', status: 422 });
+      await confirmarOrigemCursorAdn(req.params.companyId, req.auth.user.id, req.body.adocaoCursorAdn);
+    } else {
+      const result = await salvarAutomacaoEmpresa(prisma, req.params.companyId, req.auth.user.id, req.body, { isAdmin: String(req.auth.user.role).toLowerCase() === 'admin' });
+      return { ...result, ...(consultarOrigemCursorAdn ? { origemCursorAdn: await consultarOrigemCursorAdn(req.params.companyId) } : {}) };
+    }
+    return snapshot(req.params.companyId);
+  }));
   const ciclo = '/companies/:companyId/operacoes/:competencia/ciclo-simples';
   router.get(ciclo, requireFirmCompanyAccess(), run(req => lerCicloSimples({ portalClientId: req.params.companyId, competencia: req.params.competencia }, { db: prisma })));
   router.post(`${ciclo}/revisao`, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), run(req => revisarCicloSimples({ portalClientId: req.params.companyId, competencia: req.params.competencia, expectedRevision: req.body?.expectedRevision, motivo: req.body?.motivo, userId: req.auth.user.id }, { db: prisma })));
