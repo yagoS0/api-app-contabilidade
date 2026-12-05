@@ -115,7 +115,7 @@ suite('B3.2 real HTTP/PG boundaries', () => {
     queries = [];
     const h = await history(f, 'not-known', '2027-01'); expect(h.status).toBe(200);
     expect(h.body).toEqual({ ok: true, situacao: 'DESCONHECIDO', vinculo: null, autorizaEfeitoFiscal: false });
-    expect(queries.filter(q => /\b(INSERT INTO|UPDATE |DELETE FROM)\b/i.test(q))).toEqual([]);
+    expect(queries.filter(q => /^\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+/i.test(q))).toEqual([]);
   });
   test('historical link survives revision replacement and never leaks into another company', async () => {
     const f = await fixture(); const other = await fixture(); const revision = await confirm(f);
@@ -131,7 +131,7 @@ suite('B3.2 real HTTP/PG boundaries', () => {
     const r = await history(f, row.calculoId); expect(r.status).toBe(200); expect(r.body.situacao).toBe('VINCULADO');
     expect(r.body.vinculo.id).toBe(row.id); expect(r.body.vinculo.revisaoFs12).toBe(1); expect(r.body.autorizaEfeitoFiscal).toBe(false);
     const isolated = await history(other, row.calculoId); expect(isolated.status).toBe(200); expect(isolated.body.situacao).toBe('DESCONHECIDO');
-    expect(queries.filter(q => /\b(INSERT INTO|UPDATE |DELETE FROM)\b/i.test(q))).toEqual([]);
+    expect(queries.filter(q => /^\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+/i.test(q))).toEqual([]);
   });
   test('saving a calculation bound to a replaced revision fails with no snapshot transition', async () => {
     const f = await fixture(); const revision = await confirm(f);
@@ -159,11 +159,35 @@ suite('B3.2 real HTTP/PG boundaries', () => {
     expect(await mockDb.apuracaoFs12Calculo.findMany({where:{portalClientId:f.portal.id}})).toEqual(beforeLinks);
     expect(await mockDb.appSetting.findUnique({where:{key:coordinationKey}})).toEqual(beforeCoord);
     expect(await mockDb.fs12Comando.count({where:{portalClientId:f.portal.id}})).toBe(0);
-    const writes=queryEvents.filter(e=>/\b(INSERT INTO|UPDATE |DELETE FROM)\b/i.test(e.query));
-    expect(writes).toHaveLength(1);
-    expect(writes[0].query).toMatch(/INSERT INTO "AppSetting"/);
-    expect(writes[0].query).toContain('ON CONFLICT ("key") DO UPDATE');
-    expect(JSON.parse(writes[0].params)).toEqual([coordinationKey]);
+    const writes=queryEvents.filter(e=>/^\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+/i.test(e.query));
+    // SQL attempted is not committed fiscal state: the PA coordination rolls back,
+    // while the exclusive execution lease is acquired and released outside that tx.
+    const leaseId=`apuracao-calculo:${f.portal.id}:2026-11`;
+    const acquisitions=writes.filter(e=>/^\s*INSERT\s+INTO\s+(?:"public"\.)?"GuideIngestionLock"\s*\(/i.test(e.query));
+    const releases=writes.filter(e=>/^\s*UPDATE\s+(?:"public"\.)?"GuideIngestionLock"\s+SET\s/i.test(e.query));
+    const coordinations=writes.filter(e=>/^\s*INSERT\s+INTO\s+"AppSetting"\s*\(/i.test(e.query));
+    expect(acquisitions).toHaveLength(1);
+    expect(releases).toHaveLength(1);
+    expect(coordinations).toHaveLength(1);
+    expect(writes).toHaveLength(3); // No other table, key or fiscal write is allowed.
+    const acquisitionParams=JSON.parse(acquisitions[0].params);
+    expect(acquisitionParams).toEqual([leaseId, expect.any(String), expect.any(String)]);
+    expect(acquisitions[0].query).toMatch(/\("id","lockedUntil","updatedAt"\) VALUES \(\$1,\$2,\$3\)/);
+    expect(coordinations[0].query).toContain('ON CONFLICT ("key") DO UPDATE');
+    expect(JSON.parse(coordinations[0].params)).toEqual([coordinationKey]);
+    const release=releases[0], releaseParams=JSON.parse(release.params);
+    const where=release.query.slice(release.query.indexOf('WHERE'));
+    const idParameter=where.match(/"id"\s*=\s*\$(\d+)/);
+    const expiryParameter=where.match(/"lockedUntil"\s*=\s*\$(\d+)/);
+    const cleared=release.query.match(/SET\s+"lockedUntil"\s*=\s*(NULL|\$\d+)/i);
+    expect(idParameter).not.toBeNull();
+    expect(expiryParameter).not.toBeNull();
+    expect(where).not.toMatch(/\bOR\b/i);
+    expect(releaseParams[Number(idParameter[1])-1]).toBe(leaseId);
+    expect(releaseParams[Number(expiryParameter[1])-1]).toBe(acquisitionParams[1]);
+    expect(cleared).not.toBeNull();
+    if (cleared[1].toUpperCase() !== 'NULL') expect(releaseParams[Number(cleared[1].slice(1))-1]).toBeNull();
+    expect(await mockDb.guideIngestionLock.findUnique({where:{id:leaseId}})).toMatchObject({id:leaseId,lockedUntil:null});
     expect(queries.some(q=>/^ROLLBACK/i.test(q))).toBe(true);
   });
   test('real membership revocation and inactive identity override stale session', async () => {
