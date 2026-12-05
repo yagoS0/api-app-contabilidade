@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { resolverOpcaoDaCompetencia } from '../../../../composition/opcaoApuracaoCompetencia.js';
 import { exigirDespachoPgdasFs12Permitido } from '../../../../modules/fiscal/public.js';
 import { prisma } from '../../../../infrastructure/db/prisma.js';
 import { hashCalculo } from './CalculoConfirmado.js';
@@ -46,7 +47,9 @@ const defaults = {
 };
 async function currentInputs(db, portalClientId, competencia) {
   const portal = await db.portalClient.findUnique({ where: { id: portalClientId }, select: { id: true, status: true, cnpj: true, companyId: true } });
-  const cadastro = await db.cadastroFiscal.findUnique({ where: { portalClientId } });
+  const cadastroGlobal = await db.cadastroFiscal.findUnique({ where: { portalClientId } });
+  const opcao = await resolverOpcaoDaCompetencia({ portalClientId, competencia }, db);
+  const cadastro = cadastroGlobal ? { ...cadastroGlobal, regimeApuracao: opcao.valor, opcaoApuracao: opcao } : null;
   const config = (await db.appSetting.findUnique({ where: { key: `ciclo_simples_config:${portalClientId}` } }))?.value;
   if (!portal || portal.status === 'SUSPENSA' || !/^\d{14}$/.test(String(portal.cnpj || '').replace(/\D/g, ''))) throw fail('CICLO_CADASTRO_INDISPONIVEL', 'Confira o cadastro e a situação da empresa.');
   if (!config?.enabled || !Array.isArray(config.fontes) || !config.fontes.length || new Set(config.fontes).size !== config.fontes.length || config.fontes.some(f => !['NFE', 'NFSE'].includes(f))) throw fail('CICLO_FONTES_NAO_CONFIGURADAS', 'Selecione e habilite explicitamente as fontes de notas nas configurações da empresa.');

@@ -2718,6 +2718,12 @@ export function createRealApi() {
     async getCadastroFiscal(companyId) {
       return request(`/firm/companies/${companyId}/cadastro-fiscal`);
     },
+    async getOpcaoApuracao(companyId, competencia) {
+      return request(`/firm/companies/${companyId}/opcao-apuracao/${encodeURIComponent(competencia)}`);
+    },
+    async confirmarOpcaoApuracao(companyId, competencia, payload) {
+      return request(`/firm/companies/${companyId}/opcao-apuracao/${encodeURIComponent(competencia)}`, { method: 'POST', body: JSON.stringify(payload) });
+    },
     async saveCadastroFiscal(companyId, payload) {
       return request(`/firm/companies/${companyId}/cadastro-fiscal`, {
         method: "PUT",

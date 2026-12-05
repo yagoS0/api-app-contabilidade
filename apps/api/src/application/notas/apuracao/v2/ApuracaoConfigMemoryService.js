@@ -95,7 +95,7 @@ export function somaDaLista(lista) {
  * @param {string} [opts.userId]
  */
 export async function salvarConfigMemory({
-  portalClientId, atividadesEscolhidas, folhaMensal12, regimeApuracao, flags, userId,
+  portalClientId, atividadesEscolhidas, folhaMensal12, regimeApuracao, flags, userId, db = prisma,
 }) {
   if (!portalClientId) return null;
   const data = {
@@ -110,10 +110,10 @@ export async function salvarConfigMemory({
     atualizadoEm: new Date(),
     atualizadoPor: userId ?? null,
   };
-  const existing = await prisma.apuracaoConfigMemory.findUnique({ where: { portalClientId } });
+  const existing = await db.apuracaoConfigMemory.findUnique({ where: { portalClientId } });
   return existing
-    ? prisma.apuracaoConfigMemory.update({ where: { portalClientId }, data })
-    : prisma.apuracaoConfigMemory.create({ data: { ...data, portalClientId } });
+    ? db.apuracaoConfigMemory.update({ where: { portalClientId }, data })
+    : db.apuracaoConfigMemory.create({ data: { ...data, portalClientId } });
 }
 
 /**

@@ -28,6 +28,7 @@ jest.mock("../../../../../infrastructure/db/prisma.js", () => {
       aliquotaSimplesNacional: model(),
       relatorioFaturamento: model(),
       company: model(),
+      appSetting: model(),
     },
   };
 });
@@ -88,13 +89,17 @@ const origem = { versao: 1, hash: 'a'.repeat(64), contribuinteCnpj: '12345678000
 const formulario = { atividades: [{ idAtividade: 1, valorInterno: 100, valorExterno: 0, sujeitoFatorR: false }], folhaMensal12: [], regimeApuracao: 'COMPETENCIA' };
 const lease = { assertActive: jest.fn(), release: jest.fn(async () => {}) };
 const clone = value => JSON.parse(JSON.stringify(value));
-const contexto = competencia => ({ portalClientId: 'empresa-sintetica', competencia });
+const contexto = competencia => ({ portalClientId: 'empresa-sintetica', competencia, autorId: 'contador-sintetico', userId: 'contador-sintetico' });
 function snapshot(competencia, estado = 'calculada') {
   const vinculo = criarVinculoCalculo({ ...contexto(competencia), formulario, receitasBrutasAnteriores: [], folhasSalario: [], contribuinteCnpj: origem.contribuinteCnpj, contratanteCnpj: '11111111111111', contextoOrigem: origem });
   return { id: 'snapshot-sintetico', estado, atividadesEscolhidas: clone(formulario.atividades), folhaMensal12: [], idempotencyKey: vinculo.calculoId, dasSimuladoSerpro: 6, rbt12: 100, simulacaoSerpro: { _portalCalculo: vinculo } };
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  prisma.appSetting.findUnique.mockImplementation(async ({ where }) => {
+    const competencia = PERIODOS.find(pa => where.key === `opcao_apuracao:empresa-sintetica:${pa}`);
+    return competencia ? { value: { portalClientId: 'empresa-sintetica', competencia, valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-sintetico', referencia: `Documento sintético conferido ${competencia}`, pedidoHash: `opcao-sintetica-${competencia}` } } : null;
+  });
   // Unit adapter only: real coordinated service callback, no claim of PG proof.
   prisma.$transaction = jest.fn(async run => run(prisma));
   prisma.$queryRaw = jest.fn(async () => [{value:{v:1,revision:1}}]);
@@ -203,6 +208,10 @@ describe('E2 — legado até outubro e contratos atuais sem promoção de evidê
 
   test('empresa divergente ou token alterado recusa antes do índice e do transporte', async () => {
     const saved = snapshot('2026-11'); prisma.apuracaoSnapshot.findUnique.mockResolvedValue(saved);
+    const lerOriginal = prisma.appSetting.findUnique.getMockImplementation();
+    prisma.appSetting.findUnique.mockImplementation(async args => args.where.key === 'opcao_apuracao:outra-empresa:2026-11'
+      ? { value: { portalClientId: 'outra-empresa', competencia: '2026-11', valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-sintetico', referencia: 'Documento sintético da outra empresa', pedidoHash: 'opcao-outra-11' } }
+      : lerOriginal(args));
     await expect(transmitirFechamento({ portalClientId: 'outra-empresa', competencia: '2026-11', calculoId: saved.idempotencyKey })).rejects.toMatchObject({ code: 'CALCULO_DESATUALIZADO' });
     await expect(transmitirFechamento({ ...contexto('2026-11'), calculoId: `${saved.idempotencyKey}alterado` })).rejects.toMatchObject({ code: 'CALCULO_DESATUALIZADO' });
     expect(mockIndice).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled(); expect(prisma.apuracaoSnapshot.updateMany).not.toHaveBeenCalled();
@@ -230,6 +239,7 @@ function automatico(competencia) {
   const next = new Date(`${competencia}-08T10:00:00Z`); next.setUTCMonth(next.getUTCMonth() + 1);
   args.scheduledAt = next.toISOString();
   const rows = new Map([['ciclo_simples_config:empresa-sintetica', { enabled: true, fontes: ['NFSE'] }]]);
+  rows.set(`opcao_apuracao:empresa-sintetica:${competencia}`, { portalClientId: 'empresa-sintetica', competencia, valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-sintetico', referencia: `Documento sintético conferido ${competencia}`, pedidoHash: `opcao-sintetica-${competencia}` });
   const db = {
     appSetting: {
       findUnique: jest.fn(async ({ where }) => rows.has(where.key) ? { value: clone(rows.get(where.key)) } : null),
@@ -268,7 +278,7 @@ describe('B3 — coordenação automática atual, sem habilitação fiscal nova'
     }
     const result = await executarCicloSimples(f.args, f.deps);
     expect(result).toMatchObject({ status: 'CALCULADO' });
-    expect(f.deps.calcular).toHaveBeenCalledWith(expect.objectContaining({ ...contexto(competencia), folhaMensal12: [] }));
+    expect(f.deps.calcular).toHaveBeenCalledWith(expect.objectContaining({ portalClientId: 'empresa-sintetica', competencia, folhaMensal12: [] }));
     await executarCicloSimples(f.args, f.deps);
     expect(f.deps.calcular).toHaveBeenCalledTimes(1);
     expect(mockSimular).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled();

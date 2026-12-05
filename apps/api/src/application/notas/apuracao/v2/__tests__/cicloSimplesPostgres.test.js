@@ -27,6 +27,7 @@ const url = process.env.TEST_CICLO_PG_URL;
     await pg.portalClient.create({ data: { id, companyId, cnpj, razao: 'CICLO SINTETICO', status: 'ATIVA' } });
     await pg.cadastroFiscal.create({ data: { portalClientId: id, regime: 'SIMPLES_NACIONAL', regimeApuracao: 'COMPETENCIA', cnaePrincipal: '6201501', dataOpcaoSN: new Date('2020-01-01T00:00:00Z'), usaFatorR: false } });
     await pg.appSetting.create({ data: { key: `ciclo_simples_config:${id}`, value: { enabled: true, fontes: ['NFSE'] } } });
+    await pg.appSetting.create({ data: { key: `opcao_apuracao:${id}:2026-10`, value: { portalClientId: id, competencia: '2026-10', valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-sintetico', referencia: 'Documento sintético conferido', pedidoHash: 'opcao-sintetica-1' } } });
     await Promise.all([executarCicloSimples(args, deps), executarCicloSimples(args, deps)]);
     expect(calcular).toHaveBeenCalledTimes(1);
     const persisted = await pg.appSetting.findUnique({ where: { key } });
@@ -36,7 +37,7 @@ const url = process.env.TEST_CICLO_PG_URL;
     expect(calcular).toHaveBeenCalledTimes(1);
     expect(deps.coletarAdn).toHaveBeenCalledTimes(1);
   } finally {
-    try { await pg.appSetting.deleteMany({ where: { key: { in: [key, `ciclo_simples_config:${id}`] } } }); }
+    try { await pg.appSetting.deleteMany({ where: { key: { in: [key, `ciclo_simples_config:${id}`, `opcao_apuracao:${id}:2026-10`] } } }); }
     finally {
       try { await pg.portalClient.deleteMany({ where: { id, razao: 'CICLO SINTETICO' } }); }
       finally {

@@ -10409,6 +10409,14 @@ export function createMockApi({ delay = defaultDelay } = {}) {
       simulacao.documentoId = `doc-${simulacaoId}`;
       return { ok: true, simulacao, documento: { id: simulacao.documentoId, nome: "Planejamento tributário" } };
     },
+    async getOpcaoApuracao(companyId, competencia) {
+      return { ok: true, opcao: { portalClientId: companyId, competencia, valor: null, revisao: 0,
+        comprovada: false, legado: null, historico: [], sugestao: null,
+        aviso: 'Ambiente demonstrativo. Nenhuma opção produtiva é confirmada aqui.' } };
+    },
+    async confirmarOpcaoApuracao() {
+      return { ok: false, message: 'Registro produtivo indisponível no ambiente demonstrativo.' };
+    },
     async getDadosPlanejamento(companyId) {
       await delay(70);
       const idx = mockCompanies.findIndex((c) => c.companyId === companyId);

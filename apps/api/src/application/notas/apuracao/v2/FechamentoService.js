@@ -1,4 +1,4 @@
-import { transacaoCoordenadaFs12 } from '../../../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
+import { transacaoCoordenadaFs12, transacaoCoordenadaCommitAutomatico } from '../../../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { executarFiscalFs12, recuperarPedidoFiscalFs12, recuperarFiscalFs12, exigirRuntimeFs12, avaliarAptidaoFiscalOperacoes } from '../../../../composition/execucaoFs12.js';
 import { selecionarSerieDeclaratoriaFs12 } from '../../../../modules/fiscal/domain/selecionarSerieDeclaratoriaFs12.js';
 import { comContextoSerpro, contextoSerproAtual } from "../../../fiscal/serpro/serproCallContext.js";
@@ -15,9 +15,10 @@ import { validarFs12ParaNovoCalculo, validarUsoFs12DoCalculo } from '../../../..
 
 import { criarVinculoCalculo, validarCalculoConfirmado, insumosFormulario, exigirRegimeSuportado, exigirEstadoLivre, erroCalculoObsoleto, hashCalculo } from "./CalculoConfirmado.js";
 import { acquireGuideLease } from '../../../guides/GuideLockService.js';
+import { resolverOpcaoDaCompetencia, exigirOpcaoDaCompetencia, comReservaOpcao } from '../../../../composition/opcaoApuracaoCompetencia.js';
 import { contextoOrigemCalculo, recuperarCalculo } from './RecuperacaoCalculo.js';
 import { executarComRetomada, prepararRetomada } from './PeriodosRecusadosService.js';
-import { conferirContextoCicloFiscal, conferirTentativaAutomaticaAntesSimulacao } from '../../../fiscal/automacaoCicloFiscalContext.js';
+import { conferirContextoCicloFiscal, conferirTentativaAutomaticaAntesSimulacao, conferirTentativaAutomaticaDespacho } from '../../../fiscal/automacaoCicloFiscalContext.js';
 import { preparacaoAutomaticaAtual, prepararSimplesConsistente, conferirProvaAutomatica } from './PreparacaoAutomaticaSimples.js';
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../../../infrastructure/db/prisma.js";
@@ -491,12 +492,14 @@ export async function getDadosFechamento({ portalClientId, competencia, db = pri
   if (snapshot && !preparacaoAutomatica && String(snapshot.idempotencyKey || '').startsWith('fech:auto:')) {
     try { preparacaoAtual = await conferirProvaAutomatica(snapshot, { portalClientId, competencia }, { db }); } catch { /* Mantém apenas consulta; sem prova não libera. */ }
   }
-  const recuperacao = recuperarCalculo(snapshot, { portalClientId, competencia, cnpj: portal.cnpj, regimeApuracao: cadastro?.regimeApuracao || "COMPETENCIA", contextoOrigem: contextoAtual, preparacaoAtual });
+  const opcaoApuracao = await resolverOpcaoDaCompetencia({ portalClientId, competencia }, db);
+  const recuperacao = recuperarCalculo(snapshot, { portalClientId, competencia, cnpj: portal.cnpj, regimeApuracao: opcaoApuracao.comprovada ? opcaoApuracao.valor : cadastro?.regimeApuracao || "COMPETENCIA", contextoOrigem: contextoAtual, preparacaoAtual });
   return {
     ...recuperacao,
     portalClientId, competencia,
     razao: portal.razao, cnpj: portal.cnpj,
-    regimeApuracao: cadastro?.regimeApuracao || "COMPETENCIA",
+    regimeApuracao: opcaoApuracao.valor,
+    opcaoApuracao,
     // Q44: completo se há CadastroFiscal OU CNAE utilizável (Company) — some o aviso p/ empresa com CNPJ.
     cadastroCompleto: Boolean(cadastro) || Boolean(cnaePrincipalEfetivo),
     cnaePrincipal: cnaePrincipalEfetivo,
@@ -716,6 +719,7 @@ export function traduzirRecusaDeclaracaoZerada(err, declaracaoZerada) {
  * Persiste snapshot estado "calculada" + grava RBT12 da simulação no cache.
  */
 export async function calcularFechamento(params) {
+  params = { ...params, autorId: params.autorId || contextoSerproAtual().userId };
   exigirRegimeSuportado(params.regimeApuracao);
   // Calendar policy precedes runtime availability and replay lookup.
   if (params.competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({competencia:params.competencia});
@@ -739,8 +743,9 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   const preparo = automatico ? preparacaoAutomaticaAtual() : null;
   if (automatico && (!preparo || preparo.prova.portalClientId !== portalClientId || preparo.prova.competencia !== competencia || hashCalculo(preparo.formulario) !== hashCalculo({ atividades, folhaMensal12, regimeApuracao, semMovimento }))) throw erroCalculoObsoleto();
   exigirRegimeSuportado(regimeApuracao);
-  const regimeCadastrado = await prisma.cadastroFiscal.findUnique({ where: { portalClientId }, select: { regimeApuracao: true } });
-  exigirRegimeSuportado(regimeCadastrado?.regimeApuracao);
+  const opcaoConfirmada = await exigirOpcaoDaCompetencia({ portalClientId, competencia }, prisma, regimeApuracao);
+  regimeApuracao = opcaoConfirmada.valor;
+  const regimeCadastrado = { regimeApuracao };
   const anterior = await prisma.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } });
   exigirEstadoLivre(anterior);
   if (automatico && (await lerEntregaExternaPgdas({ portalClientId, competencia, strict: true }))?.transmitidaEm) {
@@ -963,15 +968,24 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
     idempotencyKey,
     erroMensagem: null,
   };
-  let snapshot;
+  const coordenarCommit = automatico ? transacaoCoordenadaCommitAutomatico : transacaoCoordenadaFs12;
+  const snapshot = await coordenarCommit(prisma, { portalClientId, competencia, autorId }, async tx => {
+  if (automatico) await conferirTentativaAutomaticaDespacho(tx, { portalClientId, requireAttempt: true });
+  await exigirOpcaoDaCompetencia({ portalClientId, competencia }, tx, regimeApuracao);
+  if (hashCalculo(contextoOrigem) !== hashCalculo(await contextoOrigemCalculo({ portalClientId, competencia }, tx))) throw erroCalculoObsoleto();
+  lease.assertActive();
+  let gravacao;
   if (anterior) {
-    const gravado = await prisma.apuracaoSnapshot.updateMany({ where: { id: anterior.id, idempotencyKey: anterior.idempotencyKey, estado: anterior.estado }, data });
+    const gravado = await tx.apuracaoSnapshot.updateMany({ where: { id: anterior.id, idempotencyKey: anterior.idempotencyKey, estado: anterior.estado }, data });
     if (gravado.count !== 1) throw erroCalculoObsoleto();
-    snapshot = { ...anterior, ...data };
+    gravacao = { ...anterior, ...data };
   } else {
-    try { snapshot = await prisma.apuracaoSnapshot.create({ data: { ...data, portalClientId, competencia } }); }
+    try { gravacao = await tx.apuracaoSnapshot.create({ data: { ...data, portalClientId, competencia } }); }
     catch (err) { if (err?.code === 'P2002') throw erroCalculoObsoleto(); throw err; }
   }
+  lease.assertActive();
+  return gravacao;
+  });
   // Guarda o que a RFB aceitou — as DUAS listas. `gravarDaSimulacao` só cobria as receitas, e é a
   // FOLHA que precisa ser podada nas empresas de Fator-R (exatamente as que mais gastavam).
   //
@@ -999,10 +1013,18 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
 /**
  * [Salvar] — congela a config (estado "fechada") + grava memória pra próxima.
  */
-export async function salvarFechamento({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, userId, calculoId }) {
+export async function salvarFechamento(params) {
+  return comReservaOpcao(params, async lease => {
+    lease.assertActive();
+    await exigirOpcaoDaCompetencia({ portalClientId: params.portalClientId, competencia: params.competencia }, prisma, params.regimeApuracao);
+    return salvarFechamentoReservado(params, lease);
+  });
+}
+async function salvarFechamentoReservado({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, userId, calculoId }, lease) {
   if (competencia >= '2026-11') {
     if (!['2026-11','2026-12'].includes(competencia)) exigirDespachoPgdasFs12Permitido({competencia});
     return transacaoCoordenadaFs12(prisma,{portalClientId,competencia,autorId:userId},async tx=>{
+      await exigirOpcaoDaCompetencia({portalClientId,competencia},tx,regimeApuracao);
       const existing=await tx.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId,competencia}}});
       exigirEstadoLivre(existing);
       if(!existing || !['calculada','fechada'].includes(existing.estado)) throw erroCalculoObsoleto();
@@ -1012,19 +1034,22 @@ export async function salvarFechamento({ portalClientId, competencia, atividades
       await validarUsoFs12DoCalculo({portalClientId,competencia,calculoId,autorId:userId},{db:prisma,tx});
       if(hashCalculo(await contextoOrigemCalculo({portalClientId,competencia},tx))!==hashCalculo(vinculo.contextoOrigem)) throw erroCalculoObsoleto();
       if(existing.conferenciaStatus==='divergente') throw new FechamentoError('DIVERGENCIA_CONFERENCIA','Resolva a divergência da conferência antes de fechar.');
+      lease.assertActive();
       const snapshot=await tx.apuracaoSnapshot.update({where:{id:existing.id},data:{estado:'fechada',fechadaEm:new Date(),fechadaPor:userId}});
       return {ok:true,snapshot};
     });
   }
-  const existing = await prisma.apuracaoSnapshot.findUnique({
+  return transacaoCoordenadaFs12(prisma, { portalClientId, competencia, autorId: userId }, async tx => {
+  await exigirOpcaoDaCompetencia({ portalClientId, competencia }, tx, regimeApuracao);
+  const existing = await tx.apuracaoSnapshot.findUnique({
     where: { portalClientId_competencia: { portalClientId, competencia } },
   });
   if (!existing) throw new FechamentoError("NAO_CALCULADA", "Calcule a apuração antes de salvar.");
 
   exigirEstadoLivre(existing);
-  await conferirProvaAutomatica(existing, { portalClientId, competencia });
+  await conferirProvaAutomatica(existing, { portalClientId, competencia }, { db: tx, transacaoExistente: true });
   const vinculo = validarCalculoConfirmado(existing, { portalClientId, competencia, calculoId, formulario: insumosFormulario({ atividades, folhaMensal12, regimeApuracao }) });
-  if (!vinculo.contextoOrigem || hashCalculo(vinculo.contextoOrigem) !== hashCalculo(await contextoOrigemCalculo({ portalClientId, competencia }))) throw erroCalculoObsoleto();
+  if (!vinculo.contextoOrigem || hashCalculo(vinculo.contextoOrigem) !== hashCalculo(await contextoOrigemCalculo({ portalClientId, competencia }, tx))) throw erroCalculoObsoleto();
   if (!['calculada', 'fechada'].includes(existing.estado)) throw erroCalculoObsoleto();
   if (competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({ competencia });
   if (competencia >= '2026-11') {
@@ -1046,7 +1071,8 @@ export async function salvarFechamento({ portalClientId, competencia, atividades
     );
   }
 
-  const fechamento = await prisma.apuracaoSnapshot.updateMany({
+  lease.assertActive();
+  const fechamento = await tx.apuracaoSnapshot.updateMany({
     where: { id: existing.id, idempotencyKey: calculoId, estado: existing.estado },
     data: {
       estado: "fechada",
@@ -1064,9 +1090,12 @@ export async function salvarFechamento({ portalClientId, competencia, atividades
     folhaMensal12: folhaMensal12 ?? existing.folhaMensal12,
     regimeApuracao,
     userId,
+    db: tx,
   });
 
+  lease.assertActive();
   return { ok: true, snapshot };
+  });
 }
 
 /**
@@ -1151,7 +1180,14 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
   return out;
 }
 
-export async function transmitirFechamento({ portalClientId, competencia, userId, retificar = false, calculoId, antesDeTransmitir, somenteDocumentosFaltantes = false, chaveIdempotencia }) {
+export async function transmitirFechamento(params) {
+  return comReservaOpcao(params, async lease => transmitirFechamentoReservado({ ...params, antesDeTransmitir: async () => {
+    lease.assertActive();
+    await exigirOpcaoDaCompetencia({ portalClientId: params.portalClientId, competencia: params.competencia });
+    await params.antesDeTransmitir?.();
+  } }));
+}
+async function transmitirFechamentoReservado({ portalClientId, competencia, userId, retificar = false, calculoId, antesDeTransmitir, somenteDocumentosFaltantes = false, chaveIdempotencia }) {
   if (competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({competencia});
   if (competencia >= '2026-11') {
     const pedidoHash=hashCalculo({intencao:retificar?'RETIFICAR':'TRANSMITIR',calculoId});
@@ -1237,8 +1273,6 @@ async function transmitirSnapshotConfirmado({ portalClientId, competencia, userI
   const { contratanteCnpj, contribuinteCnpj } = await resolverCnpjs(portalClientId);
 
   if (vinculo.contribuinteCnpj !== contribuinteCnpj || vinculo.contratanteCnpj !== contratanteCnpj) throw erroCalculoObsoleto();
-  const regimeCadastrado = await prisma.cadastroFiscal.findUnique({ where: { portalClientId }, select: { regimeApuracao: true } });
-  exigirRegimeSuportado(regimeCadastrado?.regimeApuracao);
 
   // 1. CONSULTA-ANTES-DE-TRANSMITIR: já existe declaração pra esse PA?
   const pgdas = new SerproPgdasdService();
@@ -1267,6 +1301,7 @@ async function transmitirSnapshotConfirmado({ portalClientId, competencia, userI
   // despacho continua bloqueado até o contrato SERPRO do B3.3, inclusive retificação.
   exigirDespachoPgdasFs12Permitido({ competencia });
   // 2. Transmite de fato
+  await exigirOpcaoDaCompetencia({ portalClientId, competencia }, prisma, vinculo.formulario.regimeApuracao);
   if ((await lerEntregaExternaPgdas({ portalClientId, competencia, strict: true }))?.transmitidaEm && !retificar) {
     throw new FechamentoError('PGDAS_APURACAO_EXTERNA', 'Apuração realizada fora da Altan. Verificação oficial pendente; nenhuma nova declaração será enviada.');
   }

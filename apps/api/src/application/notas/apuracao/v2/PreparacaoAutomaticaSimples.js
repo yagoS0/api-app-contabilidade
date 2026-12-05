@@ -4,6 +4,7 @@ import { hashCalculo, erroCalculoObsoleto } from './CalculoConfirmado.js';
 import { contextoOrigemCalculo } from './RecuperacaoCalculo.js';
 import { prepararRetomada } from './PeriodosRecusadosService.js';
 import { lerPeriodosAceitos } from './RbtExtratoService.js';
+import { exigirOpcaoDaCompetencia } from '../../../../composition/opcaoApuracaoCompetencia.js';
 
 const scope = new AsyncLocalStorage();
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -14,9 +15,10 @@ export const comPreparacaoAutomatica = (value, run) => scope.run(clone(value), r
 
 // Uma visão PostgreSQL, sem escrita/cache/rede. O DTO de tela e o estado do cálculo
 // não são uma prova fiscal: projetamos somente os insumos efetivamente utilizados.
-export async function prepararSimplesConsistente(args, { db = prisma, getDados, contexto = contextoOrigemCalculo, lerInputs, resolverIdentidade } = {}) {
+export async function prepararSimplesConsistente(args, { db = prisma, getDados, contexto = contextoOrigemCalculo, lerInputs, resolverIdentidade, transacaoExistente = false } = {}) {
   const identidade = await (resolverIdentidade || (await import('./FechamentoService.js')).resolverCnpjs)(args.portalClientId, db);
   const read = async tx => {
+    await exigirOpcaoDaCompetencia(args, tx);
     const inputs = lerInputs ? await lerInputs(tx) : null;
     const dados = await (getDados || (await import('./FechamentoService.js')).getDadosFechamento)({ ...args, db: tx, preparacaoAutomatica: true });
     const origem = await contexto(args, tx);
@@ -48,11 +50,12 @@ export async function prepararSimplesConsistente(args, { db = prisma, getDados, 
       parametrosOriginais: clone(parametrosOriginais), parametrosPreparados: clone(retomada.params),
       periodosAceitos: clone(aceitos ? { receitas: aceitos.receitas, folhas: aceitos.folhas } : null) };
   };
+  if (transacaoExistente) return read(db);
   if (typeof db.$transaction !== 'function') throw erroCalculoObsoleto();
   return db.$transaction(read, { isolationLevel: 'RepeatableRead' });
 }
 
-export async function conferirProvaAutomatica(snapshot, args, { db = prisma } = {}) {
+export async function conferirProvaAutomatica(snapshot, args, { db = prisma, transacaoExistente = false } = {}) {
   const vinculo = snapshot?.simulacaoSerpro?._portalCalculo;
   const automatico = vinculo?.origemCalculo === 'AUTOMATICO_SIMPLES' || String(snapshot?.idempotencyKey || '').startsWith('fech:auto:');
   if (!automatico) return null;
@@ -60,7 +63,7 @@ export async function conferirProvaAutomatica(snapshot, args, { db = prisma } = 
   if (vinculo?.origemCalculo !== 'AUTOMATICO_SIMPLES' || proof?.versao !== 1 || !proof.attemptId || !proof.hash || !proof.prova || hashCalculo(proof.prova) !== proof.hash) throw erroCalculoObsoleto();
   const attempt = (await db.appSetting.findUnique({ where: { key: `ciclo_simples:${args.portalClientId}:${args.competencia}` } }))?.value;
   if (!attempt || attempt.token !== proof.attemptId || attempt.revision !== proof.revision || attempt.calculo?.calculoId !== snapshot.idempotencyKey) throw erroCalculoObsoleto();
-  const atual = await prepararSimplesConsistente(args, { db });
+  const atual = await prepararSimplesConsistente(args, { db, transacaoExistente });
   if (atual.hash !== proof.hash) throw erroCalculoObsoleto();
   return atual;
 }

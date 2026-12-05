@@ -6,6 +6,12 @@ import { determinarPoliticaDeclaratoriaFs12 } from '../../../modules/fiscal/doma
 import { prepararCalculoOperacoes, executarCalculoOperacoes, lerResultadoCalculoOperacoes, conferirCalculoManualOperacoes, reconciliarCalculoOperacoes } from '../OperationsCalculationService.js';
 function fixture() {
  const settings = new Map([['ciclo_simples_config:a',{enabled:false,fontes:['NFSE']}]]); let snapshot = null;
+ // Fatos sintéticos independentes por PA; não inferir opção anual do cadastro global.
+ for (const competencia of ['2026-10', '2026-11', '2026-12', '2027-01']) {
+  settings.set(`opcao_apuracao:a:${competencia}`, { portalClientId: 'a', competencia, valor: 'COMPETENCIA', versao: 1,
+   revisao: 1, revisaoAnterior: 0, revisaoEsperada: 0, autorId: 'user', referencia: `Documento sintético conferido para ${competencia}`,
+   motivo: 'Conferência inicial sintética', confirmadoEm: '2026-10-01T00:00:00.000Z', chaveIdempotencia: `opcao-sintetica-${competencia}`, pedidoHash: `opcao-sintetica-${competencia}` });
+ }
  const audit = {empresa:{portalClientId:'a'},competencia:'2026-10',totalAchados:0,foraDaConferencia:{total:0},manutencao:{notasNaoLidas:0},perguntas:[1,2,3].map(id=>({id:String(id),situacao:'CONFERIDA',achados:[],naoAvaliadas:[]}))};
  const db = {
   user:{findUnique:jest.fn(async()=>({id:'user',role:'admin',status:'active'}))},

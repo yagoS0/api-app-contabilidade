@@ -25,6 +25,7 @@ jest.mock("../../../../../infrastructure/db/prisma.js", () => {
       aliquotaSimplesNacional: model(),
       relatorioFaturamento: model(),
       company: model(),
+      appSetting: model(),
     },
   };
 });
@@ -78,7 +79,8 @@ import { executarCicloSimples } from '../CicloSimplesService.js';
 import { getRbt12 } from '../RbtExtratoService.js';
 import { getResolvedSerproCredentials } from '../../../../fiscal/serpro/SerproRuntimeSettings.js';
 import * as automaticContext from '../../../../fiscal/automacaoCicloFiscalContext.js';
-const args = { portalClientId: "p1", competencia: "2026-10" };
+const args = { portalClientId: "p1", competencia: "2026-10", userId: 'contador-ficticio', autorId: 'contador-ficticio' };
+const opcaoSintetica = { portalClientId: 'p1', competencia: '2026-10', valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-ficticio', referencia: 'Documento sintético conferido', pedidoHash: 'opcao-sintetica-1' };
 const form = { atividades: [{ idAtividade: 1, valorInterno: 100, sujeitoFatorR: false }], folhaMensal12: [], regimeApuracao: "COMPETENCIA" };
 const origem = { versao: 1, hash: "a".repeat(64), contribuinteCnpj: "12345678000190", regimeApuracao: "COMPETENCIA" };
 const lease = { assertActive: jest.fn(), release: jest.fn(async () => {}) };
@@ -98,6 +100,7 @@ test.each(['sucesso', 'base', 'selecao', 'recusa'])('R2A preparo real, snapshot 
       mockSimular.mockRejectedValueOnce(Object.assign(new Error('Foi enviada receita bruta de um período desnecessário: 09/2026.'), { code: 'SERPRO_BUSINESS_ERROR', status: 400 }));
     }
     const rows = new Map([['ciclo_simples_config:p1', { enabled: true, fontes: ['NFSE'] }]]);
+    rows.set('opcao_apuracao:p1:2026-10', opcaoSintetica);
     if (['base', 'selecao'].includes(scenario)) getResolvedSerproCredentials.mockResolvedValueOnce({ certificate: { hasCertificate: true, document: '11111111111111' } }).mockImplementationOnce(async () => {
       if (scenario === 'base') contextoOrigemCalculo.mockResolvedValue({ ...origem, hash: 'b'.repeat(64) });
       else rows.set('ciclo_simples_config:p1', { enabled: false, fontes: ['NFSE'] });
@@ -150,6 +153,10 @@ function snapshot(withContext = true) {
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  lease.assertActive.mockReset();
+  prisma.appSetting = { findUnique: jest.fn(async ({ where }) => where.key === 'opcao_apuracao:p1:2026-10' ? { value: opcaoSintetica } : null) };
+  prisma.$transaction = run => run(prisma);
+  prisma.$queryRaw = jest.fn(async () => [{ value: { v: 1, revision: 1 } }]);
   acquireGuideLease.mockResolvedValue(lease);
   contextoOrigemCalculo.mockResolvedValue(origem);
   prisma.portalClient.findUnique.mockResolvedValue({ cnpj: origem.contribuinteCnpj, razao: "Empresa", companyId: null });
@@ -218,6 +225,28 @@ test("salvar resultado confirmado e origem igual mantém token e fecha sem simul
   expect(mockSimular).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled();
 });
 
+test('lease perdida após leitura da confirmação não grava snapshot', async () => {
+  const s = snapshot(); prisma.apuracaoSnapshot.findUnique.mockResolvedValue(s);
+  contextoOrigemCalculo.mockImplementation(async () => {
+    lease.assertActive.mockImplementation(() => { throw Object.assign(new Error('Reserva perdida'), { code: 'LEASE_LOST' }); });
+    return origem;
+  });
+  await expect(salvarFechamento({ ...args, ...form, calculoId: s.idempotencyKey })).rejects.toMatchObject({ code: 'LEASE_LOST' });
+  expect(prisma.apuracaoSnapshot.updateMany).not.toHaveBeenCalled();
+});
+
+test.each(['lease', 'opcao'])('cálculo revalida %s depois dos awaits finais e antes do commit', async causa => {
+  prisma.apuracaoSnapshot.findUnique.mockResolvedValue(null);
+  const manualOperation = { beforeDispatch: jest.fn(), verify: jest.fn(async () => {
+    if (causa === 'lease') lease.assertActive.mockImplementation(() => { throw Object.assign(new Error('Reserva perdida'), { code: 'LEASE_LOST' }); });
+    else prisma.appSetting.findUnique.mockResolvedValue({ value: { ...opcaoSintetica, valor: 'CAIXA', revisao: 2 } });
+  }) };
+  await expect(calcularFechamento({ ...args, ...form, manualOperation })).rejects.toMatchObject({ code: causa === 'lease' ? 'LEASE_LOST' : 'REGIME_APURACAO_NAO_SUPORTADO' });
+  expect(mockSimular).toHaveBeenCalledTimes(1);
+  expect(prisma.apuracaoSnapshot.create).not.toHaveBeenCalled();
+  expect(prisma.apuracaoSnapshot.updateMany).not.toHaveBeenCalled();
+});
+
 test.each([null, undefined, NaN, Infinity, -1, "6"])("DAS inválido %s não substitui cálculo salvo", async dasValor => {
   const anterior = snapshot();
   prisma.apuracaoSnapshot.findUnique.mockResolvedValue(anterior);
@@ -256,6 +285,7 @@ async function fixtureAutomaticoPersistido() {
   let current = null;
   const activities = [{ idAtividade: 1, valorInterno: 100, valorExterno: 0, sujeitoFatorR: false }];
   const rows = new Map([['ciclo_simples_config:p1', { enabled: true, fontes: ['NFSE'] }]]);
+  rows.set('opcao_apuracao:p1:2026-10', opcaoSintetica);
   prisma.portalClient.findUnique.mockResolvedValue({ id: 'p1', cnpj: origem.contribuinteCnpj, razao: 'Empresa', companyId: 'company-simples-ficticia' });
   prisma.company.findUnique.mockResolvedValue({ regimeTributario: 'SIMPLES', tipoTributario: null });
   prisma.cadastroFiscal.findUnique.mockResolvedValue({ regime: 'SIMPLES_NACIONAL', regimeApuracao: 'COMPETENCIA', cnaePrincipal: '6201501', usaFatorR: false, dataOpcaoSN: '2020-01-01' });
@@ -271,7 +301,7 @@ async function fixtureAutomaticoPersistido() {
   });
   prisma.apuracaoSnapshot.update.mockImplementation(async ({ data }) => (current = { ...current, ...structuredClone(data) }));
   prisma.regimeHistorico = { findMany: jest.fn(async () => []) };
-  prisma.$queryRaw = jest.fn(async () => []);
+  prisma.$queryRaw = jest.fn(async () => [{ value: { v: 1, revision: 1 } }]);
   prisma.appSetting = {
     findUnique: jest.fn(async ({ where }) => rows.has(where.key) ? { value: structuredClone(rows.get(where.key)) } : null),
     upsert: jest.fn(async ({ where, create, update }) => { const value = structuredClone(rows.has(where.key) ? update.value : create.value); rows.set(where.key, value); return { value }; }),

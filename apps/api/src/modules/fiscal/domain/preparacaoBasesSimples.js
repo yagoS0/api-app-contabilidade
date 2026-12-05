@@ -23,7 +23,7 @@ export function prepararBasesSimples({ regime, cadastro, fontes, receitaForaNfse
   if (regime !== 'SIMPLES' && regime !== 'PRESUMIDO' && !itens.some(i => i.codigo === 'VIGENCIA_NAO_COMPROVADA')) itens.push(pendencia('VIGENCIA_NAO_COMPROVADA', 'CADASTRO',
     'Simples Nacional não comprovado para a competência. Confira o histórico tributário da empresa.', 'CADASTRO_EMPRESA', 'Conferir abertura e vigências'));
   if (cadastro?.regime !== 'SIMPLES_NACIONAL' || cadastro?.regimeApuracao !== 'COMPETENCIA') itens.push(pendencia('CADASTRO_FISCAL_PENDENTE', 'CADASTRO',
-    'Confira o cadastro fiscal e o regime de apuração. Não altere o regime apenas para liberar o atalho de cálculo.', 'CADASTRO_FISCAL', 'Conferir cadastro fiscal'));
+    'Confira a opção documental desta competência em Atividades e tributação. Opção por caixa não é suportada neste cálculo; não altere o fato apenas para liberar o atalho.', 'CADASTRO_FISCAL', 'Conferir cadastro fiscal'));
   if (!Array.isArray(fontes) || !fontes.length) itens.push(pendencia('FONTES_NAO_CONFIGURADAS', 'CONFIGURACAO',
     'As fontes de receita não estão informadas. Selecione as fontes reais em Automação; salvar fontes não exige habilitar a rotina.', 'FONTES_RECEITA', 'Configurar fontes de receita'));
   if (receitaForaNfse || (Array.isArray(fontes) && fontes.some(f => f !== 'NFSE'))) itens.push(pendencia('FONTES_FORA_DO_ATALHO', 'INTEGRACAO',

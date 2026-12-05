@@ -42,6 +42,7 @@ async function fixture() {
   const user = await mockDb.user.create({ data: { name: 'SYNTHETIC accountant', email: `${key()}@example.test`, passwordHash: 'not-a-login', role: 'contador', accountType: 'FIRM', status: 'active' } });
   const access = await mockDb.companyFirmAccess.create({ data: { companyId: portal.id, userId: user.id, role: 'ACCOUNTANT', status: 'ACTIVE' } });
   await mockDb.regimeHistorico.create({ data: { companyId: company.id, regime: 'SIMPLES', vigenciaInicio: new Date('2020-01-01') } });
+  for (const competencia of ['2026-10','2026-11','2026-12','2027-01']) await mockDb.appSetting.create({ data: { key: `opcao_apuracao:${portal.id}:${competencia}`, value: { portalClientId: portal.id, competencia, valor: 'COMPETENCIA', revisao: 1, autorId: user.id, referencia: `Documento sintético conferido ${competencia}`, pedidoHash: `opcao-sintetica-${competencia}` } } });
   return { company, portal, user, access };
 }
 const base = (f, pa = '2026-11') => `/firm/companies/${f.portal.id}/fechamento/${pa}`;
