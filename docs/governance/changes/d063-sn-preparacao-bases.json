@@ -1,0 +1,67 @@
+{
+  "summary": "D063: direcionar a resolução das bases do Simples Nacional antes do cálculo individual ou em lote.",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "base": "30d991fd1ca56123583542b9333a89ade15c7f45",
+  "operationalImpact": "Aplica R01/R02/R07/R13-R15/R19-R22 e seções36-39, sem nova regra tributária. Fiscal fornece projeção aditiva de preparação; Operações apresenta ações, não determina vigência, Fator R ou aptidão. Cadastros, fontes e folha mantêm suas escritas e controles existentes. Nenhuma alteração nas capacidades executáveis, confirmação fiscal, documentos/guias/contabilidade, schema ou automações.",
+  "causes": [
+    "Contexto sem abertura ou vigência mensal inequívoca não permite formar a janela FS12; a orientação deve preceder o pedido de confirmação da folha.",
+    "Fontes vazias na configuração representam ausência de configuração, não prova de inexistência de documentos ou receita. Fontes diferentes de NFS-e continuam fora do atalho em lote.",
+    "Receita desconhecida, distribuição/classificação pendente e RBT12 sem extrato exigem conferência ou recuperação existente. Zero não certifica ausência de movimento.",
+    "O valor false recebido de um cadastro pré-preenchido não comprova ausência de atividade sujeita ao Fator R; o painel não o apresenta como essa evidência."
+  ],
+  "contracts": {
+    "owner": "Fiscal: preparacaoBasesSimples e consulta FS12; sem autoridade adicional de cálculo",
+    "consumers": "Prévia de Operações, painel FS12 e formulário individual; destinos reutilizam cadastro, Automação e Apuração",
+    "compatibility": "Campo preparacao aditivo; guardas, hashes de revisão, comandos e isolamento existentes preservados",
+    "navigation": "Nova aba preserva seleção/competência/rascunhos; Atualizar preparação relê contrato e invalida prévia incompatível ou indisponível. Links não confirmam dados.",
+    "readOnlyLimit": "Página individual de Apuração já chama getFechamento ao carregar e pode persistir cache RBT12. Não foi usada como consulta produtiva sem escrita nem alterada para ocultar esse efeito. Prévia de Operações e consulta FS12 utilizadas são leituras locais."
+  },
+  "tests": [
+    "Controlador existente run2026-12-05T13-27-04-982Z-75873547: awaiting_remote. Planejamento real reutilizado após retirar somente o registro administrativo protegido, de responsabilidade do Principal; políticas/gates intactos.",
+    "Focais API:3 suítes/48 testes aprovados, .altan-governance/d063-focal-api.json. Domínio/contexto, consulta sem escrita e prévia com contratos existentes.",
+    "Focais web:3 suítes/21 testes aprovados, .altan-governance/d063-focal-web.json. Navegação/retorno, identificação, leitura incompatível, apresentação do Fator R e mock sem comandos reais.",
+    "Executor não conseguiu iniciar Node no ambiente restrito; testes acima foram executados efetivamente pelo Principal, sem instalar dependências ou repetir testes aprovados.",
+    "Revisão focal independente dos destinos existentes: sem caminho impossível ou quebra de ACL demonstrados; ressalva de cache individual registrada.",
+    "Validação visual da bancada encontrou composição genérica diferente do modal produtivo; ajuste restrito ao preview para reutilizar OperationsStageModal e estilos reais antes da comparação final.",
+    "CI do catálogo obrigatório, revisão remota autenticada e aceite visual final ainda pendentes; não declarar prontidão antecipada.",
+    "CUA focal:924x678 e390x844, mesmos três nomes/valores indisponíveis da referência02, motivos específicos novos. Clique/Enter nos detalhes, Tab no link com foco visível, Atualizar preparação sem liberar cálculo, folha sintética e retorno preservando competência; leitura ausente não virou zero. Capturas originais e hashes em .altan-governance/d063-visual-evidence/captures.json (capture1 recolhido,4 mobile final,5 desktop final).",
+    "Comparação com referência02 e D061: estrutura, CSS e modal reais preservados; motivos novos impedem igualdade semântica/pixel a pixel. Rolagem horizontal existente no mobile; a página hospedeira tem scrollbar. Retorno da folha ao botão comprovado; Escape fecha a bancada, sem prova de retorno ao disparador externo. Não alterar modal global por esta observação."
+  ],
+  "designReference": {
+    "zip": "output/ALTAN-Operacoes-e-Modais-20261204.zip",
+    "sha256": "2758843b5a0df354b13ede6a310e85c5ce83e73c8903e244d35b50dcbb0a02c2",
+    "references": [
+      "02-calcular.jpg",
+      "10-previa-isolada-confirmar.jpg"
+    ],
+    "scope": "Novas orientações nos detalhes existentes; nenhuma alteração de CSS, estrutura dos modais ou design global. Aceite D062 de21px permanece restrito ao aviso/rolagem."
+  },
+  "reusedEvidence": [
+    "D061/D062 comprovam contratos e publicação30d991f; não atribuir seus resultados à nova candidata. Não repetir homologação FS12/PG18, custódia ou regressões locais."
+  ],
+  "realSample": "Consulta autenticada de cinco empresas na competência11/2026: nenhuma apta ao lote. Configuração histórica/fontes ausentes confirmada em um caso. Receita zero em dois casos não comprova ausência de movimento. Identidades e detalhes mantidos somente em registro local privado; nenhuma gravação ou consulta fiscal externa.",
+  "resources": "Checkout, dependências e CI existentes. Prévia loopback43193 reutilizada, dados sintéticos, sem API/banco/provedor externo. Sem ambiente pesado, instalações ou worktree novos. Pico previsto inferior300MiB com23,2GiB livres na abertura.",
+  "correctionRounds": [
+    {
+      "round": 1,
+      "reason": "Composição incorreta da bancada sintética demonstrada por captura; reutilizar modal produtivo, sem alteração do design",
+      "status": "Corrigido: wrapper real e estilo existente dos links; foco/clique/mobile conferidos, sem mudança global"
+    }
+  ],
+  "rollback": "Sem migração, merge ou deploy neste incremento. Eventual reversão futura somente do código autorizado; produção30d991f/configurações/custódia/dados permanecem preservados.",
+  "humanDecisions": [
+    "D063 autoriza implementação, focais, revisão independente, PR/push/CI. Merge/publicação e gravações produtivas exigem autorização consolidada própria. Sem transmissão ou ato fiscal real; quatro automações ativas e NFS-e pausada preservadas."
+  ],
+  "checkpoint": "Focais69 aprovados e inspeção visual focal concluída. CI obrigatória/revisões independentes remotas pendentes; produção preservada e amostra real sem aptas."
+}

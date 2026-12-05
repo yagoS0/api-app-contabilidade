@@ -5,9 +5,12 @@ import { CompaniesTable } from '../features/companies/list/components/renderComp
 import { OperationsPage } from '../features/operacoes/OperationsPage';
 import { createMockApi } from '../api/mock/mockApi';
 import { Button } from '../components/ui/Button';
+import { OperationsStageModal } from '../features/operacoes/OperationsStageModal';
+import { OperationsCalculationBatch } from '../features/operacoes/OperationsCalculationBatch';
 import '../index.css';
 import '../App.css';
 import '../features/companies/list/carteira.css';
+import '../features/operacoes/operacoes.css';
 
 const node = (state, guideId) => ({ required: true, state, guideId, ok: state !== 'missing' });
 const initial = [
@@ -18,7 +21,15 @@ const initial = [
   { companyId: 'demo-d', razao: 'Lagoa Participações Ltda', cnpj: '44555666000181', legacyCompany: { regimeTributario: 'SIMPLES' }, guideCompliance: { das: { required: false, state: 'na' } } },
 ];
 const storage = 'altan:revisao:fixture:v1';
+const preparacaoItems = [
+  { companyId: 'demo-preparo-cadastro', name: 'Atlas Serviços Ltda', cnpj: '00.000.009/0001-00' },
+  { companyId: 'demo-preparo-fontes', name: 'Cedro Comércio Ltda', cnpj: '00.000.010/0001-00' },
+  { companyId: 'demo-preparo-folha', name: 'Lume Serviços Ltda', cnpj: '00.000.003/0001-00' },
+];
 export function Preview() {
+  const [preparacao, setPreparacao] = useState(false);
+  const [preparacaoFooter, setPreparacaoFooter] = useState(null);
+  const [preparacaoBusy, setPreparacaoBusy] = useState(false);
   const [companies, setCompanies] = useState(() => { try { return JSON.parse(localStorage.getItem(storage)) || initial; } catch { return initial; } });
   const [view, setView] = useState('empresas');
   const [state, setState] = useState('normal');
@@ -46,11 +57,17 @@ export function Preview() {
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBlock: 20 }}>
       <Button variant={view === 'empresas' ? 'primary' : 'secondary'} onClick={() => setView('empresas')}>Empresas</Button>
       <Button variant={view === 'operacoes' ? 'primary' : 'secondary'} onClick={() => setView('operacoes')}>Operações</Button>
+      <Button variant="secondary" onClick={() => setPreparacao(true)}>Preparação SN · sintética</Button>
       <label>Estado de teste <select value={state} onChange={e => setState(e.target.value)}><option value="normal">Normal</option><option value="vazio">Vazio</option><option value="erro">Erro</option><option value="carregando">Carregando</option></select></label>
       <Button variant="secondary" onClick={validateFourth}>Simular quarta guia validada</Button>
       <Button variant="secondary" onClick={() => { update(initial); setMessage('Cenário reiniciado.'); }}>Reiniciar cenário</Button>
     </div>
     {message && <p role="status">{message}</p>}
+    {preparacao && <OperationsStageModal title="Calcular" competencia="2026-11" calculationFlow preserveContent busy={preparacaoBusy}
+      onClose={() => setPreparacao(false)} footer={<div ref={setPreparacaoFooter} className="operacoes-guide-footer-slot" />}>
+      <OperationsCalculationBatch compact api={api} items={preparacaoItems} competencia="2026-11" footerTarget={preparacaoFooter}
+        onBusyChange={setPreparacaoBusy} onClose={() => setPreparacao(false)} />
+    </OperationsStageModal>}
     {view === 'empresas' ? <CompaniesTable api={api} companies={data} competencia={competencia} carregando={state === 'carregando'} erroDeCarga={error} busca="" acoesGuia={{ onEnviarWhatsapp: send, onEnviar: send }} onOpenCompany={() => setMessage('Esta bancada valida a carteira. O aplicativo completo está na página inicial.')} onFluxo={() => setMessage('Fluxo fiscal preservado; esta bancada não transmite declarações.')} />
       : <OperationsPage api={api} companies={data} competencia={competencia} loading={state === 'carregando'} error={error} onRefresh={() => setMessage('Leitura simulada atualizada.')} onChangeCompetencia={setCompetencia} acoesGuia={{ onEnviarWhatsapp: send, onEnviar: send }} />}
   </main>;

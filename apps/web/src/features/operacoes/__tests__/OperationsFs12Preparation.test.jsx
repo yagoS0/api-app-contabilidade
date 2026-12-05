@@ -34,6 +34,48 @@ async function fillAndConfirm() {
 }
 beforeEach(() => Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: jest.fn(() => 'fixture-fs12-12345678') }));
 
+test('D063 orienta cadastro antes da folha, conserva contexto e relê sem comando', async () => {
+  const api = apiFixture();
+  const preparacao = { versao:1, permitePrepararFolha:false, itens:[{codigo:'VIGENCIA_NAO_COMPROVADA',mensagem:'Confira a vigência mensal.',acao:{destino:'CADASTRO_EMPRESA',rotulo:'Conferir abertura e vigências'}}] };
+  api.previewOperationsCalculation.mockResolvedValue({companyId:'p1',competencia,regime:'SIMPLES',revision:contexto,canCalculate:false,blockers:['Confira a vigência mensal.'],preparacao});
+  render(<OperationsCalculationBatch api={api} items={items.slice(0,1)} competencia={competencia} compact />);
+  fireEvent.click(await screen.findByRole('button',{name:/Detalhes do cálculo de Empresa A/}));
+  const link = await screen.findByRole('link',{name:'Conferir abertura e vigências (nova aba)'});
+  expect(link).toHaveAttribute('href','/companies/p1/edit?competencia=2026-11&origem=operacoes');
+  expect(link).toHaveAttribute('target','_blank');
+  expect(screen.queryByRole('button',{name:'Preparar folha de Empresa A'})).not.toBeInTheDocument();
+  api.previewOperationsCalculation.mockResolvedValue({companyId:'p1',competencia,regime:'SIMPLES',revision:'nova',canCalculate:false,blockers:['Confirme a folha.'],preparacao:{versao:1,itens:[],permitePrepararFolha:true}});
+  fireEvent.click(screen.getByRole('button',{name:'Atualizar preparação'}));
+  expect(await screen.findByRole('button',{name:'Preparar folha de Empresa A'})).toBeEnabled();
+  expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
+  expect(api.confirmarFs12Fechamento).not.toHaveBeenCalled();
+  expect(api.getFs12Confirmacoes).not.toHaveBeenCalled();
+});
+
+test('D063 retorno com falha não conserva autorização anterior', async () => {
+  const api = apiFixture();
+  api.previewOperationsCalculation.mockResolvedValue({companyId:'p1',competencia,regime:'SIMPLES',revision:contexto,canCalculate:true,blockers:[],preparacao:{versao:1,itens:[{codigo:'RECEITA_A_CONFERIR',mensagem:'Confira a distribuição.',acao:{destino:'APURACAO',rotulo:'Conferir receitas na Apuração'}}]}});
+  render(<OperationsCalculationBatch api={api} items={items.slice(0,1)} competencia={competencia} />);
+  expect(await screen.findByRole('link',{name:'Conferir receitas na Apuração (nova aba)'})).toHaveAttribute('href','/companies/p1/cadastro-fiscal?competencia=2026-11&origem=operacoes');
+  api.previewOperationsCalculation.mockRejectedValue(new Error('Falha na releitura'));
+  fireEvent.click(screen.getByRole('button',{name:'Atualizar preparação'}));
+  await screen.findByText('Falha na releitura');
+  expect(screen.getByRole('button',{name:'Confirmar cálculo (0)'})).toBeDisabled();
+  expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
+});
+
+test('D063 fontes abrem editor independente; retorno de outra empresa não libera lote', async () => {
+  const api = apiFixture();
+  api.previewOperationsCalculation.mockResolvedValue({companyId:'p1',competencia,regime:'SIMPLES',revision:contexto,canCalculate:false,blockers:['Fontes ausentes.'],preparacao:{versao:1,itens:[{codigo:'FONTES_NAO_CONFIGURADAS',mensagem:'Fontes ausentes.',acao:{destino:'FONTES_RECEITA',rotulo:'Configurar fontes de receita'}}]}});
+  render(<OperationsCalculationBatch api={api} items={items.slice(0,1)} competencia={competencia} />);
+  expect(await screen.findByRole('link',{name:'Configurar fontes de receita (nova aba)'})).toHaveAttribute('href','/companies/p1/automacao?competencia=2026-11&origem=operacoes');
+  api.previewOperationsCalculation.mockResolvedValue({companyId:'p2',competencia,regime:'SIMPLES',revision:'outra',canCalculate:true,blockers:[]});
+  fireEvent.click(screen.getByRole('button',{name:'Atualizar preparação'}));
+  await screen.findByText('Prévia incompatível. Atualize antes de calcular.');
+  expect(screen.getByRole('button',{name:'Confirmar cálculo (0)'})).toBeDisabled();
+  expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
+});
+
 test.each([0, 125050])('folha parcial exige complemento, confirma revisão e calcula sem transmitir (%s centavos)', async cents => {
   const api = apiFixture();
   let saved = null;

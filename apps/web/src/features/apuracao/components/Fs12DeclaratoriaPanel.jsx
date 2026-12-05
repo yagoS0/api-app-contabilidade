@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Aviso } from '../../../components/ui/Aviso';
 import { Button } from '../../../components/ui/Button';
+import { PreparacaoBasesSimplesPanel } from './PreparacaoBasesSimplesPanel';
 import { referenciasFolha, respostaFs12Valida, valorFolhaInformado, serieDoRascunhoFs12, confirmacaoFs12Valida, rascunhoDaConfirmacaoFs12, formatarCentavosFs12 } from '../lib/fs12Formulario';
 
 const dinheiro = centavos => formatarCentavosFs12(centavos) ?? 'Indisponível';
@@ -116,7 +117,9 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
       <p role="alert">Não foi possível conferir o contexto. Nenhum valor foi considerado zero. Tente novamente.</p>
       <Button variant="secondary" onClick={() => setTentativa(t => t + 1)}>Tentar novamente</Button>
     </Aviso>}
-    {politica && !meses.length && <Aviso compacto tom="atencao" titulo="Competências a verificar">
+    {!meses.length && <PreparacaoBasesSimplesPanel preparacao={leitura.dados?.preparacao} portalClientId={portalClientId} competencia={competencia}
+      disabled={gravando || confirmando} onReload={() => setTentativa(t => t + 1)} />}
+    {politica && !meses.length && !leitura.dados?.preparacao?.itens?.length && <Aviso compacto tom="atencao" titulo="Competências a verificar">
       {futuro ? 'Aguarde a homologação da política de 2027; não reutilize a janela de 2026.'
         : politica.situacao === 'FORA_DO_ESCOPO' ? 'O regime comprovado do período está fora do PGDAS-D. Confira o contexto da apuração.'
           : 'Confira a abertura e o histórico do regime no cadastro. Sem vigência mensal inequívoca, não é possível determinar os meses da folha.'}

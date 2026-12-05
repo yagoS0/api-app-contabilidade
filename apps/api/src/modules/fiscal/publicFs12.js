@@ -14,3 +14,4 @@ export { selecionarSerieDeclaratoriaFs12 } from './domain/selecionarSerieDeclara
 
 // Pure fiscal-context interpretation shared with Operations; no dispatch authority.
 export { interpretarContextoMensalFs12 } from './domain/contextoMensalFs12.js';
+export { prepararBasesSimples } from './domain/preparacaoBasesSimples.js';

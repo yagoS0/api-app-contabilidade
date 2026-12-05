@@ -1,4 +1,5 @@
 import { Fs12DeclaratoriaPanel } from '../apuracao/components/Fs12DeclaratoriaPanel';
+import { PreparacaoBasesSimplesPanel } from '../apuracao/components/PreparacaoBasesSimplesPanel';
 import '../apuracao/components/fechamento-modal.css';
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
@@ -27,6 +28,7 @@ function CalculationPreparation({ api, items, competencia, footerTarget, onClose
   const heading = useRef(null), origin = useRef(null), lock = useRef(false);
   const resultHeading = useRef(null);
   const commandIds = useRef(new Map());
+  const preparationRead = useRef(0);
   const submittedIds = useRef(new Set());
   const access = useRef(canWrite); access.current = canWrite;
   useEffect(() => { onBusyChange?.(busy || fs12Busy); return () => onBusyChange?.(false); }, [busy, fs12Busy, onBusyChange]);
@@ -54,19 +56,25 @@ function CalculationPreparation({ api, items, competencia, footerTarget, onClose
   }, [api, competencia, items]);
   async function reloadAfterFs12(confirmation) {
     if (!fs12Item || confirmation.portalClientId !== fs12Item.companyId || confirmation.competencia !== competencia) return;
-    const context = origin.current, item = fs12Item;
     fs12Changed.current = true;
+    await reloadPreparation(fs12Item);
+  }
+  async function reloadPreparation(item) {
+    if (lock.current) return;
+    const context = origin.current, reading = ++preparationRead.current;
+    const active = () => origin.current === context && preparationRead.current === reading;
     setZeroConfirmed(old => ({ ...old, [item.companyId]: false }));
-    setValues(old => ({ ...old, [item.companyId]: { ...old[item.companyId], canCalculate: undefined, previewLoading: true, blockers: ['Folha confirmada. Atualizando a prévia…'] } }));
+    setValues(old => ({ ...old, [item.companyId]: { ...old[item.companyId], canCalculate: undefined, previewError: null, previewLoading: true, blockers: ['Atualizando a preparação…'] } }));
     setBusy(true);
     try {
       const value = await api.previewOperationsCalculation(item.companyId, competencia);
-      if (origin.current !== context) return;
+      if (!active()) return;
       if (!validIdentity(value, item, competencia) || !value.revision || typeof value.canCalculate !== 'boolean' || !Array.isArray(value.blockers)) throw Error('Prévia incompatível. Atualize antes de calcular.');
       setValues(old => ({ ...old, [item.companyId]: value }));
+      if (!fs12Item && !value.preparacao?.itens?.length) requestAnimationFrame(() => { if (active()) heading.current?.focus(); });
     } catch (error) {
-      if (origin.current === context) setValues(old => ({ ...old, [item.companyId]: { ...old[item.companyId], canCalculate: undefined, previewLoading: false, previewError: error.message || 'Não foi possível atualizar a prévia.' } }));
-    } finally { if (origin.current === context) setBusy(false); }
+      if (active()) setValues(old => ({ ...old, [item.companyId]: { ...old[item.companyId], canCalculate: undefined, previewLoading: false, previewError: error.message || 'Não foi possível atualizar a prévia.' } }));
+    } finally { if (active()) setBusy(false); }
   }
   function closeFs12() {
     if (busy || fs12Busy) return;
@@ -180,12 +188,13 @@ function CalculationPreparation({ api, items, competencia, footerTarget, onClose
         <td><Button variant="secondary" size="sm" aria-expanded={!!details} aria-label={'Detalhes do cálculo de '+item.name+(compact && reason ? ' · consultar motivo completo' : '')} onClick={()=>setExpanded(old=>({...old,[item.companyId]:!old[item.companyId]}))}>Detalhes</Button></td></tr>
         {details && <tr><td colSpan={7}><section aria-label={'Detalhes do cálculo de '+item.name} className="operacoes-calculation-details">
           {compact && reason && <p><strong>{state}:</strong> {reason}</p>}
+          {phase === 'preview' && <PreparacaoBasesSimplesPanel preparacao={value?.preparacao} portalClientId={item.companyId} competencia={competencia} disabled={busy} onReload={() => reloadPreparation(item)} />}
           <p>{calculationAuditLabel(value?.audit)}</p>{(value?.warnings || []).map((warning,index)=><p key={index}>{typeof warning === 'string' ? warning : warning.message || warning.label}</p>)}
           {base && <p>Receita da base atual: {operationMoney(base.receita,'—')}. {base.aviso}{base.motivoDistribuicao ? ' '+base.motivoDistribuicao : ''}</p>}
           {payroll?.serie?.length > 0 && <p>Folha vigente: {payroll.serie.length} mês(es) aplicável(is), revisão {payroll.revisao ?? '—'}. Não comprova vínculo com cálculo anterior.</p>}
           {phase === 'preview' && value?.regime === 'SIMPLES' && zeroAvailable && <label><input type="checkbox" checked={!!zeroConfirmed[item.companyId]} disabled={disabled || busy || !access.current(item.companyId)} onChange={e=>setZeroConfirmed(old=>({...old,[item.companyId]:e.target.checked}))}/>Conferi ausência de receita de {item.name} nesta competência. O servidor verificará a base completa.</label>}
           <div className="operacoes-acoes">{phase === 'preview' && value?.regime === 'SIMPLES' && onPrepareIndividual && <Button variant="secondary" size="sm" disabled={disabled || busy || !access.current(item.companyId)} onClick={()=>onPrepareIndividual(item)}>Preparar cálculo de {item.name}</Button>}
-          {phase === 'preview' && competencia >= '2026-11' && value?.regime === 'SIMPLES' && <Button variant="secondary" size="sm" ref={node=>{if(node)fs12Triggers.current.set(item.companyId,node);else fs12Triggers.current.delete(item.companyId);}} disabled={disabled || busy || !access.current(item.companyId)} onClick={()=>setFs12Item(item)}>Preparar folha de {item.name}</Button>}
+          {phase === 'preview' && competencia >= '2026-11' && value?.regime === 'SIMPLES' && value?.preparacao?.permitePrepararFolha !== false && <Button variant="secondary" size="sm" ref={node=>{if(node)fs12Triggers.current.set(item.companyId,node);else fs12Triggers.current.delete(item.companyId);}} disabled={disabled || busy || !access.current(item.companyId)} onClick={()=>setFs12Item(item)}>Preparar folha de {item.name}</Button>}
           {commandIds.current.has(item.companyId) && ['UNCERTAIN','CALCULATING'].includes(value?.status) && api.reconcileOperationsCalculation && <><Button variant="secondary" size="sm" disabled={disabled || busy || !access.current(item.companyId)} onClick={()=>readResult(item,true)}>Reconciliar cálculo sem reenviar</Button><Button variant="secondary" size="sm" disabled={disabled || busy || !access.current(item.companyId)} onClick={()=>setClosingItem(item)}>Encerrar tentativa não enviada</Button></>}
           {commandIds.current.has(item.companyId) && <Button variant="secondary" size="sm" disabled={busy || !api.getOperationsCalculationResult} onClick={()=>readResult(item)}>Conferir resultado</Button>}</div>
         </section></td></tr>}

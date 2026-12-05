@@ -23,6 +23,25 @@ function fixture() {
 }
 async function command(f) {return {companyId:'a',competencia:'2026-10',userId:'user',requestId:'request-123',confirmCompetencia:'2026-10',expectedRevision:(await prepararCalculoOperacoes(f.db,'a','2026-10',f.deps)).revision};}
 
+test('D063 fontes são corrigidas sem ativação; releitura preserva bloqueios e não grava RBT nem executa', async () => {
+ const f = fixture();
+ f.settings.set('ciclo_simples_config:a', { enabled:false, fontes:[] });
+ const before = await prepararCalculoOperacoes(f.db,'a','2026-10',f.deps);
+ expect(before.canCalculate).toBe(false);
+ expect(before.preparacao.itens).toContainEqual(expect.objectContaining({codigo:'FONTES_NAO_CONFIGURADAS',natureza:'CONFIGURACAO'}));
+ // Simula configuração persistida pelo editor dono, não pela consulta.
+ f.settings.set('ciclo_simples_config:a', { enabled:false, fontes:['NFSE'] });
+ const after = await prepararCalculoOperacoes(f.db,'a','2026-10',f.deps);
+ expect(after.revision).not.toBe(before.revision);
+ expect(after.routine.status).toBe('DISABLED');
+ expect(after.preparacao.itens).toEqual([]);
+ expect(f.deps.getDados).toHaveBeenCalledWith(expect.objectContaining({preparacaoAutomatica:true,db:f.db}));
+ expect(f.db.appSetting.upsert).not.toHaveBeenCalled();
+ expect(f.deps.prepareRbt).not.toHaveBeenCalled();
+ expect(f.deps.collect).not.toHaveBeenCalled();
+ expect(f.deps.calculate).not.toHaveBeenCalled();
+});
+
 test.each([0, 250, null])('D061 prévia distingue base corrente %p da simulação anterior sem efeitos', async receita => {
  const f=fixture();
  f.setSnapshot({estado:'calculada',idempotencyKey:'anterior',receitaInterna:900,receitaExterna:0,dasSimuladoSerpro:54});
