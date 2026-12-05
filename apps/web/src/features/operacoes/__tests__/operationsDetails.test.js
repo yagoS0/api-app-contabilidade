@@ -1,4 +1,14 @@
-import { operationDate, operationMoney, operationInstant, calculationAuditLabel } from '../operationsDetails';
+import { operationDate, operationMoney, operationInstant, calculationAuditLabel, operationPayroll } from '../operationsDetails';
+
+test('folha da tabela distingue série confirmada zero de ausência, parcial e duplicada', () => {
+  const fs12 = { situacao: 'CONFIRMADA', revisao: 2, serie: [{ mes: '2026-10', valorCentavos: 0 }] };
+  expect(operationPayroll(fs12)).toContain('0,00');
+  expect(operationMoney(operationPayroll(null), '—')).toBe('—');
+  expect(operationPayroll({ ...fs12, situacao: 'INCOMPLETA' })).toBeNull();
+  expect(operationPayroll({ ...fs12, serie: [...fs12.serie, ...fs12.serie] })).toBeNull();
+  expect(operationPayroll({ ...fs12, serie: [{ mes: '2026-10', valorCentavos: null }] })).toBeNull();
+  expect(operationPayroll({ ...fs12, serie: [{ mes: '2026-10', valorCentavos: 125050 }] })).toContain('1.250,50');
+});
 test('auditoria REVIEW é concluída com achados e o resumo identifica o cálculo salvo', () => {
   const auditSummary = { status: 'REVIEW', totalAchados: 2, warnings: ['Anexo alterado'] };
   expect(calculationAuditLabel(auditSummary)).toBe('Auditoria concluída · 2 achados');

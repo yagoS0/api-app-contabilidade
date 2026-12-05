@@ -71,7 +71,7 @@ test.each([false, true])('real page/client: confirmation then explicit release/t
   const flow = mount({ uncertain });
   await openStage('Calculado');
   fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar CDA' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Conferir selecionadas' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar cálculos (1)' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Confirmar cálculos selecionados' }));
   await waitFor(() => expect(flow.writes()).toHaveLength(1));
   expect(flow.writes()[0]).toMatchObject({ method: 'PUT', path: root, body: { action: 'confirm', expectedRevision: 'r1' } });
@@ -105,8 +105,9 @@ test('evidence belonging to another company cannot confirm or transmit', async (
   const flow = mount({ invalidSnapshot: true });
   await openStage('Calculado');
   fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar CDA' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Conferir selecionadas' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent(/mudaram/);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar cálculos (1)' }));
+  const confirmation = within(screen.getByRole('dialog', { name: 'Confirmar cálculos · 09/2026' }));
+  expect(await confirmation.findByText(/Revisão, acesso ou evidências mudaram/, { selector: '[role="alert"]' })).toBeVisible();
   expect(screen.queryByRole('button', {name:'Confirmar cálculos selecionados'})).not.toBeInTheDocument();
   expect(flow.writes()).toEqual([]);
   expect(flow.unexpected).toEqual([]);

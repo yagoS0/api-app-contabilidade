@@ -1,0 +1,86 @@
+{
+  "summary": "D061: cálculo e conferência SN individual/lote com os modais aprovados, sem incluir transmissão.",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "base": "722f49c27d93e57f61ca4132a5c798b7b5365def",
+  "operationalImpact": "Aplica R01/R02/R05/R13-R15/R19-R22 e FS12 das seções36-38. Preserva estados canônicos; confirmação humana, evidência fiscal, documentos/guias e contabilidade separados. Não modifica tributação, schema, integrações ou automações. D060/D061 aprovam fidelidade ao pacote e texto Confirmar cálculos. Operações compõe contratos existentes, sem assumir regras fiscais.",
+  "rollback": "Reverter somente o incremento integrado se futuramente autorizado. Nenhuma migração ou publicação neste trabalho; produção frontend722f49c/API8cc01f20 e configurações preservadas.",
+  "humanDecisions": [
+    "D061 autoriza implementação, testes proporcionais, revisão independente, PR/push/CI. Merge e publicação requerem autorização consolidada; atos fiscais reais não autorizados. Quatro automações permanecem ativas, recorrência NFS-e pausada.",
+    "Continuação focal explicitamente autorizada em04/12/2026 após checkpoint03a7be9: distinguir aptidão/seleção/impedimento, corrigir falhaCI, concluir visual/funcional, revisar e push/CI. Sem alteração de governança ou autorização merge/deploy."
+  ],
+  "tests": [
+    "Controlador inicial run2026-12-04T21-14-17-946Z-8fcad990: planner/executor, awaiting_remote. Nenhuma regressão local integral.",
+    "Primeiro delta web: 7 suítes focais,100 testes aprovados; .altan-governance/d061-focal-web-1.json. Não certifica a candidata posterior.",
+    "Revisão focal independente d061_focal_review rejeitou completude inicial: projeção de base corrente e separação da confirmação humana dos impedimentos exclusivos de transmissão. Correção em andamento; não declarar aprovação.",
+    "Inspeção CUA1280x720 rejeitou fidelidade inicial: altura442 versus322 na referência10, barra/filtros/ações/cores divergentes. Correção em andamento.",
+    "CI PostgreSQL, aceite visual final e revisões finais pendentes. Não alegar durabilidade de banco a partir do harness em memória.",
+    "Backend focal:77pass/2skip/2HTTP bloqueados pelo socket local em d061-focal-api-1.json; reexecução somente dos2HTTP em d061-focal-api-http.json:2pass/37não selecionados. Total79aprovados,2skip existentes; nenhuma prova PostgreSQL local.",
+    "Revisão independente d061_focal_review: backend3serviços+3testes aprovado estaticamente após correção; confirmationBlocked fail-closed, release protegido, baseAtual só leitura local. CI/PG e UI final continuam pendentes.",
+    "Segunda rodada focal web:103aprovados/15falhos,8suítes; d061-focal-web-2.json. Falhas concretas agrupadas: sincronização/contratos de fixtures, seletores, acesso ao workspace individual e preservação de empresas LP bloqueadas. Não aprovado; correção focal em andamento.",
+    "CUA sintético: confirmação explícita concluiu com Alteração salva; zero somente com confirmação e elegibilidade; desconhecido apresenta traço e motivo; lote separa calculado de incerto. Modal compacto desktop1280x720 e mobile390x844 observado, Escape devolve foco ao disparador. Fixture em memória não comprova durabilidade PostgreSQL. Sem API real ou transmissão.",
+    "Evidência focal final web:118 testes únicos aprovados, reutilizando4suítes intactas de web2(48),3corrigidas de web3(54) e ApprovalIntegration web4(16). Rodada web3 reduziu15falhas a1seletor ambíguo, web4 zerou; mesmas assertivas/escopo, sem regressão integral local.",
+    "Revisão independente frontend d061_focal_review: parecer estático favorável; contagem de envios corrigida e fixture alinhado à prévia real. Persistência/versionamento backend aprovados focalmente; PostgreSQL e catálogo remoto continuam obrigatórios.",
+    "Complemento visual focal:2/2 casos compact/default aprovados em d061-focal-compact-reason.json; demais20casos não repetidos. CUA924x678, dados equivalentes Atlas/Cedro/Lume: modal403px de altura após477px; motivo específico recolhido e texto integral via Detalhes/Enter. Referência382px; diferença residual de aviso explicativo/scrollbar registrada, sem altura fixa ou ocultação do motivo.",
+    "Achado aberto em CUA: desmarcar empresas aptas faz rodapé mostrar 0 aptas/3 bloqueadas, confundindo seleção com elegibilidade. Fonte: eligible filtra excluded e contador bloqueadas usa items.length-eligible.length. Não declarar candidata apta ou aprovação visual integral. Correção adicional suspensa pelo limite D057 de rodadas com novos achados.",
+    "CI47433010485 em4ef0aab terminoufalha somente web-regression:13testes emOperationsResultPreservation ecarteiraAbreNoCalendario comseletores/navegaçãoanteriores. Artefato15895676546 recuperadodoGitHub; todos arquivos embutidos conferidoscontraSHA256manifesto. API14154pass/43pending,web3210pass/13fail,portal1610pass; governance/builds passam. Evidência parcial, não aprovação total nem doSHAposterior.",
+    "Continuaçãofocal: Batch24pass por composição selection-counts23+selection-access1, Selection13pass; casos de leitura/acesso/filtro/aptidão/desmarcar. ResultadoPreservation+carteira23pass por composição ci-focal-web17+ci-focal-web-residual6. ConsumidorFS12 após previewError14pass por composição fs12-consumer13+fs12-error1. Todas fontesJSON inspecionadas; não selecionados não contam, sem regressão integral local.",
+    "CUA principal: desmarcar todas mantém2aptas/1bloqueada e0selecionadas; filtrarCedro mantém1selecionada fora dofiltro, comandoexplicita1. Motivo completo porEnter, ações acessíveis390x844. Fixture sintético não comprova durabilidade de banco.",
+    "Revisão visual independente d061_focal_review: referências02(924x678) e10(1280x720), dados equivalentes, desktop/mobile390, composição/cores/hierarquia/alinhamento preservados; Enter/Space/clique/cancelamento/Escape/foco observados. Aceite focal, não equivalência pixel-a-pixel: cálculo403px versus382px por aviso e scrollbar; rolagem interna17px em924 acessível, sem sobreposição. CUA própria encerrada/viewportreset. Confirmação explícita distinta de transmissão.",
+    "CI47450127721/81742f0: API14154pass43pending,portal1610pass,web3689pass4fail. Gate web avançou do lote5 ao6 e encontrou mesma causa residual: rótulos antigos em NavigationHttp/ContextualTable; catálogo interrompe no primeiro lote falho. Artefato15902389164 digestZIP08b59e4ac6261f8c8cdbce7521d902bc975c5933cb328fc454295be89069dd06 e SHA256 dos arquivos embutidos conferidos. Não alegar catálogo total aprovado.",
+    "Correção conjunta dos consumidores remanescentes: busca dirigida dos nomes antigos confirmou os demais usos não compactos válidos. Somente2testes alterados, sem fonte de produto/CSS. Focal batch6:11pass+1residualpass, sem repetir11aprovados; alerta específico escopado ao modal preserva identidade incorreta recusada/zero escritas, paginação e sequência HTTP. Prova visual anterior permanece equivalente pois produto inalterado.",
+    "CI47452113658 em93f91e9 concluída success no GitHub, assim como os outros6workflows. Aprovação vinculada a93f91e9; não atribuída ao delta posterior de apresentação durante recarga.",
+    "Revisão focal identificou segunda manifestação da distinção solicitada: commandsBlocked temporário era apresentado como ausência de permissão. canWriteForDisplay usa os papéis atuais somente para apresentação; canWrite/ref/disabled executáveis intactos. d061-focal-reload-acl.json:2pass/0fail,13não selecionados, cobrindo loading/erro/retomada/perda real VIEWER/zero comandos. Revisão independente do produto aprovada; consumidor de teste diretamente afetado em ajuste antes da CI.",
+    "Consumidor diretamente afetado OperationsResultPreservation recarga ajustado de contagem0 para1 desabilitada; disabled/clique semPOST/erro mantidos. d061-ci-focal-display-permission.json:1pass/0fail,13não selecionados. Outras expectativas0 conferidas: desmarcação, ACL efetivamente negada, canCalculate=false, válidas e preservadas. Revisão independente aprovou o delta de produto e apontou este ajuste antes da CI."
+  ],
+  "designReference": {
+    "zip": "output/ALTAN-Operacoes-e-Modais-20261204.zip",
+    "sha256": "2758843b5a0df354b13ede6a310e85c5ce83e73c8903e244d35b50dcbb0a02c2",
+    "references": [
+      "02-calcular.jpg",
+      "10-previa-isolada-confirmar.jpg"
+    ],
+    "allowedSemanticChange": "Confirmar cálculos; transmissão distinta",
+    "scope": "Somente componentes necessários de cálculo/conferência; não redesign geral"
+  },
+  "reusedEvidence": [
+    "docs/modules/apuracao-e2-pendencias-2027-e3.md: matriz nominal e limites. Provas antigas não são atribuídas ao novo SHA.",
+    ".altan-governance/e2e-evidence/e2-20261125-256d2053/browser-batch-v2-299381a5-2ce4-4a6d-b79e-5200ce6a1bca/report.json: PASS_BATCH_UI_RELOAD_PARTIAL_RESULTS.",
+    ".altan-governance/e2e-evidence/e2-20261125-256d2053/operations-batch-reconciliation-after-restart-98ef84ea-6748-4c83-98d0-4ae0c88c59db.json: PASS_BATCH_RECONCILIATION.",
+    ".altan-governance/e2-validation/final-focal/pg-9.json:14/14; B31 autoria/revisão/replay/zero e série incompleta, válido somente para trechos não alterados."
+  ],
+  "resources": "Checkout/dependências/CI existentes. Prévia Vite temporária em loopback, API sintética em memória, sem banco ou provedor. Sem instalação/worktree/cluster. Artefato D059 preservado em ALTAN/tmp/d059-preserved-runtime-2026-12-04T17-21-35-258Z-01808652.json.",
+  "correctionRounds": [
+    {
+      "round": 1,
+      "reason": "Lacunas concretas funcionais e visuais encontradas antes da CI",
+      "status": "corrected_backend_and_visual; focal_followup_pending"
+    },
+    {
+      "round": 2,
+      "reason": "Falhas concretas da rodada web2 e rodapé de envio detectado em CUA; correção conjunta antes de CI",
+      "status": "resolved; web3 failures15to1, web4 zero; no scope change"
+    },
+    {
+      "round": 3,
+      "reason": "Fechamento focal do achado anterior de altura do modal; mesmo escopo e guardas",
+      "status": "visual improved; new selection-summary finding stops further correction under D057"
+    },
+    {
+      "round": 4,
+      "reason": "Continuação nominal autorizada: rodapé aptidão/seleção e13falhasCI identificadas conjuntamente",
+      "status": "selection and transient-vs-ACL presentation corrected; focal evidence and independent review; final candidate CI pending"
+    }
+  ],
+  "checkpoint": "PR323draft: catálogo completo passou em93f91e9; candidata final incorpora correção focal de apresentação durante recarga, sem relaxar comandos. Finalização do consumidor afetado e nova evidência remota exata pendentes. Produção preservada."
+}

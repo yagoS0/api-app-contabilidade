@@ -1,6 +1,8 @@
 jest.mock('../../notas/apuracao/v2/RecuperacaoCalculo.js', () => ({ contextoOrigemCalculo: jest.fn(async () => ({ hash: 'original', contribuinteCnpj: '123', regimeApuracao: 'COMPETENCIA' })), recuperarCalculo: jest.fn(() => ({ calculoRecuperavel: { dasValor: 120 } })) }));
 import { contextoOrigemCalculo } from '../../notas/apuracao/v2/RecuperacaoCalculo.js';
 import { lerOperacao, salvarOperacao } from '../OperationsService.js';
+import * as fiscalComposition from '../../../composition/execucaoFs12.js';
+import * as fs12Composition from '../../../composition/fs12DoCalculo.js';
 
 function database() {
   const settings = new Map();
@@ -19,6 +21,35 @@ function database() {
   return db;
 }
 const save = async (db, action, extra = {}) => salvarOperacao(db, 'a', '2026-09', 'user', { action, requestId: `request-${Math.random()}`.replace('.', '-'), expectedRevision: (await lerOperacao(db, 'a', '2026-09')).revision, ...extra });
+
+test('D061 conferência persiste sem custódia de despacho somente com cálculo e vínculo vigentes; release continua bloqueado',async()=>{
+ const db=database();db.apuracaoSnapshot.findUnique.mockResolvedValue({estado:'calculada',idempotencyKey:'calculo-atual'});
+ const apt={fs12:{situacao:'CONFIRMADA',revisao:1,contextoRevisao:'ctx',serie:[]},fiscal:{estado:'NAO_TRANSMITIDA'},capacidades:{transmitir:false},impedimentos:[{code:'FS12_CUSTODIA_INDISPONIVEL',mensagem:'Custódia indisponível; transmissão não iniciada.'}]};
+ const fiscal=jest.spyOn(fiscalComposition,'avaliarAptidaoFiscalOperacoes').mockResolvedValue(apt);
+ const vinculo=jest.spyOn(fs12Composition,'validarUsoFs12DoCalculo').mockResolvedValue({});
+ try {
+  const before=await lerOperacao(db,'a','2026-11',{autorId:'user'});
+  expect(before.blocked).toMatch(/Custódia/);expect(before.confirmationBlocked).toBeNull();
+  const input={action:'confirm',requestId:'d061-confirmation',expectedRevision:before.revision};
+  const confirmed=await salvarOperacao(db,'a','2026-11','user',input);
+  expect(confirmed.status).toBe('CONFIRMED');
+  expect((await lerOperacao(db,'a','2026-11',{autorId:'user'})).status).toBe('CONFIRMED');
+  expect(await salvarOperacao(db,'a','2026-11','user',input)).toEqual(confirmed);
+  expect(db.appSetting.create).toHaveBeenCalledTimes(1);
+  await expect(salvarOperacao(db,'a','2026-11','user',{action:'release',requestId:'d061-release',expectedRevision:confirmed.revision})).rejects.toThrow(/Custódia/);
+  vinculo.mockRejectedValue(Object.assign(Error('Vínculo obsoleto'),{code:'FS12_CALCULO_CONFLITO'}));
+  const stale=await lerOperacao(db,'a','2026-11',{autorId:'user'});
+  expect(stale.confirmationBlocked).toMatch(/Custódia/);expect(stale.status).toBe('INVALIDATED');
+  expect(db.appSetting.create).toHaveBeenCalledTimes(1);
+ } finally {fiscal.mockRestore();vinculo.mockRestore();}
+});
+
+test.each(['FS12_TENTATIVA_PENDENTE','FS12_CONFIRMACAO_AUSENTE','ACESSO_INSUFICIENTE','NOVO_CODIGO'])('D061 confirmação conserva impedimento %s sem tentar validá-lo como custódia',async code=>{
+ const db=database();db.apuracaoSnapshot.findUnique.mockResolvedValue({estado:'calculada',idempotencyKey:'calc'});
+ const validarVinculo=jest.fn();
+ const out=await lerOperacao(db,'a','2026-11',{autorId:'user',validarVinculo,avaliarFiscal:async()=>({fs12:{situacao:'CONFIRMADA'},fiscal:{estado:'NAO_TRANSMITIDA'},capacidades:{transmitir:false},impedimentos:[{code,mensagem:'Motivo fiscal específico'}]})});
+ expect(out.confirmationBlocked).toBe('Motivo fiscal específico');expect(out.blocked).toBe(out.confirmationBlocked);expect(validarVinculo).not.toHaveBeenCalled();
+});
 beforeEach(() => contextoOrigemCalculo.mockResolvedValue({ hash: 'original', contribuinteCnpj: '123', regimeApuracao: 'COMPETENCIA' }));
 test('confirma, libera e salva programação sem alterar estado fiscal; replay idempotente', async () => {
   const db = database();

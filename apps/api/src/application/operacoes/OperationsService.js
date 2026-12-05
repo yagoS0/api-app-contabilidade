@@ -1,6 +1,7 @@
 import { regimeComprovado } from './OperationsEligibility.js';
 import { conferirCalculoManualOperacoes } from './OperationsCalculationService.js';
-import { avaliarAptidaoFiscalOperacoes } from '../../composition/execucaoFs12.js';
+import { avaliarAptidaoFiscalOperacoes, clienteLeituraFs12 } from '../../composition/execucaoFs12.js';
+import { validarUsoFs12DoCalculo } from '../../composition/fs12DoCalculo.js';
 import { createHash } from 'node:crypto';
 import { contextoOrigemCalculo, recuperarCalculo } from '../notas/apuracao/v2/RecuperacaoCalculo.js';
 import { conferirProvaAutomatica } from '../notas/apuracao/v2/PreparacaoAutomaticaSimples.js';
@@ -13,7 +14,7 @@ export function validarCompetencia(competencia) {
 }
 
 // Estado operacional independente. Nunca escreve em apuração, fechamento, guia ou Calendário.
-export async function lerOperacao(db, companyId, competencia, { rootDb = db, fiscalDb = rootDb, autorId, avaliarFiscal = avaliarAptidaoFiscalOperacoes, conferirProva = conferirProvaAutomatica } = {}) {
+export async function lerOperacao(db, companyId, competencia, { rootDb = db, fiscalDb = rootDb, autorId, avaliarFiscal = avaliarAptidaoFiscalOperacoes, conferirProva = conferirProvaAutomatica, validarVinculo = validarUsoFs12DoCalculo } = {}) {
   validarCompetencia(competencia);
   const contexto = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, db);
   const [snapshot, pending, saved] = await Promise.all([
@@ -69,11 +70,27 @@ export async function lerOperacao(db, companyId, competencia, { rootDb = db, fis
   const blocked = pending.length ? 'Há notas ou eventos posteriores à apuração. Revise as pendências da competência.'
     : fiscalBlock ? fiscalBlock
     : !recovery.calculoRecuperavel ? recovery.calculoRecuperacaoMotivo || 'Abra a apuração para conferir um cálculo válido antes de confirmar.' : null;
+  // Human review does not dispatch. Only an explicitly identified custody outage
+  // can differ from the legacy dispatch guard, and only with a currently valid
+  // fiscal calculation/link. Unknown codes, missing evidence and uncertainty fail closed.
+  let confirmationBlocked = blocked;
+  const custodyOnly = aptidaoFiscal?.impedimentos?.length > 0
+    && aptidaoFiscal.impedimentos.every(p => p?.code === 'FS12_CUSTODIA_INDISPONIVEL');
+  if (!pending.length && recovery.calculoRecuperavel && custodyOnly
+    && aptidaoFiscal.fs12?.situacao === 'CONFIRMADA'
+    && aptidaoFiscal.fiscal?.estado === 'NAO_TRANSMITIDA'
+    && ['calculada', 'fechada'].includes(snapshot?.estado) && snapshot.idempotencyKey) {
+    try {
+      await validarVinculo({ portalClientId: companyId, competencia, calculoId: snapshot.idempotencyKey, autorId },
+        { db: clienteLeituraFs12(fiscalDb), tx: typeof fiscalDb.$transaction === 'function' ? undefined : fiscalDb });
+      confirmationBlocked = null;
+    } catch { /* The original refusal remains, including ACL/revision/link failures. */ }
+  }
   const execution = state.releaseId ? (await db.appSetting.findUnique({ where: { key: `operations_execution:${companyId}:${competencia}:${state.releaseId}` } }))?.value : null;
   const status = execution?.status === 'DONE' ? (pending.length || state.contextHash !== contexto.hash ? 'INVALIDATED' : 'EXECUTED')
-    : execution ? 'ATTENTION' : ['CONFIRMED', 'RELEASED'].includes(state.status) && (state.fingerprint !== fingerprint || blocked) ? 'INVALIDATED' : state.status;
+    : execution ? 'ATTENTION' : ['CONFIRMED', 'RELEASED'].includes(state.status) && (state.fingerprint !== fingerprint || (state.status === 'CONFIRMED' ? confirmationBlocked : blocked)) ? 'INVALIDATED' : state.status;
   return { companyId, competencia, aptidaoFiscal, fingerprint, revision: hash([state, fingerprint]), status, schedule: state.schedule,
-    changedAt: state.changedAt || null, blocked, blockingForNewActionOnly, pending, execution: execution ? { status: execution.status, message: execution.message || null } : null,
+    changedAt: state.changedAt || null, blocked, confirmationBlocked, blockingForNewActionOnly, pending, execution: execution ? { status: execution.status, message: execution.message || null } : null,
     calculation: historicoComprovado ? historico : recovery.calculoRecuperavel || recovery.calculoSalvo || null };
 }
 
@@ -99,7 +116,8 @@ export async function salvarOperacao(db, companyId, competencia, userId, input, 
     const before = await lerOperacao(tx, companyId, competencia, { rootDb, fiscalDb: tx, autorId: userId });
     if (action !== 'schedule' && before.execution && before.execution.status !== 'DONE') throw fail('Há uma tentativa em andamento ou a conferir. Consulte Tarefas e a central de apuração antes de nova ação.');
     if (before.revision !== expectedRevision) throw fail('Os dados mudaram. Atualize e confira novamente antes de continuar.');
-    if (['confirm', 'release'].includes(action) && before.blocked) throw fail(before.blocked);
+    if (action === 'confirm' && before.confirmationBlocked) throw fail(before.confirmationBlocked);
+    if (action === 'release' && before.blocked) throw fail(before.blocked);
     if (action === 'release' && before.status !== 'CONFIRMED') throw fail('Confirme os dados atuais antes de liberar.');
     const savedState = (await tx.appSetting.findUnique({ where: { key: keyFor(companyId, competencia) } }))?.value;
     const context = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, tx);

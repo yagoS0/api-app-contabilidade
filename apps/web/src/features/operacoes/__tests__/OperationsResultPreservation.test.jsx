@@ -38,12 +38,18 @@ async function openStage(name='Calculado') {
 }
 async function prepare(mode='individual') {
  await openStage();
- if(mode==='individual')fireEvent.click(screen.getByRole('button',{name:'Calcular',exact:true}));
+ if(mode==='individual') {
+  const details=screen.getByRole('button',{name:'Detalhes',exact:true});
+  await waitFor(()=>expect(details).toBeEnabled());
+  await act(async()=>fireEvent.click(details));
+  const individual=await screen.findByRole('region',{name:'Conferir Empresa sintética'});
+  fireEvent.click(within(individual).getByRole('button',{name:'Preparar cálculo',exact:true}));
+ }
  else {fireEvent.click(screen.getByRole('checkbox',{name:'Selecionar Empresa sintética'}));fireEvent.click(screen.getByRole('button',{name:'Calcular selecionadas'}));}
- await waitFor(()=>expect(screen.getByRole('button',{name:'Confirmar cálculo (1)'})).toBeEnabled());
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Calcular selecionadas (1)'})).toBeEnabled());
 }
 async function calculate(flow,mode='individual'){
- await prepare(mode);fireEvent.click(screen.getByRole('button',{name:'Confirmar cálculo (1)'}));
+ await prepare(mode);fireEvent.click(screen.getByRole('button',{name:'Calcular selecionadas (1)'}));
  await waitFor(()=>expect(flow.refresh).toHaveBeenCalledTimes(1));
 }
 
@@ -51,26 +57,30 @@ test.each([['individual','REVIEW'],['selecionadas','REVIEW'],['individual','CALC
  const flow=fixture({resultStatus});await calculate(flow,mode);
  const result=screen.getByRole('region',{name:'Cálculo de NFS-e selecionadas'});
  expect(result).toBeVisible();
- if(resultStatus==='REVIEW')expect(within(result).getByText(reason)).toBeVisible();else expect(within(result).getByText('R$ 120,00',{exact:false})).toBeVisible();
+ if(resultStatus==='REVIEW'){expect(within(result).getByRole('alert')).toBeVisible();expect(within(result).getByRole('alert')).toHaveTextContent(reason);}else expect(within(result).getByText('R$ 120,00',{exact:false})).toBeVisible();
  await flow.finish();expect(result).toBeVisible();expect(flow.api.executeOperationsCalculation).toHaveBeenCalledTimes(1);
 });
 test('consulta do resultado sobrevive à segunda recarga sem novo POST',async()=>{
  const flow=fixture();await calculate(flow);await flow.finish();
  fireEvent.click(screen.getByRole('button',{name:'Conferir resultado'}));
  await waitFor(()=>expect(flow.refresh).toHaveBeenCalledTimes(2));
- expect(screen.getByText('Tentativa consultada sem repetir cálculo.')).toBeVisible();
- await flow.finish();expect(screen.getByText('Tentativa consultada sem repetir cálculo.')).toBeVisible();
+ const result=screen.getByRole('region',{name:'Cálculo de NFS-e selecionadas'});
+ expect(within(result).getByRole('alert')).toHaveTextContent('Tentativa consultada sem repetir cálculo.');expect(within(result).getByRole('alert')).toBeVisible();
+ await flow.finish();expect(within(result).getByRole('alert')).toHaveTextContent('Tentativa consultada sem repetir cálculo.');expect(within(result).getByRole('alert')).toBeVisible();
  expect(flow.api.executeOperationsCalculation).toHaveBeenCalledTimes(1);expect(flow.api.getOperationsCalculationResult).toHaveBeenCalledTimes(1);
 });
 test('erro da recarga preserva resultado sem reautorizar comandos',async()=>{
  const flow=fixture();await calculate(flow);await flow.set({loading:false,error:'Carteira indisponível'});
- expect(screen.getByText(reason)).toBeVisible();fireEvent.click(screen.getByRole('button',{name:'Voltar',exact:true}));
- expect(screen.getByRole('button',{name:'Calcular',exact:true})).toBeDisabled();
- expect(screen.getByRole('button',{name:'Calcular selecionadas'})).toBeDisabled();expect(flow.api.executeOperationsCalculation).toHaveBeenCalledTimes(1);
+ const result=screen.getByRole('region',{name:'Cálculo de NFS-e selecionadas'});
+ expect(within(result).getByRole('alert')).toHaveTextContent(reason);expect(within(result).getByRole('alert')).toBeVisible();fireEvent.click(screen.getByRole('button',{name:'Voltar',exact:true}));
+ expect(screen.getByRole('button',{name:'Detalhes',exact:true})).toBeDisabled();
+ expect(screen.getByRole('checkbox',{name:'Selecionar Empresa sintética'})).toBeDisabled();
+ expect(screen.getByRole('button',{name:'Confirmar cálculos (0)'})).toBeDisabled();
+ expect(screen.queryByRole('button',{name:'Calcular selecionadas',exact:true})).not.toBeInTheDocument();expect(flow.api.executeOperationsCalculation).toHaveBeenCalledTimes(1);
 });
 test('recarga durante prévia bloqueia confirmação no rodapé',async()=>{
  const flow=fixture();await prepare();await flow.set({loading:true});
- const confirm=screen.getByRole('button',{name:'Confirmar cálculo (1)'});expect(confirm).toBeDisabled();fireEvent.click(confirm);
+ const confirm=screen.getByRole('button',{name:'Calcular selecionadas (1)'});expect(confirm).toBeDisabled();fireEvent.click(confirm);
  expect(flow.api.executeOperationsCalculation).not.toHaveBeenCalled();await flow.set({loading:false,error:'Erro na carteira'});expect(confirm).toBeDisabled();
 });
 test.each(['competencia','companies'])('troca de %s não conserva resultado fora do contexto',async field=>{
@@ -78,7 +88,7 @@ test.each(['competencia','companies'])('troca de %s não conserva resultado fora
  await waitFor(()=>expect(screen.queryByText(reason)).not.toBeInTheDocument());expect(flow.api.executeOperationsCalculation).toHaveBeenCalledTimes(1);
 });
 test('confirmação preserva sucesso enquanto recarrega e não transmite',async()=>{
- const flow=fixture({calculated:true});await openStage();fireEvent.click(screen.getByRole('checkbox',{name:'Selecionar Empresa sintética'}));fireEvent.click(screen.getByRole('button',{name:'Conferir selecionadas'}));
+ const flow=fixture({calculated:true});await openStage();fireEvent.click(screen.getByRole('checkbox',{name:'Selecionar Empresa sintética'}));fireEvent.click(screen.getByRole('button',{name:'Confirmar cálculos (1)'}));
  fireEvent.click(await screen.findByRole('button',{name:'Confirmar cálculos selecionados'}));await waitFor(()=>expect(flow.refresh).toHaveBeenCalledTimes(1));
  expect(screen.getByText('Alteração salva.')).toBeVisible();await flow.finish();expect(screen.getByText('Alteração salva.')).toBeVisible();expect(flow.api.executeCompanyOperation).not.toHaveBeenCalled();
 });
@@ -94,15 +104,18 @@ test('aceite de rotina mantém resultado e bloqueia nova liberação durante rec
 });
 test('falha da leitura permite retry e recupera comandos só após nova evidência',async()=>{
  const flow=fixture();await openStage();
+ await act(async()=>fireEvent.click(screen.getByRole('button',{name:'Detalhes',exact:true})));
+ await screen.findByRole('region',{name:'Conferir Empresa sintética'});
  flow.api.getOperationEvidence.mockRejectedValueOnce(new Error('Leitura de conferências indisponível'));
- const retry=screen.getByRole('button',{name:'Atualizar conferências'});
- fireEvent.click(retry);
+ fireEvent.click(screen.getByRole('button',{name:'Atualizar evidências'}));
  await waitFor(()=>expect(screen.getAllByText('Leitura de conferências indisponível').length).toBeGreaterThan(0));
+ const modal=screen.getByRole('dialog',{name:'Confirmar cálculos · 10/2026'});
+ const retry=within(modal).getByRole('button',{name:'Atualizar conferências'});
  await waitFor(()=>expect(retry).toBeEnabled());
  expect(screen.queryByText('Lendo cálculos e evidências…')).not.toBeInTheDocument();
- expect(screen.getByRole('button',{name:'Calcular',exact:true})).toBeDisabled();
+ expect(within(modal).getByRole('button',{name:'Detalhes',exact:true})).toBeDisabled();
  fireEvent.click(retry);
- await waitFor(()=>expect(screen.getByRole('button',{name:'Calcular',exact:true})).toBeEnabled());
+ await waitFor(()=>expect(within(modal).getByRole('button',{name:'Detalhes',exact:true})).toBeEnabled());
  expect(screen.queryByText('Leitura de conferências indisponível')).not.toBeInTheDocument();
  expect(flow.api.executeOperationsCalculation).not.toHaveBeenCalled();
 });
@@ -110,7 +123,7 @@ test('falha da leitura permite retry e recupera comandos só após nova evidênc
 test('resposta tardia após troca de API não publica resultado nem atualiza contexto novo',async()=>{
  const flow=fixture();let resolveCalculation;
  flow.api.executeOperationsCalculation.mockImplementationOnce((id,competencia,input)=>new Promise(resolve=>{resolveCalculation=()=>resolve({companyId:id,competencia,requestId:input.requestId,status:'REVIEW',reason:'Retorno antigo da API'});}));
- await prepare();fireEvent.click(screen.getByRole('button',{name:'Confirmar cálculo (1)'}));
+ await prepare();fireEvent.click(screen.getByRole('button',{name:'Calcular selecionadas (1)'}));
  await waitFor(()=>expect(flow.api.executeOperationsCalculation).toHaveBeenCalledTimes(1));
  const replacement={...flow.api,executeOperationsCalculation:jest.fn()};
  await flow.set({api:replacement});

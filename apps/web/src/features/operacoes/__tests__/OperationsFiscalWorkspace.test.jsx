@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { OperationsFiscalWorkspace } from '../OperationsFiscalWorkspace';
 // These boundary doubles test workspace lifecycle only, not the fiscal form or transport.
-jest.mock('../../apuracao/components/FechamentoModal', () => ({ FechamentoModal: props => <section aria-label="Formulário compartilhado"><span>{props.portalClientId}</span><button onClick={props.onChanged}>Cálculo persistido</button></section> }));
+jest.mock('../../apuracao/components/FechamentoModal', () => ({ FechamentoModal: props => <section aria-label="Formulário compartilhado" data-calculation-only={props.calculationOnly || undefined}><span>{props.portalClientId}</span><button onClick={props.onChanged}>Cálculo persistido</button></section> }));
 jest.mock('../../apuracao/components/FluxoPgdasPanel', () => ({ FluxoPgdasPanel: props => <button disabled={props.ocupado || !props.api?.registrarEntregaPgdasExterna}>Registrar fora da Altan</button> }));
 const pa='2026-11', item={companyId:'a',name:'Empresa A'};
 const aptitude = (id='a',patch={}) => ({ok:true,aptidao:{portalClientId:id,competencia:pa,fs12:{revisao:1},fiscal:{estado:'NAO_TRANSMITIDA'},capacidades:{calcular:true,transmitir:false,retificar:false,reconciliar:false},impedimentos:[],pendencias:[],...patch}});
@@ -55,12 +55,15 @@ test('erro mantém retorno e recarga, sem liberar comando por dado anterior',asy
 test('Operações monta situação fiscal diretamente sem navegar nem executar comando',async()=>{
  const {OperationsApproval}=await import('../OperationsApproval');
  const api={getOperationEvidence:jest.fn(async()=>({competencia:pa,total:1,items:[{companyId:'a',competencia:pa,regime:'SIMPLES',revision:'r1',status:'PENDING',pending:[],calculation:null}]})),
- getAptidaoFiscalFechamento:jest.fn(async()=>aptitude()),getFechamento:jest.fn(async()=>({ok:true,dados:{}})),getCompanyOperation:jest.fn(),executeCompanyOperation:jest.fn()};
+ getAptidaoFiscalFechamento:jest.fn(async()=>aptitude()),getFechamento:jest.fn(async()=>({ok:true,dados:{}})),getCompanyOperation:jest.fn(async()=>({companyId:'a',competencia:pa,regime:'SIMPLES',revision:'r1',status:'PENDING',pending:[],calculation:null})),executeCompanyOperation:jest.fn()};
  render(<OperationsApproval embedded modalStage tableContext={{page:0,setPage:jest.fn()}} api={api} rows={[{company:{companyId:'a',razao:'Empresa A',myRole:'ACCOUNTANT'}}]} competencia={pa} stage="calculado"/>);
+ const detail=await screen.findByRole('button',{name:'Detalhes'});
+ await waitFor(()=>expect(detail).toBeEnabled()); fireEvent.click(detail);
  const open=await screen.findByRole('button',{name:'Apurar na central'});
  await waitFor(()=>expect(open).toBeEnabled()); fireEvent.click(open);
  expect(await screen.findByRole('heading',{name:'Empresa A · 2026-11'})).toBeInTheDocument();
- expect(api.getAptidaoFiscalFechamento).toHaveBeenCalledWith('a',pa);
+ expect(screen.getByRole('region', { name: 'Formulário compartilhado' })).toHaveAttribute('data-calculation-only', 'true');
+ expect(api.getAptidaoFiscalFechamento).not.toHaveBeenCalled();
  expect(api.executeCompanyOperation).not.toHaveBeenCalled();
 });
 

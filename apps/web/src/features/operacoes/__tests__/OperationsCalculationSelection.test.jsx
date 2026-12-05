@@ -9,13 +9,43 @@ const records = [
   { companyId: 'b', competencia, revision: 'r-b', regime: 'PRESUMIDO', status: 'PENDING', calculation: null, pending: [], externalSummary: { apurar: { concluida: true }, transmitir: { concluida: false } } },
 ];
 function fixture() { return {
-  getCompanyOperation: jest.fn(), getOperationEvidence: jest.fn(async () => ({ competencia, total: 2, items: records })),
+  getCompanyOperation: jest.fn(async id => records.find(r => r.companyId === id)), getOperationEvidence: jest.fn(async () => ({ competencia, total: 2, items: records })),
   previewOperationsCalculation: jest.fn(async id => ({ companyId: id, competencia, revision: `preview-${id}`, canCalculate: id === 'a', blockers: id === 'a' ? [] : ['Apuração externa'] })),
   executeOperationsCalculation: jest.fn(async (id, pa, input) => ({ companyId: id, competencia, requestId: input.requestId, status: 'CALCULATED' })),
   getOperationsExternal: jest.fn(async id => ({ companyId: id, competencia, regime: 'PRESUMIDO', tasks: [{ chave: 'transmitir', versao: 3, hash: 'actual', concluida: false, aguardando: [] }] })),
   saveOperationsExternal: jest.fn(), executeCompanyOperation: jest.fn(), saveCompanyOperation: jest.fn(),
 }; }
 beforeAll(() => { if (!crypto.randomUUID) crypto.randomUUID = () => 'request-fixture'; });
+
+test.each(['loading', 'error'])('recarga %s bloqueia comandos sem transformar aptidão ou seleção em perda de permissão', async kind => {
+  const api = fixture();
+  const evidence = { items: records, loading: false, error: '', reload: jest.fn() };
+  const props = { api, rows, competencia, stage: 'calculado', embedded: true, evidence };
+  const { rerender } = render(<OperationsApproval {...props} />);
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Selecionar Sem cálculo' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar Sem cálculo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Calcular selecionadas' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Confirmar cálculo (1)' })).toBeEnabled());
+  rerender(<OperationsApproval {...props} unavailable evidence={{ ...evidence, loading: kind === 'loading', error: kind === 'error' ? 'Falha ao atualizar carteira.' : '' }} />);
+  expect(screen.getByText('1 aptas · 0 bloqueadas no filtro · 1 selecionadas no lote')).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: 'Selecionar cálculo de Sem cálculo' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Selecionar cálculo de Sem cálculo' })).toBeDisabled();
+  expect(screen.getByText(/Comandos temporariamente indisponíveis/)).toBeVisible();
+  expect(screen.queryByText('Seu acesso permite somente consulta; cálculo indisponível.')).not.toBeInTheDocument();
+  const command = screen.getByRole('button', { name: 'Confirmar cálculo (1)' });
+  expect(command).toBeDisabled(); fireEvent.click(command);
+  expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
+  rerender(<OperationsApproval {...props} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Confirmar cálculo (1)' })).toBeEnabled());
+  rerender(<OperationsApproval {...props} rows={rows.map(row => row.company.companyId === 'a' ? { ...row, company: { ...row.company, myRole: 'VIEWER' } } : row)} />);
+  expect(screen.getByText('0 aptas · 1 bloqueadas no filtro · 0 selecionadas no lote')).toBeVisible();
+  expect(screen.getByText('Seu acesso permite somente consulta; cálculo indisponível.')).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: 'Selecionar cálculo de Sem cálculo' })).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Confirmar cálculo (0)' })).toBeDisabled();
+  expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
+  expect(api.saveCompanyOperation).not.toHaveBeenCalled();
+  expect(api.executeCompanyOperation).not.toHaveBeenCalled();
+});
 
 test('cálculo contextual mantém foco e impede fechamento durante execução única', async () => {
   const api = fixture();
@@ -67,11 +97,13 @@ test('linha do modal Calculado usa motor existente só para a empresa escolhida 
   await waitFor(() => expect(screen.getByRole('checkbox',{name:'Selecionar Sem cálculo'})).toBeEnabled());
   const row = screen.getByText('Sem cálculo',{exact:true}).closest('tr');
   expect(within(row).getAllByRole('button')).toHaveLength(1);
-  expect(within(row).getByRole('link',{name:'Conferir'})).toHaveAttribute('href','/companies/a/cadastro-fiscal?competencia=2026-10');
-  expect(api.getCompanyOperation).not.toHaveBeenCalled();
+  fireEvent.click(within(row).getByRole('button',{name:'Detalhes'}));
+  const detail = await screen.findByRole('region',{name:'Conferir Sem cálculo'});
+  expect(within(detail).getByRole('link',{name:'Abrir central de apuração'})).toHaveAttribute('href','/companies/a/cadastro-fiscal?competencia=2026-10');
+  expect(api.getCompanyOperation).toHaveBeenCalledWith('a', competencia);
   expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
-  fireEvent.click(within(row).getByRole('button',{name:'Calcular'}));
-  const confirm = await screen.findByRole('button',{name:'Confirmar cálculo (1)'});
+  fireEvent.click(within(detail).getByRole('button',{name:'Preparar cálculo'}));
+  const confirm = await screen.findByRole('button',{name:'Calcular selecionadas (1)'});
   await waitFor(() => expect(confirm).toBeEnabled());
   expect(api.previewOperationsCalculation).toHaveBeenCalledTimes(1);
   expect(api.previewOperationsCalculation).toHaveBeenCalledWith('a','2026-10');
@@ -92,7 +124,7 @@ test('seleção preserva empresa fora da busca e não confunde seleção com apt
   expect(screen.getByText('2 selecionadas · 1 fora da busca')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Conferir selecionadas' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Calcular selecionadas' }));
-  await screen.findByText('1 aptas · 1 bloqueadas');
+  await screen.findByText('1 aptas · 1 bloqueadas no filtro · 1 selecionadas no lote');
   expect(api.previewOperationsCalculation).toHaveBeenCalledTimes(2);
   expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
 });

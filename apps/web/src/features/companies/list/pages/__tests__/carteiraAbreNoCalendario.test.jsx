@@ -23,17 +23,17 @@ test('entrada e recarga do deep link restauram competência e modal; seleção s
  const mount=url=>mountRouter(<WorkspaceNavigationProvider><Harness/></WorkspaceNavigationProvider>, [url]);
  const url='/companies?visao=operacoes&operacoesEtapa=calculado&operacoesLista=missing&operacoesCompetencia=2026-08&operacoesModal=aberto';
  let view=mount(url);
- expect(await screen.findByRole('dialog', { name: 'Calculado · agosto de 2026' })).toBeInTheDocument();
+ expect(await screen.findByRole('dialog', { name: 'Confirmar cálculos · 08/2026' })).toBeInTheDocument();
  const saved=screen.getByTestId('url-atual').textContent;
  view.unmount();view=mount(saved);
- expect(await screen.findByRole('dialog', { name: 'Calculado · agosto de 2026' })).toBeInTheDocument();
+ expect(await screen.findByRole('dialog', { name: 'Confirmar cálculos · 08/2026' })).toBeInTheDocument();
  fireEvent.keyDown(document,{key:'Escape'});
  fireEvent.click(screen.getByRole('button',{name:'Mês anterior'}));
  await waitFor(()=>expect(screen.getByTestId('url-atual')).toHaveTextContent('competencia=2026-07'));
  expect(screen.getByTestId('url-atual')).not.toHaveTextContent('operacoesEtapa');
  expect(screen.getByText('Julho de 2026')).toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
- expect(screen.getByRole('dialog', { name: 'Calculado · julho de 2026' })).toBeInTheDocument();
+ expect(screen.getByRole('dialog', { name: 'Confirmar cálculos · 07/2026' })).toBeInTheDocument();
  expect(screen.getByTestId('url-atual')).toHaveTextContent('operacoesCompetencia=2026-07');
 });
 

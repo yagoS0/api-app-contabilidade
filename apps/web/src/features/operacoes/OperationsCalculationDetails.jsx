@@ -5,6 +5,7 @@ import { InternalLink } from '../../components/ui/InternalLink';
 import { companyTabPath } from '../companies/detail/lib/rotasDaEmpresa';
 import { operationMoney as money, operationInstant, readCalculationDetails } from './operationsDetails';
 import { operationsReadQueue } from './operationsReadQueue';
+import { formatarCentavosFs12 } from '../apuracao/lib/fs12Formulario';
 
 const guideDocumentState = g => ({ PROCESSED: 'Disponível', ERROR: 'Erro de processamento', NEEDS_REVIEW: 'Em conferência', PROCESSING: 'Em processamento', VAZIO: g.vazioPor && g.vazioEm ? 'Dispensado' : 'Ausência registrada', DOCUMENTO_NAO_ARRECADATORIO: 'Documento não arrecadatório' })[g.status] || 'A verificar';
 
@@ -15,7 +16,7 @@ const auditReasons = {
   NENHUMA_NOTA_AVALIAVEL: 'Nenhuma nota possui os dados necessários para esta verificação.',
 };
 
-export function CalculationEvidence({ details }) {
+export function CalculationEvidence({ details, fs12 }) {
   if (!details) return <h3 role="status" tabIndex={0} data-modal-autofocus>Lendo cálculo e auditoria salvos…</h3>;
   const snapshot = details.snapshot?.value, audit = details.auditoria?.value;
   // The history DTO has no calculation revision key. Do not join by declaration
@@ -39,6 +40,13 @@ export function CalculationEvidence({ details }) {
       <div><dt>Correspondência do extrato com esta revisão</dt><dd>A verificar</dd></div>
     </dl>
     <p>Valor zero salvo não significa dispensa de obrigação. Valor não disponível não equivale a zero.</p>
+    {fs12 && <details>
+      <summary>Folha manual vigente · revisão {fs12.revisao || 'não confirmada'}</summary>
+      <p>Declaração manual do contador. Esta série vigente não comprova, sozinha, vínculo com um cálculo anterior nem ausência de movimento.</p>
+      {fs12.situacao === 'CONFIRMADA' && Array.isArray(fs12.serie) && fs12.serie.length > 0
+        ? <dl>{fs12.serie.map(month => <div key={month.mes}><dt>{month.mes}</dt><dd>{formatarCentavosFs12(month.valorCentavos) ?? '—'}</dd></div>)}</dl>
+        : <p>Folha ainda não confirmada para este contexto. Confira os meses exigidos no preparo do cálculo.</p>}
+    </details>}
     <p>O estado salvo não comprova uma transmissão atual. Na apuração da empresa, confira a origem e a evidência fiscal; DAS, extrato e pagamento são acompanhados separadamente. Recuperar documentos não retransmite a declaração.</p>
     <h3>Extratos salvos</h3>
     <p>Extrato sem vínculo comprovado com a revisão do cálculo. Número da declaração e valores iguais não comprovam correspondência. O retorno salvo pode pertencer à transmissão anterior quando o cálculo foi reaberto ou recalculado.</p>

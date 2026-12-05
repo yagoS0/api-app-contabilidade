@@ -47,6 +47,19 @@ test('PostgreSQL reserva, persiste cálculo, recupera pedido exato e não repete
  const args={companyId:id,competencia:'2026-10',userId,requestId:randomUUID(),confirmCompetencia:'2026-10',expectedRevision:preview.revision};
  expect((await executarCalculoOperacoes(pg,args,deps)).status).toBe('CALCULATED');expect((await executarCalculoOperacoes(pg,args,deps)).status).toBe('CALCULATED');expect(deps.calculate).toHaveBeenCalledTimes(1);expect((await lerResultadoCalculoOperacoes(pg,id,'2026-10',args.requestId)).attempt.calculation.imposto).toBe(6);
 }));
+
+test('D061 PostgreSQL prévia de base zero sem snapshot usa leitura fiscal real sem materializar cache ou cálculo',async()=>fixture('SIMPLES',async({id})=>{
+ mockSimular.mockClear();
+ const settingsBefore=await pg.appSetting.count({where:{key:{contains:id}}});
+ const preview=await prepararCalculoOperacoes(pg,id,'2026-10');
+ expect(preview.calculation).toBeNull();
+ expect(preview.baseAtual).toMatchObject({origem:'BASE_LOCAL_DA_COMPETENCIA',receita:0,semMovimentoDisponivel:true});
+ expect(preview.baseAtual.semMovimento).toBeUndefined();
+ expect(await pg.apuracaoSnapshot.count({where:{portalClientId:id}})).toBe(0);
+ expect(await pg.rbtExtratoCache.count({where:{portalClientId:id}})).toBe(0);
+ expect(await pg.appSetting.count({where:{key:{contains:id}}})).toBe(settingsBefore);
+ expect(mockSimular).not.toHaveBeenCalled();
+}),60000);
 test('Presumido conclui apurar e transmitir externamente, com versão e histórico carteira',async()=>fixture('LUCRO_PRESUMIDO',async({id,userId})=>{
  let view=await lerOperacaoExterna(pg,id,'2026-10');expect(view.apurar.concluida).toBe(false);
  view=await salvarOperacaoExterna(pg,{companyId:id,competencia:'2026-10',userId,chave:'apurar',versao:view.apurar.versao,hash:view.apurar.hash,confirmCompetencia:'2026-10'});expect(view.apurar.concluida).toBe(true);
