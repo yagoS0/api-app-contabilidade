@@ -17,6 +17,36 @@ function fixture() { return {
 }; }
 beforeAll(() => { if (!crypto.randomUUID) crypto.randomUUID = () => 'request-fixture'; });
 
+test.each(['loading', 'error'])('recarga %s bloqueia comandos sem transformar aptidão ou seleção em perda de permissão', async kind => {
+  const api = fixture();
+  const evidence = { items: records, loading: false, error: '', reload: jest.fn() };
+  const props = { api, rows, competencia, stage: 'calculado', embedded: true, evidence };
+  const { rerender } = render(<OperationsApproval {...props} />);
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Selecionar Sem cálculo' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar Sem cálculo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Calcular selecionadas' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Confirmar cálculo (1)' })).toBeEnabled());
+  rerender(<OperationsApproval {...props} unavailable evidence={{ ...evidence, loading: kind === 'loading', error: kind === 'error' ? 'Falha ao atualizar carteira.' : '' }} />);
+  expect(screen.getByText('1 aptas · 0 bloqueadas no filtro · 1 selecionadas no lote')).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: 'Selecionar cálculo de Sem cálculo' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Selecionar cálculo de Sem cálculo' })).toBeDisabled();
+  expect(screen.getByText(/Comandos temporariamente indisponíveis/)).toBeVisible();
+  expect(screen.queryByText('Seu acesso permite somente consulta; cálculo indisponível.')).not.toBeInTheDocument();
+  const command = screen.getByRole('button', { name: 'Confirmar cálculo (1)' });
+  expect(command).toBeDisabled(); fireEvent.click(command);
+  expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
+  rerender(<OperationsApproval {...props} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Confirmar cálculo (1)' })).toBeEnabled());
+  rerender(<OperationsApproval {...props} rows={rows.map(row => row.company.companyId === 'a' ? { ...row, company: { ...row.company, myRole: 'VIEWER' } } : row)} />);
+  expect(screen.getByText('0 aptas · 1 bloqueadas no filtro · 0 selecionadas no lote')).toBeVisible();
+  expect(screen.getByText('Seu acesso permite somente consulta; cálculo indisponível.')).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: 'Selecionar cálculo de Sem cálculo' })).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Confirmar cálculo (0)' })).toBeDisabled();
+  expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
+  expect(api.saveCompanyOperation).not.toHaveBeenCalled();
+  expect(api.executeCompanyOperation).not.toHaveBeenCalled();
+});
+
 test('cálculo contextual mantém foco e impede fechamento durante execução única', async () => {
   const api = fixture();
   let complete;

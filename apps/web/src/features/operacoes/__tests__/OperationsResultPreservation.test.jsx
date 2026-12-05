@@ -80,7 +80,7 @@ test('erro da recarga preserva resultado sem reautorizar comandos',async()=>{
 });
 test('recarga durante prévia bloqueia confirmação no rodapé',async()=>{
  const flow=fixture();await prepare();await flow.set({loading:true});
- const confirm=screen.getByRole('button',{name:'Calcular selecionadas (0)'});expect(confirm).toBeDisabled();fireEvent.click(confirm);
+ const confirm=screen.getByRole('button',{name:'Calcular selecionadas (1)'});expect(confirm).toBeDisabled();fireEvent.click(confirm);
  expect(flow.api.executeOperationsCalculation).not.toHaveBeenCalled();await flow.set({loading:false,error:'Erro na carteira'});expect(confirm).toBeDisabled();
 });
 test.each(['competencia','companies'])('troca de %s não conserva resultado fora do contexto',async field=>{

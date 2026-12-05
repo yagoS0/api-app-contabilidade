@@ -12,7 +12,7 @@ const validIdentity = (value, item, competencia) => value && value.ok !== false 
 export function OperationsCalculationBatch(props) {
   return <CalculationPreparation key={`${props.competencia}:${props.items.map(item => item.companyId).join('|')}`} {...props} />;
 }
-function CalculationPreparation({ api, items, competencia, footerTarget, onClose, onChanged, onBusyChange, onPrepareIndividual, compact = false, disabled = false, canWrite = () => true }) {
+function CalculationPreparation({ api, items, competencia, footerTarget, onClose, onChanged, onBusyChange, onPrepareIndividual, compact = false, disabled = false, canWrite = () => true, canWriteForDisplay = canWrite }) {
   const [values, setValues] = useState({});
   const [excluded, setExcluded] = useState({}), [expanded, setExpanded] = useState({});
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all'), [order, setOrder] = useState('name');
@@ -84,7 +84,7 @@ function CalculationPreparation({ api, items, competencia, footerTarget, onClose
     const value = values[item.companyId];
     if (value?.previewError) return 'unavailable';
     if (!value || value.previewLoading) return 'loading';
-    if (!access.current(item.companyId) || value.canCalculate === false) return 'blocked';
+    if (!canWriteForDisplay(item.companyId) || value.canCalculate === false) return 'blocked';
     return value.canCalculate === true ? 'ready' : 'unavailable';
   };
   const eligible = items.filter(item => availability(item) === 'ready' && !excluded[item.companyId]);
@@ -162,6 +162,7 @@ function CalculationPreparation({ api, items, competencia, footerTarget, onClose
   return <section aria-label="Cálculo de NFS-e selecionadas" className={`operacoes-conferencia-detalhe operacoes-calculation-preparation${compact ? ' operacoes-calculation-compact' : ''}`}>
     <h3 className="operacoes-sr-only" ref={heading} tabIndex={-1}>Calcular empresas selecionadas</h3>
     {closingItem && <section aria-label="Confirmar encerramento antes do despacho"><p>Encerrar a tentativa de {closingItem.name} · {competencia} somente se o servidor comprovar que ela não foi enviada. Isto impede o despacho futuro desta tentativa. Não cancela declaração transmitida.</p><Button variant="secondary" disabled={busy} onClick={() => setClosingItem(null)}>Voltar sem encerrar</Button><Button disabled={disabled || busy || !access.current(closingItem.companyId)} onClick={() => readResult(closingItem,true,true)}>Confirmar encerramento sem despacho</Button></section>}
+    {disabled && <p role="status">Comandos temporariamente indisponíveis. Atualize as empresas e as conferências antes de calcular.</p>}
     {phase === 'preview' && <p className="operacoes-calculation-notice">Busca de NFS-e e simulação podem consumir consultas. Calcular não confirma nem transmite.</p>}
     {busy && <p role="status">{phase === 'preview' ? 'Preparando empresas selecionadas…' : 'Processando. Aguarde o resultado antes de repetir.'}</p>}
     {message && <p ref={resultHeading} tabIndex={-1} role="status">{message}</p>}
@@ -170,8 +171,8 @@ function CalculationPreparation({ api, items, competencia, footerTarget, onClose
       const value = values[item.companyId], calculation = value?.calculation, base = value?.baseAtual;
       const receita = phase === 'preview' && base ? base.receita : calculation?.receita ?? (calculation?.receitaInterna != null && calculation?.receitaExterna != null ? Number(calculation.receitaInterna) + Number(calculation.receitaExterna) : null);
       const zeroAvailable = base ? base.semMovimentoDisponivel === true && base.receita === 0 : receita === 0;
-      const payroll = value?.aptidaoFiscal?.fs12, reason = value?.previewError || value?.reason || (!access.current(item.companyId) ? 'Seu acesso permite somente consulta; cálculo indisponível.' : value?.blockers?.join(' · '));
-      const state = value?.previewError ? 'Leitura da prévia indisponível' : !value || value.previewLoading ? 'Lendo base do cálculo…' : !access.current(item.companyId) ? 'Consulta sem permissão de cálculo' : value?.status ? statusLabels[value.status] || (value.status === 'RUNNING' ? 'Em processamento' : 'Etapa do cálculo não reconhecida; atualize a leitura') : value ? value.canCalculate ? 'Pronta para calcular' : 'Cálculo não iniciado' : 'Lendo base do cálculo…';
+      const payroll = value?.aptidaoFiscal?.fs12, reason = value?.previewError || value?.reason || (!canWriteForDisplay(item.companyId) ? 'Seu acesso permite somente consulta; cálculo indisponível.' : value?.blockers?.join(' · '));
+      const state = value?.previewError ? 'Leitura da prévia indisponível' : !value || value.previewLoading ? 'Lendo base do cálculo…' : !canWriteForDisplay(item.companyId) ? 'Consulta sem permissão de cálculo' : value?.status ? statusLabels[value.status] || (value.status === 'RUNNING' ? 'Em processamento' : 'Etapa do cálculo não reconhecida; atualize a leitura') : value ? value.canCalculate ? 'Pronta para calcular' : 'Cálculo não iniciado' : 'Lendo base do cálculo…';
       const details = !compact || expanded[item.companyId];
       return <tbody key={item.companyId} className="operacoes-company-calculation"><tr>
         <td className="operacoes-coluna-selecao"><input type="checkbox" aria-label={'Selecionar cálculo de '+item.name} checked={availability(item) === 'ready' && !excluded[item.companyId]} disabled={disabled || busy || phase !== 'preview' || availability(item) !== 'ready'} onChange={e=>setExcluded(old=>({...old,[item.companyId]:!e.target.checked}))}/></td>
