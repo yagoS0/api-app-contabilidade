@@ -176,3 +176,21 @@ test('GET compara prova adicional sem exigir seleção ativa nem repetir cálcul
   expect(await lerCicloSimples(args, deps)).toMatchObject({ status: 'REVISAO_NECESSARIA', reason: expect.stringContaining('parâmetros fiscais') });
   expect(deps.calcular).toHaveBeenCalledTimes(1);
 });
+
+test.each([1, 8])('PA11 coleta no dia %s sem promover capacidade fiscal ou repetir reserva', async day => {
+ const {deps, rows}=fixture(); const scheduledAt='2026-12-'+String(day).padStart(2,'0')+'T10:00:00.000Z';
+ deps.now=()=>new Date(scheduledAt); const input={...args,competencia:'2026-11',scheduledAt};
+ const out=await executarCicloSimples(input,deps);
+ expect(deps.coletarAdn).toHaveBeenCalledTimes(1); expect(deps.coletarAdn).toHaveBeenCalledWith({portalClientId:args.portalClientId,somenteColeta:true});
+ expect(out.coleta.NFSE).toMatchObject({complete:true,totalDocs:2,cursor:'20'});
+ expect(out.status).toBe(day===8?'REVISAO_NECESSARIA':'AGUARDANDO_COLETA_FINAL');
+ expect(deps.getDados).not.toHaveBeenCalled(); expect(deps.calcular).not.toHaveBeenCalled();
+ await executarCicloSimples(input,deps); expect(deps.coletarAdn).toHaveBeenCalledTimes(1);
+ expect(rows.get('ciclo_simples:empresa-a:2026-11').calculo).toBeNull();
+});
+test('PA11 com coleta desligada continua sem consulta',async()=>{
+ const {deps,rows}=fixture(); const scheduledAt='2026-12-08T10:00:00.000Z'; deps.now=()=>new Date(scheduledAt);
+ rows.set('ciclo_simples_config:empresa-a',{enabled:false,fontes:['NFSE']});
+ expect(await executarCicloSimples({...args,competencia:'2026-11',scheduledAt},deps)).toMatchObject({errorCode:'CICLO_FONTES_NAO_CONFIGURADAS'});
+ expect(deps.coletarAdn).not.toHaveBeenCalled(); expect(deps.calcular).not.toHaveBeenCalled();
+});

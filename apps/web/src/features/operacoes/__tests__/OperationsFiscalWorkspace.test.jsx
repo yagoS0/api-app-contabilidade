@@ -161,6 +161,9 @@ test.each(['empresa','competencia'])('ADN descarta retorno após troca de %s',as
  await openAdn();fireEvent.click(screen.getByRole('button',{name:'Confirmar consulta ADN'}));
  rerender(<OperationsFiscalWorkspace {...options} item={kind==='empresa'?{companyId:'b',name:'Empresa B'}:item} competencia={kind==='competencia'?'2026-12':pa}/>);
  await waitFor(()=>expect(api.getFechamento).toHaveBeenCalledTimes(2));
+ // A chamada ter começado não comprova que a nova empresa terminou de carregar.
+ expect(await screen.findByText('Estado salvo: Não realizada.')).toBeInTheDocument();
+ expect(api.getFechamento).toHaveBeenLastCalledWith(kind==='empresa'?'b':'a',kind==='competencia'?'2026-12':pa);
  await act(async()=>release({ok:true,conferencia:{status:'ok',persistido:true}}));
  expect(screen.queryByText(/Resultado ADN registrado/)).not.toBeInTheDocument();
  expect(api.getFechamento).toHaveBeenCalledTimes(2);
@@ -173,4 +176,10 @@ test('cancelamento ADN relê aptidão obsoleta sem despachar e conserva pendênc
  expect(await screen.findByText('Base alterada: revise o cálculo')).toBeInTheDocument();
  expect(screen.getByText('Pendência: Nota cancelada após apuração')).toBeInTheDocument();
  for(const command of ['transmitirFechamento','calcularFechamento','salvarFechamento','conferirApuracao']) expect(api[command]).not.toHaveBeenCalled();
+});
+
+test('orienta recuperação por coleta sem confundir conferência ou ativar rotina',async()=>{
+ const {api}=setup();
+ expect(await screen.findByText(/não importa notas faltantes/)).toHaveTextContent('Buscar em Notas da empresa');
+ expect(api.conferirTransmissaoFechamento).not.toHaveBeenCalled();
 });

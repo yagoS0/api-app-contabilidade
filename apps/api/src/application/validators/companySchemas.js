@@ -27,6 +27,10 @@ const enderecoSchema = z.object({
 }).partial().optional();
 
 const companyBaseFields = {
+  expectedCompanyId: z.string().min(1).max(200).optional(),
+  expectedCompanyUpdatedAt: z.iso.datetime().optional(),
+  expectedRegimeHistorico: z.array(z.object({ id: z.string().min(1), updatedAt: z.iso.datetime() })).max(200).optional(),
+  regimeHistorico: z.array(z.object({ id: z.string().min(1).max(200).optional(), updatedAt: z.iso.datetime().optional() }).passthrough()).max(200).optional().nullable(),
   titular: z.object({ nome: z.string().min(1).max(200), cpf: z.string().max(20) }).optional(),
   razaoSocial: z.string().min(1, "razão social obrigatória").max(200),
   nomeFantasia: z.string().max(200).optional().nullable(),

@@ -200,6 +200,7 @@ describe("PATCH /firm/companies/:id — município emissor da NFS-e (codigoMunic
     const res = await request(app).patch(`/firm/companies/${PORTAL_ID}`).send(payload());
 
     expect(res.status).toBe(200);
-    expect(dadosDoUpdateDaCompany().data.codigoMunicipioIbge).toBeNull();
+    // Omitir preserva o código anterior; limpar explicitamente segue testado acima.
+    expect(dadosDoUpdateDaCompany().data.codigoMunicipioIbge).toBeUndefined();
   });
 });
