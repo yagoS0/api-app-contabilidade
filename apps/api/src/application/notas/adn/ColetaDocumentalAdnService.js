@@ -5,10 +5,12 @@ export function criarColetaDocumentalAdn({ listarSelecionadas, lerContexto, conf
     if (!scheduledAt || typeof assertActive !== 'function') throw Object.assign(new Error('Coleta exige horário reservado.'), { code: 'ADN_AGENDA_OBRIGATORIA' });
     const results = [];
     for (const portalClientId of await listarSelecionadas()) {
+      let companyName = null;
       try {
         assertActive();
         await comEmpresa(portalClientId, async () => {
           const initial = await lerContexto(portalClientId);
+          companyName = initial.companyName || null;
           const conferirIdentidade = async () => {
             const current = await lerContexto(portalClientId);
             if (!initial.identity || current.identity !== initial.identity) throw Object.assign(new Error('Identidade documental alterada.'), { code: 'ADN_IDENTIDADE_ALTERADA' });
@@ -26,11 +28,11 @@ export function criarColetaDocumentalAdn({ listarSelecionadas, lerContexto, conf
           await beforeRequest();
           const result = await coletar({ portalClientId, env: 'prod', somenteColeta: true,
             beforeRequest, beforePersist: conferirIdentidade });
-          results.push({ portalClientId, status: result?.ok === true && result.complete === true && !result.partial ? 'CONCLUIDA' : 'PENDENTE',
+          results.push({ portalClientId, companyId: portalClientId, companyName, status: result?.ok === true && result.complete === true && !result.partial ? 'CONCLUIDA' : 'PENDENTE',
             reason: result?.reason || null, totalDocs: result?.totalDocs ?? null, newCursor: result?.newCursor ?? null });
         }, { scheduledAt });
       } catch (error) {
-        results.push({ portalClientId, status: 'PENDENTE', reason: error.code || 'ADN_COLETA_INDISPONIVEL' });
+        results.push({ portalClientId, companyId: portalClientId, companyName, status: 'PENDENTE', reason: error.code || 'ADN_COLETA_INDISPONIVEL' });
       }
     }
     return { results, empresas: results.length, failed: results.filter(r => r.status !== 'CONCLUIDA').length };

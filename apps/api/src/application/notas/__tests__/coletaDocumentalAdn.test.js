@@ -91,3 +91,26 @@ test('ausência de seleção não herda ciclo combinado ou conferência', async 
   db.appSetting.findMany.mockResolvedValue([{ key: 'coleta_documental_adn_config:a', value: { enabled: false } }]);
   expect(await criarPersistenciaColetaAdn(db).listarSelecionadas()).toEqual([]);
 });
+
+test('resultado associa sucesso e pendência à própria empresa sem novas consultas de apresentação', async () => {
+ const f=fixture(); for(const [id,state] of f.states) state.companyName='Empresa '+id;
+ f.ports.coletar.mockImplementation(async args=>({ok:args.portalClientId!=='presumido',complete:args.portalClientId!=='presumido',reason:args.portalClientId==='presumido'?'backoff_active':null}));
+ const result=await f.run(f.options);
+ expect(result.failed).toBe(1);
+ expect(result.results).toEqual(['simples','presumido','real'].map(id=>expect.objectContaining({portalClientId:id,companyId:id,companyName:'Empresa '+id,status:id==='presumido'?'PENDENTE':'CONCLUIDA',reason:id==='presumido'?'backoff_active':null})));
+ expect(f.ports.lerContexto).toHaveBeenCalledTimes(6);
+});
+test('falha anterior à leitura conserva ID; falha posterior conserva nome sem herdar outra empresa', async()=>{
+ const f=fixture();for(const [id,state] of f.states)state.companyName='Empresa '+id;
+ f.ports.comEmpresa.mockImplementation(async(id,run)=>{if(id==='presumido')throw Object.assign(Error(),{code:'AUTOMACAO_EMPRESA_PAUSADA'});return run();});
+ f.ports.coletar.mockImplementation(async args=>{if(args.portalClientId==='real')throw Object.assign(Error(),{code:'NO_COMPANY_CERT'});return {ok:true,complete:true};});
+ const result=await f.run(f.options);expect(result.failed).toBe(2);
+ expect(result.results[1]).toMatchObject({portalClientId:'presumido',companyId:'presumido',companyName:null,status:'PENDENTE',reason:'AUTOMACAO_EMPRESA_PAUSADA'});
+ expect(result.results[2]).toMatchObject({portalClientId:'real',companyId:'real',companyName:'Empresa real',status:'PENDENTE',reason:'NO_COMPANY_CERT'});
+ expect(f.ports.lerContexto).toHaveBeenCalledTimes(4);
+});
+test('nome usa leitura existente sem integrar identidade documental',async()=>{
+ const db=database();let razao='Empresa A';db.portalClient={findUnique:jest.fn(async()=>({id:'a',companyId:'legacy-a',cnpj:'53742042000164',status:'ATIVA',razao}))};
+ const adapter=criarPersistenciaColetaAdn(db),before=await adapter.lerContexto('a');razao='Empresa A atualizada';const after=await adapter.lerContexto('a');
+ expect(before.companyName).toBe('Empresa A');expect(after.companyName).toBe(razao);expect(after.identity).toBe(before.identity);expect(db.portalClient.findUnique).toHaveBeenCalledTimes(2);
+});

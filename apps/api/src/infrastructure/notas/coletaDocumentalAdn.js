@@ -67,13 +67,13 @@ export function criarPersistenciaColetaAdn(db) {
     },
     async lerContexto(portalClientId) {
       return db.$transaction(async tx => {
-        const portal = await tx.portalClient.findUnique({ where: { id: portalClientId }, select: { id: true, companyId: true, cnpj: true, status: true } });
+        const portal = await tx.portalClient.findUnique({ where: { id: portalClientId }, select: { id: true, companyId: true, cnpj: true, status: true, razao: true } });
         const selection = (await tx.appSetting.findUnique({ where: { key: `${SELECAO_ADN}${portalClientId}` } }))?.value;
         const schedule = (await tx.appSetting.findUnique({ where: { key: settingsKey } }))?.value;
         const cnpj = String(portal?.cnpj || '').replace(/\D/g, '');
         // A1 próprio é validado novamente pelo coletor; regime não é capacidade ADN.
         return { identity: portal?.companyId && /^\d{14}$/.test(cnpj) ? JSON.stringify([portal.id, portal.companyId, cnpj, 'prod', 'company_a1']) : null,
-          eligible: portal?.status === 'ATIVA', selection: selection?.selectionToken,
+          companyName: portal?.razao || null, eligible: portal?.status === 'ATIVA', selection: selection?.selectionToken,
           schedule: JSON.stringify(schedule ?? null), changedAt: [selection?.updatedAt, schedule?.updatedAt].filter(Boolean).sort().at(-1) || null,
           enabled: selection?.enabled === true && typeof selection.selectionToken === 'string' && schedule?.enabled === true
             && schedule.frequency === 'DAILY' && Number.isInteger(schedule.hour) && schedule.hour >= 0 && schedule.hour <= 23 };
