@@ -2914,6 +2914,9 @@ export function createRealApi() {
         method: 'POST', ...(encerrar ? { body: JSON.stringify({encerrarSemDespacho:true,confirmEncerramentoSemDespacho:true,confirmCompetencia:competencia}) } : {}),
       });
     },
+    async getComposicaoRbt12(companyId, competencia) {
+      return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/rbt12/composicao`);
+    },
     async getFechamento(companyId, competencia) {
       return request(`/firm/companies/${companyId}/fechamento/${competencia}`);
     },

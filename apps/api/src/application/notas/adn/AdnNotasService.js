@@ -219,14 +219,14 @@ async function setBackoff({ clientId, errorMsg, minutes }) {
  * @param {string} opts.portalClientId
  * @param {"prod"|"hom"} [opts.env="prod"]
  */
-export async function syncAdnNotasForCompany({ portalClientId, env = "prod", somenteColeta = false }) {
+export async function syncAdnNotasForCompany({ portalClientId, env = "prod", somenteColeta = false, beforeRequest, beforePersist }) {
   // Cursor compartilhado pela empresa: protege rota individual, lote e worker.
   const lease = await acquireGuideLease(`adn-sync:${portalClientId}`);
   if (!lease) return { ok: false, reason: "ADN_SYNC_IN_PROGRESS", message: "Já existe uma consulta de NFS-e em andamento para esta empresa. Aguarde sua conclusão." };
   try {
   const portal = await prisma.portalClient.findUnique({
     where: { id: portalClientId },
-    select: { id: true, razao: true, cnpj: true, status: true },
+    select: { id: true, companyId: true, razao: true, cnpj: true, status: true },
   });
   if (!portal) throw new AdnNotasSyncError("PORTAL_CLIENT_NOT_FOUND", "Empresa não encontrada");
   if (portal.status === "SUSPENSA") throw new AdnNotasSyncError("COMPANY_SUSPENDED", "Empresa suspensa");
@@ -244,6 +244,19 @@ export async function syncAdnNotasForCompany({ portalClientId, env = "prod", som
   }
 
   const companyCnpj = normalizarDocumento(portal.cnpj);
+  // O cursor físico é compartilhado também com comandos manuais. Nunca transferir
+  // um cursor conhecido para outro ambiente/CNPJ/modalidade. Legado sem contexto
+  // não é promovido pela nova automação: exige conferência antes da adesão efetiva.
+  const contextKey = `adn_cursor_context:${portalClientId}`;
+  if (beforeRequest || prisma.appSetting) {
+    const contextRow = await prisma.appSetting.findUnique({ where: { key: contextKey } });
+    const cursorContext = { portalClientId, companyId: portal.companyId ?? null, cnpj: companyCnpj, env, modalidade: cert.via };
+    if (contextRow && Object.keys(cursorContext).some(key => contextRow.value?.[key] !== cursorContext[key])) throw new AdnNotasSyncError('ADN_CURSOR_CONTEXTO_DIVERGENTE', 'O cursor pertence a outro contexto. Confira a origem antes de coletar.');
+    if (!contextRow && (beforeRequest || BigInt(state?.adnNsuCursor ?? 0) === 0n)) {
+      if (BigInt(state?.adnNsuCursor ?? 0) !== 0n) throw new AdnNotasSyncError('ADN_CURSOR_CONTEXTO_NAO_CONFIRMADO', 'Cursor legado sem contexto comprovado. Confira a origem antes da coleta automática.');
+      await prisma.appSetting.create({ data: { key: contextKey, value: cursorContext } });
+    }
+  }
   let cursor = BigInt(state?.adnNsuCursor ?? 0);
   const byStatus = { upserted: 0, pendencia_criada: 0, skipped: 0 };
   let totalDocs = 0;
@@ -273,16 +286,20 @@ export async function syncAdnNotasForCompany({ portalClientId, env = "prod", som
       }
 
       lease.assertActive();
+      await beforeRequest?.();
       const r = await fetchDfeNFSe({
         cnpj: companyCnpj,
         ultNSU: cursor.toString(),
         pfxBuffer: cert.pfxBuffer,
         password: cert.password,
         env,
+        beforeRequest,
         // Q12.B+++: na 1ª iteração com cursor=0, ativa autodescoberta (tenta NSU=0 e NSU=1)
         autoDiscover: cursor === 0n && iterations === 1,
       });
       const status = r?.status;
+      // Revalidar identidade, mas não descartar resposta recebida por pausa posterior.
+      await beforePersist?.();
       const items = r?.items;
       if (status === "REJEICAO") throw falhaAdn("ADN_REJEICAO", r.errors);
       if (fimAdnComprovado(r)) { complete = true; break; }

@@ -107,3 +107,9 @@ test('agenda própria de envio é desligada, diária e independente do ciclo fis
  await updateSerproRuntimeSettings({rotinas:{simples_envio_guias:{enabled:true,frequency:'DAILY',day:1,hour:8}}});
  const after=await getSerproRuntimeSettings();expect(after.rotinas.simples_envio_guias.enabled).toBe(true);expect(after.rotinas.simples_coleta_calculo.enabled).toBe(false);expect(after.rotinas.avisos_guias_whatsapp.enabled).toBe(false);
 });
+
+test('agenda documental lê chave independente sem herdar seleção fiscal legada',async()=>{
+ prisma.appSetting.findUnique.mockImplementation(async({where})=>({value:where.key==='coleta_documental_adn_agenda'?{enabled:true,hour:9,day:1,frequency:'DAILY',revision:'independente'}:{rotinas:{coleta_documental_adn:{enabled:true,hour:18,day:1,frequency:'DAILY'}}}}));
+ expect((await getSerproRuntimeSettings()).rotinas.coleta_documental_adn).toMatchObject({enabled:true,hour:9,revision:'independente'});
+ expect(prisma.appSetting.upsert).not.toHaveBeenCalled();
+});

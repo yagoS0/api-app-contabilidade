@@ -1,7 +1,7 @@
 import { mockLerAgendaEventos, mockSalvarAgendaEventos } from './agendaEventosMock';
 const copy = value => JSON.parse(JSON.stringify(value));
-const keys = ["das", "inss", "extrato", "presumido", "parcelamento", "pagamento", "conferencia", "avisos_guias_whatsapp", "simples_coleta_calculo", "simples_envio_guias"];
-const labels = ["DAS", "INSS", "Extrato", "Presumido", "Parcelamento", "Pagamento", "Conferência ADN", "Lembretes de guias no WhatsApp", "Coleta e cálculo do Simples", "Envio automático de guias"];
+const keys = ["das", "inss", "extrato", "presumido", "parcelamento", "pagamento", "conferencia", "avisos_guias_whatsapp", "simples_coleta_calculo", "simples_envio_guias", "coleta_documental_adn"];
+const labels = ["DAS", "INSS", "Extrato", "Presumido", "Parcelamento", "Pagamento", "Conferência ADN", "Lembretes de guias no WhatsApp", "Coleta e cálculo do Simples", "Envio automático de guias", "Coleta documental ADN diária"];
 let savedCompanies = null;
 let pausa = { paused: false, version: 0, legacy: true, reason: null, actor: null, changedAt: null, resumedAt: null };
 export function mockLerPausaCicloFiscal() { return { ok: true, policy: copy(pausa) }; }
@@ -18,6 +18,7 @@ let agenda = Object.fromEntries(keys.map(key => [key, { enabled: key !== "avisos
   hour: ["pagamento", "avisos_guias_whatsapp"].includes(key) ? 8 : 7, frequency: key === "avisos_guias_whatsapp" ? "DAILY" : "MONTHLY", timeZone: "America/Sao_Paulo" }]));
 agenda.simples_envio_guias = { enabled: false, frequency: 'DAILY', day: 1, hour: 8, timeZone: 'America/Sao_Paulo' };
 agenda.simples_coleta_calculo = { enabled: false, frequency: 'DAILY_UNTIL_DAY', day: 8, hour: 7, timeZone: 'America/Sao_Paulo' };
+agenda.coleta_documental_adn = { enabled: false, frequency: 'DAILY', day: 1, hour: 7, revision: null, timeZone: 'America/Sao_Paulo' };
 
 export function mockExecucoesRotinas() {
   const now = new Date();
@@ -51,10 +52,18 @@ export function mockCarregarRotinas(companies) {
       status: "ATIVA", regime,
       envioGuias: savedCompanies?.find(e => e.companyId === c.companyId)?.envioGuias || { enabled: false },
       cicloSimples: savedCompanies?.find(e => e.companyId === c.companyId)?.cicloSimples || { enabled: false, fontes: [] },
+      coletaDocumentalAdn: savedCompanies?.find(e => e.companyId === c.companyId)?.coletaDocumentalAdn || { enabled: false },
       rotinas: savedCompanies?.find(e => e.companyId === c.companyId)?.rotinas || { das: regime === 'SIMPLES', inss: true, extrato: regime === 'SIMPLES', presumido: regime === 'LUCRO_PRESUMIDO', parcelamento: regime === 'SIMPLES', pagamento: true, conferencia: true } }; }) };
 }
 
 export function mockSalvarRotinas(input) {
+  if (input.coletaDocumentalAdn !== undefined) {
+    const config = input.coletaDocumentalAdn;
+    if (Object.keys(input).some(k => !['requestId', 'coletaDocumentalAdn'].includes(k)) || config.expectedRevision !== agenda.coleta_documental_adn.revision) throw Object.assign(new Error('Recarregue a agenda documental.'), { status: 409 });
+    if (typeof config.enabled !== 'boolean' || !Number.isInteger(config.hour) || config.hour < 0 || config.hour > 23) throw Object.assign(new Error('Confira o horário.'), { status: 422 });
+    agenda.coleta_documental_adn = { enabled: config.enabled, hour: config.hour, day: 1, frequency: 'DAILY', revision: crypto.randomUUID() };
+    return { ok: true, coletaDocumentalAdn: copy(agenda.coleta_documental_adn) };
+  }
   if(input.agendaEventos!==undefined){
     if(Object.keys(input).some(key=>!['requestId','agendaEventos'].includes(key))||!input.agendaEventos||Object.keys(input.agendaEventos).some(key=>!['expectedRevision','patch'].includes(key)))throw Object.assign(new Error('Salve os parâmetros separadamente da agenda.'),{status:422});
     return {ok:true,agendaEventos:mockSalvarAgendaEventos(null,{requestId:input.requestId,...input.agendaEventos})};

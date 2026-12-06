@@ -56,6 +56,7 @@ import { createPortalInvoicesRouter } from "../portalInvoices.js";
 import { createPortalSyncRouter } from "../portalSync.js";
 import { createAccountingEntriesRouter } from "./accountingEntries.js";
 import { createConferenciaRouter } from "./conferencia.js";
+import { salvarConfiguracaoColetaDocumentalAdn, consultarOrigemCursorAdn, confirmarOrigemCursorAdn } from '../../composition/coletaDocumentalAdn.js';
 import { createRecorrenciaRouter } from "./recorrencia.js";
 import { createNotasRouter } from "./notas.js";
 import { createApuracaoV2Router } from "./apuracaoV2.js";
@@ -611,7 +612,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
   router.use(createParcelamentosAcompanhamentoRouter({ log }));
   router.use(createPendenciasManuaisRouter({ prisma, requireFirmCompanyAccess }));
   router.use(createPgdasHistoricoRouter({ prisma, requireFirmCompanyAccess }));
-  router.use(createCompanyAutomationRouter({ prisma, requireFirmCompanyAccess }));
+  router.use(createCompanyAutomationRouter({ prisma, requireFirmCompanyAccess, consultarOrigemCursorAdn, confirmarOrigemCursorAdn }));
   router.use(createOperationsRouter({ prisma, requireFirmCompanyAccess }));
   router.use(createExportacaoLoteRouter());
   router.use(createLaboratorioRouter());
@@ -2525,6 +2526,14 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     const appRole = String(req.auth?.user?.role || "").toLowerCase();
     if (!["admin", "contador"].includes(appRole)) {
       return res.status(403).json({ error: "forbidden_admin_or_contador_only" });
+    }
+    if (req.body && Object.hasOwn(req.body, 'coletaDocumentalAdn')) {
+      try {
+        return res.json({ ok: true, coletaDocumentalAdn: await salvarConfiguracaoColetaDocumentalAdn(req.auth.user, req.body) });
+      } catch (error) {
+        return res.status(['P2002', 'P2034'].includes(error.code) ? 409 : error.status || 503).json({ ok: false,
+          error: error.code || 'ADN_AGENDA_INDISPONIVEL', message: error.status ? error.message : 'Não foi possível salvar. Recarregue a agenda documental.' });
+      }
     }
     // Independent parameter save: validate exclusive payload before legacy writes.
     if (req.body && Object.hasOwn(req.body, 'agendaEventos')) {

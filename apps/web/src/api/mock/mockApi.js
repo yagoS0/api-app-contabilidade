@@ -10610,6 +10610,15 @@ export function createMockApi({ delay = defaultDelay } = {}) {
     async recuperarDocumentosPgdas() {
       return { ok: false, message: 'Consulta oficial indisponível na demonstração. Nenhum documento foi recuperado.' };
     },
+    async getComposicaoRbt12(companyId, competencia) {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(competencia)) return { ok: false, error: 'COMPETENCIA_INVALIDA' };
+      const [ano, mes] = competencia.split('-').map(Number);
+      return { ok: true, composicao: { portalClientId: companyId, competencia, mesesDeclarados: 0,
+        totalDeclarado: null, coberturaCompleta: false, autorizaCalculo: false, fontes: [], abertura: null, limitado: false,
+        limite: 'Demonstração sem fontes históricas vinculadas. Não altera cálculo ou confirmações.',
+        meses: Array.from({ length: 12 }, (_, i) => ({ pa: new Date(Date.UTC(ano, mes - 13 + i, 1)).toISOString().slice(0, 7),
+          declarada: null, documental: null, quantidadeNotas: 0, situacao: 'LACUNA', fonteId: null, fontes: [], divergencia: false, anteriorAbertura: false })) } };
+    },
     async getFechamento(companyId, competencia) {
       await delay(60);
       const pas = [];

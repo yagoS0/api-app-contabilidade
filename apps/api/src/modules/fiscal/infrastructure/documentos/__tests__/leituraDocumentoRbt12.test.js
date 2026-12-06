@@ -1,0 +1,51 @@
+import { criarLeituraDocumentoRbt12, LIMITE_PDF_RBT12 } from '../leituraDocumentoRbt12.js';
+import PDFDocument from 'pdfkit';
+import pdfParse from 'pdf-parse/lib/pdf-parse.js';
+const texto = '2.2.1) Mercado Interno 10/2026 100,00 2.2.2) Mercado Externo 10/2026 0,00 2.3)';
+const fonte = { portalClientId: 'p', competencia: '2026-11', storageKey: 'serpro/pgdas/p/2026-11/PGDAS_DECLARACAO-file.pdf' };
+const reserva = { reservarArquivo: () => true };
+
+test('recupera receitas de PDF sintético com o parser real instalado', async () => {
+  const buffer = await new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ compress: false });
+    const chunks = [];
+    doc.on('data', chunk => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+    doc.fontSize(10).text('2.2.1) Mercado Interno\n10/2026 100,00\n2.2.2) Mercado Externo\n10/2026 0,00\n2.3)');
+    doc.end();
+  });
+  const parsePdf = jest.fn(pdfParse);
+  const resultado = await criarLeituraDocumentoRbt12({ downloadBuffer: async () => buffer, parsePdf })(fonte, reserva);
+  expect(parsePdf.mock.calls[0][0]).toBeInstanceOf(Uint8Array);
+  expect(Buffer.isBuffer(parsePdf.mock.calls[0][0])).toBe(false);
+  expect(resultado).toMatchObject({ meio: 'PDF_LOCAL', erro: null, receitas: [{ pa: '2026-10', valorInterno: 100, valorExterno: 0 }] });
+});
+test('recupera PDF legível, mercados explícitos e nunca chama fiscal', async () => {
+  const downloadBuffer = jest.fn(async () => Buffer.from('%PDF')), parsePdf = jest.fn(async () => ({ text: texto, numpages: 2 }));
+  const r = await criarLeituraDocumentoRbt12({ downloadBuffer, parsePdf })(fonte, reserva);
+  expect(r.receitas).toEqual([{ pa: '2026-10', valorInterno: 100, valorExterno: 0 }]);
+  expect(downloadBuffer).toHaveBeenCalledWith({ key: fonte.storageKey }); expect(r.meio).toBe('PDF_LOCAL');
+});
+test('texto completo evita PDF e parcial sobrevive a erro individual', async () => {
+  const downloadBuffer = jest.fn(async () => { throw Error('private'); }), parsePdf = jest.fn();
+  const ler = criarLeituraDocumentoRbt12({ downloadBuffer, parsePdf });
+  const interno = Array.from({ length: 12 }, (_, i) => `${String(i + 1).padStart(2, '0')}/2025 0,00`).join(' ');
+  expect((await ler({ ...fonte, rawText: `2.2.1) Mercado Interno ${interno} 2.2.2) Mercado Externo ${interno} 2.3)` }, reserva)).receitas).toHaveLength(12);
+  expect(downloadBuffer).not.toHaveBeenCalled();
+  expect(await ler({ ...fonte, rawText: texto }, reserva)).toMatchObject({ erro: 'PDF_INDISPONIVEL_OU_ILEGIVEL', receitas: [{ valorInterno: 100 }] });
+});
+test('vínculo de outra empresa, arquivo ausente e limite não baixam', async () => {
+  const downloadBuffer = jest.fn(), parsePdf = jest.fn(); const ler = criarLeituraDocumentoRbt12({ downloadBuffer, parsePdf });
+  expect((await ler({ ...fonte, storageKey: fonte.storageKey.replace('/p/', '/other/') }, reserva)).erro).toBe('VINCULO_DOCUMENTAL_INVALIDO');
+  expect((await ler({ ...fonte, storageKey: null }, reserva)).erro).toBe('PDF_AUSENTE');
+  expect((await ler(fonte, { reservarArquivo: () => false })).erro).toBe('LIMITE_ARQUIVOS');
+  expect(downloadBuffer).not.toHaveBeenCalled();
+});
+test('PDF ilegível e tamanho excedido não inventam zero', async () => {
+  const downloadBuffer = jest.fn(async () => Buffer.from('%PDF')), parsePdf = jest.fn(async () => ({ text: 'sem tabela' }));
+  const ler = criarLeituraDocumentoRbt12({ downloadBuffer, parsePdf });
+  expect(await ler(fonte, reserva)).toMatchObject({ receitas: [], erro: 'RECEITAS_NAO_LEGIVEIS' });
+  parsePdf.mockClear(); downloadBuffer.mockResolvedValue(Buffer.alloc(LIMITE_PDF_RBT12 + 1));
+  expect((await ler(fonte, reserva)).erro).toBe('PDF_MUITO_GRANDE'); expect(parsePdf).not.toHaveBeenCalled();
+});
