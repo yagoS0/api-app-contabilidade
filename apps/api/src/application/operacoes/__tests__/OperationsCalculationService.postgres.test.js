@@ -96,11 +96,11 @@ test('Presumido rollback após escrita de tarefa preserva histórico anterior in
 
 async function seedRealBase({id,companyId,cnpj}) {
  const activityId=randomUUID(), numericId=900000+Math.floor(Math.random()*900000);
- await pg.company.update({where:{id:companyId},data:{codigosServicoNacional:['010101']}});
+ await pg.company.update({where:{id:companyId},data:{codigosServicoNacional:['010101'],dataAbertura:new Date('2020-01-01T00:00:00Z')}});
  await pg.atividadePgdasd.create({data:{id:activityId,idAtividade:numericId,descricao:'SINTÉTICO sem validade fiscal',anexoImplicito:'III',mercado:'INTERNO',sujeitoFatorR:false,tipoReceita:'SERVICO_ANEXO_III',vigenciaInicio:new Date('2026-10-01')}});
  const months=Array.from({length:12},(_,i)=>new Date(Date.UTC(2025,9+i,1)).toISOString().slice(0,7));
  const rows=months.map(pa=>`${pa.slice(5)}/${pa.slice(0,4)}`);
- await pg.companyMonthlyCircular.create({data:{portalClientId:id,competencia:'2026-10',pgdasDeclaracaoFileId:'synthetic-no-document',metadata:{parsedPgdas:{rawText:'2.2.1) Mercado Interno '+rows.map(m=>m+' 100,00').join(' ')+' 2.2.2) Mercado Externo '+rows.map(m=>m+' 0,00').join(' ')+' 2.3)'}}}});
+ await pg.companyMonthlyCircular.create({data:{portalClientId:id,competencia:'2026-10',serproSyncStatus:'SUCCESS',pgdasNumeroDeclaracao:'202610000001',pgdasDeclaracaoFileId:`serpro/pgdas/${id}/2026-10/PGDAS_DECLARACAO-synthetic.pdf`,metadata:{parsedPgdas:{rawText:`CNPJ: ${cnpj} Número da Declaração: 202610000001 Período de Apuração (PA): 10/2026 2.2.1) Mercado Interno `+rows.map(m=>m+' 100,00').join(' ')+' 2.2.2) Mercado Externo '+rows.map(m=>m+' 0,00').join(' ')+' 2.3)'}}}});
  const collect=jest.fn(async()=>{await pg.portalInvoice.create({data:{clientId:id,type:'NFSE',papel:'EMIT',statusEfetivo:'autorizada',competencia:new Date('2026-10-01'),issueDate:new Date('2026-10-15'),total:100,cTribNac:'010101',issqnBaseCalculo:100,issqnAliquota:2,issqnValor:2,camposFiscaisExtraidosEm:new Date(),itens:{create:{valor:100,tipoReceita:'SERVICO_ANEXO_III',flagExportacao:false}}}});return{ok:true,complete:true,partial:false,cnpj};});
  return {activityId,collect};
 }
@@ -120,9 +120,12 @@ test.each([true,false])('novo fluxo real: cache RBT anterior=%s, auditoria, snap
   expect((await pg.apuracaoSnapshot.findUnique({where:{id:snapshot.id}})).estado).toBe('calculada');
   // Compatibilidade legado: o vínculo fiscal é real, mas a confirmação não pode depender da existência da tentativa do novo atalho.
   await pg.appSetting.delete({where:{key:`operations_calculation:${id}:2026-10`}});
+  const confirmationBefore=await pg.appSetting.findUnique({where:{key:`operations:v1:${id}:2026-10`}});
   await pg.regimeHistorico.updateMany({where:{companyId},data:{regime:'LUCRO_PRESUMIDO'}});
   await expect(salvarOperacao(pg,id,'2026-10',userId,{action:'release',expectedRevision:confirmed.revision,requestId:randomUUID()},{isAdmin:true})).rejects.toThrow('Simples não comprovado');
-  expect((await lerOperacao(pg,id,'2026-10')).status).toBe('CONFIRMED');
+  // A mudança material invalida a aptidão atual, sem apagar a confirmação histórica.
+  expect((await lerOperacao(pg,id,'2026-10')).status).toBe('INVALIDATED');
+  expect(await pg.appSetting.findUnique({where:{key:`operations:v1:${id}:2026-10`}})).toEqual(confirmationBefore);
   await pg.regimeHistorico.updateMany({where:{companyId},data:{regime:'SIMPLES'}});
   const released=await salvarOperacao(pg,id,'2026-10',userId,{action:'release',expectedRevision:confirmed.revision,requestId:randomUUID()},{isAdmin:true});
   await pg.regimeHistorico.updateMany({where:{companyId},data:{regime:'LUCRO_PRESUMIDO'}});
@@ -140,7 +143,13 @@ test('base RBT sem extrato completo permanece revisão sem simular nem inventar 
   const deps={collect:seed.collect};const preview=await prepararCalculoOperacoes(pg,id,'2026-10',deps);
   const result=await executarCalculoOperacoes(pg,{companyId:id,competencia:'2026-10',userId,requestId:randomUUID(),confirmCompetencia:'2026-10',expectedRevision:preview.revision},deps);
   expect(result.status).toBe('REVIEW');expect(result.reason).toContain('RBT12');expect(mockSimular).not.toHaveBeenCalled();expect(await pg.apuracaoSnapshot.count({where:{portalClientId:id}})).toBe(0);
-  expect((await pg.rbtExtratoCache.findUnique({where:{portalClientId_competencia:{portalClientId:id,competencia:'2026-10'}}})).origem).toBe('PARCIAL_LOCAL');
+  // Receita parcial da competência não se promove a histórico nem materializa cache zero.
+  const base=await getRbt12({portalClientId:id,competencia:'2026-10',db:pg});
+  expect(base).toMatchObject({rbt12:null,elegivelCalculo:false,coberturaCompleta:false,origem:'HISTORICO_INCOMPLETO',detalhePorMes:[]});
+  expect(base.impedimentos).toEqual(Array.from({length:12},(_,i)=>`${new Date(Date.UTC(2025,9+i,1)).toISOString().slice(0,7)}:RECEITA_NAO_COMPROVADA`));
+  expect(await pg.rbtExtratoCache.findUnique({where:{portalClientId_competencia:{portalClientId:id,competencia:'2026-10'}}})).toBeNull();
+  expect(await pg.apuracaoSnapshot.count({where:{portalClientId:id}})).toBe(0);
+  expect(mockSimular).not.toHaveBeenCalled();
  }finally{await pg.portalInvoice.deleteMany({where:{clientId:id}});await pg.atividadePgdasd.delete({where:{id:seed.activityId}});}
 }));
 
