@@ -42,8 +42,19 @@ jest.mock("../../../../fiscal/serpro/SerproPgdasdService.js", () => ({ SerproPgd
 jest.mock("../../../../fiscal/serpro/SerproRuntimeSettings.js", () => ({
   getResolvedSerproCredentials: jest.fn(async () => ({ certificate: { hasCertificate: true, document: "11111111111111" } })),
 }));
+// Contrato sintético do leitor: janela completa, valores explícitos e a mesma
+// identidade material fornecida pelo double de contexto. As guardas reais permanecem ativas.
+function mockBaseRbt({ competencia = '2026-10' } = {}, recusa = false) {
+  const [ano, mes] = competencia.split('-').map(Number);
+  const detalhePorMes = Array.from({ length: 12 }, (_, i) => {
+    const pa = new Date(Date.UTC(ano, mes - 13 + i, 1)).toISOString().slice(0, 7);
+    return { pa, valorInterno: recusa && pa === '2026-09' ? 10 : 40000, valorExterno: 0 };
+  });
+  return { rbt12: detalhePorMes.reduce((total, row) => total + row.valorInterno + row.valorExterno, 0),
+    origem: 'EXTRATO_PGDAS', elegivelCalculo: true, manifesto: 'd'.repeat(64), detalhePorMes };
+}
 jest.mock("../RbtExtratoService.js", () => ({
-  getRbt12: jest.fn(async () => ({ rbt12: 480000, origem: "teste", detalhePorMes: [] })),
+  getRbt12: jest.fn(async input => mockBaseRbt(input)),
   lerPeriodosAceitos: jest.fn(async () => null),
   gravarPeriodosAceitos: jest.fn(async () => null),
 }));
@@ -82,7 +93,7 @@ import * as automaticContext from '../../../../fiscal/automacaoCicloFiscalContex
 const args = { portalClientId: "p1", competencia: "2026-10", userId: 'contador-ficticio', autorId: 'contador-ficticio' };
 const opcaoSintetica = { portalClientId: 'p1', competencia: '2026-10', valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-ficticio', referencia: 'Documento sintético conferido', pedidoHash: 'opcao-sintetica-1' };
 const form = { atividades: [{ idAtividade: 1, valorInterno: 100, sujeitoFatorR: false }], folhaMensal12: [], regimeApuracao: "COMPETENCIA" };
-const origem = { versao: 1, hash: "a".repeat(64), contribuinteCnpj: "12345678000190", regimeApuracao: "COMPETENCIA" };
+const origem = { versao: 1, hash: "a".repeat(64), manifestoRbt12: "d".repeat(64), contribuinteCnpj: "12345678000190", regimeApuracao: "COMPETENCIA" };
 const lease = { assertActive: jest.fn(), release: jest.fn(async () => {}) };
 
 test.each(['sucesso', 'base', 'selecao', 'recusa'])('R2A preparo real, snapshot e recusa antes de simulação: %s', async scenario => {
@@ -94,9 +105,9 @@ test.each(['sucesso', 'base', 'selecao', 'recusa'])('R2A preparo real, snapshot 
     prisma.apuracaoSnapshot.findUnique.mockResolvedValue(null);
     prisma.portalInvoice.findMany.mockResolvedValue([{ total: 100, itens: [{ valor: 100, tipoReceita: 'SERVICO', flagExportacao: false }] }]);
     montarAtividadesDefault.mockResolvedValue({ atividades: [{ idAtividade: 1, valorInterno: 100, valorExterno: 0, sujeitoFatorR: false }], semMapeamento: [] });
-    getRbt12.mockResolvedValue({ rbt12: 480000, origem: 'EXTRATO_PGDAS', detalhePorMes: [] });
+    getRbt12.mockResolvedValue(mockBaseRbt(args));
     if (scenario === 'recusa') {
-      getRbt12.mockResolvedValue({ rbt12: 480000, origem: 'EXTRATO_PGDAS', detalhePorMes: [{ pa: '2026-09', valorInterno: 10, valorExterno: 0 }] });
+      getRbt12.mockResolvedValue(mockBaseRbt(args, true));
       mockSimular.mockRejectedValueOnce(Object.assign(new Error('Foi enviada receita bruta de um período desnecessário: 09/2026.'), { code: 'SERPRO_BUSINESS_ERROR', status: 400 }));
     }
     const rows = new Map([['ciclo_simples_config:p1', { enabled: true, fontes: ['NFSE'] }]]);
@@ -153,6 +164,7 @@ function snapshot(withContext = true) {
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  getRbt12.mockReset().mockImplementation(async input => mockBaseRbt(input));
   lease.assertActive.mockReset();
   prisma.appSetting = { findUnique: jest.fn(async ({ where }) => where.key === 'opcao_apuracao:p1:2026-10' ? { value: opcaoSintetica } : null) };
   prisma.$transaction = run => run(prisma);
@@ -291,7 +303,7 @@ async function fixtureAutomaticoPersistido() {
   prisma.cadastroFiscal.findUnique.mockResolvedValue({ regime: 'SIMPLES_NACIONAL', regimeApuracao: 'COMPETENCIA', cnaePrincipal: '6201501', usaFatorR: false, dataOpcaoSN: '2020-01-01' });
   prisma.portalInvoice.findMany.mockResolvedValue([{ total: 100, itens: [{ valor: 100, tipoReceita: 'SERVICO', flagExportacao: false }] }]);
   montarAtividadesDefault.mockResolvedValue({ atividades: activities, semMapeamento: [] });
-  getRbt12.mockResolvedValue({ rbt12: 480000, origem: 'EXTRATO_PGDAS', detalhePorMes: [] });
+  getRbt12.mockResolvedValue(mockBaseRbt(args));
   getResolvedSerproCredentials.mockResolvedValue({ certificate: { hasCertificate: true, document: '11111111111111' } });
   prisma.apuracaoSnapshot.findUnique.mockImplementation(async () => current);
   prisma.apuracaoSnapshot.create.mockImplementation(async ({ data }) => (current = { id: 'snapshot-auto-real', ...structuredClone(data) }));
