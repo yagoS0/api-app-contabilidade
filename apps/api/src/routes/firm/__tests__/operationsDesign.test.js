@@ -169,7 +169,7 @@ test.each([
  const table = row => ({ findUnique: jest.fn(async () => row), findMany: jest.fn(async () => row ? [row] : []) });
  db.portalClient = table(portal); db.company = table(company); db.cadastroFiscal = table(cadastro);
  db.regimeHistorico = { findMany: jest.fn(async () => history) };
- for (const name of ['portalInvoice', 'rbtExtratoCache', 'accountingEntry', 'apuracaoSnapshot', 'pendenciaPosFechamento', 'appSetting']) db[name] = table(null);
+ for (const name of ['portalInvoice', 'rbtExtratoCache', 'accountingEntry', 'apuracaoSnapshot', 'pendenciaPosFechamento', 'appSetting', 'companyMonthlyCircular']) db[name] = table(null);
  // The operation state is orthogonal to regime resolution. Keep commands/providers
  // mocked, but exercise the actual batch projection and actual individual reader.
  lerOperacao.mockResolvedValue({ companyId: 'a', competencia, fingerprint: 'synthetic', status: 'PENDING' });
