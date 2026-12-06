@@ -16,7 +16,7 @@ function fixture() {
     portalInvoice: model([{ id: 'nota1', total: 100, competencia: new Date('2026-10-01'), itens: [{ id: 'item1', valor: 100, tipoReceita: 'SERVICO', flagExportacao: false }] }]),
     apuracaoConfigMemory: model(null), atividadePgdasd: model([{ idAtividade: 1, tipoReceita: 'SERVICO', mercado: 'INTERNO', sujeitoFatorR: false, anexoImplicito: 'III' }]),
     cnaeAnexo: model(null), rbtExtratoCache: model(null), accountingEntry: model([]), apuracaoSnapshot: model(null),
-    appSetting: model(null), apuracaoPeriodoRecusado: model([]), serproChamada: { findFirst: jest.fn(async () => null) },
+    appSetting: { findUnique: jest.fn(async ({ where }) => where.key === `opcao_apuracao:${args.portalClientId}:${args.competencia}` ? { value: { ...args, valor: 'COMPETENCIA', versao: 1, revisao: 1, revisaoAnterior: 0, revisaoEsperada: 0, autorId: 'contador-sintetico', referencia: 'Documento sintético conferido para 2026-10', motivo: 'Conferência inicial sintética', confirmadoEm: '2026-10-01T00:00:00.000Z', chaveIdempotencia: 'opcao-sintetica-2026-10', pedidoHash: 'opcao-sintetica-1' } } : null) }, apuracaoPeriodoRecusado: model([]), serproChamada: { findFirst: jest.fn(async () => null) },
   };
   const db = { portalClient: tx.portalClient, $transaction: jest.fn(async (run, options) => {
     expect(options).toEqual({ isolationLevel: 'RepeatableRead' });

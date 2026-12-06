@@ -35,6 +35,7 @@ jest.mock("../../../../../infrastructure/db/prisma.js", () => ({
     portalInvoice: { aggregate: jest.fn(async () => ({ _sum: { total: 0 } })), findMany: jest.fn(async () => []) },
     portalClient: { findUnique: jest.fn(async () => ({ cnpj: "58546710000100" })) },
     cadastroFiscal: { findUnique: jest.fn(async () => ({ regimeApuracao: "COMPETENCIA" })) },
+    appSetting: { findUnique: jest.fn(async ({ where }) => where.key === 'opcao_apuracao:p1:2026-07' ? { value: { portalClientId: 'p1', competencia: '2026-07', valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-sintetico', referencia: 'Documento sintético conferido', pedidoHash: 'opcao-sintetica-1' } } : null) },
     apuracaoSnapshot: { findUnique: jest.fn(async () => null), update: jest.fn(async () => ({})), create: jest.fn(async () => ({})) },
   },
 }));
@@ -64,7 +65,7 @@ jest.mock("../FolhaDerivadaService.js", () => ({ derivarFolha12m: jest.fn(async 
 import { prisma } from "../../../../../infrastructure/db/prisma.js";
 import { calcularFechamento, traduzirRecusaDeclaracaoZerada } from "../FechamentoService.js";
 
-const BASE = { portalClientId: "p1", competencia: "2026-07" };
+const BASE = { portalClientId: "p1", competencia: "2026-07", autorId: 'contador-sintetico' };
 // A linha que o CNAE produz numa empresa sem faturamento: atividade real, valor zero.
 const ATIVIDADE_ZERADA = [{ idAtividade: 11, valorInterno: 0, valorExterno: 0, sujeitoFatorR: true }];
 const RECUSA_RFB = "SN-Entregar: O valor da atividade deve ser maior que zero.";
@@ -75,6 +76,9 @@ function comFaturamento(valor) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  prisma.appSetting.findUnique.mockImplementation(async ({ where }) => where.key === 'opcao_apuracao:p1:2026-07' ? { value: { portalClientId: 'p1', competencia: '2026-07', valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-sintetico', referencia: 'Documento sintético conferido', pedidoHash: 'opcao-sintetica-1' } } : null);
+  prisma.$transaction = async run => run(prisma);
+  prisma.$queryRaw = jest.fn(async () => [{ value: { v: 1, revision: 1 } }]);
   comFaturamento(0);
   mockSimular.mockResolvedValue({ dasValor: 0, rbt12: null, mensagens: [], raw: {} });
 });
@@ -138,6 +142,12 @@ describe("calcularFechamento — a declaração zerada é decidida pela SOMA", (
 });
 
 describe("PGDAS-2026-A/B3.2 — legado e bloqueio de novos comandos", () => {
+  beforeEach(() => {
+    const provas = new Map(['2026-10', '2026-11', '2026-12'].map(competencia => [
+      `opcao_apuracao:p1:${competencia}`, { portalClientId: 'p1', competencia, valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-sintetico', referencia: `Documento sintético conferido ${competencia}`, pedidoHash: `opcao-${competencia}` },
+    ]));
+    prisma.appSetting.findUnique.mockImplementation(async ({ where }) => provas.has(where.key) ? { value: provas.get(where.key) } : null);
+  });
   test("2026-10 mantém filtro de folha por Fator R", async () => {
     const competencia = '2026-10';
     const folhaMensal12 = [{ pa: 202609, valor: 0 }, { pa: 202610, valor: 100 }];
@@ -158,7 +168,7 @@ describe("PGDAS-2026-A/B3.2 — legado e bloqueio de novos comandos", () => {
     ['2027-01', 'FS12_HOMOLOGACAO_2027_PENDENTE'],
   ])('%s não despacha por ter folha e atividade Fator R', async (competencia, code) => {
     for (const sujeitoFatorR of [false, true]) {
-      await expect(calcularFechamento({ ...BASE, competencia,
+      await expect(calcularFechamento({ ...BASE, competencia, autorId: undefined,
         folhaMensal12: [{ pa: 202610, valor: 100 }],
         atividades: [{ idAtividade: 11, valorInterno: 100, valorExterno: 0, sujeitoFatorR }] }))
         .rejects.toMatchObject({ code });
@@ -175,7 +185,7 @@ describe("PGDAS-2026-A/B3.2 — legado e bloqueio de novos comandos", () => {
     expect(prisma.apuracaoSnapshot.update).not.toHaveBeenCalled();
   });
   test.each(['2026-10', '2026-11'])("%s sem movimento preserva legado ou exige evidência autenticada", async competencia => {
-    const calcular = calcularFechamento({ ...BASE, competencia, atividades: [], semMovimento: true,
+    const calcular = calcularFechamento({ ...BASE, competencia, autorId: competencia === '2026-10' ? BASE.autorId : undefined, atividades: [], semMovimento: true,
       folhaMensal12: [{ pa: 202609, valor: 100 }] });
     if (competencia === '2026-10') {
       await calcular;
@@ -186,7 +196,7 @@ describe("PGDAS-2026-A/B3.2 — legado e bloqueio de novos comandos", () => {
     }
   });
   test.each(['2026-10', '2026-11'])("%s folha ausente não concede exceção aos bloqueios novos", async competencia => {
-    const calcular = calcularFechamento({ ...BASE, competencia,
+    const calcular = calcularFechamento({ ...BASE, competencia, autorId: competencia === '2026-10' ? BASE.autorId : undefined,
       atividades: [{ idAtividade: 11, valorInterno: 100, sujeitoFatorR: true }] });
     if (competencia === '2026-10') {
       await calcular;

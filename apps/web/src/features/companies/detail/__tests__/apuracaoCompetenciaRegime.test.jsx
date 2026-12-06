@@ -15,16 +15,27 @@ jest.mock('../../../../api/client', () => ({createApiClient:()=>({
 })}));
 jest.mock('../../../apuracao-v2/hooks/useApuracaoV2',()=>({useApuracaoV2:()=>({})}));
 jest.mock('../../../apuracao-v2/pages/renderApuracaoV2Tab',()=>({ApuracaoV2Tab:({competencia})=><p>Simples: {competencia}</p>}));
+jest.mock('../../../apuracao-v2/pages/renderPerfilFiscalTab',()=>({PerfilFiscalTab:({competencia,onCompetenciaChange})=><><p>Opção documental: {competencia || 'inválida'}</p><label>Competência da opção<input value={competencia||''} onChange={e=>onCompetenciaChange(e.target.value)}/></label></>}));
 jest.mock('../../../apuracao-lp/components/ApuracaoLpTab',()=>({ApuracaoLpTab:({competencia})=><p>Presumido: {competencia}</p>}));
-jest.mock('../components/renderCompanyDetailHeader',()=>({CompanySectionHeader:({competencia,onCompetenciaChange})=><label>Competência de teste<input value={competencia||''} onChange={e=>onCompetenciaChange(e.target.value)}/></label>}));
+jest.mock('../components/renderCompanyDetailHeader',()=>({CompanySectionHeader:({competencia,onCompetenciaChange})=>competencia && onCompetenciaChange ? <label>Competência de teste<input value={competencia} onChange={e=>onCompetenciaChange(e.target.value)}/></label> : null}));
 
-function Tela({id='a',search='?competencia=2026-10&origem=operacoes',globalPeriod='2026-11'}) {
+function Tela({id='a',search='?competencia=2026-10&origem=operacoes',globalPeriod='2026-11', tab='cadastroFiscal'}) {
  const [url,setUrl]=useState(search),[period,setPeriod]=useState(globalPeriod);
- return <WorkspaceNavigation.Provider value={{location:{pathname:`/companies/${id}/cadastro-fiscal`,search:url,hash:'#apuracao'},navigate:(path)=>{const next=new URL(path,'http://localhost');setUrl(next.search);}}}>
+ return <WorkspaceNavigation.Provider value={{location:{pathname:`/companies/${id}/${tab === 'perfilFiscal' ? 'perfil-fiscal' : 'cadastro-fiscal'}`,search:url,hash:'#apuracao'},navigate:(path)=>{const next=new URL(path,'http://localhost');setUrl(next.search);}}}>
  <output aria-label="URL atual">{url}</output>
- <CompanyDetailPage company={{selectedCompany:{companyId:id,razao:'Sintética',legacyCompany:{regimeTributario:'LUCRO_PRESUMIDO'}},companyDetailTab:'cadastroFiscal',setCompanyDetailTab:jest.fn()}} circularPanel={{competencia:period,onCompetenciaChange:setPeriod}} feedback={{}}/>
+ <CompanyDetailPage company={{selectedCompany:{companyId:id,razao:'Sintética',legacyCompany:{regimeTributario:'LUCRO_PRESUMIDO'}},companyDetailTab:tab,setCompanyDetailTab:jest.fn()}} circularPanel={{competencia:period,onCompetenciaChange:setPeriod}} feedback={{}}/>
  </WorkspaceNavigation.Provider>;
 }
+test('opção documental usa competência da URL, preserva origem e altera somente a consulta mensal', async () => {
+ render(<Tela tab="perfilFiscal" />);
+ await screen.findByText('Opção documental: 2026-10');
+ expect(screen.queryByLabelText('Competência de teste')).toBeNull();
+ fireEvent.change(screen.getByLabelText('Competência da opção'), {target:{value:'2026-12'}});
+ await screen.findByText('Opção documental: 2026-12');
+ expect(screen.getByLabelText('URL atual').textContent).toContain('competencia=2026-12');
+ expect(screen.getByLabelText('URL atual').textContent).toContain('origem=operacoes');
+ expect(mockSync).not.toHaveBeenCalled();
+});
 beforeEach(()=>{
  mockRegime.mockReset();mockRegime.mockImplementation(async(companyId,competencia)=>({ok:true,companyId,competencia,regime:'SIMPLES'}));
  mockHistorico.mockReset();mockPdf.mockReset();mockSync.mockReset();

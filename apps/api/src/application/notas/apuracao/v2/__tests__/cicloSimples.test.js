@@ -3,6 +3,8 @@ import { executarCicloSimples, lerCicloSimples, revisarCicloSimples } from '../C
 const args = { portalClientId: 'empresa-a', competencia: '2026-10', scheduledAt: '2026-11-08T10:00:00.000Z' };
 function fixture() {
   const rows = new Map([['ciclo_simples_config:empresa-a', { enabled: true, fontes: ['NFSE'] }]]);
+  rows.set('opcao_apuracao:empresa-a:2026-10', { portalClientId: 'empresa-a', competencia: '2026-10', valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-sintetico', referencia: 'Documento sintético conferido', pedidoHash: 'opcao-sintetica-1' });
+  rows.set('opcao_apuracao:empresa-a:2026-11', { portalClientId: 'empresa-a', competencia: '2026-11', valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-sintetico', referencia: 'Documento sintético de novembro conferido', pedidoHash: 'opcao-sintetica-11' });
   let queue = Promise.resolve();
   const db = {
     appSetting: {
@@ -39,6 +41,13 @@ test('coleta final completa calcula uma vez e retorna vínculo do snapshot aguar
   await executarCicloSimples(args, deps);
   expect(deps.calcular).toHaveBeenCalledTimes(1);
   expect(deps.coletarAdn).toHaveBeenCalledTimes(1);
+});
+
+test('default legado sem comprovação mensal não autoriza ciclo nem coleta combinada', async () => {
+  const { deps, rows } = fixture(); rows.delete('opcao_apuracao:empresa-a:2026-10');
+  expect(await executarCicloSimples(args, deps)).toMatchObject({ errorCode: 'CICLO_CONFIGURACAO_FISCAL' });
+  expect(deps.coletarAdn).not.toHaveBeenCalled();
+  expect(deps.calcular).not.toHaveBeenCalled();
 });
 test('duas execuções concorrentes compartilham uma reserva durável', async () => {
   const { deps, rows } = fixture();

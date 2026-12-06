@@ -256,3 +256,60 @@ test('histórico Presumido divergente do cadastro não projeta conclusão extern
  const db=evidenceDb(['a'],{portalClient:[{id:'a',companyId:'legacy',cnpj:'12345678000190'}],company:[{id:'legacy',regimeTributario:'SIMPLES'}],regimeHistorico:[{companyId:'legacy',regime:'LUCRO_PRESUMIDO',vigenciaInicio:new Date('2020-01-01')}]});
  const item=(await listarEvidenciasOperacoes(db,['a'],'2026-10')).items[0];expect(item.regime).toBe('PRESUMIDO');expect(item.externalSummary).toMatchObject({apurar:null,transmitir:null});
 });
+
+test('opção comprovada mantém lote e leitura individual equivalentes; revisão invalida somente empresa e PA correspondentes', async () => {
+ const ids = ['a', 'b'], periodos = ['2026-09', '2026-10'];
+ const sources = {
+  cadastroFiscal: ids.map(portalClientId => ({ portalClientId, regime:'SIMPLES', regimeApuracao:'COMPETENCIA' })),
+  apuracaoSnapshot: [], appSetting: [], pendenciaPosFechamento: [],
+ };
+ const db = evidenceDb(ids, sources);
+ for (const portalClientId of ids) for (const competencia of periodos) {
+  // Fatos explícitos e independentes: não propagar opção entre empresas ou meses.
+  const opcao = { portalClientId, competencia, valor:'COMPETENCIA', versao:1, revisao:1,
+   revisaoAnterior:0, revisaoEsperada:0, autorId:'contador-sintetico',
+   referencia:`Documento sintético ${portalClientId}/${competencia}`, motivo:'Conferência sintética',
+   confirmadoEm:'2026-10-20T14:12:35.000Z', chaveIdempotencia:`opcao-sintetica-${portalClientId}-${competencia}`,
+   pedidoHash:`prova-${portalClientId}-${competencia}-r1` };
+  sources.appSetting.push({ key:`opcao_apuracao:${portalClientId}:${competencia}`, value:opcao });
+  const contexto = await contextoOrigemCalculo({ portalClientId, competencia }, db);
+  const vinculo = criarVinculoCalculo({ portalClientId, competencia, contribuinteCnpj:'12345678000190',
+   contextoOrigem:contexto, formulario:{ atividades:[], folhaMensal12:[], regimeApuracao:'COMPETENCIA' } });
+  sources.apuracaoSnapshot.push({ portalClientId, competencia, estado:'calculada', dasSimuladoSerpro:10,
+   rbt12:0, idempotencyKey:vinculo.calculoId, simulacaoSerpro:{ _portalCalculo:vinculo },
+   atividadesEscolhidas:[], folhaMensal12:[] });
+  const before = await lerOperacao(db, portalClientId, competencia);
+  expect(before.blocked).toBeNull();
+  sources.appSetting.push({ key:`operations:v1:${portalClientId}:${competencia}`, value:{ status:'CONFIRMED',
+   fingerprint:before.fingerprint, contextHash:contexto.hash, changedAt:'2026-10-20T14:12:35.000Z', changedBy:'contador-sintetico' } });
+ }
+ const compare = async competencia => {
+  const individuais = await Promise.all(ids.map(id => lerOperacao(db, id, competencia)));
+  for (const model of Object.values(db)) { model.findMany.mockClear(); model.findUnique.mockClear(); }
+  const lote = await listarEvidenciasOperacoes(db, ids, competencia);
+  expect(lote.items.map(withoutSummary)).toEqual(individuais);
+  expect(lote.items.map(item => item.companyId)).toEqual(ids);
+  const chaves = db.appSetting.findMany.mock.calls[0][0].where.key.in;
+  expect(chaves.filter(key => key.startsWith('opcao_apuracao:')).sort())
+   .toEqual(ids.map(id => `opcao_apuracao:${id}:${competencia}`).sort());
+  for (const [name, model] of Object.entries(db)) {
+   expect(model.findUnique).not.toHaveBeenCalled();
+   expect(model.findMany.mock.calls.length).toBeLessThanOrEqual(name === 'appSetting' ? 2 : 1);
+  }
+  return lote.items;
+ };
+ const outubro = await compare('2026-10'), setembro = await compare('2026-09');
+ expect(outubro.map(item => item.status)).toEqual(['CONFIRMED', 'CONFIRMED']);
+ expect(setembro.map(item => item.status)).toEqual(['CONFIRMED', 'CONFIRMED']);
+ const row = sources.appSetting.find(item => item.key === 'opcao_apuracao:a:2026-10');
+ row.value = { ...row.value, revisao:2, revisaoAnterior:1, revisaoEsperada:1,
+  referencia:'Documento sintético substituto a/2026-10', motivo:'Revisão documental sintética',
+  confirmadoEm:'2026-10-21T14:12:35.000Z', chaveIdempotencia:'opcao-sintetica-a-2026-10-r2', pedidoHash:'prova-a-2026-10-r2' };
+ const alterado = await compare('2026-10');
+ expect(alterado[0].status).toBe('INVALIDATED');
+ expect(alterado[0].blocked).toBeTruthy();
+ expect(alterado[0].fingerprint).not.toBe(outubro[0].fingerprint);
+ expect(alterado[0].revision).not.toBe(outubro[0].revision);
+ expect(alterado[1]).toEqual(outubro[1]);
+ expect(await compare('2026-09')).toEqual(setembro);
+});

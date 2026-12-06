@@ -1,6 +1,7 @@
 import { coordenarEscopoFs12, transacaoCoordenadaFs12 } from '../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { clienteLeituraFs12 } from './execucaoFs12.js';
 import { randomUUID } from 'node:crypto';
+import { exigirOpcaoDaCompetencia } from './opcaoApuracaoCompetencia.js';
 import { prepararComandoFs12 } from '../modules/fiscal/application/coordenarComandoFs12.js';
 import { criarPersistenciaComandoFs12, comPortasB31NaTransacao } from '../modules/fiscal/infrastructure/prisma/comandoFs12.js';
 import { criarCustodiaRespostaFs12Prisma, hashMarcadorCustodiaFs12 } from '../modules/fiscal/infrastructure/prisma/custodiaRespostaFs12.js';
@@ -139,6 +140,7 @@ export function criarRuntimeFiscalFs12({db,cifraResposta,cifraEnvelope,stageResp
     const congelado=copiar(entrada.provaPreparacao);
     const prepararNoServidor=async (pedido,tx)=>{
       const prep=pedido.preparacaoOriginal || congelado;
+      await exigirOpcaoDaCompetencia(scope(pedido),tx,prep?.parametros?.regimeApuracao);
       if (!prep || hashCalculo(await contextoOrigemCalculo(scope(pedido),tx))!==hashCalculo(prep.contextoOrigem)) fail();
       if (pedido.prova.revisaoFs12!==prep.fs12.revisao || pedido.prova.contextoHash!==prep.fs12.contextoHash
         || hashCalculo(pedido.prova.serie.map(m=>({pa:m.mes,valor:m.valorCentavos/100})))!==hashCalculo(prep.parametros.folhasSalario)) fail();

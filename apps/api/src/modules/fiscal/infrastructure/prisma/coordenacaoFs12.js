@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { erroFs12, validarIdentidadeFs12 } from '../../domain/serieManualFs12.js';
+import { indiceCompetenciaFs12 } from '../../domain/politicaDeclaratoriaFs12.js';
 
 export function chaveCoordenacaoFs12({portalClientId,competencia}) {
   return 'fs12_coord_v1:'+createHash('sha256').update(JSON.stringify([portalClientId,competencia])).digest('hex');
@@ -13,6 +14,11 @@ export function serializacaoFs12(error) {
 // to refresh an already established Serializable snapshot.
 export async function coordenarEscopoFs12(tx,entrada) {
   validarIdentidadeFs12(entrada);
+  return coordenarEscopoLocal(tx, entrada);
+}
+async function coordenarEscopoLocal(tx, entrada) {
+  if (typeof entrada.portalClientId !== 'string' || !entrada.portalClientId.trim() || indiceCompetenciaFs12(entrada.competencia) === null)
+    throw erroFs12('CONTEXTO_FS12_INVALIDO', 'Informe empresa e competência válidas.', 400);
   const key=chaveCoordenacaoFs12(entrada);
   const rows=await tx.$queryRaw`
     INSERT INTO "AppSetting" ("key","value","createdAt","updatedAt")
@@ -31,10 +37,19 @@ export async function coordenarEscopoFs12(tx,entrada) {
 // callback containing external side effects. Identity allocation inside a retry
 // must be local and side-effect-free; only committed identities escape T1.
 export async function transacaoCoordenadaFs12(db,entrada,executar,{maxTentativas=3}={}) {
+  validarIdentidadeFs12(entrada);
+  return transacionarLocal(db, entrada, executar, maxTentativas, coordenarEscopoFs12);
+}
+// Mutex local de empresa/PA, não autentica nem autoriza cálculo. O consumidor
+// automático deve conferir sua tentativa vigente dentro da transação antes de gravar.
+export async function transacaoCoordenadaCommitAutomatico(db, entrada, executar, { maxTentativas = 3 } = {}) {
+  return transacionarLocal(db, entrada, executar, maxTentativas, coordenarEscopoLocal);
+}
+async function transacionarLocal(db, entrada, executar, maxTentativas, coordenar) {
   for(let i=0;;i++) {
     try {
       return await db.$transaction(async tx=>{
-        await coordenarEscopoFs12(tx,entrada);
+        await coordenar(tx,entrada);
         return executar(tx);
       },{isolationLevel:'Serializable'});
     } catch(error) {

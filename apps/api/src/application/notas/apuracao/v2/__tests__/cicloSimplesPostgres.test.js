@@ -27,6 +27,7 @@ const url = process.env.TEST_CICLO_PG_URL;
     await pg.portalClient.create({ data: { id, companyId, cnpj, razao: 'CICLO SINTETICO', status: 'ATIVA' } });
     await pg.cadastroFiscal.create({ data: { portalClientId: id, regime: 'SIMPLES_NACIONAL', regimeApuracao: 'COMPETENCIA', cnaePrincipal: '6201501', dataOpcaoSN: new Date('2020-01-01T00:00:00Z'), usaFatorR: false } });
     await pg.appSetting.create({ data: { key: `ciclo_simples_config:${id}`, value: { enabled: true, fontes: ['NFSE'] } } });
+    await pg.appSetting.create({ data: { key: `opcao_apuracao:${id}:2026-10`, value: { portalClientId: id, competencia: '2026-10', valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-sintetico', referencia: 'Documento sintético conferido', pedidoHash: 'opcao-sintetica-1' } } });
     await Promise.all([executarCicloSimples(args, deps), executarCicloSimples(args, deps)]);
     expect(calcular).toHaveBeenCalledTimes(1);
     const persisted = await pg.appSetting.findUnique({ where: { key } });
@@ -36,7 +37,7 @@ const url = process.env.TEST_CICLO_PG_URL;
     expect(calcular).toHaveBeenCalledTimes(1);
     expect(deps.coletarAdn).toHaveBeenCalledTimes(1);
   } finally {
-    try { await pg.appSetting.deleteMany({ where: { key: { in: [key, `ciclo_simples_config:${id}`] } } }); }
+    try { await pg.appSetting.deleteMany({ where: { key: { in: [key, `ciclo_simples_config:${id}`, `opcao_apuracao:${id}:2026-10`] } } }); }
     finally {
       try { await pg.portalClient.deleteMany({ where: { id, razao: 'CICLO SINTETICO' } }); }
       finally {
@@ -54,9 +55,16 @@ const url = process.env.TEST_CICLO_PG_URL;
   const writer = new PrismaClient({ datasources: { db: { url } } });
   const id = `snapshot-test-${randomUUID()}`, invoiceId = randomUUID();
   const input = { portalClientId: id, competencia: '2026-10' };
+  const opcaoKey = `opcao_apuracao:${id}:${input.competencia}`;
   const cnpj = (BigInt(`0x${randomUUID().replace(/-/g, '')}`) % 100000000000000n).toString().padStart(14, '0');
   try {
     await pg.portalClient.create({ data: { id, cnpj, razao: 'SNAPSHOT SINTETICO', status: 'ATIVA' } });
+    await pg.appSetting.create({ data: { key: opcaoKey, value: {
+      ...input, valor: 'COMPETENCIA', versao: 1, revisao: 1, revisaoAnterior: 0, revisaoEsperada: 0,
+      autorId: 'contador-sintetico-aba', referencia: 'Documento sintético conferido para o ensaio ABA de 2026-10',
+      motivo: 'Conferência inicial sintética', confirmadoEm: '2026-10-01T00:00:00.000Z',
+      chaveIdempotencia: 'opcao-sintetica-aba-2026-10', pedidoHash: 'opcao-sintetica-aba-1',
+    } } });
     await pg.portalInvoice.create({ data: { id: invoiceId, clientId: id, type: 'NFSE', papel: 'EMIT', statusEfetivo: 'autorizada', total: 100, itens: { create: { valor: 100 } }, competencia: new Date('2026-10-01T00:00:00Z') } });
     const resolverIdentidade = async () => ({ contratanteCnpj: '11111111111111', contribuinteCnpj: cnpj });
     const before = await prepararSimplesConsistente(input, { db: pg, resolverIdentidade });
@@ -80,7 +88,7 @@ const url = process.env.TEST_CICLO_PG_URL;
     expect(await pg.rbtExtratoCache.count({ where: { portalClientId: id } })).toBe(0);
     expect(await pg.apuracaoConfigMemory.count({ where: { portalClientId: id } })).toBe(0);
   } finally {
-    try { await pg.portalInvoice.deleteMany({ where: { id: invoiceId, clientId: id } }); await pg.portalClient.deleteMany({ where: { id, razao: 'SNAPSHOT SINTETICO' } }); }
+    try { await pg.appSetting.deleteMany({ where: { key: opcaoKey } }); await pg.portalInvoice.deleteMany({ where: { id: invoiceId, clientId: id } }); await pg.portalClient.deleteMany({ where: { id, razao: 'SNAPSHOT SINTETICO' } }); }
     finally { await Promise.all([pg.$disconnect(), writer.$disconnect()]); }
   }
 }, 30000);

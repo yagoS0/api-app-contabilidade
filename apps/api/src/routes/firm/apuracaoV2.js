@@ -4,6 +4,7 @@ import { avaliarAptidaoFiscalOperacoes, registrarIntervencaoFiscalFs12 } from '.
 
 import { Router } from "express";
 import { consultarComposicaoRbt12 } from '../../composition/composicaoRbt12.js';
+import { consultarOpcaoDaCompetencia, confirmarOpcaoDaCompetencia } from '../../composition/opcaoApuracaoCompetencia.js';
 import { recuperarDocumentosDaApuracao, consultarDocumentosDaApuracao } from '../../composition/fluxoPgdas.js';
 import { consultarSerieFs12DaApuracao, confirmarSerieFs12DaApuracao } from '../../composition/fs12DaApuracao.js';
 import { consultarVinculoFs12DoCalculo } from '../../composition/fs12DoCalculo.js';
@@ -94,6 +95,20 @@ export function createApuracaoV2Router({ log } = {}) {
       return res.status(conhecido ? error.status : 503).json({ ok: false,
         error: conhecido ? error.code : 'COMPOSICAO_RBT12_INDISPONIVEL',
         message: conhecido ? error.message : 'Não foi possível ler as fontes históricas. Nenhum dado foi alterado.' });
+    }
+  });
+
+  for (const method of ['get', 'post']) router[method]('/opcao-apuracao/:competencia', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const identidade = { portalClientId: String(req.params.companyId), competencia: String(req.params.competencia) };
+    try {
+      const opcao = method === 'get' ? await consultarOpcaoDaCompetencia(identidade)
+        : await confirmarOpcaoDaCompetencia({ ...req.body, ...identidade, autorId: req.auth?.user?.id });
+      res.json({ ok: true, opcao });
+    } catch (error) {
+      const publico = [400,403,404,409].includes(error?.status);
+      res.status(publico ? error.status : 503).json({ ok: false, error: publico ? error.code : 'OPCAO_INDISPONIVEL',
+        message: publico ? error.message : 'Não foi possível consultar ou registrar a opção. Confira o estado antes de repetir.' });
     }
   });
 

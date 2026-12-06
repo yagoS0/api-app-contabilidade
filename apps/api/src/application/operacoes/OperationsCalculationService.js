@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { resolverOpcaoDaCompetencia } from '../../composition/opcaoApuracaoCompetencia.js';
 import { prepararBasesSimples } from '../../modules/fiscal/publicFs12.js';
 import { avaliarAptidaoFiscalOperacoes, recuperarFiscalFs12 } from '../../composition/execucaoFs12.js';
 import { regimeComprovado, avaliarAuditoriaNfse } from './OperationsEligibility.js';
@@ -35,7 +36,7 @@ const defaults = {
 async function inputs(db, companyId, competencia, deps) {
   const portal = await db.portalClient.findUnique({ where: { id: companyId } });
   if (!portal) throw fail('Empresa não encontrada.', 404);
-  const [history, company, cadastro, config, snapshot, audit, global, policy, attempt] = await Promise.all([
+  const [history, company, cadastroGlobal, config, snapshot, audit, global, policy, attempt] = await Promise.all([
     portal.companyId ? db.regimeHistorico.findMany({ where: { companyId: portal.companyId }, orderBy: { vigenciaInicio: 'asc' } }) : [],
     portal.companyId ? db.company.findUnique({ where: { id: portal.companyId } }) : null,
     db.cadastroFiscal.findUnique({ where: { portalClientId: companyId } }),
@@ -43,6 +44,8 @@ async function inputs(db, companyId, competencia, deps) {
     db.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } }),
     deps.audit({ portalClientId: companyId, competencia }, { db }), lerAutomacaoCicloFiscal(db), lerPoliticaAutomacao(db, companyId), read(db, keyFor(companyId, competencia)),
   ]);
+  const opcao = await resolverOpcaoDaCompetencia({ portalClientId: companyId, competencia }, db);
+  const cadastro = cadastroGlobal ? { ...cadastroGlobal, regimeApuracao: opcao.valor, opcaoApuracao: opcao } : null;
   const [year, month] = competencia.split('-').map(Number);
   const outside = await db.portalInvoice.count({ where: { clientId: companyId, papel: 'EMIT', statusEfetivo: 'autorizada', NOT: { type: 'NFSE' }, competencia: { gte: new Date(Date.UTC(year, month - 1, 1)), lt: new Date(Date.UTC(year, month, 1)) } } });
   const regime = regimeComprovado(history, competencia, cadastro, company);

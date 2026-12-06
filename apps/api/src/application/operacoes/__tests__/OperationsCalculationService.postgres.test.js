@@ -39,6 +39,8 @@ try{
  await pg.regimeHistorico.create({data:{companyId,regime,vigenciaInicio:new Date('2020-01-01T00:00:00Z')}});
  await pg.cadastroFiscal.create({data:{portalClientId:id,regime:'SIMPLES_NACIONAL',regimeApuracao:'COMPETENCIA',cnaePrincipal:'6201501',usaFatorR:false}});
  await pg.appSetting.create({data:{key:`ciclo_simples_config:${id}`,value:{enabled:false,fontes:['NFSE']}}});
+ // Apenas o PA calculável da fixture; setembro permanece sem opção comprovada.
+ await pg.appSetting.create({data:{key:`opcao_apuracao:${id}:2026-10`,value:{portalClientId:id,competencia:'2026-10',valor:'COMPETENCIA',versao:1,revisao:1,revisaoAnterior:0,revisaoEsperada:0,autorId:userId,referencia:'Documento sintético conferido para 2026-10',motivo:'Conferência inicial sintética',confirmadoEm:'2026-10-01T00:00:00.000Z',chaveIdempotencia:'opcao-sintetica-2026-10',pedidoHash:'opcao-sintetica-1'}}});
  await run({id,userId,companyId,cnpj});
 }finally{await assertFixtureCanBeCleaned(userId);await pg.appSetting.deleteMany({where:{OR:[{key:{contains:id}},{key:{startsWith:`operations_request:${userId}:`}}]}});await pg.portalClient.deleteMany({where:{id}});await pg.company.deleteMany({where:{id:companyId}});await pg.client.deleteMany({where:{id:clientId}});await pg.user.deleteMany({where:{id:userId}});}}
 test('PostgreSQL reserva, persiste cálculo, recupera pedido exato e não repete transporte',async()=>fixture('SIMPLES',async({id,userId,cnpj})=>{

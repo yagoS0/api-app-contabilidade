@@ -79,6 +79,8 @@ async function fixture(run, { realTransmission = false, confirmed = true } = {})
       await pg.appSetting.create({ data: { key: `ciclo_simples_config:${id}`, value: { enabled: true, fontes: ['NFSE'] } } });
       await pg.appSetting.create({ data: { key: `serpro_procuration_status:${id}`, value: { cnpj, procuradorCnpj: '11111111000191', status: 'ATIVA', systems: ['PGDAS-D'], checkedAt: new Date().toISOString(), validUntil: new Date(Date.now() + 86400000).toISOString() } } });
       const input = { portalClientId: id, competencia: pa };
+      // Evidência separada para cada empresa do lote, sem promover default do cadastro.
+      await pg.appSetting.create({ data: { key: `opcao_apuracao:${id}:${pa}`, value: { ...input, valor: 'COMPETENCIA', versao: 1, revisao: 1, revisaoAnterior: 0, revisaoEsperada: 0, autorId: userId, referencia: `Documento sintético conferido para ${id}/${pa}`, motivo: 'Conferência inicial sintética', confirmadoEm: '2026-10-01T00:00:00.000Z', chaveIdempotencia: `opcao-sintetica-${pa}`, pedidoHash: `opcao-sintetica-${id}-${pa}` } } });
       const prepared = i === 0 ? await prepararSimplesConsistente(input, { db: pg }) : null;
       const context = prepared?.contexto || await contextoOrigemCalculo(input, pg);
       const proof = prepared ? { versao: 1, attemptId: randomUUID(), revision: 1, hash: prepared.hash, prova: prepared.prova } : undefined;

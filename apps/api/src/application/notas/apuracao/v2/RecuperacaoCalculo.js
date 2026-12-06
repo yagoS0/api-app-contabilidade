@@ -1,4 +1,5 @@
 import { prisma } from "../../../../infrastructure/db/prisma.js";
+import { resolverOpcaoDaCompetencia } from '../../../../composition/opcaoApuracaoCompetencia.js';
 import { hashCalculo, validarCalculoConfirmado } from "./CalculoConfirmado.js";
 
 const documento = value => String(value || "").replace(/\D/g, "");
@@ -63,11 +64,14 @@ export async function contextoOrigemCalculo({ portalClientId, competencia }, db 
     ]);
     const ordenar = lista => [...lista].sort((a, b) => hashCalculo(a).localeCompare(hashCalculo(b)));
     const fatos = copia({ portalClientId, competencia, portal, cadastro, company, notas, rbt, folha });
+    const opcao = await resolverOpcaoDaCompetencia({ portalClientId, competencia }, tx);
+    // Ausência mantém o fingerprint legado para consulta; nova revisão é fato aditivo.
+    if (opcao.comprovada) fatos.opcaoApuracao = { valor: opcao.valor, revisao: opcao.revisao, pedidoHash: opcao.pedidoHash };
     fatos.notas = ordenar(fatos.notas.map(n => ({ ...n, itens: ordenar(n.itens) })));
     fatos.folha = ordenar(fatos.folha.map(e => ({ ...e, lines: ordenar(e.lines) })));
     if (Array.isArray(fatos.rbt?.detalhePorMes)) fatos.rbt.detalhePorMes = ordenar(fatos.rbt.detalhePorMes);
     for (const fonte of [fatos.cadastro, fatos.company]) if (fonte?.cnaesSecundarios) fonte.cnaesSecundarios.sort();
-    return { versao: 1, hash: hashCalculo(fatos), contribuinteCnpj: documento(portal.cnpj), regimeApuracao: cadastro?.regimeApuracao || "COMPETENCIA" };
+    return { versao: 1, hash: hashCalculo(fatos), contribuinteCnpj: documento(portal.cnpj), regimeApuracao: opcao.comprovada ? opcao.valor : cadastro?.regimeApuracao || "COMPETENCIA" };
   };
   return db.$transaction ? db.$transaction(ler, { isolationLevel: "RepeatableRead" }) : ler(db);
 }

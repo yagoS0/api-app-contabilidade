@@ -2,7 +2,7 @@ import { Button } from '../../../components/ui/Button';
 import { InternalLink } from '../../../components/ui/InternalLink';
 import { companyTabPath } from '../../companies/detail/lib/rotasDaEmpresa';
 
-const destinos = { CADASTRO_EMPRESA: 'edit', CADASTRO_FISCAL: 'cadastroFiscal', FONTES_RECEITA: 'automacao', APURACAO: 'cadastroFiscal' };
+const destinos = { CADASTRO_EMPRESA: 'edit', CADASTRO_FISCAL: 'perfilFiscal', FONTES_RECEITA: 'automacao', APURACAO: 'cadastroFiscal' };
 
 // Apresenta decisões recebidas do domínio. Não deduz vigência, Fator R ou aptidão.
 // Outra aba conserva seleção, competência e rascunhos do contexto de origem.

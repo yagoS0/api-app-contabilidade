@@ -395,9 +395,9 @@ function ApuracaoV2TabWrapper({ companyId, feedback, razao, myRole, competencia,
 // abas são rotas distintas e nunca renderizam ao mesmo tempo, então cada uma instancia o seu — o
 // que NÃO se duplica é o cliente HTTP (`apuracaoV2Api`, de módulo) nem a leitura das atividades,
 // que continua sendo a do mesmo hook.
-function PerfilFiscalTabWrapper({ companyId, feedback, podeEditar }) {
+function PerfilFiscalTabWrapper({ companyId, competencia, onCompetenciaChange, feedback, podeEditar }) {
   const panel = useApuracaoV2({ api: apuracaoV2Api, companyId, feedback });
-  return <PerfilFiscalTab panel={panel} companyId={companyId} podeEditar={podeEditar} />;
+  return <PerfilFiscalTab panel={panel} api={apuracaoV2Api} companyId={companyId} competencia={competencia} onCompetenciaChange={onCompetenciaChange} podeEditar={podeEditar} />;
 }
 
 // Q41: wrapper que instancia o hook da Situação Fiscal (SITFIS) — companyId = portalClient id.
@@ -441,8 +441,8 @@ function CompanyDetailContent({
       navigation.navigate(`${navigation.location.pathname}?${query}`, { replace: true });
     }
   }
-  const apuracaoUrl = companyDetailTab === "cadastroFiscal" && Boolean(companyId) &&
-    navigation?.location?.pathname === companyTabPath(encodeURIComponent(companyId), "cadastroFiscal");
+  const apuracaoUrl = ["cadastroFiscal", "perfilFiscal"].includes(companyDetailTab) && Boolean(companyId) &&
+    navigation?.location?.pathname === companyTabPath(encodeURIComponent(companyId), companyDetailTab);
   const apuracaoQuery = new URLSearchParams(apuracaoUrl ? navigation.location.search : "");
   const requestedApuracao = competenciaDaQuery(apuracaoQuery);
   const invalidApuracaoPeriod = apuracaoQuery.has("competencia") && !requestedApuracao;
@@ -1137,8 +1137,7 @@ function CompanyDetailContent({
   // Perfil fiscal (grupo Empresa) — regime + atividades permitidas por CNAE.
   // ⚠ A TERCEIRA PEÇA da aba nova: sem este bloco a URL `/perfil-fiscal` cai em Anotações **sem
   // erro nenhum** (as outras duas são a entrada em `GROUPS` e o par em `rotasDaEmpresa.js`).
-  // ⚠ SEM `competencia` no header, de propósito: atividade permitida é cadastro da empresa, não do
-  // mês — um seletor aqui sugeriria que a lista muda por competência.
+  // Atividades continuam cadastrais; somente a opção documental abaixo usa a competência.
   if (companyDetailTab === "perfilFiscal") {
     return (
       <div style={{ minHeight: "100vh", background: "var(--bg-page)", display: "flex", flexDirection: "column" }}>
@@ -1152,7 +1151,7 @@ function CompanyDetailContent({
         <div style={{ flex: 1, padding: 24 }}>
           <ErrorBoundary>
             <Suspense fallback={<TabLoadingFallback />}>
-              <PerfilFiscalTabWrapper companyId={companyId} feedback={feedback} podeEditar={canEditCompany} />
+              <PerfilFiscalTabWrapper companyId={companyId} competencia={invalidApuracaoPeriod ? null : apuracaoPeriod} onCompetenciaChange={changeApuracaoPeriod} feedback={feedback} podeEditar={canEditCompany} />
             </Suspense>
           </ErrorBoundary>
           {/* ⚠⚠ ESTA LINHA FALTAVA ATÉ 27/08/2026, e a aba era MUDA: "Salvar perfil" gravava, o hook

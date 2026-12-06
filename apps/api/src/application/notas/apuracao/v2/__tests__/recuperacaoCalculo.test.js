@@ -50,6 +50,7 @@ function banco() {
   const db = {
     portalClient: { findUnique: jest.fn(async () => ({ cnpj: contexto.contribuinteCnpj, companyId: "c1" })) },
     cadastroFiscal: { findUnique: jest.fn(async () => cadastro) },
+    appSetting: { findUnique: jest.fn(async () => null) }, // Consulta de legado não fabrica comprovação.
     company: { findUnique: jest.fn(async () => ({ cnpj: contexto.contribuinteCnpj, regimeTributario: "SIMPLES_NACIONAL", cnaesSecundarios: [] })) },
     portalInvoice: { findMany: jest.fn(async () => notas) },
     rbtExtratoCache: { findUnique: jest.fn(async () => ({ rbt12: "100.00", detalhePorMes: [], origem: "PARCIAL_LOCAL" })) },

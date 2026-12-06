@@ -106,7 +106,11 @@ import { PROCEDENCIA_DAS, ehCalculoNosso } from "../procedenciaDas.js";
 
 const PORTAL_ID = "portal-1";
 const COMPETENCIA = "2026-06";
-const BASE = { portalClientId: PORTAL_ID, competencia: COMPETENCIA };
+const BASE = { portalClientId: PORTAL_ID, competencia: COMPETENCIA, autorId: 'contador-sintetico', userId: 'contador-sintetico' };
+const opcoesSinteticas = new Map();
+function semearOpcao(portalClientId, competencia, valor = 'COMPETENCIA') {
+  opcoesSinteticas.set(`opcao_apuracao:${portalClientId}:${competencia}`, { portalClientId, competencia, valor, revisao: 1, autorId: 'contador-sintetico', referencia: `Documento sintético conferido ${competencia}`, pedidoHash: `opcao-${portalClientId}-${competencia}` });
+}
 const ATIVIDADES = [{ idAtividade: 11, valorInterno: 10000, valorExterno: 0 }];
 
 /** Uma nota EMIT autorizada com dois itens classificados — a segregação por tipo do mês. */
@@ -122,6 +126,9 @@ const NOTAS = [{
 
 beforeEach(() => {
   jest.clearAllMocks();
+  prisma.$queryRaw = jest.fn(async () => [{ value: { v: 1, revision: 1 } }]);
+  opcoesSinteticas.clear(); semearOpcao(PORTAL_ID, COMPETENCIA);
+  prisma.appSetting.findUnique.mockImplementation(async ({ where }) => opcoesSinteticas.has(where.key) ? { value: opcoesSinteticas.get(where.key) } : null);
   prisma.apuracaoSnapshot.updateMany.mockResolvedValue({count: 1});
   mockIndice.mockResolvedValue({dados: []});
   mockTransmitir.mockResolvedValue({dasValor: 812, numeroDeclaracao: "D1", indicadorTransmissao: true,
@@ -282,6 +289,7 @@ describe('Vínculo entre simulação e fechamento', () => {
   });
   it('recusa token de outra empresa, antigo ou ausente antes de consultar', async () => {
     const {calculoId} = await simulacaoSalva();
+    semearOpcao('outra', COMPETENCIA);
     for (const args of [{...BASE},{...BASE,calculoId:'antigo'},{...BASE,calculoId,portalClientId:'outra'}]) {
       await expect(transmitirFechamento(args)).rejects.toMatchObject({code:'CALCULO_DESATUALIZADO'});
     }
@@ -436,8 +444,9 @@ it('declaração anterior nunca comprova a entrega de retificadora incerta',asyn
  expect(await conferirTransmissaoFechamento(BASE)).toMatchObject({confirmada:false});expect(prisma.apuracaoSnapshot.updateMany).not.toHaveBeenCalled();expect(mockIndice).not.toHaveBeenCalled();
 });
 
-it('cadastro CAIXA não é contornado omitindo regime no formulário',async()=>{
+it('opção comprovada CAIXA não é contornada omitindo regime no formulário',async()=>{
  prisma.cadastroFiscal.findUnique.mockResolvedValue({regimeApuracao:'CAIXA'});
+ semearOpcao(PORTAL_ID, COMPETENCIA, 'CAIXA');
  await expect(calcularFechamento({...BASE,atividades:ATIVIDADES})).rejects.toMatchObject({code:'REGIME_APURACAO_NAO_SUPORTADO'});expect(mockSimular).not.toHaveBeenCalled();
 });
 
@@ -510,6 +519,7 @@ describe('E1: contrato do fechamento com transporte sintético, sem homologaçã
 
   it('cálculo de junho não fecha nem transmite julho e não modifica o snapshot', async () => {
     const { calculoId } = await simulacaoSalva();
+    semearOpcao(PORTAL_ID, '2026-07');
     await expect(salvarFechamento({ ...BASE, competencia:'2026-07', atividades:ATIVIDADES, calculoId })).rejects.toMatchObject({ code:'CALCULO_DESATUALIZADO' });
     await expect(transmitirFechamento({ ...BASE, competencia:'2026-07', calculoId })).rejects.toMatchObject({ code:'CALCULO_DESATUALIZADO' });
     expect(prisma.apuracaoSnapshot.updateMany).not.toHaveBeenCalled();
