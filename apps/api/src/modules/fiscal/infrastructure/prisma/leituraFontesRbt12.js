@@ -1,11 +1,17 @@
+import { createHash } from 'node:crypto';
 import { janelaRbt12 } from '../../domain/composicaoHistoricaRbt12.js';
+import { interpretarContextoMensalFs12 } from '../../domain/contextoMensalFs12.js';
+import { lerOpcaoPersistida } from './opcaoApuracaoCompetencia.js';
 
 // Somente SELECTs. IDs do histórico e chaves documentais nunca vêm da requisição.
 export async function lerFontesRbt12(db, { portalClientId, competencia }) {
   const janela = janelaRbt12(competencia);
-  const portal = await db.portalClient.findUnique({ where: { id: portalClientId }, select: { id: true, companyId: true } });
+  const portal = await db.portalClient.findUnique({ where: { id: portalClientId }, select: { id: true, companyId: true, cnpj: true } });
   if (!portal || portal.id !== portalClientId) return null;
-  const company = portal.companyId ? await db.company.findUnique({ where: { id: portal.companyId }, select: { id: true, dataAbertura: true } }) : null;
+  const company = portal.companyId ? await db.company.findUnique({ where: { id: portal.companyId }, select: { id: true, dataAbertura: true,
+    regimeHistorico: { select: { id: true, companyId: true, regime: true, vigenciaInicio: true, vigenciaFim: true, updatedAt: true } } } }) : null;
+  const contexto = company && company.id === portal.companyId ? interpretarContextoMensalFs12(company, competencia) : null;
+  const opcao = await lerOpcaoPersistida(db, { portalClientId, competencia });
   const periodo = { gte: janela[0], lte: competencia };
   const [circulares, snapshots, historico, notas] = await Promise.all([
     db.companyMonthlyCircular.findMany({ where: { portalClientId, competencia: periodo }, orderBy: { competencia: 'desc' },
@@ -31,7 +37,7 @@ export async function lerFontesRbt12(db, { portalClientId, competencia }) {
       || (snap?.numeroDeclaracao && String(snap.numeroDeclaracao) !== String(c.pgdasNumeroDeclaracao))
       || (numeroTexto && String(numeroTexto) !== String(c.pgdasNumeroDeclaracao));
     fontes.push({ id: idAtual || c.id, competencia: c.competencia, numeroDeclaracao: String(c.pgdasNumeroDeclaracao),
-      situacao: inconclusiva ? 'INCONCLUSIVA' : 'VIGENTE', portalClientId,
+      situacao: inconclusiva ? 'INCONCLUSIVA' : 'VIGENTE', portalClientId, cnpj: String(portal.cnpj || '').replace(/\D/g, ''),
       rawText: c.metadata?.parsedPgdas?.rawText || null,
       storageKey: c.pgdasDeclaracaoFileId || atualHistorico?.declaracaoFileId || null });
     for (const r of registros) {
@@ -46,8 +52,23 @@ export async function lerFontesRbt12(db, { portalClientId, competencia }) {
       || r.key !== `pgdas_historico:${portalClientId}:${v.competencia}:${v.id}` || fontes.some(f => f.id === v.id)) continue;
     fontes.push({ id: v.id, competencia: v.competencia, numeroDeclaracao: String(v.numeroDeclaracao || ''), situacao: 'INCONCLUSIVA' });
   }
-  const abertura = company?.id === portal.companyId && company.dataAbertura && !Number.isNaN(new Date(company.dataAbertura).getTime())
+  const abertura = company && company.id === portal.companyId && company.dataAbertura && !Number.isNaN(new Date(company.dataAbertura).getTime())
     ? new Date(company.dataAbertura).toISOString().slice(0, 10) : null;
-  return { fontes, abertura, limitado: historico.length > 500, notasLimitadas: notas.length > 10000,
+  const leitura = { fontes, abertura, contextoTributario: { empresaId: contexto?.empresaId || null,
+    inicioAtividade: contexto?.inicioAtividade || null, regimeDoPeriodo: contexto?.regimeDoPeriodo?.tipo || null,
+    opcao: opcao.comprovada ? opcao.valor : null, opcaoRevisao: opcao.comprovada ? opcao.revisao : null },
+    limitado: historico.length > 500, notasLimitadas: notas.length > 10000,
     notas: notas.slice(0, 10000).map(n => ({ id: n.id, pa: new Date(n.competencia).toISOString().slice(0, 7), total: n.total == null ? null : Number(n.total) })) };
+  const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  // O produtor PGDAS usa nova key por conteúdo; não é garantia contra adulteração externa do storage.
+  const material = { versao: 1, portalClientId, competencia, cnpj: String(portal.cnpj || '').replace(/\D/g, ''),
+    abertura, contextoTributario: leitura.contextoTributario, limitado: leitura.limitado, notasLimitadas: leitura.notasLimitadas,
+    vigencias: (company?.regimeHistorico || []).map(h => [h.id, h.companyId, h.regime, h.vigenciaInicio, h.vigenciaFim]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+    fontes: fontes.map(f => [f.id, f.competencia, f.numeroDeclaracao, f.situacao, f.storageKey || null, digest(f.rawText || '')])
+      .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+  };
+  leitura.fontesDocumentoPa = material.fontes.filter(f => f[1] === competencia);
+  leitura.manifesto = digest(material);
+  leitura.manifestoSemDocumentoPa = digest({ ...material, fontes: material.fontes.filter(f => f[1] !== competencia) });
+  return leitura;
 }

@@ -4,12 +4,12 @@ import { assertDisposablePostgres } from '../../../../../test-support/disposable
 import { criarConfirmacaoOpcao } from '../../../application/confirmarOpcaoApuracaoCompetencia.js';
 import { transacionarOpcao, lerConsultaOpcao } from '../opcaoApuracaoCompetencia.js';
 import { chaveCoordenacaoFs12 } from '../coordenacaoFs12.js';
-let mockDb, mockAntesTransacao, mockLease;
+let mockDb, mockAntesTransacao, mockLease, mockReservaAdquirida = false;
 jest.mock('../../../../../infrastructure/db/prisma.js', () => ({ prisma: new Proxy({}, { get(_target, key) {
-  if (key === '$transaction') return async (f, options) => { await mockAntesTransacao?.(); return mockDb.$transaction(f, options); };
+  if (key === '$transaction') return async (f, options) => { if (mockReservaAdquirida) await mockAntesTransacao?.(); return mockDb.$transaction(f, options); };
   const value = mockDb[key]; return typeof value === 'function' ? value.bind(mockDb) : value;
 } }) }));
-jest.mock('../../../../../application/guides/GuideLockService.js', () => ({ acquireGuideLease: jest.fn(async () => mockLease) }));
+jest.mock('../../../../../application/guides/GuideLockService.js', () => ({ acquireGuideLease: jest.fn(async () => { mockReservaAdquirida = true; return mockLease; }) }));
 jest.mock('../../../../../application/notas/apuracao/v2/RecuperacaoCalculo.js', () => ({
   ...jest.requireActual('../../../../../application/notas/apuracao/v2/RecuperacaoCalculo.js'),
   contextoOrigemCalculo: jest.fn(async () => ({ versao: 1, hash: 'origem-sintetica', contribuinteCnpj: '12345678000199', regimeApuracao: 'COMPETENCIA' })),
@@ -34,6 +34,8 @@ suite('opção por competência: persistência e concorrência reais, sem transp
     await db.portalClient.create({ data: { id, razao: 'SYNTHETIC CONSUMER', cnpj: id } });
     await db.user.create({ data: { id: userId, email: `${userId}@example.test`, passwordHash: 'not-a-login', role: 'admin', status: 'active', accountType: 'FIRM' } });
     const confirmar = criarConfirmacaoOpcao({ transacionar: transacionarOpcao(db, (_e, f) => f({ assertActive() {} })), hash: JSON.stringify, agora: () => new Date().toISOString() });
+    // Suspender a confirmação reservada, não a leitura documental preparatória.
+    mockReservaAdquirida = false;
     let soltar, avisar, ativa = true;
     const chegou = new Promise(r => { avisar = r; }), barreira = new Promise(r => { soltar = r; });
     mockLease = { assertActive: () => { if (!ativa) throw Object.assign(new Error('Reserva perdida'), { code: 'LEASE_LOST' }); }, release: jest.fn() };
@@ -46,14 +48,14 @@ suite('opção por competência: persistência e concorrência reais, sem transp
       mockAntesTransacao = async () => { mockAntesTransacao = null; avisar(); await barreira; };
       const salvar = salvarFechamento({ ...scope, ...formulario, userId, calculoId: vinculo.calculoId });
       const resultado = salvar.then(value => ({ value }), error => ({ error }));
-      await chegou; ativa = false;
+      await chegou; expect(mockReservaAdquirida).toBe(true); ativa = false;
       if (alterar) await confirmar({ ...opcao, valor: 'CAIXA', revisaoEsperada: 1, chaveIdempotencia: randomUUID() });
       soltar();
       expect((await resultado).error.code).toBe(alterar ? 'REGIME_APURACAO_NAO_SUPORTADO' : 'LEASE_LOST');
       expect(await db.apuracaoSnapshot.findUnique({ where: { id: snapshot.id } })).toEqual(snapshot);
       expect(await db.apuracaoConfigMemory.findUnique({ where: { portalClientId: id } })).toBeNull();
     } finally {
-      soltar(); mockAntesTransacao = null;
+      soltar(); mockAntesTransacao = null; mockReservaAdquirida = false;
       await db.apuracaoSnapshot.deleteMany({ where: scope });
       await db.appSetting.deleteMany({ where: { OR: [{ key: { startsWith: `opcao_apuracao:${id}:` } }, { key: chaveCoordenacaoFs12(scope) }] } });
       await db.portalClient.delete({ where: { id } }); await db.user.delete({ where: { id: userId } });

@@ -1,5 +1,10 @@
 jest.mock('../../../../../infrastructure/db/prisma.js', () => ({ prisma: { appSetting: { findUnique: jest.fn() } } }));
 jest.mock('../../../../guides/GuideLockService.js', () => ({ acquireGuideLease: jest.fn() }));
+// Esta suíte isola a guarda da opção; a preparação documental tem cobertura própria.
+jest.mock('../RbtExtratoService.js', () => ({
+  ...jest.requireActual('../RbtExtratoService.js'),
+  getRbt12: jest.fn(async () => ({ elegivel: false, pendencias: [] })),
+}));
 import { prisma } from '../../../../../infrastructure/db/prisma.js';
 import { acquireGuideLease } from '../../../../guides/GuideLockService.js';
 import { calcularFechamento, salvarFechamento } from '../FechamentoService.js';

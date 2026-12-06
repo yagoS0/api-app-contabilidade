@@ -217,7 +217,13 @@ export async function calcularApuracaoLocal({ portalClientId, competencia, folha
   }
 
   // ─── RBT12 (móvel 12m) ────────────────────────────────────────────────────
-  const { rbt12 } = await getRbt12({ portalClientId, competencia, persistir });
+  const rbt12Base = await getRbt12({ portalClientId, competencia, persistir });
+  const { rbt12 } = rbt12Base;
+  if (rbt12 == null || rbt12Base.origem !== 'EXTRATO_PGDAS' || rbt12Base.elegivelCalculo !== true) return {
+    ok: false, estado: 'bloqueada_pendencias', receitaPorTipo, rbt12Base,
+    blockers: [{ tipo: 'RBT12_NAO_COMPROVADO', mensagem: 'Confira a composição histórica do RBT12 antes de calcular.',
+      impedimentos: rbt12Base.impedimentos || [] }],
+  };
 
   // ─── FATOR R (Q14.4): decide anexo do SERVICO_FATOR_R mensalmente ────────
   let decisaoFatorR = null;
@@ -381,6 +387,7 @@ export async function calcularApuracaoLocal({ portalClientId, competencia, folha
     aliquotaEfetivaPorAnexo,
     dasCalculadoLocal,
     rbt12,
+    rbt12Base,
     fatorR: decisaoFatorR ? {
       fatorR: decisaoFatorR.fatorR,
       anexoDecidido: decisaoFatorR.anexoDecidido,

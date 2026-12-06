@@ -1,4 +1,9 @@
-jest.mock('../../notas/apuracao/v2/RecuperacaoCalculo.js', () => ({ contextoOrigemCalculo: jest.fn(async () => ({ hash: 'fiscal', contribuinteCnpj: '123' })) }));
+// A preparação documental e sua guarda transacional são exercitadas com composição real
+// em preparacaoAutomaticaSimples.test.js; aqui permanecem as assertivas da operação fiscal.
+jest.mock('../../../composition/composicaoRbt12.js', () => ({
+  ...jest.requireActual('../../../composition/composicaoRbt12.js'),
+  comDocumentosAutomaticosRbt12: (db, ids, competencia, run) => run(),
+}));jest.mock('../../notas/apuracao/v2/RecuperacaoCalculo.js', () => ({ contextoOrigemCalculo: jest.fn(async () => ({ hash: 'fiscal', contribuinteCnpj: '123' })) }));
 jest.mock('../OperationsService.js', () => ({ lerOperacao: jest.fn(async () => ({ status: 'RELEASED', revision: 'rev', calculation: { calculoId: 'calc' } })) }));
 import { executarOperacao, conferirEvolucaoDocumental } from '../OperationsExecution.js';
 import { completarDocumentosOperacao } from '../OperationsDocuments.js';
@@ -254,4 +259,86 @@ test.each(['antes','pre-despacho'])('regime alterado %s impede transmissão de c
  const {db,transmit,args,deps}=setup();const change=()=>db.regimeHistorico.findMany.mockResolvedValue([{regime:'LUCRO_PRESUMIDO',vigenciaInicio:new Date('2020-01-01')}]);
  const fiscal=jest.fn();if(momento==='antes')change();else transmit.mockImplementation(async args=>{change();await args.antesDeTransmitir();fiscal();return{ok:true};});
  await expect(executarOperacao(db,args,deps)).rejects.toThrow('Simples não comprovado');expect(fiscal).not.toHaveBeenCalled();if(momento==='antes')expect(transmit).not.toHaveBeenCalled();
+});
+
+async function ponteDocumentalFixture() {
+  const { createHash } = await import('node:crypto');
+  const { janelaRbt12 } = await import('../../../modules/fiscal/domain/composicaoHistoricaRbt12.js');
+  const { contextoOrigemCalculo } = await import('../../notas/apuracao/v2/RecuperacaoCalculo.js');
+  const canonical = v => Array.isArray(v) ? v.map(canonical) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canonical(v[k])])) : v;
+  const digest = v => createHash('sha256').update(JSON.stringify(canonical(v ?? null))).digest('hex');
+  const { db, values } = setup(), competencia = '2026-09', cnpj = '12345678000190';
+  const base = { origem: 'EXTRATO_PGDAS', elegivelCalculo: true, manifesto: 'a'.repeat(64),
+    detalhePorMes: janelaRbt12(competencia).map(pa => ({ pa, valorInterno: 10, valorExterno: 0 })) };
+  const linhas = valor => base.detalhePorMes.map(r => `${r.pa.slice(5)}/${r.pa.slice(0, 4)} ${valor}`).join(' ');
+  const rawText = `CNPJ da Matriz: ${cnpj} Número da Declaração: 1001 Período de Apuração (PA): 09/2026 2.2.1) Mercado Interno ${linhas('10,00')} 2.2.2) Mercado Externo ${linhas('0,00')} 2.3)`;
+  const circular = { id: 'circular', portalClientId: 'a', competencia, pgdasNumeroDeclaracao: '1001', pgdasDeclaracaoFileId: 'serpro/pgdas/a/2026-09/PGDAS_DECLARACAO-new.pdf', pgdasReciboFileId: 'recibo', metadata: { parsedPgdas: { rawText } } };
+  const calculationProof = { contextoOrigem: { hash: 'antes', manifestoRbt12: base.manifesto } };
+  const snapshot = { idempotencyKey: 'calc', estado: 'calculada', numeroDeclaracao: null, simulacaoSerpro: { _portalCalculo: calculationProof, _rbt12Base: base } };
+  db.portalClient.findUnique.mockResolvedValue({ id: 'a', cnpj, companyId: 'legacy' });
+  db.companyMonthlyCircular.findUnique.mockResolvedValue(circular);
+  db.apuracaoSnapshot = { findUnique: jest.fn(async () => snapshot) };
+  const evidence = { origem: 'CONSULTA_EXTERNA', estadoCalculo: 'calculada', releaseId: 'release', calculoId: 'calc', proofHash: digest(calculationProof), cnpj,
+    documento: { id: circular.id, portalClientId: 'a', competencia, numeroDeclaracao: '1001', declaracaoFileId: circular.pgdasDeclaracaoFileId, reciboFileId: 'recibo' },
+    contextoDocumental: { antes: 'antes', depois: 'depois', demaisFatos: 'demais', serie: digest(base.detalhePorMes), manifestoBase: base.manifesto } };
+  const execution = { status: 'RUNNING', companyId: 'a', competencia, evolucaoDocumental: evidence };
+  values.set('operations_execution:a:2026-09:release', execution);
+  values.set('operations:v1:a:2026-09', { status: 'RELEASED', releaseId: 'release', contextHash: 'antes' });
+  const previous = contextoOrigemCalculo.getMockImplementation();
+  contextoOrigemCalculo.mockResolvedValue({ hash: 'depois', hashSemDocumentoPa: 'demais', contribuinteCnpj: cnpj });
+  return { db, circular, snapshot, base, execution, evidence, digest, args: { companyId: 'a', competencia, releaseId: 'release', calculoId: 'calc', calculationProof },
+    restore: () => contextoOrigemCalculo.mockImplementation(previous) };
+}
+
+test('ponte documental RUNNING não promove consulta externa a transmissão; DONE só serve ao histórico', async () => {
+  const f = await ponteDocumentalFixture();
+  try {
+    expect(await conferirEvolucaoDocumental(f.db, f.args)).toBe(f.evidence);
+    expect(f.snapshot.estado).toBe('calculada'); expect(f.snapshot.numeroDeclaracao).toBeNull();
+    f.execution.status = 'DONE';
+    await expect(conferirEvolucaoDocumental(f.db, f.args)).rejects.toThrow();
+    expect(await conferirEvolucaoDocumental(f.db, { ...f.args, modoHistorico: true })).toBe(f.evidence);
+  } finally { f.restore(); }
+});
+
+test.each(['receita', 'cnpj', 'periodo', 'ilegivel', 'documento', 'base', 'identidade-calculo'])(
+  'ponte documental não aceita alteração de %s', async change => {
+    const f = await ponteDocumentalFixture();
+    try {
+      if (change === 'receita') f.circular.metadata.parsedPgdas.rawText = f.circular.metadata.parsedPgdas.rawText.replace('10,00', '11,00');
+      if (change === 'cnpj') f.circular.metadata.parsedPgdas.rawText = f.circular.metadata.parsedPgdas.rawText.replace('12345678000190', '99999999000199');
+      if (change === 'periodo') f.circular.metadata.parsedPgdas.rawText = f.circular.metadata.parsedPgdas.rawText.replace('(PA): 09/2026', '(PA): 08/2026');
+      if (change === 'ilegivel') f.circular.metadata.parsedPgdas.rawText = 'não comprova série';
+      if (change === 'documento') f.circular.pgdasDeclaracaoFileId = 'outro';
+      if (change === 'base') f.base.manifesto = 'b'.repeat(64);
+      if (change === 'identidade-calculo') f.snapshot.idempotencyKey = 'outro';
+      await expect(conferirEvolucaoDocumental(f.db, f.args)).rejects.toThrow();
+      expect(f.snapshot.estado).toBe('calculada'); expect(f.snapshot.numeroDeclaracao).toBeNull();
+    } finally { f.restore(); }
+  },
+);
+
+test('ponte reconhece a base efetivamente persistida no contrato FS12 individual', async () => {
+  const f = await ponteDocumentalFixture();
+  try {
+    delete f.snapshot.simulacaoSerpro._rbt12Base;
+    f.snapshot.simulacaoSerpro._portalCalculo.rbt12Base = f.base;
+    f.evidence.proofHash = f.digest(f.args.calculationProof);
+    expect(await conferirEvolucaoDocumental(f.db, f.args)).toBe(f.evidence);
+    f.base.detalhePorMes[0].valorInterno = 999;
+    await expect(conferirEvolucaoDocumental(f.db, f.args)).rejects.toThrow();
+  } finally { f.restore(); }
+});
+test('equivalência documental não libera nova execução fiscal pelo hash antigo', async () => {
+  const f = await ponteDocumentalFixture();
+  const { conferirExecucao } = await import('../OperationsExecution.js');
+  try {
+    const input = { ...f.args, userId: 'u', isAdmin: true, contextHash: 'antes' };
+    await expect(conferirExecucao(f.db, input, '456')).rejects.toThrow('dados fiscais mudaram');
+    const record = await f.db.appSetting.findUnique({ where: { key: 'serpro_procuration_status:a' } });
+    record.value.cnpj = '12345678000190';
+    await expect(conferirExecucao(f.db, { ...input, despachoDocumental: true }, '456')).resolves.toBeUndefined();
+    f.execution.status = 'DONE';
+    await expect(conferirExecucao(f.db, { ...input, despachoDocumental: true }, '456')).rejects.toThrow();
+  } finally { f.restore(); }
 });

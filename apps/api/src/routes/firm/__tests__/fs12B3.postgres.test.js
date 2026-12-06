@@ -45,13 +45,14 @@ function app(user) {
   return a;
 }
 async function fixture({ opening = '2020-01-01', start = '2020-01-01', regime = 'SIMPLES' } = {}) {
+  // A conexão de preparação não emite eventos na conexão observada do leitor.
   const id = randomUUID();
-  const client = await mockDb.client.create({ data: { name: 'SYNTHETIC FS12', login: id, email: `${id}@example.test`, passwordHash: 'not-a-login' } });
-  const company = await mockDb.company.create({ data: { clientId: client.id, razaoSocial: 'SYNTHETIC FS12', cnpj: id, atividades: [], dataAbertura: date(opening) } });
-  const portal = await mockDb.portalClient.create({ data: { companyId: company.id, razao: 'SYNTHETIC FS12', cnpj: id } });
-  const user = await mockDb.user.create({ data: { email: `${randomUUID()}@example.test`, passwordHash: 'not-a-login', role: 'contador', accountType: 'FIRM', status: 'active' } });
-  const access = await mockDb.companyFirmAccess.create({ data: { companyId: portal.id, userId: user.id, role: 'ACCOUNTANT', status: 'ACTIVE' } });
-  const history = await mockDb.regimeHistorico.create({ data: { companyId: company.id, regime, vigenciaInicio: date(start) } });
+  const client = await otherDb.client.create({ data: { name: 'SYNTHETIC FS12', login: id, email: `${id}@example.test`, passwordHash: 'not-a-login' } });
+  const company = await otherDb.company.create({ data: { clientId: client.id, razaoSocial: 'SYNTHETIC FS12', cnpj: id, atividades: [], dataAbertura: date(opening) } });
+  const portal = await otherDb.portalClient.create({ data: { companyId: company.id, razao: 'SYNTHETIC FS12', cnpj: id } });
+  const user = await otherDb.user.create({ data: { email: `${randomUUID()}@example.test`, passwordHash: 'not-a-login', role: 'contador', accountType: 'FIRM', status: 'active' } });
+  const access = await otherDb.companyFirmAccess.create({ data: { companyId: portal.id, userId: user.id, role: 'ACCOUNTANT', status: 'ACTIVE' } });
+  const history = await otherDb.regimeHistorico.create({ data: { companyId: company.id, regime, vigenciaInicio: date(start) } });
   return { company, portal, user, access, history };
 }
 function get(f, pa = '2026-11', user = f.user, suffix = '') {
@@ -151,13 +152,23 @@ suite('B3 characterization of B2 with PostgreSQL16, not a fiscal release', () =>
     expect((await get(f)).body.fs12.integracao.permiteNovoCalculo).toBe(false);
     assertReadOnly(); // otherDb fixture writes excluded from the reader's query log.
   });
-  test('legacy fingerprint ignores opening/history changes: documented gap, not approval to dispatch', async () => {
+  test('opening and tributary history each invalidate the material fingerprint without authorizing dispatch', async () => {
     const f = await fixture(); const input = { portalClientId: f.portal.id, competencia: '2026-11' };
     const before = await contextoOrigemCalculo(input, mockDb);
-    await mockDb.regimeHistorico.update({ where: { id: f.history.id }, data: { regime: 'LUCRO_REAL' } });
-    await mockDb.company.update({ where: { id: f.company.id }, data: { dataAbertura: date('2025-01-01') } });
-    expect(await contextoOrigemCalculo(input, mockDb)).toEqual(before);
-    expect((await get(f)).body.fs12.politica.situacao).toBe('FORA_DO_ESCOPO');
+    await otherDb.company.update({ where: { id: f.company.id }, data: { dataAbertura: date('2025-01-01') } });
+    queries = [];
+    const changedOpening = await contextoOrigemCalculo(input, mockDb);
+    expect(changedOpening.hash).not.toBe(before.hash);
+    expect(changedOpening.manifestoRbt12).not.toBe(before.manifestoRbt12);
+    expect(await contextoOrigemCalculo(input, mockDb)).toEqual(changedOpening);
+    await otherDb.regimeHistorico.update({ where: { id: f.history.id }, data: { regime: 'LUCRO_REAL' } });
+    const changedHistory = await contextoOrigemCalculo(input, mockDb);
+    expect(changedHistory.hash).not.toBe(changedOpening.hash);
+    expect(changedHistory.manifestoRbt12).not.toBe(changedOpening.manifestoRbt12);
+    const response = await get(f);
+    expect(response.body.fs12.politica.situacao).toBe('FORA_DO_ESCOPO');
+    expect(response.body.fs12.autorizaEfeitoFiscal).toBe(false);
+    assertReadOnly();
   });
   test('read failure rolls back the read transaction and returns sanitized 503', async () => {
     const f = await fixture(); queries = [];

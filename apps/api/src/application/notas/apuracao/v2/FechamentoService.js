@@ -1,3 +1,4 @@
+import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
 import { transacaoCoordenadaFs12, transacaoCoordenadaCommitAutomatico } from '../../../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { executarFiscalFs12, recuperarPedidoFiscalFs12, recuperarFiscalFs12, exigirRuntimeFs12, avaliarAptidaoFiscalOperacoes } from '../../../../composition/execucaoFs12.js';
 import { selecionarSerieDeclaratoriaFs12 } from '../../../../modules/fiscal/domain/selecionarSerieDeclaratoriaFs12.js';
@@ -387,7 +388,8 @@ export async function registrarEntregaExternaPgdas({
 /**
  * Dados pro modal de fechamento. Pré-preenche atividades/folha da memória de config.
  */
-export async function getDadosFechamento({ portalClientId, competencia, db = prisma, preparacaoAutomatica = false }) {
+export async function getDadosFechamento(args) { return comDocumentosRbt12(() => getDadosFechamentoComDocumentos(args)); }
+async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db = prisma, preparacaoAutomatica = false }) {
   const portal = await db.portalClient.findUnique({
     where: { id: portalClientId },
     select: { cnpj: true, razao: true, companyId: true, empresaZerada: true },
@@ -480,7 +482,7 @@ export async function getDadosFechamento({ portalClientId, competencia, db = pri
   const snapshot = await db.apuracaoSnapshot.findUnique({
     where: { portalClientId_competencia: { portalClientId, competencia } },
   });
-  const rbt = await getRbt12({ portalClientId, competencia, db, persistir: !preparacaoAutomatica && !String(snapshot?.idempotencyKey || '').startsWith('fech:auto:') });
+  const rbt = await getRbt12({ portalClientId, competencia, db, persistir: false });
   const disparidades = await detectarDisparidades({ portalClientId, atividadesEscolhidas: atividades, receitaPorTipo, db });
 
 
@@ -558,6 +560,8 @@ export async function getDadosFechamento({ portalClientId, competencia, db = pri
     ...(preparacaoAutomatica ? { rbtPreparado: rbt } : {}),
     rbt12: rbt.rbt12,
     rbt12Origem: rbt.origem,
+    rbt12Base: rbt,
+    rbt12Consumido: snapshot?.simulacaoSerpro?._rbt12Base || snapshot?.simulacaoSerpro?._portalCalculo?.rbt12Base || null,
     disparidades,
     estado: snapshot?.estado || "aberta",
     snapshot,
@@ -718,7 +722,8 @@ export function traduzirRecusaDeclaracaoZerada(err, declaracaoZerada) {
  * [Calcular] — simulação oficial SERPRO (não transmite). Verdade do preview.
  * Persiste snapshot estado "calculada" + grava RBT12 da simulação no cache.
  */
-export async function calcularFechamento(params) {
+export async function calcularFechamento(params) { return comDocumentosRbt12(() => calcularFechamentoComDocumentos(params)); }
+async function calcularFechamentoComDocumentos(params) {
   params = { ...params, autorId: params.autorId || contextoSerproAtual().userId };
   exigirRegimeSuportado(params.regimeApuracao);
   // Calendar policy precedes runtime availability and replay lookup.
@@ -823,8 +828,11 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   const { contratanteCnpj, contribuinteCnpj } = await resolverCnpjs(portalClientId);
   if (preparo && (preparo.identidade.contribuinteCnpj !== contribuinteCnpj || preparo.identidade.contratanteCnpj !== contratanteCnpj)) throw erroCalculoObsoleto();
   const rbt = preparo ? preparo.rbt : await getRbt12({ portalClientId, competencia });
+  if (rbt.rbt12 == null || rbt.origem !== 'EXTRATO_PGDAS' || rbt.elegivelCalculo !== true) throw new FechamentoError(
+    'RBT12_NAO_COMPROVADO', 'Confira a composição histórica do RBT12 antes de calcular.', { impedimentos: rbt.impedimentos || [] });
 
   const contextoOrigem = preparo ? preparo.contexto : await contextoOrigemCalculo({ portalClientId, competencia });
+  if (rbt.manifesto !== contextoOrigem.manifestoRbt12) throw erroCalculoObsoleto();
   if (automatico && expectedAutomaticContextHash && hashCalculo(contextoOrigem) !== expectedAutomaticContextHash) throw erroCalculoObsoleto();
   const recuperacao = recuperarCalculo(anterior, { portalClientId, competencia, cnpj: contribuinteCnpj, regimeApuracao: regimeCadastrado?.regimeApuracao || 'COMPETENCIA', contextoOrigem });
   const salvo = recuperacao.calculoRecuperavel;
@@ -872,7 +880,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
     const fs12={revisaoId:provaFs12.revisaoFs12Id,revisao:provaFs12.revisaoFs12,
       contextoHash:provaFs12.contextoHash,politicaVersao:provaFs12.politicaVersao};
     const dadosCalculo={portalClientId,competencia,formulario,receitasBrutasAnteriores:receitasIniciais,
-      folhasSalario:folhasIniciais,contribuinteCnpj,contratanteCnpj,contextoOrigem,fs12,
+      folhasSalario:folhasIniciais,contribuinteCnpj,contratanteCnpj,contextoOrigem,fs12,rbt12Base:rbt,
       ...(anterior?.estado==='aberta' && String(anterior.idempotencyKey).startsWith('reaberta:') ? {reaberturaReferencia:anterior.idempotencyKey} : anterior?.simulacaoSerpro?._portalCalculo?.reaberturaReferencia ? {reaberturaReferencia:anterior.simulacaoSerpro._portalCalculo.reaberturaReferencia} : {})};
     const calculoId=`fech:v1:${randomUUID()}:${hashCalculo(dadosCalculo)}`;
     const receitaPorTipo=(await receitaPorTipoMercado({portalClientId,competencia})).receitaPorTipo;
@@ -938,13 +946,13 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
     ...(preparo ? { preparacaoAutomatica: { versao: 1, attemptId: preparo.attemptId, revision: preparo.revision, hash: preparo.hash, prova: preparo.prova } } : {}) });
   const idempotencyKey = vinculo.calculoId;
   const data = {
-    rbt12: round2(resultado.rbt12 ?? rbt.rbt12),
+    rbt12: round2(rbt.rbt12),
     rbt12Extrato: round2(resultado.rbt12 ?? rbt.rbt12),
     atividadesEscolhidas: atividades,
     folhaMensal12: folhaMensal12 || null,
     receitaInterna: faturamentoInterno,
     receitaExterna: faturamentoExterno,
-    simulacaoSerpro: { raw: resultado.raw ?? resultado, _portalCalculo: vinculo },
+    simulacaoSerpro: { raw: resultado.raw ?? resultado, _portalCalculo: vinculo, _rbt12Base: rbt },
     // ⚠ A SIMULAÇÃO OFICIAL DA RFB VAI NA COLUNA DA RFB, NUNCA EM `dasCalculadoLocal`.
     //
     // Este número é o que a Receita respondeu ao `TRANSDECLARACAO11` com
@@ -1007,13 +1015,16 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
     regimeApuracao: regimeApuracao || null,
   }).catch(() => null);
 
-  return { ok: true, calculoId: idempotencyKey, dasValor: resultado.dasValor, rbt12: data.rbt12, mensagens: resultado.mensagens, periodosRemovidos, snapshot };
+  return { ok: true, calculoId: idempotencyKey, dasValor: resultado.dasValor, rbt12: data.rbt12, rbt12Base: rbt, mensagens: resultado.mensagens, periodosRemovidos, snapshot };
 }
 
 /**
  * [Salvar] — congela a config (estado "fechada") + grava memória pra próxima.
  */
-export async function salvarFechamento(params) {
+export async function salvarFechamento(params) { return comDocumentosRbt12(() => salvarFechamentoComDocumentos(params)); }
+async function salvarFechamentoComDocumentos(params) {
+  await getRbt12({ portalClientId: params.portalClientId, competencia: params.competencia, persistir: false });
+  await getRbt12({ portalClientId: params.portalClientId, competencia: params.competencia, persistir: false });
   return comReservaOpcao(params, async lease => {
     lease.assertActive();
     await exigirOpcaoDaCompetencia({ portalClientId: params.portalClientId, competencia: params.competencia }, prisma, params.regimeApuracao);
@@ -1180,7 +1191,8 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
   return out;
 }
 
-export async function transmitirFechamento(params) {
+export async function transmitirFechamento(params) { return comDocumentosRbt12(() => transmitirFechamentoComDocumentos(params)); }
+async function transmitirFechamentoComDocumentos(params) {
   return comReservaOpcao(params, async lease => transmitirFechamentoReservado({ ...params, antesDeTransmitir: async () => {
     lease.assertActive();
     await exigirOpcaoDaCompetencia({ portalClientId: params.portalClientId, competencia: params.competencia });

@@ -1,4 +1,9 @@
-jest.mock('../../notas/apuracao/v2/RecuperacaoCalculo.js', () => ({ contextoOrigemCalculo: jest.fn(async () => ({ hash: 'original', contribuinteCnpj: '123', regimeApuracao: 'COMPETENCIA' })), recuperarCalculo: jest.fn(() => ({ calculoRecuperavel: { dasValor: 120 } })) }));
+// A preparação documental e sua guarda transacional são exercitadas com composição real
+// em preparacaoAutomaticaSimples.test.js; aqui permanecem as assertivas da operação fiscal.
+jest.mock('../../../composition/composicaoRbt12.js', () => ({
+  ...jest.requireActual('../../../composition/composicaoRbt12.js'),
+  comDocumentosAutomaticosRbt12: (db, ids, competencia, run) => run(),
+}));jest.mock('../../notas/apuracao/v2/RecuperacaoCalculo.js', () => ({ contextoOrigemCalculo: jest.fn(async () => ({ hash: 'original', contribuinteCnpj: '123', regimeApuracao: 'COMPETENCIA' })), recuperarCalculo: jest.fn(() => ({ calculoRecuperavel: { dasValor: 120 } })) }));
 import { contextoOrigemCalculo } from '../../notas/apuracao/v2/RecuperacaoCalculo.js';
 import { lerOperacao, salvarOperacao } from '../OperationsService.js';
 import * as fiscalComposition from '../../../composition/execucaoFs12.js';

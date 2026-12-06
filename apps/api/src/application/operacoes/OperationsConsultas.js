@@ -13,17 +13,20 @@ export async function listarEvidenciasOperacoes(db, companyIds, competencia, { r
   const [ano, mes] = competencia.split('-').map(Number);
   const pas = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(ano, mes - 13 + i, 1)).toISOString().slice(0, 7));
   const portals = await db.portalClient.findMany({ where: { id: { in: companyIds } }, select: { id: true, cnpj: true, companyId: true, razao: true, hasProlabore: true, temFolha: true, empresaZerada: true } });
-  const [cadastros, companies, notas, rbts, folha, snapshots, pendencias, settings, histories] = await Promise.all([
+  const [cadastros, companies, notas, rbts, folha, snapshots, pendencias, settings, histories, circulares, historicoPgdas] = await Promise.all([
     db.cadastroFiscal.findMany({ where: { portalClientId: { in: companyIds } } }),
     db.company.findMany({ where: { id: { in: portals.map(p => p.companyId).filter(Boolean) } }, select: { id: true, cnpj: true, dataAbertura: true, regimeTributario: true, optanteSimples: true, simplesDataOpcao: true, cnaePrincipal: true, cnaesSecundarios: true } }),
-    db.portalInvoice.findMany({ where: { clientId: { in: companyIds }, papel: 'EMIT', statusEfetivo: 'autorizada', competencia: { gte: new Date(Date.UTC(ano, mes - 13, 1)), lt: new Date(Date.UTC(ano, mes, 1)) } }, select: { clientId: true, id: true, competencia: true, total: true, itens: { select: { id: true, valor: true, tipoReceita: true, flagST: true, flagMonofasico: true, flagExportacao: true } } } }),
+    db.portalInvoice.findMany({ where: { clientId: { in: companyIds }, papel: 'EMIT', statusEfetivo: 'autorizada', competencia: { gte: new Date(Date.UTC(ano, mes - 13, 1)), lt: new Date(Date.UTC(ano, mes, 1)) } }, select: { clientId: true, papel: true, statusEfetivo: true, id: true, competencia: true, total: true, itens: { select: { id: true, valor: true, tipoReceita: true, flagST: true, flagMonofasico: true, flagExportacao: true } } } }),
     db.rbtExtratoCache.findMany({ where: { portalClientId: { in: companyIds }, competencia } }),
-    db.accountingEntry.findMany({ where: { portalClientId: { in: companyIds }, tipo: 'FOLHA', competencia: { in: pas } }, select: { portalClientId: true, id: true, competencia: true, lines: { select: { tipo: true, valor: true, conta: true } } } }),
-    db.apuracaoSnapshot.findMany({ where: { portalClientId: { in: companyIds }, competencia } }),
-    db.pendenciaPosFechamento.findMany({ where: { portalClientId: { in: companyIds }, competencia, resolvida: false }, orderBy: { id: 'asc' }, select: { portalClientId: true, id: true, motivo: true, observacoes: true, createdAt: true } }),
+    db.accountingEntry.findMany({ where: { portalClientId: { in: companyIds }, tipo: 'FOLHA', competencia: { in: pas } }, select: { portalClientId: true, tipo: true, id: true, competencia: true, lines: { select: { tipo: true, valor: true, conta: true } } } }),
+    db.apuracaoSnapshot.findMany({ where: { portalClientId: { in: companyIds }, competencia: { gte: pas[0], lte: competencia } } }),
+    db.pendenciaPosFechamento.findMany({ where: { portalClientId: { in: companyIds }, competencia, resolvida: false }, orderBy: { id: 'asc' }, select: { portalClientId: true, competencia: true, resolvida: true, id: true, motivo: true, observacoes: true, createdAt: true } }),
     db.appSetting.findMany({ where: { key: { in: ['automacao_ciclo_fiscal', ...companyIds.flatMap(id => [`operations:v1:${id}:${competencia}`, `operations_calculation:${id}:${competencia}`, `ciclo_simples_config:${id}`, `company_automation_policy:${id}`, `opcao_apuracao:${id}:${competencia}`])] } } }),
     db.regimeHistorico.findMany({ where: { companyId: { in: portals.map(p => p.companyId).filter(Boolean) } } }),
+    db.companyMonthlyCircular.findMany({ where: { portalClientId: { in: companyIds }, competencia: { gte: pas[0], lte: competencia } }, orderBy: { competencia: 'desc' } }),
+    db.appSetting.findMany({ where: { OR: companyIds.flatMap(id => [...pas, competencia].map(pa => ({ key: { startsWith: `pgdas_historico:${id}:${pa}:` } }))) }, orderBy: { key: 'asc' }, take: companyIds.length * 501 + 1 }),
   ]);
+  if (historicoPgdas.length > companyIds.length * 501) throw Object.assign(new Error('Histórico PGDAS excedeu o limite de leitura do lote.'), { status: 409 });
   const externalCompanies = portals.filter(p => regimeComprovado(histories.filter(h => h.companyId === p.companyId), competencia, cadastros.find(c => c.portalClientId === p.id), companies.find(c => c.id === p.companyId)) === 'PRESUMIDO' && String(companies.find(c => c.id === p.companyId)?.regimeTributario || '').toUpperCase().includes('PRESUMIDO')).map(p => ({ ...p, companyId: p.id, legacyCompany: companies.find(c => c.id === p.companyId) }));
   const externalMap = externalCompanies.length ? await contextosCarteira(externalCompanies, competencia, db) : new Map();
   const executionKeys = settings.filter(s => s.key.startsWith('operations:v1:') && s.value?.releaseId).map(s => `operations_execution:${s.key.slice('operations:v1:'.length, -(competencia.length + 1))}:${competencia}:${s.value.releaseId}`);
@@ -41,11 +44,28 @@ export async function listarEvidenciasOperacoes(db, companyIds, competencia, { r
   const items = [];
   for (const companyId of companyIds) {
     const unique = rows => ({ findUnique: async ({ where, select: fields }) => select(rows.find(r => Object.entries(where).every(([key, value]) => typeof value === 'object' ? Object.entries(value).every(([k, v]) => r[k] === v) : r[key] === value)), fields) });
-    const many = rows => ({ findMany: async ({ select: fields }) => rows.map(r => select(r, fields)) });
+    const matches = (row, where = {}) => Object.entries(where).every(([key, value]) => {
+      if (key === 'OR') return value.some(w => matches(row, w));
+      if (value && typeof value === 'object' && !(value instanceof Date)) {
+        if ('startsWith' in value) return String(row[key] || '').startsWith(value.startsWith);
+        if ('in' in value) return value.in.includes(row[key]);
+        return (!('gte' in value) || row[key] >= value.gte) && (!('lte' in value) || row[key] <= value.lte) && (!('lt' in value) || row[key] < value.lt);
+      }
+      return row[key] === value;
+    });
+    const many = rows => ({ findMany: async ({ where, select: fields, take, orderBy } = {}) => {
+      let selected = rows.filter(r => matches(r, where));
+      if (orderBy && !Array.isArray(orderBy)) selected = [...selected].sort((a, b) => {
+        const [field, direction] = Object.entries(orderBy)[0]; return String(a[field]).localeCompare(String(b[field])) * (direction === 'desc' ? -1 : 1);
+      });
+      return selected.slice(0, take).map(r => select(r, fields));
+    } });
     const adapter = {
       regimeHistorico: many(histories.filter(h => h.companyId === portals.find(p => p.id === companyId)?.companyId)),
-      portalClient: unique(portals), company: unique(companies), cadastroFiscal: unique(cadastros), rbtExtratoCache: unique(rbts),
-      apuracaoSnapshot: unique(snapshots), appSetting: unique([...settings, ...executions]),
+      portalClient: unique(portals), company: unique(companies.map(c => ({ ...c, regimeHistorico: histories.filter(h => h.companyId === c.id) }))), cadastroFiscal: unique(cadastros), rbtExtratoCache: unique(rbts),
+      apuracaoSnapshot: { ...unique(snapshots), ...many(snapshots.filter(s => s.portalClientId === companyId)) },
+      companyMonthlyCircular: { ...unique(circulares.filter(c => c.portalClientId === companyId)), ...many(circulares.filter(c => c.portalClientId === companyId)) },
+      appSetting: { ...unique([...settings, ...executions]), ...many(historicoPgdas.filter(h => h.key.startsWith("pgdas_historico:" + companyId + ":"))) },
       portalInvoice: many(notas.filter(n => n.clientId === companyId)), accountingEntry: many(folha.filter(e => e.portalClientId === companyId)),
       pendenciaPosFechamento: many(pendencias.filter(p => p.portalClientId === companyId)),
     };

@@ -1,3 +1,4 @@
+import { lerFontesRbt12 } from '../../../../modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js';
 import { prisma } from "../../../../infrastructure/db/prisma.js";
 import { resolverOpcaoDaCompetencia } from '../../../../composition/opcaoApuracaoCompetencia.js';
 import { hashCalculo, validarCalculoConfirmado } from "./CalculoConfirmado.js";
@@ -43,7 +44,8 @@ export function recuperarCalculo(snapshot, dadosAtuais = {}) {
 // Fingerprint exclusivamente local; não consulta SERPRO, não atualiza caches e não usa memória
 // da última competência como prova do formulário. Os lançamentos de folha são evidência de mudança,
 // não uma substituição da base digitada pelo contador.
-export async function contextoOrigemCalculo({ portalClientId, competencia }, db = prisma) {
+export async function contextoOrigemCalculo(args, db = prisma) { return contextoComDocumentos(args, db); }
+async function contextoComDocumentos({ portalClientId, competencia }, db) {
   if (!portalClientId || !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(competencia))) throw new Error("Contexto de cálculo inválido.");
   const [ano, mes] = competencia.split("-").map(Number);
   const gte = new Date(Date.UTC(ano, mes - 13, 1));
@@ -59,11 +61,15 @@ export async function contextoOrigemCalculo({ portalClientId, competencia }, db 
       tx.cadastroFiscal.findUnique({ where: { portalClientId }, select: { regime: true, regimeApuracao: true, dataOpcaoSN: true, cnaePrincipal: true, cnaesSecundarios: true, sublimiteICMSISS: true, usaFatorR: true, forcarTipoReceitaPorCnae: true, perfilAtividades: true } }),
       portal.companyId ? tx.company.findUnique({ where: { id: portal.companyId }, select: { cnpj: true, regimeTributario: true, optanteSimples: true, simplesDataOpcao: true, cnaePrincipal: true, cnaesSecundarios: true } }) : null,
       tx.portalInvoice.findMany({ where: { clientId: portalClientId, papel: "EMIT", statusEfetivo: "autorizada", competencia: { gte, lt } }, select: { id: true, competencia: true, total: true, itens: { select: { id: true, valor: true, tipoReceita: true, flagST: true, flagMonofasico: true, flagExportacao: true } } } }),
-      tx.rbtExtratoCache.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } }, select: { rbt12: true, detalhePorMes: true, origem: true } }),
+      lerFontesRbt12(tx, { portalClientId, competencia }),
       tx.accountingEntry.findMany({ where: { portalClientId, tipo: "FOLHA", competencia: { in: pas } }, select: { id: true, competencia: true, lines: { select: { tipo: true, valor: true, conta: true } } } }),
     ]);
     const ordenar = lista => [...lista].sort((a, b) => hashCalculo(a).localeCompare(hashCalculo(b)));
-    const fatos = copia({ portalClientId, competencia, portal, cadastro, company, notas, rbt, folha });
+    // Cache e instante de leitura não são fatos fiscais; uma nova key invalida conservadoramente.
+    // Consulta só relê o manifesto; cálculo/preparo validam e vinculam o conteúdo consumido.
+    if (!rbt?.manifesto) throw new Error('Manifesto RBT12 indisponível.');
+    const rbtMaterial = { manifesto: rbt.manifesto };
+    const fatos = copia({ portalClientId, competencia, portal, cadastro, company, notas, rbt: rbtMaterial, folha });
     const opcao = await resolverOpcaoDaCompetencia({ portalClientId, competencia }, tx);
     // Ausência mantém o fingerprint legado para consulta; nova revisão é fato aditivo.
     if (opcao.comprovada) fatos.opcaoApuracao = { valor: opcao.valor, revisao: opcao.revisao, pedidoHash: opcao.pedidoHash };
@@ -71,7 +77,7 @@ export async function contextoOrigemCalculo({ portalClientId, competencia }, db 
     fatos.folha = ordenar(fatos.folha.map(e => ({ ...e, lines: ordenar(e.lines) })));
     if (Array.isArray(fatos.rbt?.detalhePorMes)) fatos.rbt.detalhePorMes = ordenar(fatos.rbt.detalhePorMes);
     for (const fonte of [fatos.cadastro, fatos.company]) if (fonte?.cnaesSecundarios) fonte.cnaesSecundarios.sort();
-    return { versao: 1, hash: hashCalculo(fatos), contribuinteCnpj: documento(portal.cnpj), regimeApuracao: opcao.comprovada ? opcao.valor : cadastro?.regimeApuracao || "COMPETENCIA" };
+    return { versao: 1, hash: hashCalculo(fatos), fontesDocumentoPa: rbt.fontesDocumentoPa || [], hashSemDocumentoPa: rbt.manifestoSemDocumentoPa ? hashCalculo({ ...fatos, rbt: { manifesto: rbt.manifestoSemDocumentoPa } }) : null, manifestoRbt12: rbt.manifesto, contribuinteCnpj: documento(portal.cnpj), regimeApuracao: opcao.comprovada ? opcao.valor : cadastro?.regimeApuracao || "COMPETENCIA" };
   };
   return db.$transaction ? db.$transaction(ler, { isolationLevel: "RepeatableRead" }) : ler(db);
 }

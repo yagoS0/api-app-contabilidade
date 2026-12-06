@@ -1,3 +1,4 @@
+import { getRbt12 } from '../RbtExtratoService.js';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { executarCicloSimples } from '../CicloSimplesService.js';
@@ -17,17 +18,22 @@ const url = process.env.TEST_CICLO_PG_URL;
   const calcular = jest.fn(async () => { throw new Error('Resposta interrompida depois do envio simulado'); });
   const deps = { db, resolverIdentidade: async () => ({ contratanteCnpj: '11111111111111', contribuinteCnpj: cnpj }), envolverTentativa: (_opts, run) => run(), now: () => new Date(args.scheduledAt), conferir: async () => ({ version: 1 }),
     coletarAdn: jest.fn(async () => ({ ok: true, complete: true, totalDocs: 1 })),
-    contexto: async () => ({ hash: 'base-fiscal-ficticia', versao: 1 }),
-    getDados: async () => ({ rbtPreparado: { rbt12: 12000, origem: 'EXTRATO_PGDAS', detalhePorMes: [] }, estado: 'aberta', rbt12: 12000, rbt12Origem: 'EXTRATO_PGDAS', origemAtividades: 'notas', semClassificacao: 0, faturamento: { total: 100 }, atividades: [{ idAtividade: 1, valorInterno: 100, valorExterno: 0, sujeitoFatorR: false }] }), calcular,
+    contexto: async (input, tx = db) => ({ hash: 'base-fiscal-ficticia', versao: 1, manifestoRbt12: (await getRbt12({ ...input, db: tx, persistir: false })).manifesto }),
+    getDados: async input => ({ rbtPreparado: await getRbt12({ ...input, persistir: false }), estado: 'aberta', rbt12: 12000, rbt12Origem: 'EXTRATO_PGDAS', origemAtividades: 'notas', semClassificacao: 0, faturamento: { total: 100 }, atividades: [{ idAtividade: 1, valorInterno: 100, valorExterno: 0, sujeitoFatorR: false }] }), calcular,
   };
   try {
     // Cadastro sintético persistido: a guarda lê Company real, sem promover um mock a prova fiscal.
     await pg.client.create({ data: { id: clientId, name: 'CICLO SINTETICO', email: `${clientId}@example.test`, login: clientId, passwordHash: 'fixture-sem-login' } });
-    await pg.company.create({ data: { id: companyId, clientId, cnpj, razaoSocial: 'CICLO SINTETICO', atividades: [], regimeTributario: 'SIMPLES' } });
+    await pg.company.create({ data: { id: companyId, clientId, cnpj, razaoSocial: 'CICLO SINTETICO', atividades: [], regimeTributario: 'SIMPLES', dataAbertura: new Date('2020-01-01T00:00:00Z') } });
     await pg.portalClient.create({ data: { id, companyId, cnpj, razao: 'CICLO SINTETICO', status: 'ATIVA' } });
     await pg.cadastroFiscal.create({ data: { portalClientId: id, regime: 'SIMPLES_NACIONAL', regimeApuracao: 'COMPETENCIA', cnaePrincipal: '6201501', dataOpcaoSN: new Date('2020-01-01T00:00:00Z'), usaFatorR: false } });
     await pg.appSetting.create({ data: { key: `ciclo_simples_config:${id}`, value: { enabled: true, fontes: ['NFSE'] } } });
     await pg.appSetting.create({ data: { key: `opcao_apuracao:${id}:2026-10`, value: { portalClientId: id, competencia: '2026-10', valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-sintetico', referencia: 'Documento sintético conferido', pedidoHash: 'opcao-sintetica-1' } } });
+    await pg.regimeHistorico.create({ data: { companyId, regime: 'SIMPLES', vigenciaInicio: new Date('2020-01-01T00:00:00Z') } });
+    const meses = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2025, 9 + i, 1)).toISOString().slice(0, 7));
+    const linhas = valor => meses.map(pa => pa.slice(5) + '/' + pa.slice(0, 4) + ' ' + valor).join(' ');
+    await pg.companyMonthlyCircular.create({ data: { portalClientId: id, competencia: args.competencia, serproSyncStatus: 'SUCCESS', pgdasNumeroDeclaracao: '202610001',
+      metadata: { parsedPgdas: { rawText: 'CNPJ: ' + cnpj + ' Número da Declaração: 202610001 Período de Apuração (PA): 10/2026 2.2.1) Mercado Interno ' + linhas('1.000,00') + ' 2.2.2) Mercado Externo ' + linhas('0,00') + ' 2.3)' } } } });
     await Promise.all([executarCicloSimples(args, deps), executarCicloSimples(args, deps)]);
     expect(calcular).toHaveBeenCalledTimes(1);
     const persisted = await pg.appSetting.findUnique({ where: { key } });

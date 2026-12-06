@@ -1,3 +1,5 @@
+import { conferirEvolucaoDocumental } from './OperationsExecution.js';
+import { comDocumentosAutomaticosRbt12 } from '../../composition/composicaoRbt12.js';
 import { regimeComprovado } from './OperationsEligibility.js';
 import { conferirCalculoManualOperacoes } from './OperationsCalculationService.js';
 import { avaliarAptidaoFiscalOperacoes, clienteLeituraFs12 } from '../../composition/execucaoFs12.js';
@@ -87,7 +89,15 @@ export async function lerOperacao(db, companyId, competencia, { rootDb = db, fis
     } catch { /* The original refusal remains, including ACL/revision/link failures. */ }
   }
   const execution = state.releaseId ? (await db.appSetting.findUnique({ where: { key: `operations_execution:${companyId}:${competencia}:${state.releaseId}` } }))?.value : null;
-  const status = execution?.status === 'DONE' ? (pending.length || state.contextHash !== contexto.hash ? 'INVALIDATED' : 'EXECUTED')
+  let evolucaoHistorica = false;
+  if (execution?.status === 'DONE' && !pending.length && state.contextHash !== contexto.hash) {
+    try {
+      const evidence = await conferirEvolucaoDocumental(db, { companyId, competencia, releaseId: state.releaseId,
+        calculoId: snapshot?.idempotencyKey, calculationProof: snapshot?.simulacaoSerpro?._portalCalculo, modoHistorico: true });
+      evolucaoHistorica = evidence?.contextoDocumental?.antes === state.contextHash && evidence.contextoDocumental.depois === contexto.hash;
+    } catch { /* Histórico só permanece concluído com a evolução nominal integralmente comprovada. */ }
+  }
+  const status = execution?.status === 'DONE' ? (pending.length || (state.contextHash !== contexto.hash && !evolucaoHistorica) ? 'INVALIDATED' : 'EXECUTED')
     : execution ? 'ATTENTION' : ['CONFIRMED', 'RELEASED'].includes(state.status) && (state.fingerprint !== fingerprint || (state.status === 'CONFIRMED' ? confirmationBlocked : blocked)) ? 'INVALIDATED' : state.status;
   return { companyId, competencia, aptidaoFiscal, fingerprint, revision: hash([state, fingerprint]), status, schedule: state.schedule,
     changedAt: state.changedAt || null, blocked, confirmationBlocked, blockingForNewActionOnly, pending, execution: execution ? { status: execution.status, message: execution.message || null } : null,
@@ -131,5 +141,5 @@ export async function salvarOperacao(db, companyId, competencia, userId, input, 
     await tx.appSetting.create({ data: { key: requestKey, value: { hash: requestHash, companyId, competencia, action, userId: String(userId), before, result } } });
     return result;
   };
-  return transaction ? write(transaction) : db.$transaction(write, { isolationLevel: 'Serializable', timeout: 20000 });
+  return transaction ? write(transaction) : comDocumentosAutomaticosRbt12(db, [companyId], competencia, () => db.$transaction(write, { isolationLevel: 'Serializable', timeout: 20000 }));
 }

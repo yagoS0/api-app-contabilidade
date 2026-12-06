@@ -17,7 +17,7 @@ export function comVerificacaoTentativaAutomatica({ portalClientId, competencia,
   return context.run(Object.freeze({ ...current, attempt }), run);
 }
 
-export async function conferirTentativaAutomaticaDespacho(db, { portalClientId, requireAttempt = false } = {}) {
+export async function conferirTentativaAutomaticaDespacho(db, { portalClientId, requireAttempt = false, despacho = null } = {}) {
   const current = context.getStore();
   if (!current?.attempt) {
     if (requireAttempt) throw verificationError('AUTOMACAO_EMPRESA_VERIFICADOR_AUSENTE', 'A tentativa automática não possui verificação de origem.');
@@ -28,7 +28,7 @@ export async function conferirTentativaAutomaticaDespacho(db, { portalClientId, 
   if (typeof attempt.verificar !== 'function') throw verificationError('AUTOMACAO_EMPRESA_VERIFICADOR_AUSENTE', 'Verificação da tentativa indisponível.');
   if (verificationContext.getStore()) throw verificationError('AUTOMACAO_EMPRESA_VERIFICADOR_RECURSIVO', 'A verificação automática não pode executar outra operação fiscal.');
   try {
-    const result = await verificationContext.run(true, () => attempt.verificar({ db: db || current.db, portalClientId, competencia: attempt.competencia }));
+    const result = await verificationContext.run(true, () => attempt.verificar({ db: db || current.db, portalClientId, competencia: attempt.competencia, despacho }));
     if (result === false) throw verificationError('AUTOMACAO_EMPRESA_BASE_ALTERADA', 'A origem da tentativa não foi confirmada.');
   } catch (error) {
     if (error?.code?.startsWith('AUTOMACAO_EMPRESA_')) throw error;

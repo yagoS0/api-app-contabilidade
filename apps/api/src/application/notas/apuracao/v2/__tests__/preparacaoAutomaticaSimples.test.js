@@ -1,3 +1,8 @@
+const mockDownloadRbt = jest.fn();
+const mockParseRbt = jest.fn();
+jest.mock('../../../../guides/GuideStorageService.js', () => ({ GuideStorageService: { create: () => ({ downloadBuffer: (...args) => mockDownloadRbt(...args) }) } }));
+jest.mock('pdf-parse/lib/pdf-parse.js', () => (...args) => mockParseRbt(...args));
+import { comDocumentosRbt12, comDocumentosAutomaticosRbt12, consultarComposicaoRbt12 } from '../../../../../composition/composicaoRbt12.js';
 jest.mock('../../../../../infrastructure/db/prisma.js', () => ({ prisma: {} }));
 jest.mock('../../../../fiscal/serpro/SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn(async () => ({ certificate: { hasCertificate: true, document: '11111111111111' } })) }));
 jest.mock('../FolhaDerivadaService.js', () => ({ derivarFolha12m: jest.fn(async () => ({ total: 10 })) }));
@@ -10,14 +15,20 @@ const args = { portalClientId: 'fixture-snapshot', competencia: '2026-10' };
 function fixture() {
   const model = value => ({ findUnique: jest.fn(async () => value), findMany: jest.fn(async () => Array.isArray(value) ? value : []) });
   const tx = {
-    portalClient: model({ id: args.portalClientId, cnpj: '11222333000181', razao: 'SINTETICA', companyId: null }),
+    portalClient: model({ id: args.portalClientId, cnpj: '11222333000181', razao: 'SINTETICA', companyId: 'company' }),
     cadastroFiscal: model({ regime: 'SIMPLES_NACIONAL', regimeApuracao: 'COMPETENCIA', cnaePrincipal: '6201501' }),
-    company: model(null), companyMonthlyCircular: model(null), entregaObrigacaoArquivo: model(null),
+    company: model({ id: 'company', dataAbertura: new Date('2020-01-01'), regimeHistorico: [{
+      id: 'regime', companyId: 'company', regime: 'SIMPLES', vigenciaInicio: new Date('2020-01-01'), vigenciaFim: null, updatedAt: new Date('2026-01-01'),
+    }] }), companyMonthlyCircular: model(null), entregaObrigacaoArquivo: model(null),
     portalInvoice: model([{ id: 'nota1', total: 100, competencia: new Date('2026-10-01'), itens: [{ id: 'item1', valor: 100, tipoReceita: 'SERVICO', flagExportacao: false }] }]),
     apuracaoConfigMemory: model(null), atividadePgdasd: model([{ idAtividade: 1, tipoReceita: 'SERVICO', mercado: 'INTERNO', sujeitoFatorR: false, anexoImplicito: 'III' }]),
     cnaeAnexo: model(null), rbtExtratoCache: model(null), accountingEntry: model([]), apuracaoSnapshot: model(null),
-    appSetting: { findUnique: jest.fn(async ({ where }) => where.key === `opcao_apuracao:${args.portalClientId}:${args.competencia}` ? { value: { ...args, valor: 'COMPETENCIA', versao: 1, revisao: 1, revisaoAnterior: 0, revisaoEsperada: 0, autorId: 'contador-sintetico', referencia: 'Documento sintético conferido para 2026-10', motivo: 'Conferência inicial sintética', confirmadoEm: '2026-10-01T00:00:00.000Z', chaveIdempotencia: 'opcao-sintetica-2026-10', pedidoHash: 'opcao-sintetica-1' } } : null) }, apuracaoPeriodoRecusado: model([]), serproChamada: { findFirst: jest.fn(async () => null) },
+    appSetting: { findMany: jest.fn(async () => []), findUnique: jest.fn(async ({ where }) => where.key === `opcao_apuracao:${args.portalClientId}:${args.competencia}` ? { value: { ...args, valor: 'COMPETENCIA', versao: 1, revisao: 1, revisaoAnterior: 0, revisaoEsperada: 0, autorId: 'contador-sintetico', referencia: 'Documento sintético conferido para 2026-10', motivo: 'Conferência inicial sintética', confirmadoEm: '2026-10-01T00:00:00.000Z', chaveIdempotencia: 'opcao-sintetica-2026-10', pedidoHash: 'opcao-sintetica-1' } } : null) }, apuracaoPeriodoRecusado: model([]), serproChamada: { findFirst: jest.fn(async () => null) },
   };
+  const pas = Array.from({length:12}, (_, i) => new Date(Date.UTC(2025, 9+i, 1)).toISOString().slice(0,7));
+  const linhas = valor => pas.map(pa => pa.slice(5)+'/'+pa.slice(0,4)+' '+valor).join(' ');
+  tx.companyMonthlyCircular.findMany.mockResolvedValue([{ id: 'declaracao', competencia: '2026-09', serproSyncStatus: 'SUCCESS', pgdasNumeroDeclaracao: '11222333000181202609001',
+    metadata: { parsedPgdas: { rawText: 'CNPJ da Matriz: 11.222.333/0001-81 Número da Declaração: 11222333000181202609001 Período de Apuração: 09/2026 2.2.1) Mercado Interno '+linhas('10,00')+' 2.2.2) Mercado Externo '+linhas('0,00')+' 2.3)' } } }]);
   const db = { portalClient: tx.portalClient, $transaction: jest.fn(async (run, options) => {
     expect(options).toEqual({ isolationLevel: 'RepeatableRead' });
     return run(tx);
@@ -35,13 +46,17 @@ test('captura real propaga tx a todos os helpers, sem prisma global, escrita ou 
   expect(result.dados.folhaDerivada).toBeNull();
   expect(derivarFolha12m).not.toHaveBeenCalled();
   for (const name of ['portalClient', 'cadastroFiscal', 'companyMonthlyCircular', 'entregaObrigacaoArquivo', 'apuracaoConfigMemory', 'atividadePgdasd', 'cnaeAnexo', 'rbtExtratoCache', 'accountingEntry', 'apuracaoSnapshot']) expect(tx[name].findUnique.mock.calls.length + tx[name].findMany.mock.calls.length).toBeGreaterThan(0);
-  expect(db.$transaction).toHaveBeenCalledTimes(1);
+  // Uma leitura curta do manifesto, PDF fora dela, depois visão fiscal consistente.
+  expect(db.$transaction).toHaveBeenCalledTimes(2);
 });
 test('modo manual mantém diagnóstico de folha; modo automático nunca o substitui por zero', async () => {
-  const { tx } = fixture();
+  const { db, tx } = fixture();
   // Sem escrita de cache: registro legado SIMULACAO só neste teste manual de apresentação.
   tx.rbtExtratoCache.findUnique.mockResolvedValue({ rbt12: 20, origem: 'SIMULACAO', detalhePorMes: [] });
-  expect((await getDadosFechamento({ ...args, db: tx })).folhaDerivada).toEqual({ total: 10 });
+  await comDocumentosRbt12(async () => {
+    await consultarComposicaoRbt12(args, db);
+    expect((await getDadosFechamento({ ...args, db: tx })).folhaDerivada).toEqual({ total: 10 });
+  });
   expect(derivarFolha12m).toHaveBeenCalledWith({ ...args, client: tx });
 });
 test.each(['companyMonthlyCircular', 'entregaObrigacaoArquivo', 'cnaeAnexo', 'accountingEntry'])('falha %s não produz prova/default apto', async name => {
@@ -58,7 +73,7 @@ test('falha no catálogo da memória é estrita e não vira lista vazia', async 
 });
 test('falha no fallback Company é estrita', async () => {
   const { db, tx } = fixture();
-  tx.portalClient.findUnique.mockResolvedValue({ cnpj: '11222333000181', companyId: 'company' });
+  tx.portalClient.findUnique.mockResolvedValue({ id: args.portalClientId, cnpj: '11222333000181', companyId: 'company' });
   tx.cadastroFiscal.findUnique.mockResolvedValue(null);
   tx.company.findUnique.mockRejectedValue(new Error('Company indisponível'));
   await expect(prepararSimplesConsistente(args, { db })).rejects.toThrow('Company indisponível');
@@ -126,5 +141,74 @@ test('recusas capturadas e cache de períodos aceitos preservam a mesma prova/pa
   expect(afterSuccess.parametrosPreparados).toEqual(second.parametrosPreparados);
   expect(afterSuccess.hash).toBe(second.hash);
   expect(tx.apuracaoPeriodoRecusado).not.toHaveProperty('upsert');
-  expect(db.$transaction).toHaveBeenCalledTimes(3);
+  expect(db.$transaction).toHaveBeenCalledTimes(6);
+});
+
+test('PDF é extraído fora da transação, uma vez por operação; manifesto alterado bloqueia reuso', async () => {
+  const { db, tx } = fixture();
+  const fontes = await tx.companyMonthlyCircular.findMany();
+  const texto = fontes[0].metadata.parsedPgdas.rawText;
+  fontes[0].metadata.parsedPgdas.rawText = null;
+  fontes[0].pgdasDeclaracaoFileId = `serpro/pgdas/${args.portalClientId}/2026-09/PGDAS_DECLARACAO-fixture.pdf`;
+  let transacao = false;
+  db.$transaction.mockImplementation(async run => { transacao = true; try { return await run(tx); } finally { transacao = false; } });
+  mockDownloadRbt.mockImplementation(async () => { expect(transacao).toBe(false); return Buffer.from('%PDF sintético'); });
+  mockParseRbt.mockResolvedValue({ text: texto, numpages: 1 });
+  await comDocumentosRbt12(async () => {
+    await consultarComposicaoRbt12(args, db);
+    await db.$transaction(tx => consultarComposicaoRbt12(args, tx));
+    await db.$transaction(tx => consultarComposicaoRbt12(args, tx));
+    expect(mockDownloadRbt).toHaveBeenCalledTimes(1);
+    fontes[0].pgdasNumeroDeclaracao = '11222333000181202609002';
+    await expect(db.$transaction(tx => consultarComposicaoRbt12(args, tx))).rejects.toMatchObject({ code: 'RBT12_DOCUMENTO_NAO_PREPARADO' });
+    expect(mockDownloadRbt).toHaveBeenCalledTimes(1);
+  });
+  // Encerrado o escopo, não existe cache transacional global que autorize outra operação.
+  fontes[0].pgdasNumeroDeclaracao = '11222333000181202609001';
+  await expect(consultarComposicaoRbt12(args, tx)).rejects.toMatchObject({ code: 'RBT12_DOCUMENTO_NAO_PREPARADO' });
+});
+test('preparação recusa base extraída antes de alteração do manifesto, sem trocar a origem depois', async () => {
+  const { db, tx } = fixture();
+  const fontes = await tx.companyMonthlyCircular.findMany();
+  let capturas = 0;
+  db.$transaction.mockImplementation(async run => {
+    if (++capturas === 2) fontes[0].pgdasNumeroDeclaracao = '11222333000181202609002';
+    return run(tx);
+  });
+  await expect(prepararSimplesConsistente(args, { db })).rejects.toMatchObject({ code: 'RBT12_DOCUMENTO_NAO_PREPARADO' });
+  expect(mockDownloadRbt).not.toHaveBeenCalled();
+});
+
+test('lote aquece apenas automáticos fora da transação e impede download posterior via raiz', async () => {
+  const { db, tx } = fixture();
+  const fontes = await tx.companyMonthlyCircular.findMany();
+  const text = fontes[0].metadata.parsedPgdas.rawText;
+  fontes[0].metadata.parsedPgdas.rawText = null;
+  fontes[0].pgdasDeclaracaoFileId = `serpro/pgdas/${args.portalClientId}/2026-09/PGDAS_DECLARACAO-auto.pdf`;
+  db.apuracaoSnapshot = { findMany: jest.fn(async () => [
+    { portalClientId: 'manual', idempotencyKey: 'fech:v1:manual' },
+    { portalClientId: args.portalClientId, idempotencyKey: 'fech:auto:fixture' },
+  ]) };
+  let dentro = false;
+  mockDownloadRbt.mockImplementation(async () => { expect(dentro).toBe(false); return Buffer.from('%PDF'); });
+  mockParseRbt.mockResolvedValue({ text, numpages: 1 });
+  await comDocumentosAutomaticosRbt12(db, ['manual', args.portalClientId], args.competencia, async () => {
+    dentro = true;
+    await consultarComposicaoRbt12(args, tx);
+    expect(mockDownloadRbt).toHaveBeenCalledTimes(1);
+    fontes[0].pgdasDeclaracaoFileId += '-alterado';
+    await expect(consultarComposicaoRbt12(args, db)).rejects.toMatchObject({ code: 'RBT12_DOCUMENTO_NAO_PREPARADO' });
+    expect(mockDownloadRbt).toHaveBeenCalledTimes(1);
+  });
+  expect(db.apuracaoSnapshot.findMany).toHaveBeenCalledTimes(1);
+});
+
+test('lote exclusivamente manual não aquece documentos e mudança para fonte automática não preparada bloqueia', async () => {
+  const { db, tx } = fixture();
+  db.apuracaoSnapshot = { findMany: jest.fn(async () => [{ portalClientId: args.portalClientId, idempotencyKey: 'fech:v1:manual' }]) };
+  await comDocumentosAutomaticosRbt12(db, [args.portalClientId], args.competencia, async () => {
+    expect(db.$transaction).not.toHaveBeenCalled();
+    await expect(consultarComposicaoRbt12(args, tx)).rejects.toMatchObject({ code: 'RBT12_DOCUMENTO_NAO_PREPARADO' });
+  });
+  expect(mockDownloadRbt).not.toHaveBeenCalled();
 });

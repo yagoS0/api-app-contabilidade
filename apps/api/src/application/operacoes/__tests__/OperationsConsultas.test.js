@@ -63,7 +63,7 @@ import { listarEvidenciasOperacoes, destinoErroConsulta } from '../OperationsCon
 import { lerOperacao } from '../OperationsService.js';
 const withoutSummary = ({ calculationSummary, confirmationSummary, regime, routine, auditSummary, calculationWarnings, manualCalculation, externalSummary, ...operation }) => operation;
 function evidenceDb(ids, overrides = {}) {
- const records={portalClient:ids.map(id=>({id,cnpj:'12345678000190',companyId:null})),cadastroFiscal:[],regimeHistorico:[],company:[],portalInvoice:[],rbtExtratoCache:[],accountingEntry:[],apuracaoSnapshot:[],pendenciaPosFechamento:[],appSetting:[],...overrides};
+ const records={portalClient:ids.map(id=>({id,cnpj:'12345678000190',companyId:null})),cadastroFiscal:[],regimeHistorico:[],company:[],companyMonthlyCircular:[],portalInvoice:[],rbtExtratoCache:[],accountingEntry:[],apuracaoSnapshot:[],pendenciaPosFechamento:[],appSetting:[],...overrides};
  const select=(row,fields)=>!row?null:!fields?row:Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v===true?row[k]:row[k]?.map(r=>select(r,v.select))]));
  const matches=(row,where={})=>Object.entries(where).every(([k,v])=>{
   if(k==='AND') return v.every(clause=>matches(row,clause));
@@ -72,7 +72,7 @@ function evidenceDb(ids, overrides = {}) {
    if(v.path) return v.path.reduce((value,part)=>value?.[part],row[k])===v.equals;
    if(v.startsWith) return typeof row[k]==='string' && row[k].startsWith(v.startsWith);
    if(v.in) return v.in.includes(row[k]);
-   if(v.gte || v.lt) return (!v.gte || row[k]>=v.gte) && (!v.lt || row[k]<v.lt);
+   if(v.gte || v.lt || v.lte) return (!v.gte || row[k]>=v.gte) && (!v.lt || row[k]<v.lt) && (!v.lte || row[k]<=v.lte);
    return matches(row,v);
   }
   return row[k]===v;
@@ -88,9 +88,9 @@ test('lote fornece exatamente revisões do serviço existente sem consultas por 
  for(const model of Object.values(db)) { model.findMany.mockClear(); model.findUnique.mockClear(); }
  const result=await listarEvidenciasOperacoes(db,['a','b'],'2026-10');
  expect(withoutSummary(result.items[0])).toEqual(individual);expect(result.total).toBe(2);expect(result.items.map(i=>i.companyId)).toEqual(['a','b']);
- for(const [name,model] of Object.entries(db)) {expect(model.findUnique).not.toHaveBeenCalled();expect(model.findMany.mock.calls.length).toBeLessThanOrEqual(name==='appSetting'?2:1);}
+ for(const [name,model] of Object.entries(db)) {expect(model.findUnique).not.toHaveBeenCalled();expect(model.findMany.mock.calls.length).toBeLessThanOrEqual(name==='appSetting'?3:1);}
  expect(db.portalInvoice.findMany.mock.calls[0][0].where.clientId).toEqual({in:['a','b']});
- expect(db.apuracaoSnapshot.findMany.mock.calls[0][0].where.competencia).toBe('2026-10');
+ expect(db.apuracaoSnapshot.findMany.mock.calls[0][0].where.competencia).toEqual({ gte: '2025-10', lte: '2026-10' });
 });
 
 import { contextoOrigemCalculo } from '../../notas/apuracao/v2/RecuperacaoCalculo.js';
@@ -195,14 +195,14 @@ test('projeção agregada não promove snapshot automático sem raiz/prova a cá
   expect(result.items[0].status).toBe('PENDING');
 });
 
-test('39 empresas mantêm onze leituras agrupadas e resumo monetário sem auditoria ou histórico por empresa',async()=>{
+test('39 empresas mantêm treze leituras agrupadas incluindo fontes históricas sem consultas por empresa',async()=>{
  const ids=Array.from({length:39},(_,i)=>`empresa-${i}`);
  const db=evidenceDb(ids,{apuracaoSnapshot:[{portalClientId:ids[0],competencia:'2026-10',receitaInterna:'123.45',receitaExterna:0}]});
  const result=await listarEvidenciasOperacoes(db,ids,'2026-10');
  expect(result.total).toBe(39);
  expect(result.items[0].calculationSummary).toEqual({receitaInterna:'123.45',receitaExterna:0});
  expect(result.items[1].calculationSummary).toBeNull();
- expect(Object.values(db).reduce((n,model)=>n+model.findMany.mock.calls.length,0)).toBe(11);
+ expect(Object.values(db).reduce((n,model)=>n+model.findMany.mock.calls.length,0)).toBe(13);
  expect(db.regimeHistorico.findMany).toHaveBeenCalledTimes(1);
  for(const model of Object.values(db)) expect(model.findUnique).not.toHaveBeenCalled();
 });
@@ -217,7 +217,7 @@ test('confirmação agrupada preserva empresa, competência e fingerprint sem us
  const result=await listarEvidenciasOperacoes(db,['a','b'],'2026-10');
  expect(result.items[0].confirmationSummary).toEqual({status:'AVAILABLE',confirmation:{by:'contador-confirmou',at:'2026-11-01T12:00:00Z',fingerprint:items[0].fingerprint}});
  expect(result.items[1].confirmationSummary).toEqual({status:'NOT_FOUND',confirmation:null});
- const query=db.appSetting.findMany.mock.calls.filter(([arg])=>arg.where.key.startsWith).at(-1)[0];
+ const query=db.appSetting.findMany.mock.calls.filter(([arg])=>arg.where.key?.startsWith === 'operations_request:').at(-1)[0];
  expect(query.where).toEqual({key:{startsWith:'operations_request:'},AND:[{value:{path:['competencia'],equals:'2026-10'}},{value:{path:['action'],equals:'confirm'}}],OR:[{value:{path:['companyId'],equals:'a'}},{value:{path:['companyId'],equals:'b'}}]});
  expect(query.take).toBe(1001);
 });
@@ -227,7 +227,7 @@ test('limite de confirmações deixa ausência e autoria inconclusivas, sem cons
  const db=evidenceDb(['a','b'],{appSetting:records});
  const result=await listarEvidenciasOperacoes(db,['a','b'],'2026-10');
  expect(result.items.map(item=>item.confirmationSummary)).toEqual([{status:'INCOMPLETE',confirmation:null},{status:'INCOMPLETE',confirmation:null}]);
- expect(db.appSetting.findMany).toHaveBeenCalledTimes(2);expect(db.appSetting.findUnique).not.toHaveBeenCalled();
+ expect(db.appSetting.findMany).toHaveBeenCalledTimes(3);expect(db.appSetting.findUnique).not.toHaveBeenCalled();
 });
 
 
@@ -294,7 +294,7 @@ test('opção comprovada mantém lote e leitura individual equivalentes; revisã
    .toEqual(ids.map(id => `opcao_apuracao:${id}:${competencia}`).sort());
   for (const [name, model] of Object.entries(db)) {
    expect(model.findUnique).not.toHaveBeenCalled();
-   expect(model.findMany.mock.calls.length).toBeLessThanOrEqual(name === 'appSetting' ? 2 : 1);
+   expect(model.findMany.mock.calls.length).toBeLessThanOrEqual(name === 'appSetting' ? 3 : 1);
   }
   return lote.items;
  };

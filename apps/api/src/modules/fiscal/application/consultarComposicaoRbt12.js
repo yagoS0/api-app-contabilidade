@@ -15,7 +15,7 @@ export function criarConsultaComposicaoRbt12({ lerFontes, lerDocumento }) {
       fontes.push({ ...fonte, ...resultado });
     }
     const composicao = comporHistoricoRbt12({ ...leitura, competencia, fontes });
-    return { ...composicao, portalClientId, abertura: leitura.abertura,
+    return { ...composicao, manifesto: leitura.manifesto, portalClientId, abertura: leitura.abertura, contextoTributario: leitura.contextoTributario,
       limitado: leitura.limitado || leitura.notasLimitadas,
       fontes: fontes.map(({ id, competencia: pa, numeroDeclaracao, situacao, meio, erro }) =>
         ({ id, competencia: pa, numeroDeclaracao, situacao, meio: meio || null, erro: erro || null })) };

@@ -442,7 +442,7 @@ export function ApuracaoV2Tab({
             <Kpi label="Fat. externo" value={`${fmtMoney(fat.externo)}`} />
             <Kpi label="Carga efetiva calculada" value={cargaCalculada}
               title={`${das.label} dividido pelo faturamento interno e externo desta competência. Não indica pagamento.${baseCarga > 0 ? "" : " Receita ausente ou zero: percentual indisponível."}`} />
-            <Kpi label="Receita 12 meses" title={`${RBT12_NOME} (RBT12)`} value={`${fmtMoney(fechDados?.rbt12)}`} />
+            <Kpi label="Receita 12 meses" title={`${RBT12_NOME} (RBT12)`} value={fechDados?.rbt12 == null ? "A conferir" : fmtMoney(fechDados.rbt12)} />
             <Kpi
               label={calculoDesatualizado ? "DAS salvo · revisar base" : das.label}
               title={das.titulo}
@@ -453,7 +453,7 @@ export function ApuracaoV2Tab({
             />
           </div>
           {calculoDesatualizado && <p role="status" style={{ margin: 0, fontSize: "0.875rem", color: "var(--state-warn)" }}>{motivoCalculoDesatualizado}</p>}
-          <ComposicaoRbt12 key={`rbt12:${companyId}:${competencia}`} api={api} companyId={companyId} competencia={competencia} />
+          <ComposicaoRbt12 key={`rbt12:${companyId}:${competencia}`} api={api} companyId={companyId} competencia={competencia} baseConsumida={fechDados?.rbt12Consumido} />
           </section>
 
           {/* ⚠ ERRO ≠ AUSÊNCIA. Sem esta caixa, uma falha de backend deixava os KPIs em "—" com a

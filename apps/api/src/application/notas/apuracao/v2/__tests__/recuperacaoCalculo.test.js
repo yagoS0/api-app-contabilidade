@@ -1,4 +1,9 @@
 jest.mock("../../../../../infrastructure/db/prisma.js", () => ({ prisma: {} }));
+jest.mock('../../../../../modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js', () => ({ lerFontesRbt12: jest.fn(async (db) => {
+  const { rbt12, detalhePorMes, evidencia } = await db.historicoRbt();
+  return { manifesto: JSON.stringify({ rbt12, detalhePorMes, evidencia }) };
+}) }));
+import { lerFontesRbt12 } from '../../../../../modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js';
 import { recuperarCalculo, contextoOrigemCalculo } from "../RecuperacaoCalculo.js";
 import { criarVinculoCalculo, hashCalculo } from "../CalculoConfirmado.js";
 const contexto = { versao: 1, hash: "a".repeat(64), contribuinteCnpj: "12345678000190", regimeApuracao: "COMPETENCIA" };
@@ -48,6 +53,7 @@ function banco() {
   const notas = [{ id: "n1", competencia: new Date("2026-10-01"), total: "100.00", itens: [{ id: "i1", valor: "100.00", tipoReceita: "SERVICO", flagExportacao: false }] }];
   const cadastro = { regime: "SIMPLES_NACIONAL", regimeApuracao: "COMPETENCIA", cnaesSecundarios: ["2", "1"] };
   const db = {
+    historicoRbt: jest.fn(async () => ({ rbt12: 100, detalhePorMes: [{ pa: "2026-09", valorInterno: 100, valorExterno: 0 }], origem: "EXTRATO_PGDAS" })),
     portalClient: { findUnique: jest.fn(async () => ({ cnpj: contexto.contribuinteCnpj, companyId: "c1" })) },
     cadastroFiscal: { findUnique: jest.fn(async () => cadastro) },
     appSetting: { findUnique: jest.fn(async () => null) }, // Consulta de legado não fabrica comprovação.
@@ -64,6 +70,8 @@ test("fingerprint estável, somente leitura e isolado por empresa/competência",
   const input = { portalClientId: "p1", competencia: "2026-10" };
   const a = await contextoOrigemCalculo(input, db);
   expect(await contextoOrigemCalculo(input, db)).toEqual(a);
+  expect(lerFontesRbt12).toHaveBeenCalledWith(db, input);
+  expect(db.rbtExtratoCache.findUnique).not.toHaveBeenCalled();
   expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "RepeatableRead" });
   expect(db.portalInvoice.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { clientId: "p1", papel: "EMIT", statusEfetivo: "autorizada", competencia: { gte: new Date("2025-10-01"), lt: new Date("2026-11-01") } } }));
   notas[0].itens[0].tipoReceita = "OUTRA_CLASSIFICACAO";
@@ -73,7 +81,7 @@ test("mudança de data, receita histórica, cadastro ou folha invalida contexto"
   for (const change of [
     ({ notas }) => { notas[0].competencia = new Date("2026-09-01"); },
     ({ cadastro }) => { cadastro.regime = "LUCRO_PRESUMIDO"; },
-    ({ db }) => db.rbtExtratoCache.findUnique.mockResolvedValue({ rbt12: "200", detalhePorMes: [], origem: "PARCIAL_LOCAL" }),
+    ({ db }) => db.historicoRbt.mockResolvedValue({ rbt12: 200, detalhePorMes: [{ pa: "2026-09", valorInterno: 200, valorExterno: 0 }], origem: "EXTRATO_PGDAS" }),
     ({ db }) => db.accountingEntry.findMany.mockResolvedValue([{ id: "folha1", competencia: "2026-09", lines: [{ tipo: "D", valor: "500", conta: "salary" }] }]),
   ]) {
     const b = banco(); const args = { portalClientId: "p1", competencia: "2026-10" };
@@ -82,6 +90,18 @@ test("mudança de data, receita histórica, cadastro ou folha invalida contexto"
   }
 });
 test("falha de banco não produz origem fictícia", async () => {
-  const { db } = banco(); db.rbtExtratoCache.findUnique.mockRejectedValue(new Error("offline"));
+  const { db } = banco(); db.historicoRbt.mockRejectedValue(new Error("offline"));
   await expect(contextoOrigemCalculo({ portalClientId: "p1", competencia: "2026-10" }, db)).rejects.toThrow("offline");
+});
+
+test('mesmos valores com outra fonte vigente invalidam; instante e erro transitório não entram no fingerprint', async () => {
+  const { db } = banco();
+  const base = await db.historicoRbt();
+  const input = { portalClientId: 'p1', competencia: '2026-10' };
+  db.historicoRbt.mockResolvedValue({ ...base, evidencia: { fontes: [{ id: 'vigente-1' }] } });
+  const antes = await contextoOrigemCalculo(input, db);
+  db.historicoRbt.mockResolvedValue({ ...base, capturadoEm: '2026-12-06', erro: 'temporario', evidencia: { fontes: [{ id: 'vigente-1' }] } });
+  expect(await contextoOrigemCalculo(input, db)).toEqual(antes);
+  db.historicoRbt.mockResolvedValue({ ...base, evidencia: { fontes: [{ id: 'vigente-2' }] } });
+  expect((await contextoOrigemCalculo(input, db)).hash).not.toBe(antes.hash);
 });

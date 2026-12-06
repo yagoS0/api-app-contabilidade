@@ -1,3 +1,4 @@
+import { comDocumentosAutomaticosRbt12 } from '../../composition/composicaoRbt12.js';
 import { lerRegimeDaCompetencia } from '../../application/operacoes/OperationsEligibility.js';
 import { criarHandlerPendenciasDas446 } from './pendenciasDas446Http.js';
 import { lerOperacaoExterna, salvarOperacaoExterna } from '../../application/operacoes/OperationsExternalService.js';
@@ -30,7 +31,7 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
   router.get('/operacoes/consultas', run(async req => listarErrosConsultas(prisma, await empresasVisiveis(req), req.query.competencia)));
   router.get('/operacoes/evidencias', run(async req => {
     const ids = await empresasVisiveis(req);
-    return prisma.$transaction(tx => listarEvidenciasOperacoes(tx, ids, req.query.competencia, { rootDb: prisma, autorId: req.auth.user.id }), { isolationLevel: 'RepeatableRead', timeout: 20000 });
+    return comDocumentosAutomaticosRbt12(prisma, ids, req.query.competencia, () => prisma.$transaction(tx => listarEvidenciasOperacoes(tx, ids, req.query.competencia, { rootDb: prisma, autorId: req.auth.user.id }), { isolationLevel: 'RepeatableRead', timeout: 20000 }));
   }));
   router.get('/operacoes/lotes', run(req => batches().list({ userId: req.auth.user.id, competencia: req.query.competencia })));
   router.post('/operacoes/lotes/previa', run(async req => ({ preview: await batches().preview({ userId: req.auth.user.id, competencia: req.body?.competencia, batchId: req.body?.batchId || null }) })));

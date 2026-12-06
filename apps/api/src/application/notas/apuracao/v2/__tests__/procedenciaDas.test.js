@@ -74,7 +74,7 @@ jest.mock("../../../../fiscal/serpro/SerproRuntimeSettings.js", () => ({
   getResolvedSerproCredentials: jest.fn(async () => ({ certificate: { hasCertificate: true, document: "11111111111111" } })),
 }));
 jest.mock("../RbtExtratoService.js", () => ({
-  getRbt12: jest.fn(async () => ({ rbt12: 480000, origem: "teste", detalhePorMes: [] })),
+  getRbt12: jest.fn(async () => ({ rbt12: 480000, origem: "EXTRATO_PGDAS", elegivelCalculo: true, detalhePorMes: Array.from({ length: 12 }, (_, i) => ({ pa: `2025-${String(i + 1).padStart(2, "0")}`, valorInterno: 40000, valorExterno: 0 })) })),
   lerPeriodosAceitos: jest.fn(async () => null),
   gravarPeriodosAceitos: jest.fn(async () => null),
 }));

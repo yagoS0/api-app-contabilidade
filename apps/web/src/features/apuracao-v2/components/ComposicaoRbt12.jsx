@@ -4,11 +4,13 @@ import './composicaoRbt12.css';
 
 const moeda = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const situacoes = { DECLARADA: 'Receita declarada', LACUNA: 'Lacuna', CONFLITO: 'Versões em conflito', ANTERIOR_ABERTURA: 'Anterior à abertura' };
+const motivos = { VIGENCIA_INCONCLUSIVA: 'Vigência a conferir', VALORES_DIVERGENTES: 'Valores declarados divergentes' };
 const versoes = { VIGENTE: 'Vigente', SUBSTITUIDA: 'Substituída', INCONCLUSIVA: 'Vigência a conferir' };
 const erros = { PDF_AUSENTE: 'PDF ausente', VINCULO_DOCUMENTAL_INVALIDO: 'Vínculo documental a conferir', LIMITE_ARQUIVOS: 'Limite de arquivos atingido',
+  IDENTIDADE_DOCUMENTAL_NAO_COMPROVADA: 'Empresa, competência ou declaração do documento não comprovada',
   PDF_MUITO_GRANDE: 'Documento excede o limite de leitura', RECEITAS_NAO_LEGIVEIS: 'Receitas não legíveis', PDF_INDISPONIVEL_OU_ILEGIVEL: 'PDF indisponível ou ilegível' };
 
-export function ComposicaoRbt12({ api, companyId, competencia }) {
+export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida }) {
   const contexto = `${companyId}:${competencia}`;
   const atual = useRef(contexto);
   atual.current = contexto;
@@ -37,6 +39,10 @@ export function ComposicaoRbt12({ api, companyId, competencia }) {
       </Button>
       {visivel.carregando && <p role="status">Recuperando texto e PDFs já armazenados.</p>}
       {visivel.erro && <p role="alert">{visivel.erro}</p>}
+      {baseConsumida && <details><summary>Base consumida no cálculo salvo · {moeda(baseConsumida.rbt12)}</summary>
+        <p>Foto do cálculo salvo; consultar fontes atuais não altera esses valores.</p>
+        <ul>{baseConsumida.detalhePorMes?.map(m => <li key={m.pa}>{m.pa} · interno {moeda(m.valorInterno)} · externo {moeda(m.valorExterno)}</li>)}</ul>
+      </details>}
       {dados && <>
         <p>{dados.mesesDeclarados}/12 meses com receita declarada · Total declarado: {moeda(dados.totalDeclarado)}</p>
         <p>{dados.limite}</p>
@@ -51,7 +57,7 @@ export function ComposicaoRbt12({ api, companyId, competencia }) {
             return <tr key={m.pa}><th scope="row">{m.pa}</th>
               <td>{m.declarada ? `${moeda(m.declarada.valorInterno)} / ${moeda(m.declarada.valorExterno)}` : '—'}</td>
               <td>{moeda(m.documental)} · {m.quantidadeNotas} nota(s)</td>
-              <td>{situacoes[m.situacao] || m.situacao}{m.divergencia && ' · Divergência com notas'}
+              <td>{m.motivos?.length ? m.motivos.map(c => motivos[c] || c).join(' · ') : situacoes[m.situacao] || m.situacao}{m.divergencia && ' · Divergência com notas'}
                 {m.anteriorAbertura && m.situacao !== 'ANTERIOR_ABERTURA' && ' · Anterior à abertura cadastrada'}
                 {fonte && <span className="composicao-rbt12__fonte">Declaração {fonte.numeroDeclaracao} · PA {fonte.competencia}</span>}
               </td></tr>;

@@ -19,8 +19,8 @@ async function fixture() {
     company: { findUnique: async ({ select: fields }) => select({ regimeTributario: 'SIMPLES', cnpj: '12345678000190' }, fields) },
     regimeHistorico: { findMany: async () => [] },
     portalInvoice: { findMany: async () => [] }, accountingEntry: { findMany: async () => [] }, rbtExtratoCache: { findUnique: async () => null },
-    apuracaoSnapshot: { findUnique: async ({ where }) => structuredClone(snapshots.get(where.portalClientId_competencia.portalClientId) || null) },
-    pendenciaPosFechamento: { findMany: async () => [], count: async () => 0 }, companyMonthlyCircular: { findUnique: async () => null },
+    apuracaoSnapshot: { findMany: async ({ where }) => [...snapshots].filter(([id]) => typeof where.portalClientId === 'string' ? id === where.portalClientId : !where.portalClientId?.in || where.portalClientId.in.includes(id)).map(([portalClientId, value]) => ({ ...structuredClone(value), portalClientId, competencia: pa })), findUnique: async ({ where }) => structuredClone(snapshots.get(where.portalClientId_competencia.portalClientId) || null) },
+    pendenciaPosFechamento: { findMany: async () => [], count: async () => 0 }, companyMonthlyCircular: { findMany: async () => [], findUnique: async () => null },
     appSetting: {
       findUnique: async ({ where }) => settings.has(where.key) ? { key: where.key, value: structuredClone(settings.get(where.key)) } : null,
       findMany: async () => [...settings].map(([key, value]) => ({ key, value: structuredClone(value) })),

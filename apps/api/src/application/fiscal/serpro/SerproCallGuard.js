@@ -153,7 +153,7 @@ export async function autorizarDespacho(autorizacao, client = prisma) {
         await conferirContextoCicloFiscal(tx, { requireCompany: true, portalClientId: reserva.portalClientId });
         await conferirPoliticaSerpro(tx, reserva.portalClientId);
         await conferirModoConsultaDespacho(tx, { portalClientId: reserva.portalClientId });
-        await conferirTentativaAutomaticaDespacho(tx, { portalClientId: reserva.portalClientId });
+        await conferirTentativaAutomaticaDespacho(tx, { portalClientId: reserva.portalClientId, despacho: { rota: reserva.rota, idServico: reserva.idServico } });
         // Global/company-policy locks already held; FS12 coordination -> ACL/context -> revision.
         await revalidarFs12NaTx(tx,reserva);
       }

@@ -1,3 +1,10 @@
+// O ciclo usa o contrato sintético do leitor; composição documental tem provas próprias.
+function mockBaseRbt({ competencia = '2026-10' } = {}) {
+ const [ano, mes] = competencia.split('-').map(Number);
+ return { rbt12: 12000, origem: 'EXTRATO_PGDAS', elegivelCalculo: true, manifesto: 'd'.repeat(64),
+  detalhePorMes: Array.from({ length: 12 }, (_, i) => ({ pa: new Date(Date.UTC(ano, mes - 13 + i, 1)).toISOString().slice(0, 7), valorInterno: 1000, valorExterno: 0 })) };
+}
+jest.mock('../RbtExtratoService.js', () => ({ ...jest.requireActual('../RbtExtratoService.js'), getRbt12: jest.fn(async args => mockBaseRbt(args)) }));
 import { executarCicloSimples, lerCicloSimples, revisarCicloSimples } from '../CicloSimplesService.js';
 
 const args = { portalClientId: 'empresa-a', competencia: '2026-10', scheduledAt: '2026-11-08T10:00:00.000Z' };
@@ -24,9 +31,9 @@ function fixture() {
     $queryRaw: jest.fn(async () => []),
   };
   db.$transaction = run => { const promise = queue.then(() => run(db)); queue = promise.catch(() => {}); return promise; };
-  const dados = { rbtPreparado: { rbt12: 12000, origem: 'EXTRATO_PGDAS', detalhePorMes: [] }, estado: 'aberta', rbt12: 12000, rbt12Origem: 'EXTRATO_PGDAS', origemAtividades: 'notas', semClassificacao: 0, atividades: [{ idAtividade: 1, valorInterno: 100, valorExterno: 0, sujeitoFatorR: false }], faturamento: { total: 100 }, disparidades: [] };
+  const dados = { rbtPreparado: mockBaseRbt(args), estado: 'aberta', rbt12: 12000, rbt12Origem: 'EXTRATO_PGDAS', origemAtividades: 'notas', semClassificacao: 0, atividades: [{ idAtividade: 1, valorInterno: 100, valorExterno: 0, sujeitoFatorR: false }], faturamento: { total: 100 }, disparidades: [] };
   const deps = { db, resolverIdentidade: async () => ({ contratanteCnpj: '11111111111111', contribuinteCnpj: '11222333000181' }), envolverTentativa: (_opts, run) => run(), now: () => new Date(args.scheduledAt), conferir: jest.fn(async () => ({ version: 1 })),
-    contexto: jest.fn(async ({ portalClientId, competencia }) => ({ versao: 1, hash: `${portalClientId}:${competencia}:notas-v1` })),
+    contexto: jest.fn(async ({ portalClientId, competencia }) => ({ versao: 1, manifestoRbt12: 'd'.repeat(64), hash: `${portalClientId}:${competencia}:notas-v1` })),
     coletarAdn: jest.fn(async () => ({ ok: true, complete: true, totalDocs: 2, newCursor: '20' })),
     coletarDfe: jest.fn(async () => ({ ok: true, complete: true, totalDocs: 1, newCursor: '30' })),
     getDados: jest.fn(async () => dados), calcular: jest.fn(async () => ({ ok: true, calculoId: 'calc-v1', dasValor: 6 })),
@@ -147,7 +154,7 @@ test('desativar fonte durante a primeira coleta impede a próxima', async () => 
 });
 test('mudança relevante após cálculo sinaliza revisão sem nova consulta ou cálculo', async () => {
   const { deps } = fixture(); await executarCicloSimples(args, deps);
-  deps.contexto.mockResolvedValue({ versao: 1, hash: 'notas-v2' });
+  deps.contexto.mockResolvedValue({ versao: 1, manifestoRbt12: 'd'.repeat(64), hash: 'notas-v2' });
   expect(await lerCicloSimples(args, deps)).toMatchObject({ status: 'REVISAO_NECESSARIA', canRevise: true });
   expect(deps.calcular).toHaveBeenCalledTimes(1);
 });

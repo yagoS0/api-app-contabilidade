@@ -6,7 +6,7 @@ jest.mock("../../../../guides/GuideLockService.js", () => ({
 jest.mock("../RecuperacaoCalculo.js", () => ({
   ...jest.requireActual("../RecuperacaoCalculo.js"),
   contextoOrigemCalculo: jest.fn(async ({ portalClientId, competencia }) => ({
-    versao: 1, hash: "a".repeat(64), portalClientId, competencia,
+    versao: 1, hash: "a".repeat(64), manifestoRbt12: "d".repeat(64), portalClientId, competencia,
     contribuinteCnpj: "58546710000100", regimeApuracao: "COMPETENCIA",
   })),
 }));
@@ -50,7 +50,11 @@ jest.mock("../../../../fiscal/serpro/SerproRuntimeSettings.js", () => ({
   getResolvedSerproCredentials: jest.fn(async () => ({ certificate: { hasCertificate: true, document: "11111111111111" } })),
 }));
 jest.mock("../RbtExtratoService.js", () => ({
-  getRbt12: jest.fn(async () => ({ rbt12: 0, origem: "teste", detalhePorMes: [] })),
+  getRbt12: jest.fn(async ({ competencia }) => {
+    const [ano, mes] = competencia.split('-').map(Number);
+    return { rbt12: 0, origem: 'EXTRATO_PGDAS', elegivelCalculo: true, manifesto: 'd'.repeat(64),
+      detalhePorMes: Array.from({ length: 12 }, (_, i) => ({ pa: new Date(Date.UTC(ano, mes - 13 + i, 1)).toISOString().slice(0, 7), valorInterno: 0, valorExterno: 0 })) };
+  }),
   lerPeriodosAceitos: jest.fn(async () => null),
   gravarPeriodosAceitos: jest.fn(async () => null),
 }));

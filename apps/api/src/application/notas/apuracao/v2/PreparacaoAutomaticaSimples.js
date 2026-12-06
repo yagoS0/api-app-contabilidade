@@ -1,9 +1,10 @@
+import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { prisma } from '../../../../infrastructure/db/prisma.js';
 import { hashCalculo, erroCalculoObsoleto } from './CalculoConfirmado.js';
 import { contextoOrigemCalculo } from './RecuperacaoCalculo.js';
 import { prepararRetomada } from './PeriodosRecusadosService.js';
-import { lerPeriodosAceitos } from './RbtExtratoService.js';
+import { getRbt12, lerPeriodosAceitos } from './RbtExtratoService.js';
 import { exigirOpcaoDaCompetencia } from '../../../../composition/opcaoApuracaoCompetencia.js';
 
 const scope = new AsyncLocalStorage();
@@ -15,7 +16,12 @@ export const comPreparacaoAutomatica = (value, run) => scope.run(clone(value), r
 
 // Uma visão PostgreSQL, sem escrita/cache/rede. O DTO de tela e o estado do cálculo
 // não são uma prova fiscal: projetamos somente os insumos efetivamente utilizados.
-export async function prepararSimplesConsistente(args, { db = prisma, getDados, contexto = contextoOrigemCalculo, lerInputs, resolverIdentidade, transacaoExistente = false } = {}) {
+export async function prepararSimplesConsistente(args, options = {}) { return comDocumentosRbt12(() => prepararComDocumentos(args, options)); }
+async function prepararComDocumentos(args, { db = prisma, getDados, contexto = contextoOrigemCalculo, lerInputs, resolverIdentidade, transacaoExistente = false } = {}) {
+  if (!transacaoExistente) {
+    if (typeof db.$transaction !== 'function') throw erroCalculoObsoleto();
+    await getRbt12({ ...args, db, persistir: false });
+  }
   const identidade = await (resolverIdentidade || (await import('./FechamentoService.js')).resolverCnpjs)(args.portalClientId, db);
   const read = async tx => {
     await exigirOpcaoDaCompetencia(args, tx);
@@ -25,7 +31,7 @@ export async function prepararSimplesConsistente(args, { db = prisma, getDados, 
     if (origem.contribuinteCnpj && origem.contribuinteCnpj !== identidade.contribuinteCnpj) throw erroCalculoObsoleto();
     const aceitos = await lerPeriodosAceitos({ ...args, db: tx });
     const rbt = dados.rbtPreparado;
-    if (!rbt || !Array.isArray(rbt.detalhePorMes)) throw erroCalculoObsoleto();
+    if (!rbt || !Array.isArray(rbt.detalhePorMes) || rbt.manifesto !== origem.manifestoRbt12) throw erroCalculoObsoleto();
     const prova = {
       versao: 1, portalClientId: args.portalClientId, competencia: args.competencia,
       contextoV1: origem,
@@ -36,7 +42,8 @@ export async function prepararSimplesConsistente(args, { db = prisma, getDados, 
       origemAtividades: String(dados.origemAtividades || '').startsWith('memoria(') ? 'memoria' : dados.origemAtividades,
       prefillValor: dados.prefillValor, folhaMensal12: conjunto(dados.folhaMensal12),
       disparidades: conjunto(dados.disparidades),
-      rbt: { rbt12: rbt.rbt12, origem: rbt.origem, detalhePorMes: conjunto(rbt.detalhePorMes) },
+      rbt: { manifesto: rbt.manifesto, rbt12: rbt.rbt12, origem: rbt.origem, detalhePorMes: conjunto(rbt.detalhePorMes),
+        evidencia: rbt.evidencia || null, elegivelCalculo: rbt.elegivelCalculo === true },
       entrega: { numeroDeclaracaoRfb: dados.entregaPgdas?.numeroDeclaracaoRfb || null, declaradaForaEm: dados.entregaPgdas?.declaradaForaEm || null },
     };
     const podar = (lista, pas) => Array.isArray(pas) ? lista.filter(item => pas.includes(String(item.pa))) : lista;
@@ -46,7 +53,7 @@ export async function prepararSimplesConsistente(args, { db = prisma, getDados, 
     prova.parametrosPreparados = { ...retomada.params, atividades: conjunto(retomada.params.atividades),
       receitasBrutasAnteriores: conjunto(retomada.params.receitasBrutasAnteriores), folhasSalario: conjunto(retomada.params.folhasSalario) };
     return { dados, inputs, contexto: origem, prova: clone(prova), hash: hashCalculo(prova), identidade,
-      rbt: clone(prova.rbt), receitasBrutasAnteriores: clone(retomada.params.receitasBrutasAnteriores), folhasSalario: clone(retomada.params.folhasSalario),
+      rbt: { ...clone(prova.rbt), elegivelCalculo: rbt.elegivelCalculo === true, ...(rbt.evidencia ? { evidencia: clone(rbt.evidencia), impedimentos: clone(rbt.impedimentos) } : {}) }, receitasBrutasAnteriores: clone(retomada.params.receitasBrutasAnteriores), folhasSalario: clone(retomada.params.folhasSalario),
       parametrosOriginais: clone(parametrosOriginais), parametrosPreparados: clone(retomada.params),
       periodosAceitos: clone(aceitos ? { receitas: aceitos.receitas, folhas: aceitos.folhas } : null) };
   };
