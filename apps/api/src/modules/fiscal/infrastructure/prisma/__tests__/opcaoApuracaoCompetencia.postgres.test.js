@@ -23,7 +23,7 @@ suite('opção por competência: persistência e concorrência reais, sem transp
   beforeAll(async () => {
     db = new PrismaClient({ datasources: { db: { url: raw } } });
     mockDb = db;
-    const [actual] = await db.$queryRaw`SELECT current_database() AS name, current_user AS username, inet_server_addr()::text AS address, inet_server_port() AS port, current_setting('server_version_num') AS "versionNumber"`;
+    const [actual] = await db.$queryRaw`SELECT current_database() AS name, current_user AS username, host(inet_server_addr()) AS address, inet_server_port() AS port, current_setting('server_version_num') AS "versionNumber"`;
     assertDisposablePostgres({ raw, actual });
   });
   afterAll(async () => db?.$disconnect());
