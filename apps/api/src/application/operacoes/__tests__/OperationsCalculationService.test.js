@@ -1,3 +1,8 @@
+const mockDownloadRbtBoundary = jest.fn();
+const mockParseRbtBoundary = jest.fn();
+jest.mock('../../guides/GuideStorageService.js', () => ({ GuideStorageService: { create: () => ({ downloadBuffer: (...args) => mockDownloadRbtBoundary(...args) }) } }));
+jest.mock('pdf-parse/lib/pdf-parse.js', () => (...args) => mockParseRbtBoundary(...args));
+import { getRbt12 } from '../../notas/apuracao/v2/RbtExtratoService.js';
 import express from 'express';
 import request from 'supertest';
 import { createOperationsRouter } from '../../../routes/firm/operacoes.js';
@@ -246,4 +251,63 @@ test('rota sem identidade de sessão recusa autorId forjado em query/body',async
  const response=await request(app).get('/companies/a/operacoes/2026-11/calculo/previa').query({autorId:'forged'}).send({autorId:'forged'});
  expect(response.status).toBe(401);expect(response.body.message).toBe('Autenticação necessária.');
  expect(f.deps.collect).not.toHaveBeenCalled();expect(f.db.appSetting.upsert).not.toHaveBeenCalled();
+});
+
+// Fronteira real de documentos: apenas o armazenamento/parser são sintéticos.
+function fixtureDocumental() {
+ const f=fixture();let emTx=false;
+ const history=[{id:'history',companyId:'legacy',regime:'SIMPLES',vigenciaInicio:new Date('2020-01-01'),vigenciaFim:null}];
+ const company={id:'legacy',regimeTributario:'SIMPLES',dataAbertura:new Date('2020-01-01'),regimeHistorico:history};
+ f.db.company.findUnique.mockResolvedValue(company);f.db.regimeHistorico.findMany.mockResolvedValue(history);
+ const source={id:'source',competencia:'2026-10',serproSyncStatus:'SUCCESS',pgdasNumeroDeclaracao:'202610001',pgdasDeclaracaoFileId:'serpro/pgdas/a/2026-10/PGDAS_DECLARACAO-fixture.pdf',metadata:{}};
+ f.db.companyMonthlyCircular={findMany:jest.fn(async()=>[structuredClone(source)])};
+ f.db.apuracaoSnapshot.findMany=jest.fn(async()=>[]);f.db.appSetting.findMany=jest.fn(async()=>[]);f.db.portalInvoice.findMany=jest.fn(async()=>[]);
+ const tx={...f.db};delete tx.$transaction;
+ f.db.$transaction=jest.fn(async run=>{expect(emTx).toBe(false);emTx=true;try{return await run(tx);}finally{emTx=false;}});
+ const months=Array.from({length:12},(_,i)=>new Date(Date.UTC(2025,9+i,1)).toISOString().slice(0,7));
+ const lines=value=>months.map(pa=>pa.slice(5)+'/'+pa.slice(0,4)+' '+value).join(' ');
+ mockDownloadRbtBoundary.mockImplementation(async()=>{expect(emTx).toBe(false);return Buffer.from('synthetic PDF');});
+ mockParseRbtBoundary.mockResolvedValue({text:'CNPJ: 12345678000199 Número da Declaração: 202610001 Período de Apuração (PA): 10/2026 2.2.1) Mercado Interno '+lines('100,00')+' 2.2.2) Mercado Externo '+lines('0,00')+' 2.3)'});
+ const dados=f.deps.getDados.getMockImplementation();
+ f.deps.getDados.mockImplementation(async args=>{const base=await getRbt12({...args,persistir:false});return{...await dados(args),rbt12:base.rbt12,rbt12Origem:base.origem};});
+ f.deps.prepareRbt.mockImplementation(args=>getRbt12({...args,persistir:false}));
+ return {...f,source,company,tx};
+}
+test('prévia prepara PDF fora da transação, relê fontes dentro e não grava',async()=>{
+ mockDownloadRbtBoundary.mockClear();const f=fixtureDocumental();
+ const out=await prepararCalculoOperacoes(f.db,'a','2026-10',f.deps);
+ expect(out.baseAtual.rbt12).toBe(1200);expect(mockDownloadRbtBoundary).toHaveBeenCalledTimes(1);
+ expect(f.deps.getDados).toHaveBeenCalledWith(expect.objectContaining({db:f.db}));
+ expect(f.deps.getDados).toHaveBeenCalledWith(expect.objectContaining({db:f.tx}));
+ expect(f.db.appSetting.upsert).not.toHaveBeenCalled();expect(f.deps.collect).not.toHaveBeenCalled();expect(f.deps.calculate).not.toHaveBeenCalled();
+});
+test('prévia não reaproveita documento entre chamadas independentes',async()=>{
+ mockDownloadRbtBoundary.mockClear();const f=fixtureDocumental();
+ await prepararCalculoOperacoes(f.db,'a','2026-10',f.deps);await prepararCalculoOperacoes(f.db,'a','2026-10',f.deps);
+ expect(mockDownloadRbtBoundary).toHaveBeenCalledTimes(2);
+});
+test('troca de fonte após preparo é recusada dentro sem novo I/O',async()=>{
+ mockDownloadRbtBoundary.mockClear();const f=fixtureDocumental();const read=f.deps.getDados.getMockImplementation();
+ f.deps.getDados.mockImplementation(async args=>{const result=await read(args);if(args.db===f.db)f.source.pgdasDeclaracaoFileId+='-changed';return result;});
+ await expect(prepararCalculoOperacoes(f.db,'a','2026-10',f.deps)).rejects.toMatchObject({code:'RBT12_DOCUMENTO_NAO_PREPARADO'});
+ expect(mockDownloadRbtBoundary).toHaveBeenCalledTimes(1);expect(f.db.appSetting.upsert).not.toHaveBeenCalled();
+});
+test('contexto alterado entre preparo e snapshot final não retorna prévia apta',async()=>{
+ const f=fixture();let version='before';f.deps.context.mockImplementation(async()=>({hash:version}));
+ const read=f.deps.getDados.getMockImplementation();f.deps.getDados.mockImplementation(async args=>{version='changed';return read(args);});
+ await expect(prepararCalculoOperacoes(f.db,'a','2026-10',f.deps)).rejects.toThrow('base mudou');
+ expect(f.db.appSetting.upsert).not.toHaveBeenCalled();
+});
+test('execução compartilha preparo documental com suas verificações transacionais',async()=>{
+ mockDownloadRbtBoundary.mockClear();const f=fixtureDocumental();const c=await command(f);mockDownloadRbtBoundary.mockClear();
+ // O manifesto retornado pelo preparo deve corresponder ao contexto relido sob tx.
+ const prepare=f.deps.prepareRbt.getMockImplementation();f.deps.prepareRbt.mockImplementation(async args=>{const result=await prepare(args);f.deps.context.mockResolvedValue({hash:'source',manifestoRbt12:result.manifesto});return result;});
+ const result=await executarCalculoOperacoes(f.db,c,f.deps);
+ expect(result.status).toBe('CALCULATED');expect(mockDownloadRbtBoundary).toHaveBeenCalledTimes(1);expect(f.deps.calculate).toHaveBeenCalledTimes(1);
+});
+test('execução recusa manifesto diferente do preparo antes de simular',async()=>{
+ const f=fixture();const c=await command(f);f.deps.prepareRbt.mockResolvedValue({manifesto:'original'});f.deps.context.mockResolvedValue({hash:'source',manifestoRbt12:'changed'});
+ // A revisão da reserva inclui o contexto; apenas a etapa posterior à coleta muda.
+ f.deps.context.mockResolvedValue({hash:'source'});f.deps.collect.mockImplementation(async()=>{f.deps.context.mockResolvedValue({hash:'source',manifestoRbt12:'changed'});return{ok:true,complete:true,partial:false,cnpj:'12345678000199'};});
+ const result=await executarCalculoOperacoes(f.db,c,f.deps);expect(result.status).toBe('REVIEW');expect(result.reason).toContain('fontes históricas mudaram');expect(f.deps.calculate).not.toHaveBeenCalled();
 });

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { comDocumentosRbt12 } from '../../composition/composicaoRbt12.js';
 import { resolverOpcaoDaCompetencia } from '../../composition/opcaoApuracaoCompetencia.js';
 import { prepararBasesSimples } from '../../modules/fiscal/publicFs12.js';
 import { avaliarAptidaoFiscalOperacoes, recuperarFiscalFs12 } from '../../composition/execucaoFs12.js';
@@ -95,7 +96,17 @@ async function previewInTransaction(tx, companyId, competencia, d, includeBase =
 }
 export async function prepararCalculoOperacoes(db, companyId, competencia, dependencies = {}) {
  identity(companyId, competencia); const d = { ...defaults, ...dependencies };
- return db.$transaction(tx => previewInTransaction(tx, companyId, competencia, d, true), { isolationLevel: 'RepeatableRead', timeout: 20000 });
+ return comDocumentosRbt12(async () => {
+  const before = await db.$transaction(tx => previewInTransaction(tx, companyId, competencia, d), { isolationLevel: 'RepeatableRead', timeout: 20000 });
+  // Prepara os documentos somente para a base Simples, sem I/O sob a transação.
+  // A leitura final usa o mapa desta chamada e relê as fontes no mesmo snapshot RR.
+  if (before.regime === 'SIMPLES') await d.getDados({ portalClientId: companyId, competencia, db, preparacaoAutomatica: true });
+  return db.$transaction(async tx => {
+    const current = await previewInTransaction(tx, companyId, competencia, d, true);
+    if (current.revision !== before.revision) throw fail('A base mudou durante a leitura. Atualize a prévia.');
+    return current;
+  }, { isolationLevel: 'RepeatableRead', timeout: 20000 });
+ });
 }
 function form(dados, cadastro, aptidaoFiscal, competencia, confirmSemMovimento) {
   const atividades = dados.atividades;
@@ -115,7 +126,10 @@ function form(dados, cadastro, aptidaoFiscal, competencia, confirmSemMovimento) 
     ...(competencia >= '2026-11' ? { fs12RevisaoEsperada: fs12.revisao, fs12ContextoRevisao: fs12.contextoRevisao } : {}),
     regimeApuracao: 'COMPETENCIA', semMovimento: zeroComprovado && total === 0 };
 }
-export async function executarCalculoOperacoes(db, { companyId, competencia, userId, expectedRevision, requestId, confirmCompetencia, confirmSemMovimento = false }, dependencies = {}) {
+export function executarCalculoOperacoes(...args) {
+  return comDocumentosRbt12(() => executarCalculoComDocumentos(...args));
+}
+async function executarCalculoComDocumentos(db, { companyId, competencia, userId, expectedRevision, requestId, confirmCompetencia, confirmSemMovimento = false }, dependencies = {}) {
   identity(companyId, competencia); const d = { ...defaults, ...dependencies, autorId: userId };
   if (!/^[a-f0-9]{64}$/.test(expectedRevision || '') || !/^[\w-]{8,100}$/.test(requestId || '') || confirmCompetencia !== competencia) throw fail('Confirme a seleção atual e a competência.', 422);
   const key = keyFor(companyId, competencia), requestKey = `${key}:request:${requestId}`;
@@ -156,12 +170,13 @@ export async function executarCalculoOperacoes(db, { companyId, competencia, use
     // Materializa somente a base local antes de fixar o contexto. O cálculo individual
     // também a atualiza; sua primeira gravação não pode parecer alteração concorrente.
     // EXTRATO_PGDAS completo continua obrigatório no preparo consistente abaixo.
-    await d.prepareRbt({ portalClientId: companyId, competencia });
+    const rbtPreparado = await d.prepareRbt({ portalClientId: companyId, competencia, db });
     const prepare = async tx => {
       const current = await inputs(tx, companyId, competencia, d);
       if (current.inputHash !== before.inputHash) throw fail('Cadastro, regime ou fontes mudaram durante o preparo.');
       if (current.auditSummary.reason) throw fail(current.auditSummary.reason);
       const context = await d.context({ portalClientId: companyId, competencia }, tx);
+      if (rbtPreparado?.manifesto && context.manifestoRbt12 !== rbtPreparado.manifesto) throw fail('As fontes históricas mudaram durante o preparo. Atualize a prévia.');
       const dados = await d.getDados({ portalClientId: companyId, competencia, db: tx, preparacaoAutomatica: true });
       const formulario = form(dados, current.cadastro, current.aptidaoFiscal, competencia, confirmSemMovimento);
       return { current, context, dados, formulario, hash: hash([current.inputHash, context, current.audit, formulario]) };
