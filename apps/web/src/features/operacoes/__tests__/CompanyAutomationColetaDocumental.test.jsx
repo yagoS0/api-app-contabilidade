@@ -11,7 +11,7 @@ test.each(['SIMPLES', 'LUCRO_PRESUMIDO', 'LUCRO_REAL'])('contrato de seleção d
   expect(after.coletaDocumentalAdn.agenda).toEqual(before.coletaDocumentalAdn.agenda);
 });
 
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { CompanyAutomation, OrigemCursorAdn } from '../CompanyAutomation';
 jest.mock('../OperationsManualInss',()=>({CompanyManualInss:()=>null}));
 jest.mock('../CompanyGuideDelivery',()=>({CompanyGuideDelivery:()=>null}));
@@ -60,4 +60,48 @@ test('recarregar após conflito descarta referência e confirmação e libera co
  expect(screen.getByRole('button',{name:'Registrar origem do cursor'})).toBeDisabled();
  expect(screen.getByLabelText('Selecionar empresa para coleta documental ADN')).toBeEnabled();
  expect(api.saveCompanyAutomation).toHaveBeenCalledTimes(1);
+});
+
+const successNotice='Origem do cursor confirmada. Nenhuma coleta ou agenda foi iniciada.';
+function adoptionFixture() {
+ let resolve;
+ const response=new Promise(done=>{resolve=done;});
+ const before={...data,coletaDocumentalAdn:{enabled:false,agenda:{enabled:false,hour:7}},origemCursorAdn:cursor};
+ const result={...before,revision:'r2',origemCursorAdn:{...cursor,revision:'cursor-r2',status:'CONFIRMADO'}};
+ const api={getCompanyAutomation:jest.fn(async id=>({...before,companyId:id})),saveCompanyAutomation:jest.fn(()=>response)};
+ return {api,before,result,resolve};
+}
+async function submitOriginByKeyboardFocus() {
+ fireEvent.change(await screen.findByLabelText('Referência da comprovação da origem'),{target:{value:'Documento de origem conferido'}});
+ const confirmation=screen.getByLabelText(/Confirmo que este NSU/);confirmation.focus();fireEvent.click(confirmation);
+ const submit=screen.getByRole('button',{name:'Registrar origem do cursor'});submit.focus();expect(submit).toHaveFocus();
+ // Native keyboard activation dispatches click; retain the real focused trigger.
+ fireEvent.click(submit);return submit;
+}
+test('adoção integrada anuncia sucesso e foca confirmação após montar nova revisão',async()=>{
+ const f=adoptionFixture();render(<CompanyAutomation api={f.api} companyId="a" canEdit/>);
+ const trigger=await submitOriginByKeyboardFocus();await act(async()=>f.resolve(f.result));
+ const notice=await screen.findByText(successNotice);expect(notice).toHaveAttribute('role','status');expect(notice).toHaveAttribute('tabindex','-1');
+ await waitFor(()=>expect(notice).toHaveFocus());expect(trigger).not.toBeInTheDocument();
+ expect(screen.queryByLabelText('Referência da comprovação da origem')).not.toBeInTheDocument();
+ expect(screen.getByLabelText('Selecionar empresa para coleta documental ADN')).not.toBeChecked();expect(screen.getByText(/Agenda documental desligada/)).toBeVisible();
+ expect(f.api.saveCompanyAutomation).toHaveBeenCalledTimes(1);expect(f.api.saveCompanyAutomation.mock.calls[0][1]).toEqual({adocaoCursorAdn:{expectedRevision:'cursor-r1',requestId:'coleta-request',evidenceReference:'Documento de origem conferido',confirmedOrigin:true}});
+ expect(f.result.coletaDocumentalAdn).toEqual(f.before.coletaDocumentalAdn);
+});
+test.each(['snapshot','revisao'])('adoção integrada não anuncia sucesso com %s inválido',async kind=>{
+ const f=adoptionFixture();render(<CompanyAutomation api={f.api} companyId="a" canEdit/>);await submitOriginByKeyboardFocus();
+ const invalid=kind==='snapshot'?{...f.result,rotinas:null}:{...f.result,origemCursorAdn:{...f.result.origemCursorAdn,revision:cursor.revision}};
+ await act(async()=>f.resolve(invalid));expect(await screen.findByRole('alert')).toBeVisible();expect(screen.queryByText(successNotice)).not.toBeInTheDocument();expect(f.api.saveCompanyAutomation).toHaveBeenCalledTimes(1);
+});
+test('sucesso não rouba foco movido durante a gravação',async()=>{
+ const f=adoptionFixture();render(<><button>Outro controle</button><CompanyAutomation api={f.api} companyId="a" canEdit/></>);await submitOriginByKeyboardFocus();
+ const other=screen.getByRole('button',{name:'Outro controle'});other.focus();await act(async()=>f.resolve(f.result));
+ expect(await screen.findByText(successNotice)).toHaveAttribute('role','status');expect(other).toHaveFocus();
+});
+test('resposta da empresa anterior não anuncia sucesso nem desloca foco na nova empresa',async()=>{
+ const f=adoptionFixture();const view=render(<><button>Outro controle</button><CompanyAutomation api={f.api} companyId="a" canEdit/></>);await submitOriginByKeyboardFocus();
+ view.rerender(<><button>Outro controle</button><CompanyAutomation api={f.api} companyId="b" canEdit/></>);
+ await waitFor(()=>expect(f.api.getCompanyAutomation).toHaveBeenLastCalledWith('b'));await screen.findByLabelText('Referência da comprovação da origem');
+ const other=screen.getByRole('button',{name:'Outro controle'});other.focus();await act(async()=>f.resolve(f.result));
+ expect(screen.queryByText(successNotice)).not.toBeInTheDocument();expect(other).toHaveFocus();expect(screen.getByLabelText('Referência da comprovação da origem')).toHaveValue('');expect(f.api.saveCompanyAutomation).toHaveBeenCalledTimes(1);
 });

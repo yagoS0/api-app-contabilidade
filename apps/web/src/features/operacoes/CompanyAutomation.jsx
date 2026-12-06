@@ -100,12 +100,13 @@ export function OrigemCursorAdn({ api, companyId, cursor, disabled, onSaved, onD
   useEffect(() => { onDirty?.(Boolean(reference || confirmed || busy)); }, [reference, confirmed, busy, onDirty]);
   async function save() {
     if (submitting.current || disabled || needsReload || !confirmed || reference.trim().length < 10) return;
+    const focusOrigin = document.activeElement;
     submitting.current = true; setBusy(true); setError('');
     try {
       const result = await api.saveCompanyAutomation(companyId, { adocaoCursorAdn: { expectedRevision: cursor.revision, requestId: crypto.randomUUID(), evidenceReference: reference.trim(), confirmedOrigin: true } });
       if (!active.current) return;
       if (result?.ok === false || result?.companyId !== companyId || result?.origemCursorAdn?.status !== 'CONFIRMADO' || result.origemCursorAdn.nsu !== cursor.nsu) throw new Error('Resultado não confirmado. Recarregue a configuração.');
-      onDirty?.(false); onSaved(result);
+      onDirty?.(false); onSaved(result, { focusOrigin });
     } catch (e) { if (active.current) { setError(e.message || 'Não foi possível confirmar a origem. Recarregue.'); setNeedsReload(true); } }
     finally { submitting.current = false; if (active.current) { setBusy(false); queueMicrotask(() => notice.current?.focus()); } }
   }
@@ -152,7 +153,7 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
       : request.target === 'review' ? reviewRef : request.target === 'saved' ? savedRef : headingRef;
     target.current?.focus();
   }, [busy, error, saved, preview, data]);
-  const requestFocus = target => { focusRequest.current = { target, generation: generation.current, origin: document.activeElement }; };
+  const requestFocus = (target, origin = document.activeElement) => { focusRequest.current = { target, generation: generation.current, origin }; };
   const changes = (data?.rotinas || []).filter(r => r.applicable !== false && values[r.key] !== r.enabled);
   const policyChanged = paused !== (data?.serproPolicy?.paused === true);
   const automationChanged = automationPaused !== (data?.automationPolicy?.paused === true);
@@ -189,7 +190,7 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
     // mounted so its confirmation and focus remain available after the successful save.
     if(result?.companyId!==companyId||!result.revision||!Array.isArray(result.rotinas)) {
       setError('Parâmetros conferidos; recarregue para conferir as demais configurações da empresa.');
-      setReloadRequired(true);return;
+      setReloadRequired(true);return false;
     }
     setData(result);setValues(Object.fromEntries(result.rotinas.map(r=>[r.key,r.enabled])));
     setPaused(result.serproPolicy?.paused===true);setReason('');
@@ -197,6 +198,17 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
     setAutomationPaused(result.automationPolicy?.paused===true);setAutomationReason('');
     setCicloSimples({enabled:result.cicloSimples?.enabled===true,fontes:result.cicloSimples?.fontes||[]});
     setColetaAdn(result.coletaDocumentalAdn?.enabled === true);
+    return true;
+  }
+  function acceptCursorOrigin(result, { focusOrigin } = {}) {
+    if (!result?.origemCursorAdn?.revision || result.origemCursorAdn.revision === data?.origemCursorAdn?.revision) {
+      setError('Não foi possível confirmar a nova revisão da origem. Recarregue a configuração.');
+      setReloadRequired(true); return;
+    }
+    if (!acceptEventPolicy(result)) return;
+    setError('');
+    setSaved('Origem do cursor confirmada. Nenhuma coleta ou agenda foi iniciada.');
+    requestFocus('saved', focusOrigin);
   }
   async function save() {
     if (!canEdit || busy || reloadRequired || !preview || !hasChanges || cicloInvalid || (policyChanged && !reason.trim()) || (automationChanged && !automationReason.trim())) return;
@@ -265,7 +277,7 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
         <label className="operacoes-rotina"><input type="checkbox" checked={coletaAdn} disabled={locked || !data.coletaDocumentalAdn} onChange={e => { setColetaAdn(e.target.checked); setSaved(''); }} /><span>Selecionar empresa para coleta documental ADN</span></label>
         {!data.coletaDocumentalAdn ? <p>Configuração documental indisponível. Recarregue antes de alterar.</p> : <p>Somente NFS-e no ADN gratuito, com A1 próprio válido, em qualquer regime. Não calcula, transmite ou contabiliza. Conferência ADN tem seleção própria.</p>}
         <p>{data.coletaDocumentalAdn?.agenda?.enabled === true ? `Agenda diária às ${String(data.coletaDocumentalAdn.agenda.hour).padStart(2, '0')}:00 · Brasília.` : 'Agenda documental desligada ou não configurada.'} Horário em Rotinas → Configuração; selecionar não liga a agenda nem supera as pausas.</p>
-        <OrigemCursorAdn key={`${companyId}:${data.origemCursorAdn?.revision}`} api={api} companyId={companyId} cursor={data.origemCursorAdn} disabled={!canEdit || busy || preview || hasChanges || eventDirty || reloadRequired} onDirty={setCursorDirty} onSaved={acceptEventPolicy} onReload={load} />
+        <OrigemCursorAdn key={`${companyId}:${data.origemCursorAdn?.revision}`} api={api} companyId={companyId} cursor={data.origemCursorAdn} disabled={!canEdit || busy || preview || hasChanges || eventDirty || reloadRequired} onDirty={setCursorDirty} onSaved={acceptCursorOrigin} onReload={load} />
       </td></tr>
       <tr><th scope="row">Coleta e cálculo do Simples</th><td>
         {!cicloApplicable && <p>O cadastro atual não confirma Simples Nacional. A seleção salva é preservada: o histórico fiscal determina se uma competência passada pode executar. Você pode desativar a seleção; nova ativação e alteração das fontes exigem conferência do cadastro atual.</p>}
