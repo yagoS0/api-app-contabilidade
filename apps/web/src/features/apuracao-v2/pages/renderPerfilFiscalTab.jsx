@@ -64,7 +64,7 @@ export function PerfilFiscalTab({ panel, companyId, competencia, onCompetenciaCh
     >
       {panel.loading ? <p role="status">Carregando cadastro fiscal…</p> : panel.loadError ? <p role="alert">{panel.loadError}</p> : <RegimeDaEmpresa regime={panel?.cadastro?.regime} prefill={panel?.cadastroPrefill} />}
       <AbaFiscalPanel panel={panel} />
-      {api && <OpcaoApuracaoCompetencia key={`${companyId}:${competencia}`} api={api} companyId={companyId} competencia={competencia} onCompetenciaChange={onCompetenciaChange} podeEditar={podeEditar} />}
+      {api && <OpcaoApuracaoCompetencia key={companyId} api={api} companyId={companyId} competencia={competencia} onCompetenciaChange={onCompetenciaChange} podeEditar={podeEditar} />}
       <ServicosTributacao companyId={companyId} podeEditar={podeEditar} />
       <CadastroReforma companyId={companyId} />
     </div>

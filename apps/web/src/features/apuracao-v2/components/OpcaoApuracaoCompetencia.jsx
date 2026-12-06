@@ -4,8 +4,9 @@ import { PANEL } from '../../notas/components/notasStyles.shared';
 const rotulo = valor => ({ CAIXA: 'Caixa', COMPETENCIA: 'Competência' }[valor] || '—');
 export function OpcaoApuracaoCompetencia({ api, companyId, competencia, onCompetenciaChange, podeEditar }) {
   const [dados, setDados] = useState(null), [erro, setErro] = useState(''), [busy, setBusy] = useState(false);
+  const [salvando, setSalvando] = useState(false);
   const [valor, setValor] = useState(''), [referencia, setReferencia] = useState(''), [motivo, setMotivo] = useState(''), [confirmado, setConfirmado] = useState(false);
-  const seq = useRef(0), chave = useRef(null), alive = useRef(true);
+  const seq = useRef(0), gravacao = useRef(0), chave = useRef(null), alive = useRef(true);
   async function carregar() {
     const pedido = ++seq.current; setBusy(true); setErro('');
     try {
@@ -17,10 +18,10 @@ export function OpcaoApuracaoCompetencia({ api, companyId, competencia, onCompet
     } catch (e) { if (alive.current && pedido === seq.current) { setDados(null); setErro(e.message || 'Opção indisponível.'); } }
     finally { if (alive.current && pedido === seq.current) setBusy(false); }
   }
-  useEffect(() => { alive.current = true; setDados(null); setConfirmado(false); carregar(); return () => { alive.current = false; seq.current++; }; }, [companyId, competencia]);
+  useEffect(() => { alive.current = true; setDados(null); setValor(''); setReferencia(''); setMotivo(''); setConfirmado(false); setSalvando(false); chave.current = null; carregar(); return () => { alive.current = false; seq.current++; gravacao.current++; }; }, [companyId, competencia]);
   function editar(fn, v) { fn(v); setConfirmado(false); chave.current = null; }
   async function salvar(e) {
-    e.preventDefault(); const pedido = ++seq.current; setBusy(true); setErro('');
+    e.preventDefault(); const pedido = ++seq.current, tentativa = ++gravacao.current; setBusy(true); setSalvando(true); setErro('');
     chave.current ||= crypto.randomUUID();
     try {
       const out = await api.confirmarOpcaoApuracao(companyId, competencia, { valor, referencia, motivo, confirmado,
@@ -28,12 +29,12 @@ export function OpcaoApuracaoCompetencia({ api, companyId, competencia, onCompet
       if (!out?.ok || out.opcao?.portalClientId !== companyId || out.opcao?.competencia !== competencia) throw Error(out?.message || 'Registro não confirmado.');
       if (alive.current && pedido === seq.current) await carregar();
     } catch (e) { if (alive.current && pedido === seq.current) setErro(e.message || 'Não foi possível confirmar. Recarregue antes de repetir.'); }
-    finally { if (alive.current && pedido === seq.current) setBusy(false); }
+    finally { if (alive.current && tentativa === gravacao.current) { setSalvando(false); if (pedido === seq.current) setBusy(false); } }
   }
   const field = { background: PANEL.field, border: `1px solid ${PANEL.border}`, borderRadius: 6, color: PANEL.text, padding: '8px 12px', width: '100%', boxSizing: 'border-box' };
   return <section style={{ padding: 12, border: `1px solid ${PANEL.border}`, borderRadius: 8, color: PANEL.text, minWidth: 0 }} aria-label="Opção de apuração da competência">
     <h3 style={{ marginTop: 0 }}>Opção de apuração · {competencia || '—'}</h3>
-    <label>Competência da opção<input type="month" style={field} value={competencia || ''} disabled={busy || !onCompetenciaChange} onChange={e => onCompetenciaChange(e.target.value)} /></label>
+    <label>Competência da opção<input type="month" style={field} value={competencia || ''} disabled={salvando || !onCompetenciaChange} onChange={e => onCompetenciaChange(e.target.value)} /></label>
     <p>Enquadramento tributário e opção de apuração são informações distintas. Este registro vale somente para a competência exibida.</p>
     {busy && <p role="status">Atualizando opção…</p>}
     {erro && <p role="alert">{erro}</p>}
