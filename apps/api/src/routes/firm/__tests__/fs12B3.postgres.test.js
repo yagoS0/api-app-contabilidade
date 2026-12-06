@@ -45,13 +45,14 @@ function app(user) {
   return a;
 }
 async function fixture({ opening = '2020-01-01', start = '2020-01-01', regime = 'SIMPLES' } = {}) {
+  // A conexão de preparação não emite eventos na conexão observada do leitor.
   const id = randomUUID();
-  const client = await mockDb.client.create({ data: { name: 'SYNTHETIC FS12', login: id, email: `${id}@example.test`, passwordHash: 'not-a-login' } });
-  const company = await mockDb.company.create({ data: { clientId: client.id, razaoSocial: 'SYNTHETIC FS12', cnpj: id, atividades: [], dataAbertura: date(opening) } });
-  const portal = await mockDb.portalClient.create({ data: { companyId: company.id, razao: 'SYNTHETIC FS12', cnpj: id } });
-  const user = await mockDb.user.create({ data: { email: `${randomUUID()}@example.test`, passwordHash: 'not-a-login', role: 'contador', accountType: 'FIRM', status: 'active' } });
-  const access = await mockDb.companyFirmAccess.create({ data: { companyId: portal.id, userId: user.id, role: 'ACCOUNTANT', status: 'ACTIVE' } });
-  const history = await mockDb.regimeHistorico.create({ data: { companyId: company.id, regime, vigenciaInicio: date(start) } });
+  const client = await otherDb.client.create({ data: { name: 'SYNTHETIC FS12', login: id, email: `${id}@example.test`, passwordHash: 'not-a-login' } });
+  const company = await otherDb.company.create({ data: { clientId: client.id, razaoSocial: 'SYNTHETIC FS12', cnpj: id, atividades: [], dataAbertura: date(opening) } });
+  const portal = await otherDb.portalClient.create({ data: { companyId: company.id, razao: 'SYNTHETIC FS12', cnpj: id } });
+  const user = await otherDb.user.create({ data: { email: `${randomUUID()}@example.test`, passwordHash: 'not-a-login', role: 'contador', accountType: 'FIRM', status: 'active' } });
+  const access = await otherDb.companyFirmAccess.create({ data: { companyId: portal.id, userId: user.id, role: 'ACCOUNTANT', status: 'ACTIVE' } });
+  const history = await otherDb.regimeHistorico.create({ data: { companyId: company.id, regime, vigenciaInicio: date(start) } });
   return { company, portal, user, access, history };
 }
 function get(f, pa = '2026-11', user = f.user, suffix = '') {
