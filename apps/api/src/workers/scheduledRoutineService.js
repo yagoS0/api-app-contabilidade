@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { conferirAutomacaoCicloFiscal, lerAutomacaoCicloFiscal } from '../application/fiscal/AutomacaoCicloFiscalService.js';
 import { comAutomacaoCicloFiscal, conferirContextoCicloFiscal } from '../application/fiscal/automacaoCicloFiscalContext.js';
 import { prisma } from "../infrastructure/db/prisma.js";
-import { describeSchedule, previousCompetencia } from "./routineSchedule.js";
+import { describeSchedule, previousCompetencia, localCalendar } from "./routineSchedule.js";
 
 const PREFIX = "fiscal_schedule:";
 const LEASE_MS = 5 * 60000;
@@ -14,7 +14,9 @@ export async function claimScheduledRun({ routine, config, now = new Date(), db 
   const { dueAt } = describeSchedule(config, now);
   if (!dueAt) return null;
   const policy = await conferirAutomacaoCicloFiscal({ db, scheduledAt: dueAt });
-  const key = `${PREFIX}${routine}:${dueAt}`;
+  const day = localCalendar(new Date(dueAt));
+  const slot = routine === 'coleta_documental_adn' ? `${day.year}-${String(day.month).padStart(2, '0')}-${String(day.day).padStart(2, '0')}` : dueAt;
+  const key = `${PREFIX}${routine}:${slot}`;
   const existing = await db.appSetting.findUnique({ where: { key } });
   // A reserved slot may already have incurred provider costs, even after a crash.
   // Do not automatically repeat failed, partial or expired executions.
@@ -100,6 +102,7 @@ export async function getRoutineExecutionStatus(settings, now = new Date()) {
   let policy;
   try { policy = await lerAutomacaoCicloFiscal(); } catch { policy = null; }
   const workers = {
+    coleta_documental_adn: "COLETA_DOCUMENTAL_ADN_WORKER_ENABLED",
     simples_envio_guias: "SIMPLES_ENVIO_GUIAS_WORKER_ENABLED",
     simples_coleta_calculo: "SIMPLES_COLETA_CALCULO_WORKER_ENABLED",
     das: "SERPRO_PGDASD_WORKER_ENABLED", extrato: "SERPRO_PGDASD_WORKER_ENABLED",
@@ -120,7 +123,7 @@ export async function getRoutineExecutionStatus(settings, now = new Date()) {
     const schedule = describeSchedule(config, now);
     const integrationEnabled = routine !== "parcelamento" || process.env.INTEGRACAO_SERPRO_PARCELAMENTO === "1";
     const enabled = integrationEnabled && workerEnabled && config.enabled === true
-      && (avisoWhatsapp || routine === "conferencia" || routine === "simples_coleta_calculo" || routine === "simples_envio_guias" || settings.enabled);
+      && (avisoWhatsapp || routine === "coleta_documental_adn" || routine === "conferencia" || routine === "simples_coleta_calculo" || routine === "simples_envio_guias" || settings.enabled);
     const heartbeatAt = heartbeat?.value?.observedAt || null;
     const alive = heartbeatAt && now - new Date(heartbeatAt) < 180000;
     const retryExhausted = latest?.value?.status === "FAILED" && Number(latest.value.attempts) >= MAX_ATTEMPTS;

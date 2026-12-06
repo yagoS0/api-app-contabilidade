@@ -21,6 +21,7 @@ beforeEach(()=>{
     portalClient:{findUnique:jest.fn(async({where})=>['a','b'].includes(where.id)?{id:where.id,razao:`Empresa fictícia ${where.id}`,companyId:null}:null)},
     companyFirmAccess:{findUnique:jest.fn(async({where})=>where.companyId_userId.companyId==='a'?access:null)},
     companyRotina:{findMany:jest.fn(async()=>[]),upsert:jest.fn()},$queryRaw:jest.fn(async()=>[]),
+    portalSyncState:{findUnique:jest.fn(async()=>null)},
     appSetting:{findUnique:jest.fn(async({where})=>cloneSetting(settings.get(where.key)||null)),
       create:jest.fn(async({data})=>{if(settings.has(data.key))throw Object.assign(Error('duplicate'),{code:'P2002'});settings.set(data.key,cloneSetting(data));return data;}),
       updateMany:jest.fn(async({where,data})=>{if(JSON.stringify(settings.get(where.key)?.value)!==JSON.stringify(where.value.equals))return {count:0};settings.set(where.key,{key:where.key,...cloneSetting(data)});return {count:1};})},
@@ -36,6 +37,7 @@ const base='/firm/companies/a/automacao';
 const identity={tributo:'DAS',tipoPeriodo:'MENSAL',competencia:'2026-10'};
 test('montagem composta: GET sem escrita, adoção CAS, replay e nome autoritativo',async()=>{
   const app=mount(),before=await request(app).get(base);expect(before.status).toBe(200);expect(before.body.companyName).toBe('Empresa fictícia a');expect(settings.size).toBe(0);
+  expect(before.body.origemCursorAdn).toMatchObject({status:'IDENTIDADE_INCOMPLETA',nsu:'0'});
   const command={expectedRevision:before.body.revision,requestId:'http-adoption-001',agendaEventos:{executionMode:'RELATIVO_V1'}};
   const saved=await request(app).put(base).send(command);expect(saved.status).toBe(200);expect(saved.body.agendaEventos.executionMode).toBe('RELATIVO_V1');expect(saved.body.agendaEventos.capabilities.capture).toBe(false);
   for(const key of ['rotinas','lembretes','automationPolicy','globalAutomationPolicy','serproPolicy'])expect(saved.body[key]).toEqual(before.body[key]);

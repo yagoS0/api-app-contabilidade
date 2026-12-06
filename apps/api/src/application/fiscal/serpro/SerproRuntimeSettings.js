@@ -75,7 +75,7 @@ function deriveMonthlyCron(day, hour) {
 // separados localmente por código de receita — ver parseDctfwebDeclaracao.js.
 export const ROTINA_KEYS = ["das", "inss", "extrato", "presumido", "parcelamento", "pagamento", "conferencia"];
 
-export const AGENDA_KEYS = [...ROTINA_KEYS, "avisos_guias_whatsapp", "simples_coleta_calculo", "simples_envio_guias"];
+export const AGENDA_KEYS = [...ROTINA_KEYS, "avisos_guias_whatsapp", "simples_coleta_calculo", "simples_envio_guias", "coleta_documental_adn"];
 
 // Sugestões de preenchimento não autorizam execução nem herdam a agenda global.
 const SUGESTOES_POR_ROTINA = { simples_envio_guias: { day: 1, hour: 8 }, simples_coleta_calculo: { day: 8, hour: 7 }, avisos_guias_whatsapp: { day: 1, hour: 8 }, conferencia: { day: 1, hour: 6 }, pagamento: { day: 10, hour: 8 } };
@@ -87,7 +87,7 @@ function inteiroExplicito(value, min, max) {
 }
 function frequenciaValida(key, value) {
   if (key === "simples_coleta_calculo") return value === "DAILY_UNTIL_DAY";
-  if (["avisos_guias_whatsapp", "simples_envio_guias"].includes(key)) return value === undefined || value === "DAILY";
+  if (["avisos_guias_whatsapp", "simples_envio_guias", "coleta_documental_adn"].includes(key)) return value === undefined || value === "DAILY";
   return value === undefined || value === "MONTHLY" || (key === "pagamento" && value === "DAILY");
 }
 function resolveRotinas(stored) {
@@ -98,9 +98,10 @@ function resolveRotinas(stored) {
     const diaSalvo = inteiroExplicito(salva.day, key === "simples_coleta_calculo" ? 8 : 1, key === "simples_coleta_calculo" ? 8 : 31);
     const horaSalva = inteiroExplicito(salva.hour, 0, key === "simples_coleta_calculo" ? 11 : 23);
     const day = diaSalvo ?? sugestao.day, hour = horaSalva ?? sugestao.hour;
-    const frequency = key === "simples_coleta_calculo" ? "DAILY_UNTIL_DAY" : ["avisos_guias_whatsapp", "simples_envio_guias"].includes(key) || (key === "pagamento" && salva.frequency === "DAILY") ? "DAILY" : "MONTHLY";
+    const frequency = key === "simples_coleta_calculo" ? "DAILY_UNTIL_DAY" : ["avisos_guias_whatsapp", "simples_envio_guias", "coleta_documental_adn"].includes(key) || (key === "pagamento" && salva.frequency === "DAILY") ? "DAILY" : "MONTHLY";
     return [key, { enabled: salva.enabled === true && diaSalvo !== null && horaSalva !== null && frequenciaValida(key, salva.frequency),
       day, hour, frequency, timeZone: "America/Sao_Paulo",
+      ...(key === 'coleta_documental_adn' ? { revision: salva.revision ?? null } : {}),
       cron: frequency === "DAILY_UNTIL_DAY" ? `0 ${hour} 1-8 * *` : frequency === "DAILY" ? `0 ${hour} * * *` : deriveMonthlyCron(day, hour) }];
   }));
 }
@@ -112,6 +113,7 @@ function atualizarRotinas(stored, input) {
   if (!objeto(input.rotinas)) throw erroAgenda("rotinas", "informe um objeto de rotinas");
   const next = objeto(stored.rotinas) ? { ...stored.rotinas } : {};
   for (const [key, entrada] of Object.entries(input.rotinas)) {
+    if (key === 'coleta_documental_adn') throw erroAgenda(key, 'use o salvamento exclusivo e versionado da coleta documental');
     if (!AGENDA_KEYS.includes(key)) throw erroAgenda(key, "rotina desconhecida");
     if (!objeto(entrada)) throw erroAgenda(key, "configuração inválida");
     const atual = objeto(next[key]) ? next[key] : {};
@@ -235,6 +237,7 @@ function parsePfxDocument(pfxBuffer, password) {
 }
 
 export async function getSerproRuntimeSettings() {
+  const coletaAdn = await prisma.appSetting.findUnique({ where: { key: 'coleta_documental_adn_agenda' } });
   const config = getSerproConfig();
   const setting = await prisma.appSetting.findUnique({ where: { key: APP_SETTING_KEY } });
   const stored = getStoredValue(setting);
@@ -262,7 +265,7 @@ export async function getSerproRuntimeSettings() {
     paymentConfirmationCron: deriveMonthlyCron(resolvePaymentConfirmationDay(stored), resolvePaymentConfirmationHour(stored)),
     // Agenda por rotina (das|inss|extrato|presumido|parcelamento|pagamento). QUEM faz cada
     // rotina fica no model CompanyRotina — aqui é só QUANDO.
-    rotinas: resolveRotinas(stored),
+    rotinas: resolveRotinas({ ...stored, rotinas: { ...stored.rotinas, coleta_documental_adn: coletaAdn?.value ?? {} } }),
     certificate: {
       hasCertificate: Boolean(stored.certPfxBase64 || stored.certStorageKey),
       storageKey: stored.certStorageKey || (stored.certPfxBase64 ? SERPRO_DB_CERT_STORAGE_KEY : null),

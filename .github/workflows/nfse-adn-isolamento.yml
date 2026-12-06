@@ -55,6 +55,7 @@ jobs:
           src/application/nfse/__tests__/adnVinculoDocumental.test.js
           src/application/nfse/__tests__/adnSyncIsolamento.test.js
           src/application/notas/__tests__/adnIsolamentoPersistencia.postgres.test.js
+          src/application/notas/__tests__/coletaDocumentalAdn.postgres.test.js
           src/application/notas/__tests__/adnCnpjGuard.test.js
           src/application/notas/__tests__/adnCursorNsu.test.js
           src/application/notas/__tests__/adnEventoPersistido.test.js

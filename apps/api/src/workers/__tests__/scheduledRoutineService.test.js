@@ -18,6 +18,16 @@ function memoryDb() {
 }
 const config = { enabled: true, day: 9, hour: 7 };
 const now = new Date("2026-09-09T10:00:05Z");
+
+test('ADN diário: disputa, alteração de horário e reinício não repetem o dia reservado', async () => {
+  const db = memoryDb(), daily = { enabled: true, frequency: 'DAILY', day: 1, hour: 7 };
+  const claims = await Promise.all([1, 2].map(() => claimScheduledRun({ routine: 'coleta_documental_adn', config: daily, now, db })));
+  expect(claims.filter(Boolean)).toHaveLength(1);
+  await finishScheduledRun(claims.find(Boolean), { failed: 1 }, null, { db, now });
+  expect(await claimScheduledRun({ routine: 'coleta_documental_adn', config: { ...daily, hour: 8 }, now: new Date('2026-09-09T11:00:05Z'), db })).toBeNull();
+  expect(await claimScheduledRun({ routine: 'coleta_documental_adn', config: daily, now: new Date('2026-09-10T11:00:05Z'), db })).toBeNull();
+  expect(await claimScheduledRun({ routine: 'coleta_documental_adn', config: daily, now: new Date('2026-09-10T10:00:05Z'), db })).not.toBeNull();
+});
 test("duas instâncias disputam o mesmo horário, só uma adquire", async () => {
   const db = memoryDb();
   const claims = await Promise.all([1, 2].map(() => claimScheduledRun({ routine: "das", config, now, db })));

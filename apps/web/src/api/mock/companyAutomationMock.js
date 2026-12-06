@@ -29,14 +29,15 @@ export function criarCompanyAutomationMock(companies) {
     const automationPolicy = automationPolicies.get(companyId) || { paused: false, version: 0, reason: '', updatedAt: null, updatedBy: null, resumedAt: null };
     const globalAutomationPolicy = mockLerPausaCicloFiscal().policy;
     const applicability = aplicabilidadeRotinasMock(companies.find(c => c.companyId === companyId));
-    const rotinas = data.rotinas.filter(r => !['avisos_guias_whatsapp', 'simples_coleta_calculo', 'simples_envio_guias'].includes(r.key)).map(r => ({ ...r, label: r.key === 'parcelamento' ? 'Parcelamento do Simples' : r.label, applicable: applicability.applicableKeys.includes(r.key), enabled: company.rotinas[r.key] === true, agenda: data.agenda[r.key] }));
+    const rotinas = data.rotinas.filter(r => !['coleta_documental_adn', 'avisos_guias_whatsapp', 'simples_coleta_calculo', 'simples_envio_guias'].includes(r.key)).map(r => ({ ...r, label: r.key === 'parcelamento' ? 'Parcelamento do Simples' : r.label, applicable: applicability.applicableKeys.includes(r.key), enabled: company.rotinas[r.key] === true, agenda: data.agenda[r.key] }));
+    const coletaDocumentalAdn = { ...company.coletaDocumentalAdn, agenda: data.agenda.coleta_documental_adn, fonte: 'ADN_DIRETO', capacidade: 'A1_PROPRIO' };
     const envioGuias = { ...(company.envioGuias || { enabled: false }), applicableCurrentRegime: applicability.regime === 'SIMPLES', configurationValid: true };
     const cicloSimples = company.cicloSimples || { enabled: false, fontes: [] };
     const acompanhamentoGuias = tracking.get(companyId) || { enabled: false, politica: null, limiteConsultas: 0 };
     const lembretes = { enabled: company.rotinas.avisos_guias_whatsapp === true, agenda: data.agenda.avisos_guias_whatsapp };
     const mode=modes.get(companyId)||{executionMode:'LEGADO',modeVersion:0};
     const agendaEventos={...mockLerAgendaEventos(companyId),...mode,modeRevision:demoRevision(mode),modeConfigured:modes.has(companyId)};
-    return copy({ companyId, companyName:company.razao||null, agendaEventos, revision: demoRevision([agendaEventos, rotinas, serproPolicy, lembretes, automationPolicy, globalAutomationPolicy, cicloSimples, envioGuias, acompanhamentoGuias]), acompanhamentoGuias, rotinas, serproPolicy, automationPolicy, globalAutomationPolicy, cicloSimples, envioGuias,
+    return copy({ companyId, coletaDocumentalAdn, companyName:company.razao||null, agendaEventos, revision: demoRevision([coletaDocumentalAdn, agendaEventos, rotinas, serproPolicy, lembretes, automationPolicy, globalAutomationPolicy, cicloSimples, envioGuias, acompanhamentoGuias]), acompanhamentoGuias, rotinas, serproPolicy, automationPolicy, globalAutomationPolicy, cicloSimples, envioGuias,
       effectiveAutomationState: globalAutomationPolicy.paused ? 'GLOBAL_PAUSED' : automationPolicy.paused ? 'COMPANY_PAUSED' : 'SUBJECT_TO_SCHEDULE', lembretes, ...applicability });
   }
   async function getCompanySimplesCycle(companyId, competencia) {
@@ -112,6 +113,11 @@ export function criarCompanyAutomationMock(companies) {
     if (input.cicloSimples !== undefined) {
       const data = mockCarregarRotinas(companies);
       mockSalvarRotinas({ empresas: data.empresas.map(c => c.companyId === companyId ? { ...c, cicloSimples: copy(input.cicloSimples) } : c) });
+    }
+    if (input.coletaDocumentalAdn !== undefined) {
+      if (!input.coletaDocumentalAdn || typeof input.coletaDocumentalAdn.enabled !== 'boolean' || Object.keys(input.coletaDocumentalAdn).some(k => k !== 'enabled')) throw fail('Revise a seleção documental.', 422);
+      const data = mockCarregarRotinas(companies);
+      mockSalvarRotinas({ empresas: data.empresas.map(c => c.companyId === companyId ? { ...c, coletaDocumentalAdn: copy(input.coletaDocumentalAdn) } : c) });
     }
     if (input.automationPolicy) {
       const updatedAt = new Date().toISOString();

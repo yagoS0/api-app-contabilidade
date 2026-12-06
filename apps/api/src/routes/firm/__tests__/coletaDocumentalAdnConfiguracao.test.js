@@ -1,0 +1,23 @@
+jest.mock('../../../application/guides/CicloAcompanhamentoGuiasService.js', () => ({ lerAcompanhamentoGuias: jest.fn() }));
+import { lerAcompanhamentoGuias } from '../../../application/guides/CicloAcompanhamentoGuiasService.js';
+jest.mock('../../../application/guides/CicloEnvioGuiasService.js', () => ({ lerCicloEnvioGuias: jest.fn() }));
+import { lerCicloEnvioGuias } from '../../../application/guides/CicloEnvioGuiasService.js';
+jest.mock('../../../application/notas/apuracao/v2/CicloSimplesService.js', () => ({ lerCicloSimples: jest.fn(), revisarCicloSimples: jest.fn() }));
+import { lerCicloSimples, revisarCicloSimples } from '../../../application/notas/apuracao/v2/CicloSimplesService.js';
+jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: { companyFirmAccess: { findUnique: jest.fn() } } }));
+jest.mock('../../../application/fiscal/serpro/CompanyAutomationService.js', () => ({ lerAutomacaoEmpresa: jest.fn(), salvarAutomacaoEmpresa: jest.fn() }));
+jest.mock('../../../application/operacoes/OperationsRoutines.js', () => ({ listarRotinasOperacoes: jest.fn() }));
+import express from 'express';
+import request from 'supertest';
+import { prisma } from '../../../infrastructure/db/prisma.js';
+import { requireFirmCompanyAccess } from '../../../middlewares/requireFirmCompanyAccess.js';
+import { lerAutomacaoEmpresa, salvarAutomacaoEmpresa } from '../../../application/fiscal/serpro/CompanyAutomationService.js';
+import { createCompanyAutomationRouter } from '../companyAutomation.js';
+
+const consultarOrigemCursorAdn=jest.fn(),confirmarOrigemCursorAdn=jest.fn();
+const mount=()=>{const app=express();app.use(express.json());app.use((req,res,next)=>{req.auth={user:{id:'u',role:'contador'}};next();});app.use(createCompanyAutomationRouter({prisma,requireFirmCompanyAccess,consultarOrigemCursorAdn,confirmarOrigemCursorAdn}));return app;};
+beforeEach(()=>{jest.clearAllMocks();prisma.companyFirmAccess.findUnique.mockResolvedValue({role:'ACCOUNTANT',status:'ACTIVE',scopes:[]});lerAutomacaoEmpresa.mockResolvedValue({companyId:'a',revision:'r'});consultarOrigemCursorAdn.mockResolvedValue({status:'CONFIRMADO'});});
+test('adoção usa ator e empresa autorizados e não salva seleções',async()=>{const body={adocaoCursorAdn:{confirmedOrigin:true}};expect((await request(mount()).put('/companies/a/automacao').send(body)).status).toBe(200);expect(confirmarOrigemCursorAdn).toHaveBeenCalledWith('a','u',body.adocaoCursorAdn);expect(salvarAutomacaoEmpresa).not.toHaveBeenCalled();});
+test('rejeita adoção combinada com ativação',async()=>{expect((await request(mount()).put('/companies/a/automacao').send({adocaoCursorAdn:{},coletaDocumentalAdn:{enabled:true}})).status).toBe(422);expect(confirmarOrigemCursorAdn).not.toHaveBeenCalled();});
+test('nega acesso de consulta e não vaza projeção de outra empresa',async()=>{prisma.companyFirmAccess.findUnique.mockResolvedValue({role:'STAFF',status:'ACTIVE',scopes:[]});expect((await request(mount()).put('/companies/a/automacao').send({adocaoCursorAdn:{}})).status).toBe(403);expect(confirmarOrigemCursorAdn).not.toHaveBeenCalled();});
+test('conflito permanece explícito',async()=>{confirmarOrigemCursorAdn.mockRejectedValueOnce(Object.assign(Error('Cursor alterado'),{status:409,code:'ADN_ORIGEM_ALTERADA'}));expect((await request(mount()).put('/companies/a/automacao').send({adocaoCursorAdn:{}})).status).toBe(409);expect(salvarAutomacaoEmpresa).not.toHaveBeenCalled();});
