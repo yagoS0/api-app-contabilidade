@@ -92,6 +92,38 @@ export function CompanySimplesCycle({ api, companyId, canEdit, configurationPend
   </section>;
 }
 
+export function OrigemCursorAdn({ api, companyId, cursor, disabled, onSaved, onDirty, onReload }) {
+  const [reference, setReference] = useState(''), [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [needsReload, setNeedsReload] = useState(false);
+  const active = useRef(true), submitting = useRef(false), notice = useRef(null);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  useEffect(() => { onDirty?.(Boolean(reference || confirmed || busy)); }, [reference, confirmed, busy, onDirty]);
+  async function save() {
+    if (submitting.current || disabled || needsReload || !confirmed || reference.trim().length < 10) return;
+    const focusOrigin = document.activeElement;
+    submitting.current = true; setBusy(true); setError('');
+    try {
+      const result = await api.saveCompanyAutomation(companyId, { adocaoCursorAdn: { expectedRevision: cursor.revision, requestId: crypto.randomUUID(), evidenceReference: reference.trim(), confirmedOrigin: true } });
+      if (!active.current) return;
+      if (result?.ok === false || result?.companyId !== companyId || result?.origemCursorAdn?.status !== 'CONFIRMADO' || result.origemCursorAdn.nsu !== cursor.nsu) throw new Error('Resultado não confirmado. Recarregue a configuração.');
+      onDirty?.(false); onSaved(result, { focusOrigin });
+    } catch (e) { if (active.current) { setError(e.message || 'Não foi possível confirmar a origem. Recarregue.'); setNeedsReload(true); } }
+    finally { submitting.current = false; if (active.current) { setBusy(false); queueMicrotask(() => notice.current?.focus()); } }
+  }
+  if (!cursor) return <p>Origem do cursor indisponível. Recarregue a configuração antes da coleta.</p>;
+  if (cursor.status !== 'ORIGEM_LEGADA_PENDENTE') return <p>{({ CONFIRMADO: 'Origem do cursor confirmada.', SEM_CURSOR_LEGADO: 'Sem cursor legado a confirmar.', IDENTIDADE_INCOMPLETA: 'Complete a vinculação cadastral e o CNPJ antes da coleta.', CONTEXTO_DIVERGENTE: 'Cursor vinculado a outra identidade ou ambiente. Preserve o histórico e confira a origem antes de coletar.' })[cursor.status] || 'Origem do cursor não confirmada.'}</p>;
+  return <><fieldset disabled={disabled || busy || needsReload}><legend>Confirmar origem do cursor legado</legend>
+    <p>CNPJ {cursor.cnpj} · NSU {cursor.nsu} · produção · A1 próprio. Documentos antigos isolados não comprovam a origem deste cursor.</p>
+    <label style={{ display: 'grid', gap: 8 }}>Referência da comprovação da origem<textarea rows={2} style={{ width: '100%', boxSizing: 'border-box', font: 'inherit', background: 'var(--bg-subtle)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 6, padding: 8 }} value={reference} maxLength={500} onChange={e => setReference(e.target.value)} /></label>
+    <label className="operacoes-rotina"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /><span>Confirmo que este NSU pertence a esta empresa, ao ADN de produção e ao A1 próprio, conforme a referência informada.</span></label>
+    <p>A confirmação registra responsável e referência; não altera o NSU, coleta documentos ou ativa agendas.</p>
+    <Button disabled={!confirmed || reference.trim().length < 10} onClick={save}>Registrar origem do cursor</Button>
+    {error && <p role="alert" ref={notice} tabIndex={-1}>{error}</p>}
+  </fieldset>{needsReload && onReload && <Button variant="secondary" disabled={busy} onClick={() => {
+    setReference(''); setConfirmed(false); onDirty?.(false); onReload();
+  }}>Recarregar origem do cursor</Button>}</>;
+}
+
 export function CompanyAutomation({ api, companyId, canEdit }) {
   const [data, setData] = useState(null), [values, setValues] = useState({});
   const [eventReview,setEventReview]=useState(false);
@@ -104,6 +136,8 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
   const [tracking, setTracking] = useState(false);
   const [reminders, setReminders] = useState(false);
   const [cicloSimples, setCicloSimples] = useState({ enabled: false, fontes: [] });
+  const [coletaAdn, setColetaAdn] = useState(false);
+  const [cursorDirty, setCursorDirty] = useState(false);
   const [reloadRequired, setReloadRequired] = useState(false);
   const generation = useRef(0), pending = useRef(null);
   const focusRequest = useRef(null);
@@ -119,7 +153,7 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
       : request.target === 'review' ? reviewRef : request.target === 'saved' ? savedRef : headingRef;
     target.current?.focus();
   }, [busy, error, saved, preview, data]);
-  const requestFocus = target => { focusRequest.current = { target, generation: generation.current, origin: document.activeElement }; };
+  const requestFocus = (target, origin = document.activeElement) => { focusRequest.current = { target, generation: generation.current, origin }; };
   const changes = (data?.rotinas || []).filter(r => r.applicable !== false && values[r.key] !== r.enabled);
   const policyChanged = paused !== (data?.serproPolicy?.paused === true);
   const automationChanged = automationPaused !== (data?.automationPolicy?.paused === true);
@@ -129,13 +163,14 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
   const cicloApplicable = data?.cicloSimples?.applicableCurrentRegime ?? data?.regime === 'SIMPLES';
   const cicloChanged = cicloSimples.enabled !== (data?.cicloSimples?.enabled === true) || JSON.stringify([...cicloSimples.fontes].sort()) !== JSON.stringify([...(data?.cicloSimples?.fontes || [])].sort());
   const cicloInvalid = cicloSimples.enabled && !cicloSimples.fontes.length;
-  const hasChanges = !!data && (changes.length > 0 || policyChanged || remindersChanged || automationChanged || cicloChanged || envioChanged || trackingChanged);
-  const locked = !canEdit || busy || preview || !!pending.current || reloadRequired || eventDirty;
-  useEdicaoPendente(hasChanges || eventDirty);
+  const coletaChanged = coletaAdn !== (data?.coletaDocumentalAdn?.enabled === true);
+  const hasChanges = !!data && (coletaChanged || changes.length > 0 || policyChanged || remindersChanged || automationChanged || cicloChanged || envioChanged || trackingChanged);
+  const locked = !canEdit || busy || preview || !!pending.current || reloadRequired || eventDirty || cursorDirty;
+  useEdicaoPendente(hasChanges || eventDirty || cursorDirty);
   const load = useCallback(async (event) => {
     const current = ++generation.current;
     focusRequest.current = event?.type ? { target: 'loaded', generation: current, origin: document.activeElement } : null;
-    setBusy(true); setError(''); setSaved(''); setPreview(false); setData(null); setReloadRequired(false); pending.current = null;
+    setBusy(true); setCursorDirty(false); setError(''); setSaved(''); setPreview(false); setData(null); setReloadRequired(false); pending.current = null;
     try {
       if (!api.getCompanyAutomation) throw new Error('Configuração disponível somente com a API conectada.');
       const r = await api.getCompanyAutomation(companyId);
@@ -145,6 +180,7 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
       setPaused(r.serproPolicy?.paused === true); setReason(''); setReminders(r.lembretes?.enabled === true); setTracking(r.acompanhamentoGuias?.enabled === true); setEnvioGuias(r.envioGuias?.enabled === true);
       setAutomationPaused(r.automationPolicy?.paused === true); setAutomationReason('');
       setCicloSimples({ enabled: r.cicloSimples?.enabled === true, fontes: r.cicloSimples?.fontes || [] });
+      setColetaAdn(r.coletaDocumentalAdn?.enabled === true);
     } catch (e) { if (generation.current === current) setError(e.message || 'Não foi possível carregar a configuração.'); }
     finally { if (generation.current === current) setBusy(false); }
   }, [api, companyId]);
@@ -154,13 +190,25 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
     // mounted so its confirmation and focus remain available after the successful save.
     if(result?.companyId!==companyId||!result.revision||!Array.isArray(result.rotinas)) {
       setError('Parâmetros conferidos; recarregue para conferir as demais configurações da empresa.');
-      setReloadRequired(true);return;
+      setReloadRequired(true);return false;
     }
     setData(result);setValues(Object.fromEntries(result.rotinas.map(r=>[r.key,r.enabled])));
     setPaused(result.serproPolicy?.paused===true);setReason('');
     setReminders(result.lembretes?.enabled===true);setTracking(result.acompanhamentoGuias?.enabled===true);setEnvioGuias(result.envioGuias?.enabled===true);
     setAutomationPaused(result.automationPolicy?.paused===true);setAutomationReason('');
     setCicloSimples({enabled:result.cicloSimples?.enabled===true,fontes:result.cicloSimples?.fontes||[]});
+    setColetaAdn(result.coletaDocumentalAdn?.enabled === true);
+    return true;
+  }
+  function acceptCursorOrigin(result, { focusOrigin } = {}) {
+    if (!result?.origemCursorAdn?.revision || result.origemCursorAdn.revision === data?.origemCursorAdn?.revision) {
+      setError('Não foi possível confirmar a nova revisão da origem. Recarregue a configuração.');
+      setReloadRequired(true); return;
+    }
+    if (!acceptEventPolicy(result)) return;
+    setError('');
+    setSaved('Origem do cursor confirmada. Nenhuma coleta ou agenda foi iniciada.');
+    requestFocus('saved', focusOrigin);
   }
   async function save() {
     if (!canEdit || busy || reloadRequired || !preview || !hasChanges || cicloInvalid || (policyChanged && !reason.trim()) || (automationChanged && !automationReason.trim())) return;
@@ -171,6 +219,7 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
       ...(remindersChanged ? { lembretes: { enabled: reminders } } : {}),
       ...(envioChanged ? { envioGuias: { enabled: envioGuias } } : {}),
       ...(cicloChanged ? { cicloSimples } : {}),
+      ...(coletaChanged ? { coletaDocumentalAdn: { enabled: coletaAdn } } : {}),
       ...(changes.length ? { rotinas: Object.fromEntries(changes.map(r => [r.key, values[r.key]])) } : {}),
       ...(policyChanged ? { serproPolicy: { paused, reason: reason.trim() } } : {}) };
     requestFocus('saved');
@@ -178,6 +227,7 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
     try {
       const r = await api.saveCompanyAutomation(companyId, input);
       if (generation.current !== current) return;
+      if (input.coletaDocumentalAdn && r?.coletaDocumentalAdn?.enabled !== input.coletaDocumentalAdn.enabled) throw new Error('Não foi possível confirmar a seleção documental salva. Recarregue para conferir.');
       if (input.acompanhamentoGuias && ['enabled', 'politica', 'limiteConsultas'].some(key => r?.acompanhamentoGuias?.[key] !== input.acompanhamentoGuias[key])) throw new Error('Não foi possível confirmar o acompanhamento salvo. A intenção foi preservada; confira o resultado antes de continuar.');
       if (input.envioGuias && r?.envioGuias?.enabled !== input.envioGuias.enabled) throw new Error('Não foi possível confirmar o envio automático salvo. Recarregue para conferir.');
       if (input.lembretes && r?.lembretes?.enabled !== input.lembretes.enabled) throw new Error('Não foi possível confirmar os lembretes salvos. Recarregue para conferir.');
@@ -187,6 +237,7 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
       setData(r); setValues(Object.fromEntries(r.rotinas.map(x => [x.key, x.enabled]))); pending.current = null; setPreview(false);
       setPaused(r.serproPolicy?.paused === true); setReason(''); setReminders(r.lembretes?.enabled === true); setTracking(r.acompanhamentoGuias?.enabled === true); setEnvioGuias(r.envioGuias?.enabled === true);
       setSaved('Configuração salva. Nenhuma consulta ou mensagem foi iniciada agora.');
+      setColetaAdn(r.coletaDocumentalAdn?.enabled === true);
       setCicloSimples({ enabled: r.cicloSimples?.enabled === true, fontes: r.cicloSimples?.fontes || [] });
       setAutomationPaused(r.automationPolicy?.paused === true); setAutomationReason('');
     } catch (e) { if (generation.current === current) {
@@ -197,7 +248,7 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
   }
   const areas=[['configuracao','Configuração'],['envios','Envio de guias'],['acompanhamento','Acompanhamento'],['ciclo','Ciclo do Simples'],['inss','INSS manual']];
   return <section className="operacoes" aria-label="Automação da empresa">
-    <nav hidden={eventReview} className="automation-section-nav" aria-label="Áreas de automação">{areas.filter(([key])=>key!=='ciclo'||cicloApplicable||data?.cicloSimples).map(([key,label])=><Button key={key} variant={area===key?'primary':'secondary'} disabled={busy||preview||Boolean(pending.current)||hasChanges||eventDirty} aria-pressed={area===key} onClick={()=>{setArea(key);setOpened(old=>({...old,[key]:true}));}}>{label}</Button>)}</nav>
+    <nav hidden={eventReview} className="automation-section-nav" aria-label="Áreas de automação">{areas.filter(([key])=>key!=='ciclo'||cicloApplicable||data?.cicloSimples).map(([key,label])=><Button key={key} variant={area===key?'primary':'secondary'} disabled={busy||preview||Boolean(pending.current)||hasChanges||eventDirty||cursorDirty} aria-pressed={area===key} onClick={()=>{setArea(key);setOpened(old=>({...old,[key]:true}));}}>{label}</Button>)}</nav>
     <div hidden={area!=='configuracao'}>
     <h2 ref={headingRef} tabIndex={-1}>Automação</h2>
     <p>Configure os lembretes de guias e as consultas automáticas desta empresa.</p>
@@ -221,6 +272,12 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
         {automationChanged && <label style={{ display: 'grid', gap: 8 }}>Motivo da alteração das automações
           <textarea value={automationReason} maxLength={300} rows={2} disabled={locked} onChange={e => setAutomationReason(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', font: 'inherit' }} />
         </label>}
+      </td></tr>
+      <tr><th scope="row">Coleta documental ADN diária</th><td>
+        <label className="operacoes-rotina"><input type="checkbox" checked={coletaAdn} disabled={locked || !data.coletaDocumentalAdn} onChange={e => { setColetaAdn(e.target.checked); setSaved(''); }} /><span>Selecionar empresa para coleta documental ADN</span></label>
+        {!data.coletaDocumentalAdn ? <p>Configuração documental indisponível. Recarregue antes de alterar.</p> : <p>Somente NFS-e no ADN gratuito, com A1 próprio válido, em qualquer regime. Não calcula, transmite ou contabiliza. Conferência ADN tem seleção própria.</p>}
+        <p>{data.coletaDocumentalAdn?.agenda?.enabled === true ? `Agenda diária às ${String(data.coletaDocumentalAdn.agenda.hour).padStart(2, '0')}:00 · Brasília.` : 'Agenda documental desligada ou não configurada.'} Horário em Rotinas → Configuração; selecionar não liga a agenda nem supera as pausas.</p>
+        <OrigemCursorAdn key={`${companyId}:${data.origemCursorAdn?.revision}`} api={api} companyId={companyId} cursor={data.origemCursorAdn} disabled={!canEdit || busy || preview || hasChanges || eventDirty || reloadRequired} onDirty={setCursorDirty} onSaved={acceptCursorOrigin} onReload={load} />
       </td></tr>
       <tr><th scope="row">Coleta e cálculo do Simples</th><td>
         {!cicloApplicable && <p>O cadastro atual não confirma Simples Nacional. A seleção salva é preservada: o histórico fiscal determina se uma competência passada pode executar. Você pode desativar a seleção; nova ativação e alteração das fontes exigem conferência do cadastro atual.</p>}
@@ -279,6 +336,7 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
         {trackingChanged && <p>Acompanhamento em dois dias úteis: {tracking ? 'adotar contrato com limite de uma consulta automática por guia' : 'desativar nesta empresa'}. Seleção WhatsApp, agenda global e pausas permanecem independentes.</p>}
         {remindersChanged && <p>Lembretes de guias: {reminders ? 'selecionar esta empresa' : 'desativar nesta empresa'}. A agenda global permanece como está.</p>}
         {cicloChanged && <p>Coleta e cálculo: {cicloSimples.enabled ? 'selecionar esta empresa' : 'desativar nesta empresa'}. Fontes: {cicloSimples.fontes.map(f => f === 'NFE' ? 'NF-e' : 'NFS-e').join(', ') || 'nenhuma'}. A agenda global permanece como está.</p>}
+        {coletaChanged && <p>Coleta documental ADN: {coletaAdn ? 'selecionar esta empresa' : 'desativar nesta empresa'}. Agenda, cálculo e conferência permanecem independentes.</p>}
         <ul>{changes.map(r => <li key={r.key}>{r.label}: {values[r.key] ? 'ativar nesta empresa' : 'desativar nesta empresa'}</li>)}</ul>
         {policyChanged && <><p>{paused ? 'Pausar novas consultas e transmissões SERPRO desta empresa.' : 'Retomar operações SERPRO conforme permissões, procurações e rotinas habilitadas.'}</p><p>Motivo: {reason.trim()}</p></>}
         <p>Salvar não envia mensagens, executa consultas ou altera o fechamento. Uma operação já iniciada pode terminar.</p>
@@ -286,7 +344,7 @@ export function CompanyAutomation({ api, companyId, canEdit }) {
         <Button variant="secondary" disabled={busy || !!pending.current} onClick={() => { requestFocus('review'); setPreview(false); }}>Voltar à edição</Button>
       </div> : <Button ref={reviewRef} disabled={busy || reloadRequired || !hasChanges || cicloInvalid || (policyChanged && !reason.trim()) || (automationChanged && !automationReason.trim())} onClick={() => { requestFocus('preview'); setPreview(true); }}>Conferir alterações</Button>}
       </div>
-      <AgendaEventosEditor onReview={setEventReview} key={companyId} snapshot={data} api={api} companyId={companyId} canEdit={canEdit} disabled={hasChanges||busy||preview||Boolean(pending.current)} onDirty={setEventDirty} onSaved={acceptEventPolicy}/>
+      <AgendaEventosEditor onReview={setEventReview} key={companyId} snapshot={data} api={api} companyId={companyId} canEdit={canEdit} disabled={hasChanges||cursorDirty||busy||preview||Boolean(pending.current)} onDirty={setEventDirty} onSaved={acceptEventPolicy}/>
     </>}
     </div>
     <div hidden={area!=='envios'}>{opened.envios&&(api?.getCompanyGuideDelivery?<CompanyGuideDelivery api={api} companyId={companyId}/>:<p role="status">Envio de guias indisponível nesta conexão.</p>)}</div>
