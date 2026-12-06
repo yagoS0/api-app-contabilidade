@@ -1,0 +1,64 @@
+{
+  "summary": "D068-B — incremento independente de recuperação das bases históricas RBT12. Usuário autorizou implementação focal, testes proporcionais, revisão, PR/push/CI em05/12/2026. Base produtiva4eda1802abb04dca415448e8380ea2e5637b8ff4 preservada. PR326/coletaADN dea58a5 está em CI em outra branch, não incluir/alterar aquela implementação. Apenas checkout existente, sem ambientes/instalações/worktrees/PG local. Sem merge/deploy/dados reais/cálculos reais/confirmações/transmissões/emissões/contabilidade/provedores/consultas pagas. Recursos previamente conferidos~21.5GiB livres; estimativa deste diff/focais<100MiB. Catálogo integral exclusivamenteCI. Não mudar governança/workflows/normas.\nObjetivo: recuperar automaticamente fontes históricas legítimas já armazenadas e tornar verificável a composição mensal do RBT12 dentro da Apuração, sem exigir redigitação de valores recuperáveis, sem somar declaração e notas do mesmo mês, sem presumir zero/cobertura completa/ausência de movimento. Incremento separado da edição Caixa/Competência e da coletaADN. Preservar IDs/vigências/histórico/regras fiscais, versionamento e confirmações. Não implementar fórmula tributária, anualização ou dispensa de meses novos.\nDiagnóstico focal já concluído, não repetir auditoria: RbtExtratoService.getRbt12 soma notas EMIT/autorizadas dos12meses anteriores, prioriza receitasDoExtrato(metadata.parsedPgdas.rawText) de circulares com pgdasDeclaracaoFileId; não lêPDFlocal quando falta texto nem aproveita todos os vínculos históricos. Inicializa desconhecidos comozero no detalhe; origem EXTRATO_PGDAS sóquando12meses oficiais. CachePARCIAL_LOCAL já recomposto, sem limpezaglobal. CacheSIMULACAO legado não pode ser promovido a prova atual. O parser puro receitasDoExtrato somente aceita mês com mercados interno eexterno explicitamente lidos; preservar. Totais PgdasHistorico sem segregação não autorizam assumir externo0. Extrato e notas concorrem, não se somam. Não usar diferença entre totais de competências para preencher lacuna. ATIM/CHAYM valoresparciais não provamcompletude.\nEscopo mínimo: caso de uso de consulta/recuperação local da composição histórica por empresa/competência, com portas e adaptadores no domínio fiscal existente. Consulta explícita de fontes locais vinculadas à empresa; resolver chaves de storage no servidor pelo vínculo autorizado, nunca aceitar storageKey/CNPJ/cliente escolhido pelo corpo para trocar tenant. Reutilizar GuideStorageService.downloadBuffer e pdf-parse instalados + receitasDoExtrato; não chamar SerproPgdasDeclaracaoService inteiro (agrega efeitos externos/contábeis). Primeiro usar texto já salvo, depois PDF local somente quando necessário; limites de arquivos/tamanho e erro individual explícito, sem dependências/caches/infra novos. Versão vigente confirmada prevalece; não escolher versão substituída sópor ter PDF nem misturar retificadoras inconclusivas. Exibir fontes/versões/competências, receita declarada versus documental, zero explícito versus desconhecido(null), divergência e lacuna. Competência atual fora da janela; abertura comprovada marca períodos anteriores, sem inventar dispensa fiscal. Pode aproveitar automaticamente a fonte completa recuperada no domínio RBT12 existente se demonstrar paridade/guardas/contexto de cálculo e invalidação já existentes; se essa integração exigir regra fiscal não comprovada, manter consulta separada e registrar limite sem liberar cálculo. Não adicionar campo manual redundante.\nFrontend/backend conjuntamente: endpoint GET somenteleitura com requireFirmCompanyAccess ACCOUNTANT e competência validada; UI compacta na análise deRBT12/pendências da Apuração, mesmos componentes/tokens/preview aprovado. Não deslocar domínio paraOperações, não criarregrasfiscaisfrontend, não redigitar todoformulário. Consumidor sóapresentaresposta. Não mudar outras áreas do design nem repetir correçõesPR323/324/325. Semconsulta externa ou escrita implícita nessa nova consulta.\nAntes das alterações consultar REGRAS_OPERACIONAIS canônica e cópia, AGENTS/CLAUDE, docs/governance/ARQUITETURA.md, design-review, DESIGN_SYSTEM, UX_RULES; regrasR01/R02/R05/R15/R19–R22/R26,seção38 preservadas; semmudança normativa. DDD/Clean: aplicação coordena portas, domínio compõe evidências, infraestruturaPrisma/storage/parser, composição injeta, rota adapta. Não ampliar dívidas/ciclos ou criarframework.\nTestes focais proporcionais: fontes de12meses,PDFlocallegível/ilegível/ausente,zeroexplícito/desconhecido,retificadora vigente/substituída/conflitante,declaraçãoversusnotassemsoma,isolamentoporEmpresa/período,períodopréabertura,erroparcial,ACL,nenhumachamadaexterna/escrita/cálculo, trocadeempresa/competência nofrontend/retornotardio. Reutilizar rbt12Janela e receitasDoExtrato quandoinalterados. PGsóCI,seforaplicável; sem regressãointegral local. Principal realizaCUA sintética epublicaPR apósfocais. Gerar registroderivadopelocontroladorsomenteapósprovas. Não executar comandosprodutivos. Resultadoesperado: incremento funcional pequeno com fontesrecuperáveis visíveis e aproveitáveis, honestoslimites/pendências humanas, prontopararevisão.\n\nEvidências prontas para revisão final: candidata62cc7456f9c3240b3c571c5239a13a16858132f5, PR327, CI47561526843 aprovada. Artefato15950532431 digest ec865af0fead383e3d6c38e721063fc37f91111ba92f8c60a35585604d98e963, será autenticado pelo controlador. Focais21API/5web, inclui parser real com PDF sintético; provas test-evidence/d068/rbt12-api.json, rbt12-web.json e rbt12-verificacao.txt; capturas rbt12-desktop.jpg e rbt12-mobile.jpg. Código de produção e assertivas revisados independentemente. Reutilizar evidências válidas, não executar testes/regressões. Limite: consulta read-only NÃO modifica getRbt12/cálculo/cache/confirmação, nem certifica aptidão de ATIM/CHAYM. Catálogo completo e ambiente verificados por fonte GitHub no protocolo obrigatório.\r\nInterrupção de uso05/12: run2026-12-05T20-53-23-846Z-e9eae9c6 terminouescalated na sexta chamada; cinco pareceres aprovados preservados, semdefeito apontado. Proprietário informou uso redefinido e autorizou continuar. Runtime existente não oferece retomada parcial; nova invocação autentica mesmaCI/SHAsemrepetirtestes. Seis chamadas anteriores permanecem no orçamentoB40. Nãofabricarresultado nemreutilizarparecer deoutroSHA. Journalsoriginais preservados.\r\n",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "operationalImpact": "Implementation reviewed against the requested behavior and operational reference; see independent findings and source evidence in run 2026-12-05T21-04-49-832Z-631b4000",
+  "tests": [
+    "governance-engine: passed against 49823dc4e610b047c2e0ab4c4f00dbde89321bacd2e0b9b2e0f86c77534b9423; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47561526843-1\\.altan-governance\\remote\\governance-engine",
+    "api-regression: passed against 49823dc4e610b047c2e0ab4c4f00dbde89321bacd2e0b9b2e0f86c77534b9423; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47561526843-1\\.altan-governance\\remote\\api-regression",
+    "web-regression: passed against 49823dc4e610b047c2e0ab4c4f00dbde89321bacd2e0b9b2e0f86c77534b9423; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47561526843-1\\.altan-governance\\remote\\web-regression",
+    "portal-regression: passed against 49823dc4e610b047c2e0ab4c4f00dbde89321bacd2e0b9b2e0f86c77534b9423; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47561526843-1\\.altan-governance\\remote\\portal-regression",
+    "web-build: passed against 49823dc4e610b047c2e0ab4c4f00dbde89321bacd2e0b9b2e0f86c77534b9423; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47561526843-1\\.altan-governance\\remote\\web-build",
+    "portal-build: passed against 49823dc4e610b047c2e0ab4c4f00dbde89321bacd2e0b9b2e0f86c77534b9423; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47561526843-1\\.altan-governance\\remote\\portal-build"
+  ],
+  "rollback": "Revert only the recorded source delta using baseline-sources in run 2026-12-05T21-04-49-832Z-631b4000; preserve unrelated preexisting changes.",
+  "humanDecisions": [
+    "Review final integration diff and mandatory CI checks before merge or publication; technical approval does not authorize external actions."
+  ],
+  "sourceFingerprint": "49823dc4e610b047c2e0ab4c4f00dbde89321bacd2e0b9b2e0f86c77534b9423",
+  "sourcePaths": [
+    "apps/api/src/composition/composicaoRbt12.js",
+    "apps/api/src/modules/fiscal/application/__tests__/consultarComposicaoRbt12.test.js",
+    "apps/api/src/modules/fiscal/application/consultarComposicaoRbt12.js",
+    "apps/api/src/modules/fiscal/domain/__tests__/composicaoHistoricaRbt12.test.js",
+    "apps/api/src/modules/fiscal/domain/composicaoHistoricaRbt12.js",
+    "apps/api/src/modules/fiscal/infrastructure/documentos/__tests__/leituraDocumentoRbt12.test.js",
+    "apps/api/src/modules/fiscal/infrastructure/documentos/leituraDocumentoRbt12.js",
+    "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesRbt12.test.js",
+    "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js",
+    "apps/api/src/routes/firm/__tests__/composicaoRbt12.http.test.js",
+    "apps/api/src/routes/firm/apuracaoV2.js",
+    "apps/web/src/api/mock/mockApi.js",
+    "apps/web/src/api/real/realApi.js",
+    "apps/web/src/features/apuracao-v2/components/ComposicaoRbt12.jsx",
+    "apps/web/src/features/apuracao-v2/components/__tests__/ComposicaoRbt12.test.jsx",
+    "apps/web/src/features/apuracao-v2/components/composicaoRbt12.css",
+    "apps/web/src/features/apuracao-v2/pages/__tests__/composicaoRbt12.test.jsx",
+    "apps/web/src/features/apuracao-v2/pages/renderApuracaoV2Tab.jsx"
+  ],
+  "runId": "2026-12-05T21-04-49-832Z-631b4000",
+  "remoteEvidence": {
+    "repository": "yagoS0/api-app-contabilidade",
+    "runId": "47561526843",
+    "attempt": 1,
+    "artifactId": 15950532431,
+    "digest": "sha256:ec865af0fead383e3d6c38e721063fc37f91111ba92f8c60a35585604d98e963",
+    "trustedGovernance": "4eda1802abb04dca415448e8380ea2e5637b8ff4",
+    "head": "62cc7456f9c3240b3c571c5239a13a16858132f5",
+    "tree": "4d9d60b41973df56521c7ae7bcf4653919e31687",
+    "base": "4eda1802abb04dca415448e8380ea2e5637b8ff4",
+    "prNumber": 327,
+    "workflowSha": "c4f835729235c45b421cd34d2548f8383bb10762"
+  },
+  "recordNotice": "This record was generated after verification. The tested/reviewed commit and tree are remoteEvidence.head/tree; the metadata commit is not claimed as tested."
+}

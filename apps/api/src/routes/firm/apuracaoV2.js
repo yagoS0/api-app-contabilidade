@@ -3,6 +3,7 @@ import { avaliarAptidaoFiscalOperacoes, registrarIntervencaoFiscalFs12 } from '.
 // Mount: /firm/companies/:companyId/{cadastro-fiscal,produtos-servicos,pendencias,classificar-v2}
 
 import { Router } from "express";
+import { consultarComposicaoRbt12 } from '../../composition/composicaoRbt12.js';
 import { recuperarDocumentosDaApuracao, consultarDocumentosDaApuracao } from '../../composition/fluxoPgdas.js';
 import { consultarSerieFs12DaApuracao, confirmarSerieFs12DaApuracao } from '../../composition/fs12DaApuracao.js';
 import { consultarVinculoFs12DoCalculo } from '../../composition/fs12DoCalculo.js';
@@ -81,6 +82,20 @@ function mapRegime(company) {
 
 export function createApuracaoV2Router({ log } = {}) {
   const router = Router({ mergeParams: true });
+
+  router.get('/fechamento/:competencia/rbt12/composicao', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(req.params.competencia)) return res.status(400).json({ ok: false, error: 'COMPETENCIA_INVALIDA' });
+    try {
+      const composicao = await consultarComposicaoRbt12({ portalClientId: String(req.params.companyId), competencia: req.params.competencia });
+      return res.json({ ok: true, composicao });
+    } catch (error) {
+      const conhecido = [400, 404].includes(error?.status);
+      return res.status(conhecido ? error.status : 503).json({ ok: false,
+        error: conhecido ? error.code : 'COMPOSICAO_RBT12_INDISPONIVEL',
+        message: conhecido ? error.message : 'Não foi possível ler as fontes históricas. Nenhum dado foi alterado.' });
+    }
+  });
 
   router.post('/fechamento/:competencia/intervencoes', requireFirmCompanyAccess({minRole:'ACCOUNTANT'}), async(req,res)=>{
     try {
