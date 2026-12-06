@@ -1,3 +1,5 @@
+const mockRbtAtual = jest.fn(async () => ({ rbt12: null, origem: 'HISTORICO_INCOMPLETO' }));
+jest.mock('../../notas/apuracao/v2/RbtExtratoService.js', () => ({ getRbt12: (...args) => mockRbtAtual(...args) }));
 // FOLHA AUSENTE NÃO É ZERO — e os demais campos também não têm default plausível.
 //
 // O cenário que estes testes existem para impedir é um só, e ele termina num PDF entregue ao
@@ -76,6 +78,7 @@ const rodar = () => montarDadosPlanejamento({ portalClientId: "emp-1", agora: AG
 test('recompõe RBT12 da janela atual antes de usar snapshot antigo, sem gravar', async () => {
   comBase({ snapshot: { competencia:'2026-06', rbt12:1000 } });
   prisma.portalInvoice.findMany.mockResolvedValueOnce([{ competencia:new Date('2025-07-01T00:00:00Z'),total:25000,itens:[] }]);
+  mockRbtAtual.mockResolvedValue({ rbt12: 25000, origem: 'EXTRATO_PGDAS', elegivelCalculo: false });
   const { campos } = await rodar();
   expect(campos.rbt12).toMatchObject({ apurado:true, valor:25000 });
   expect(campos.rbt12.origem).toContain('12 meses anteriores');
@@ -88,6 +91,7 @@ test("histórico completo preenche receita anual, RBT12 e folha sem exigir notas
   const competencias = Array.from({ length: 12 }, (_, i) => { const d = new Date(Date.UTC(2025, 6 + i, 1)); return d.toISOString().slice(0, 7); });
   prisma.apuracaoSnapshot.findMany.mockResolvedValueOnce(competencias.map(competencia => ({ competencia, estado: "fechada", receitaInterna: 1000, receitaExterna: 0,
     folhaMensal12: { [competencia.replace("-", "")]: 200 } })));
+  mockRbtAtual.mockResolvedValue({ rbt12: 12000, origem: 'EXTRATO_PGDAS' });
   const r = await rodar();
   expect(r.campos.receitaAnual).toMatchObject({ apurado: true, valor: 12000 });
   expect(r.campos.rbt12).toMatchObject({ apurado: true, valor: 12000 });
@@ -96,6 +100,7 @@ test("histórico completo preenche receita anual, RBT12 e folha sem exigir notas
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockRbtAtual.mockResolvedValue({ rbt12: null, origem: 'HISTORICO_INCOMPLETO' });
   mockDerivarFolha.mockResolvedValue({
     total: 0, competencias: [], mesesComLancamento: 0, porMes: [], disponivel: false,
   });
@@ -115,6 +120,7 @@ describe("a folha de 12 meses", () => {
 
   test("o ZERO FABRICADO do caminho legado (fs12Manual = 0) NÃO vira folha zero", async () => {
     comBase({ circular: { competencia: "2026-06", rb12: 900000, fs12Manual: 0, fs12Origem: "MANUAL" } });
+    mockRbtAtual.mockResolvedValue({ rbt12: 900000, origem: 'EXTRATO_PGDAS' });
     const { campos } = await rodar();
     expect(campos.folhaAnual.apurado).toBe(false);
     expect(campos.folhaAnual.valor).toBeNull();
@@ -153,6 +159,7 @@ describe("a folha de 12 meses", () => {
 describe("o Fator R que o campo ausente evita", () => {
   test("folha ausente + RBT12 conhecido NÃO produz Fator R zero — não há Fator R nenhum", async () => {
     comBase({ cache: { competencia: "2026-06", rbt12: 600000, origem: "PARCIAL_LOCAL" } });
+    mockRbtAtual.mockResolvedValue({ rbt12: 600000, origem: 'EXTRATO_PGDAS' });
     const { campos } = await rodar();
     // O serviço não calcula Fator R (quem calcula é o motor da tela). O que ele garante é a
     // ENTRADA: com `folhaAnual.valor === null`, `folha/rbt` não tem numerador — e `0/600000 = 0`,
@@ -297,4 +304,9 @@ describe("a janela de referência", () => {
     expect(referencia.janela[0]).toBe("2025-07");
     expect(referencia.janela[11]).toBe("2026-06");
   });
+});
+
+test('incompletude atual não promove snapshot, cache de simulação ou circular antigos', async () => {
+  comBase({ snapshot: { competencia: '2026-06', rbt12: 12000 }, cache: { competencia: '2026-06', rbt12: 12000, origem: 'SIMULACAO' }, circular: { competencia: '2026-06', rb12: 12000 } });
+  expect((await rodar()).campos.rbt12).toMatchObject({ apurado: false, valor: null });
 });

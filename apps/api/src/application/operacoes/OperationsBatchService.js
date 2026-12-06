@@ -1,3 +1,4 @@
+import { comDocumentosAutomaticosRbt12 } from '../../composition/composicaoRbt12.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { lerOperacao, salvarOperacao, validarCompetencia } from './OperationsService.js';
 import { conferirExecucao, executarOperacao, conferirEvolucaoDocumental } from './OperationsExecution.js';
@@ -133,7 +134,17 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
   async function accept({ userId, previewId, requestId, confirmCompetencia }) {
     if (!/^[\w-]{16,100}$/.test(requestId || '') || !/^[\w-]{16,100}$/.test(previewId || '')) throw fail('Identificador inválido. Atualize a prévia.', 422);
     const receipt = `operations_batch_request:${userId}:${requestId}`, payload = hash([previewId, confirmCompetencia]);
-    const accepted = await transact(async tx => {
+    // Prévia e ACL são conferidas antes de ler documentos; a transação repete todas as guardas.
+    await conferirAtorOperacoes(db, userId);
+    const reciboAtual = await read(db, receipt);
+    let prepararIds = [];
+    if (!reciboAtual) {
+      const previa = await read(db, `operations_batch_preview:${previewId}`);
+      if (!previa || previa.userId !== String(userId) || previa.competencia !== confirmCompetencia || now().getTime() - Date.parse(previa.createdAt) > PREVIEW_MS) throw fail('Prévia ausente, expirada ou de outra competência. Atualize antes de liberar.');
+      for (const item of previa.items) await conferirAtorOperacoes(db, userId, item.companyId);
+      prepararIds = previa.items.map(item => item.companyId);
+    }
+    const accepted = await comDocumentosAutomaticosRbt12(db, prepararIds, confirmCompetencia, () => transact(async tx => {
       await lock(tx, receipt);
       await conferirAtorOperacoes(tx, userId);
       const replay = await read(tx, receipt);
@@ -172,7 +183,7 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
       await put(tx, key(id), batch);
       await tx.appSetting.create({ data: { key: receipt, value: { hash: payload, batchId: id } } });
       return { batch, fresh: true };
-    });
+    }));
     if (accepted.fresh) await schedule(accepted.batch);
     return get({ userId, batchId: accepted.batch.id });
   }

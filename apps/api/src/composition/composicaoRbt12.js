@@ -1,13 +1,49 @@
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import { prisma } from '../infrastructure/db/prisma.js';
 import { GuideStorageService } from '../application/guides/GuideStorageService.js';
 import { criarConsultaComposicaoRbt12 } from '../modules/fiscal/application/consultarComposicaoRbt12.js';
 import { lerFontesRbt12 } from '../modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js';
 import { criarLeituraDocumentoRbt12 } from '../modules/fiscal/infrastructure/documentos/leituraDocumentoRbt12.js';
 
-export const consultarComposicaoRbt12 = criarConsultaComposicaoRbt12({
-  lerFontes: entrada => prisma.$transaction(tx => lerFontesRbt12(tx, entrada), { isolationLevel: 'RepeatableRead' }),
-  lerDocumento: criarLeituraDocumentoRbt12({
-    downloadBuffer: entrada => GuideStorageService.create().downloadBuffer(entrada), parsePdf: pdfParse,
-  }),
+const documentosDaOperacao = new AsyncLocalStorage();
+// O mapa vive somente na chamada assíncrona. Solicitações concorrentes não o compartilham.
+export const comDocumentosRbt12 = run => documentosDaOperacao.getStore() ? run() : documentosDaOperacao.run(new Map(), run);
+export const comDocumentosAutomaticosRbt12 = (db, companyIds, competencia, run) => comDocumentosRbt12(async () => {
+  if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(competencia || '')) throw Object.assign(new Error('Competência inválida.'), { status: 422 });
+  const documentos = documentosDaOperacao.getStore();
+  if (documentos.somentePreparados) return run();
+  const snapshots = companyIds.length ? await db.apuracaoSnapshot.findMany({
+    where: { portalClientId: { in: companyIds }, competencia },
+    select: { portalClientId: true, idempotencyKey: true, simulacaoSerpro: true },
+  }) : [];
+  // Sequencial e restrito a provas automáticas: consulta manual não lê PDFs.
+  for (const snapshot of snapshots) {
+    if (snapshot.simulacaoSerpro?._portalCalculo?.origemCalculo === 'AUTOMATICO_SIMPLES' || String(snapshot.idempotencyKey || '').startsWith('fech:auto:')) {
+      await consultarComposicaoRbt12({ portalClientId: snapshot.portalClientId, competencia }, db);
+    }
+  }
+  documentos.somentePreparados = true;
+  try { return await run(); } finally { documentos.somentePreparados = false; }
 });
+const manifesto = fonte => createHash('sha256').update(JSON.stringify([
+  fonte.portalClientId, fonte.cnpj, fonte.competencia, fonte.id, fonte.numeroDeclaracao,
+  fonte.situacao, fonte.storageKey, fonte.rawText,
+])).digest('hex');
+
+export const consultarComposicaoRbt12 = (entrada, db = prisma) => criarConsultaComposicaoRbt12({
+  lerFontes: e => db.$transaction ? db.$transaction(tx => lerFontesRbt12(tx, e), { isolationLevel: 'RepeatableRead' }) : lerFontesRbt12(db, e),
+  lerDocumento: async (fonte, options) => {
+    const documentos = documentosDaOperacao.getStore();
+    const chave = manifesto(fonte);
+    if (documentos?.has(chave)) return documentos.get(chave);
+    // Cliente transacional não possui $transaction. Nunca buscar arquivo sob seus locks.
+    if (documentos?.somentePreparados || typeof db.$transaction !== 'function') throw Object.assign(new Error('Documento RBT12 requer preparação fora da transação ou sua fonte foi alterada.'), { code: 'RBT12_DOCUMENTO_NAO_PREPARADO', status: 409 });
+    const resultado = await criarLeituraDocumentoRbt12({
+      downloadBuffer: entrada => GuideStorageService.create().downloadBuffer(entrada), parsePdf: pdfParse,
+    })(fonte, options);
+    documentos?.set(chave, resultado);
+    return resultado;
+  },
+})(entrada);

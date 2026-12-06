@@ -1,12 +1,11 @@
 // Q15.4 — RBT12 (receita bruta dos 12 meses anteriores) + receitasBrutasAnteriores.
 //
-// Sem chamadas externas: usa os extratos PGDAS já salvos e, nos meses sem
-// extrato legível, as notas locais. Cada mês entra uma vez; o PA atual fica fora.
-// Recompõe caches parciais para incorporar importações e retificações posteriores.
-// A origem SIMULACAO é compatibilidade legada; a resposta atual da RFB não traz RBT12.
+// Usa evidências PGDAS armazenadas pela composição histórica comum.
+// Notas parciais e cache de simulação não completam lacunas.
 
 import { prisma } from "../../../../infrastructure/db/prisma.js";
-import { receitasDoExtrato } from "./receitasDoExtrato.js";
+import { consultarComposicaoRbt12 } from "../../../../composition/composicaoRbt12.js";
+import { prepararConsumoRbt12 } from "../../../../modules/fiscal/domain/composicaoHistoricaRbt12.js";
 
 function paFromCompetencia(comp) { return String(comp || "").replace("-", ""); }
 function round2(n) { return +Number(n || 0).toFixed(2); }
@@ -22,98 +21,14 @@ export function pasAnteriores(competencia, n = 12) {
   return out;
 }
 
-/**
- * Soma local da receita por mês (EMIT/autorizada), segregada interno/externo.
- * Fallback quando não há fonte oficial.
- */
-async function somarReceitaLocalPorMes({ portalClientId, competencia, db = prisma }) {
-  const pas = pasAnteriores(competencia);
-  const primeiro = pas[0];
-  const [y0, m0] = primeiro.split("-").map(Number);
-  const [yF, mF] = competencia.split("-").map(Number);
-  const gte = new Date(Date.UTC(y0, m0 - 1, 1));
-  const lt = new Date(Date.UTC(yF, mF - 1, 1)); // até o mês anterior à competência
-
-  const notas = await db.portalInvoice.findMany({
-    where: {
-      clientId: portalClientId, papel: "EMIT", statusEfetivo: "autorizada",
-      competencia: { gte, lt },
-    },
-    select: {
-      total: true, competencia: true,
-      itens: { select: { valor: true, flagExportacao: true } },
-    },
-  });
-
-  const porMes = new Map(pas.map((pa) => [pa, { pa, valorInterno: 0, valorExterno: 0 }]));
-  for (const n of notas) {
-    if (!n.competencia) continue;
-    const d = new Date(n.competencia);
-    const pa = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-    const bucket = porMes.get(pa);
-    if (!bucket) continue;
-    const total = Number(n.total || 0);
-    // segrega por exportação dos itens; se sem itens, tudo interno
-    const somaItens = (n.itens || []).reduce((s, it) => s + Number(it.valor || 0), 0);
-    if (somaItens > 0) {
-      const escala = total / somaItens;
-      for (const it of n.itens) {
-        const v = Number(it.valor || 0) * escala;
-        if (it.flagExportacao) bucket.valorExterno += v;
-        else bucket.valorInterno += v;
-      }
-    } else {
-      bucket.valorInterno += total;
-    }
-  }
-  // Extratos do mesmo cliente, incluindo os do ano anterior. O mais recente
-  // prevalece por mês (retificadoras); nunca somar extrato e notas do mesmo PA.
-  const extratos = await db.companyMonthlyCircular.findMany({
-    where: { portalClientId, competencia: { gte: primeiro, lte: competencia }, pgdasDeclaracaoFileId: { not: null } },
-    orderBy: [{ competencia: "desc" }, { serproLastSyncAt: "desc" }],
-    select: { metadata: true },
-  });
-  const oficiais = new Set();
-  for (const extrato of extratos) {
-    for (const mes of receitasDoExtrato(extrato.metadata?.parsedPgdas?.rawText)) {
-      if (!porMes.has(mes.pa) || oficiais.has(mes.pa)) continue;
-      porMes.set(mes.pa, mes);
-      oficiais.add(mes.pa);
-    }
-  }
-  const detalhe = [...porMes.values()].map((b) => ({
-    pa: b.pa, valorInterno: round2(b.valorInterno), valorExterno: round2(b.valorExterno),
-  }));
-  const rbt12 = round2(detalhe.reduce((s, b) => s + b.valorInterno + b.valorExterno, 0));
-  return { rbt12, detalhe, origem: oficiais.size === 12 ? "EXTRATO_PGDAS" : "PARCIAL_LOCAL" };
-}
-
-/**
- * Lê o RBT12 (cache → fallback local). A fonte SIMULACAO é gravada via
- * `gravarDaSimulacao` quando o [Calcular] roda (evita chamada extra).
- *
- * @returns {Promise<{rbt12, detalhePorMes, origem, capturadoEm}>}
- */
-export async function getRbt12({ portalClientId, competencia, forceRefresh = false, persistir = true, db = prisma }) {
-  if (!forceRefresh) {
-    const cached = await db.rbtExtratoCache.findUnique({
-      where: { portalClientId_competencia: { portalClientId, competencia } },
-    });
-    // Totais locais envelhecem quando chegam notas/extratos retroativos.
-    if (cached?.origem === "SIMULACAO") {
-      return {
-        rbt12: Number(cached.rbt12),
-        detalhePorMes: cached.detalhePorMes,
-        origem: cached.origem,
-        capturadoEm: cached.capturadoEm,
-      };
-    }
-  }
-  // fallback local
-  const { rbt12, detalhe, origem } = await somarReceitaLocalPorMes({ portalClientId, competencia, db });
-  if (!persistir) return { rbt12, detalhePorMes: detalhe, origem, capturadoEm: null };
-  const saved = await upsertCache({ portalClientId, competencia, rbt12, detalhePorMes: detalhe, origem });
-  return { rbt12: Number(saved.rbt12), detalhePorMes: saved.detalhePorMes, origem: saved.origem, capturadoEm: saved.capturadoEm };
+/** Reutiliza a composição histórica; cache/simulação não comprovam receitas. */
+export async function getRbt12({ portalClientId, competencia, persistir = true, db = prisma, consultar = consultarComposicaoRbt12 }) {
+  const composicao = await consultar({ portalClientId, competencia }, db);
+  const base = prepararConsumoRbt12(composicao);
+  // Não persistir total parcial como zero. A evidência completa é revalidada a cada uso.
+  if (persistir && base.rbt12 !== null) await upsertCache({ portalClientId, competencia,
+    rbt12: base.rbt12, detalhePorMes: base.detalhePorMes, origem: base.origem, db });
+  return { ...base, manifesto: composicao.manifesto, capturadoEm: null };
 }
 
 /**
@@ -193,12 +108,14 @@ export async function lerPeriodosAceitos({ portalClientId, competencia, db = pri
   };
 }
 
-async function upsertCache({ portalClientId, competencia, rbt12, detalhePorMes, origem }) {
-  const existing = await prisma.rbtExtratoCache.findUnique({
+async function upsertCache({ portalClientId, competencia, rbt12, detalhePorMes, origem, db = prisma }) {
+  const existing = await db.rbtExtratoCache.findUnique({
     where: { portalClientId_competencia: { portalClientId, competencia } },
   });
+  if (existing && Number(existing.rbt12) === rbt12 && existing.origem === origem
+    && JSON.stringify(existing.detalhePorMes) === JSON.stringify(detalhePorMes)) return existing;
   const data = { rbt12, detalhePorMes, origem, capturadoEm: new Date() };
   return existing
-    ? prisma.rbtExtratoCache.update({ where: { id: existing.id }, data })
-    : prisma.rbtExtratoCache.create({ data: { ...data, portalClientId, competencia } });
+    ? db.rbtExtratoCache.update({ where: { id: existing.id }, data })
+    : db.rbtExtratoCache.create({ data: { ...data, portalClientId, competencia } });
 }

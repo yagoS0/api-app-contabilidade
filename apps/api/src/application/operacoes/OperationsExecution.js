@@ -1,3 +1,4 @@
+import { comDocumentosAutomaticosRbt12 } from '../../composition/composicaoRbt12.js';
 import { conferirCalculoManualOperacoes } from './OperationsCalculationService.js';
 import { contextoOrigemCalculo } from '../notas/apuracao/v2/RecuperacaoCalculo.js';
 import { lerOperacao } from './OperationsService.js';
@@ -59,6 +60,9 @@ export async function conferirExecucao(db, { companyId, competencia, userId, isA
 
 // Apenas a ação explícita aceita executa. Tentativa registrada jamais é repetida em polling/startup.
 export async function executarOperacao(db, args, deps = {}) {
+  return comDocumentosAutomaticosRbt12(db, [args.companyId], args.competencia, () => executarOperacaoPreparada(db, args, deps));
+}
+async function executarOperacaoPreparada(db, args, deps) {
   const { companyId, competencia, userId, revision } = args;
   const runtime = deps.credentials || (await import('../fiscal/serpro/SerproRuntimeSettings.js')).getResolvedSerproCredentials;
   const transmit = deps.transmit || (await import('../notas/apuracao/v2/FechamentoService.js')).transmitirFechamento;

@@ -12,7 +12,7 @@ import { requireAccountType } from '../../../middlewares/requireAccountType.js';
 import { createOperationsRouter } from '../operacoes.js';
 
 
-const db = { serproChamada: { findMany: jest.fn() } };
+const db = { serproChamada: { findMany: jest.fn() }, apuracaoSnapshot: { findMany: jest.fn(async () => []) } };
 function app(user = { id: 'u', role: 'staff', accountType: 'FIRM' }) {
   const a = express(); a.use((req, res, next) => { if (!user) return res.sendStatus(401); req.auth = { user }; next(); });
   a.use('/firm', requireAccountType('FIRM'), createOperationsRouter({ prisma: db, requireFirmCompanyAccess })); return a;
@@ -49,6 +49,8 @@ test('evidências em lote usam carteira autorizada e snapshot transacional, sem 
  db.$transaction=jest.fn(async callback=>callback(db));
  try {
   const r=await request(app()).get('/firm/operacoes/evidencias?competencia=2026-10&companyId=outra&autorId=forjado');expect(r.status).toBe(200);expect(r.headers['cache-control']).toBe('no-store');expect(projection).toHaveBeenCalledWith(db,['a'],'2026-10',{rootDb:db,autorId:'u'});expect(projection.mock.calls[0][3].rootDb).toBe(db);expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function),{isolationLevel:'RepeatableRead',timeout:20000});
+  expect(db.apuracaoSnapshot.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { portalClientId: { in: ['a'] }, competencia: '2026-10' } }));
+  expect(db.apuracaoSnapshot.findMany.mock.invocationCallOrder[0]).toBeLessThan(db.$transaction.mock.invocationCallOrder[0]);
   await request(app(null)).get('/firm/operacoes/evidencias?competencia=2026-10').expect(401);expect(projection).toHaveBeenCalledTimes(1);
   projection.mockRejectedValueOnce(Error('segredo'));const failed=await request(app()).get('/firm/operacoes/evidencias?competencia=2026-10');expect(failed.status).toBe(503);expect(failed.body.total).toBeUndefined();expect(failed.body.message).not.toContain('segredo');
  } finally {projection.mockRestore();delete db.$transaction;}

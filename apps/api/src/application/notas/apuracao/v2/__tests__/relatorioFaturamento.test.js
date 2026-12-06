@@ -1,3 +1,12 @@
+jest.mock("../../../../../composition/composicaoRbt12.js", () => ({
+  comDocumentosRbt12: run => run(), consultarComposicaoRbt12: jest.fn(async ({ portalClientId, competencia }) => {
+    const { comporHistoricoRbt12, janelaRbt12 } = jest.requireActual("../../../../../modules/fiscal/domain/composicaoHistoricaRbt12.js");
+    const fontes = [{ id: "declaracao-sintetica", competencia, numeroDeclaracao: "12345678000190202601001", situacao: "VIGENTE",
+      receitas: janelaRbt12(competencia).map(pa => ({ pa, valorInterno: 10000, valorExterno: 0 })) }];
+    return { ...comporHistoricoRbt12({ competencia, fontes }), portalClientId, fontes,
+      contextoTributario: { inicioAtividade: "2020-01-01", regimeDoPeriodo: "SIMPLES_NACIONAL", opcao: "COMPETENCIA" } };
+  }),
+}));
 // Infraestrutura da nova recuperação tem suítes próprias; estes testes conservam
 // o ajuste real dos períodos e o transporte mockado, sem lease/banco/provedor externos.
 jest.mock("../../../../guides/GuideLockService.js", () => ({

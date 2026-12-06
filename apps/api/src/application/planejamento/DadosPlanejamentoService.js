@@ -144,24 +144,7 @@ export async function montarDadosPlanejamento({ portalClientId, agora = new Date
   // ── RBT12 ─────────────────────────────────────────────────────────────────────────────────────
   // Recompõe a janela de referência antes das fotos antigas, sem alterar o fechamento.
   const rbtAtual = await getRbt12({ portalClientId: portal.id, competencia: referencia, persistir: false }).catch(() => null);
-  let rbt12 = primeiraFonteQueResponde([
-    valorMonetario(rbtAtual?.rbt12, rbtAtual ? `12 meses anteriores a ${competenciaBr(referencia)} · origem ${rbtAtual.origem}` : null, "sem receita na janela"),
-    valorMonetario(
-      snapshot?.rbt12,
-      snapshot ? `apuração de ${competenciaBr(snapshot.competencia)}${snapshot.estado ? ` (${snapshot.estado})` : ""}` : null,
-      "sem apuração",
-    ),
-    valorMonetario(
-      cacheRbt?.rbt12,
-      cacheRbt ? `extrato de RBT12 de ${competenciaBr(cacheRbt.competencia)} · origem ${cacheRbt.origem}` : null,
-      "sem extrato",
-    ),
-    valorMonetario(
-      circular?.rb12,
-      circular ? `circular de ${competenciaBr(circular.competencia)} (soma móvel de 12 meses)` : null,
-      "sem circular",
-    ),
-  ], "Não foi possível apurar o RBT12: nenhuma apuração, extrato ou circular com receita acumulada nos 12 meses anteriores.");
+  const rbt12 = valorMonetario(rbtAtual?.rbt12, rbtAtual ? `12 meses anteriores a ${competenciaBr(referencia)} · origem ${rbtAtual.origem}` : null, "RBT12 atual não comprovado; fotos históricas não substituem a janela atual.");
 
   // ── FOLHA DE 12 MESES (fs12) ──────────────────────────────────────────────────────────────────
   // ⚠ AQUI É ONDE O ZERO MATA. Ver `campoComOrigem.valorMonetario`: `fs12Manual` recebe zero
@@ -289,7 +272,7 @@ export async function montarDadosPlanejamento({ portalClientId, agora = new Date
   const serieAnual = janela.map(c => mensal.historico.find(m => m.competencia === c)?.receita);
   if (serieAnual.length === 12 && serieAnual.every(v => v != null)) {
     receitaAnual = apurado(Math.round(serieAnual.reduce((a, b) => a + b, 0) * 100) / 100, `histórico mensal de ${janelaRotulo}: apurações, notas ou lançamentos, sem duplicar fontes`);
-    if (!rbt12.apurado) rbt12 = apurado(receitaAnual.valor, receitaAnual.origem);
+    // Receita anual consultiva não substitui a composição comprovada do RBT12.
   }
   const serieFolha = janela.map(c => mensal.historico.find(m => m.competencia === c)?.folha);
   if (!folhaAnual.apurado && serieFolha.length === 12 && serieFolha.every(v => v != null)) {

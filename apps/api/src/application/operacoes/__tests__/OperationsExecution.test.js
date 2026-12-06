@@ -1,4 +1,9 @@
-jest.mock('../../notas/apuracao/v2/RecuperacaoCalculo.js', () => ({ contextoOrigemCalculo: jest.fn(async () => ({ hash: 'fiscal', contribuinteCnpj: '123' })) }));
+// A preparação documental e sua guarda transacional são exercitadas com composição real
+// em preparacaoAutomaticaSimples.test.js; aqui permanecem as assertivas da operação fiscal.
+jest.mock('../../../composition/composicaoRbt12.js', () => ({
+  ...jest.requireActual('../../../composition/composicaoRbt12.js'),
+  comDocumentosAutomaticosRbt12: (db, ids, competencia, run) => run(),
+}));jest.mock('../../notas/apuracao/v2/RecuperacaoCalculo.js', () => ({ contextoOrigemCalculo: jest.fn(async () => ({ hash: 'fiscal', contribuinteCnpj: '123' })) }));
 jest.mock('../OperationsService.js', () => ({ lerOperacao: jest.fn(async () => ({ status: 'RELEASED', revision: 'rev', calculation: { calculoId: 'calc' } })) }));
 import { executarOperacao, conferirEvolucaoDocumental } from '../OperationsExecution.js';
 import { completarDocumentosOperacao } from '../OperationsDocuments.js';

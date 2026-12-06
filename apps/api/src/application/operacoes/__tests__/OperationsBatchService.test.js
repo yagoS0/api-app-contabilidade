@@ -19,8 +19,8 @@ async function fixture() {
     company: { findUnique: async ({ select: fields }) => select({ regimeTributario: 'SIMPLES', cnpj: '12345678000190' }, fields) },
     regimeHistorico: { findMany: async () => [] },
     portalInvoice: { findMany: async () => [] }, accountingEntry: { findMany: async () => [] }, rbtExtratoCache: { findUnique: async () => null },
-    apuracaoSnapshot: { findUnique: async ({ where }) => structuredClone(snapshots.get(where.portalClientId_competencia.portalClientId) || null) },
-    pendenciaPosFechamento: { findMany: async () => [], count: async () => 0 }, companyMonthlyCircular: { findUnique: async () => null },
+    apuracaoSnapshot: { findMany: jest.fn(async ({ where }) => [...snapshots].filter(([id]) => !where.portalClientId?.in || where.portalClientId.in.includes(id)).map(([portalClientId, value]) => ({ ...structuredClone(value), portalClientId, competencia: pa }))), findUnique: async ({ where }) => structuredClone(snapshots.get(where.portalClientId_competencia.portalClientId) || null) },
+    pendenciaPosFechamento: { findMany: async () => [], count: async () => 0 }, companyMonthlyCircular: { findMany: async () => [], findUnique: async () => null },
     appSetting: {
       findUnique: async ({ where }) => settings.has(where.key) ? { key: where.key, value: structuredClone(settings.get(where.key)) } : null,
       findMany: async () => [...settings].map(([key, value]) => ({ key, value: structuredClone(value) })),
@@ -150,4 +150,21 @@ test('falha de agendamento conserva aceite; retomada explícita troca geração 
   const resumed = await f.service.accept({ userId, previewId: p.id, requestId: 'resume-request-12345', confirmCompetencia: pa });
   expect(resumed.id).toBe(accepted.id); expect(resumed.generation).toBe(2);
   await f.queue[0](async () => {}); expect(f.transport).toHaveBeenCalledTimes(2);
+});
+
+test('aceite seleciona documentos somente das empresas da prévia e confere ACL antes do preparo', async () => {
+  const f = await fixture();
+  const p = await f.preview();
+  f.db.apuracaoSnapshot.findMany.mockClear();
+  f.access.get('b').status = 'REVOKED';
+  await expect(f.accept(p)).rejects.toMatchObject({ status: 403 });
+  expect(f.db.apuracaoSnapshot.findMany).not.toHaveBeenCalled();
+  expect(f.tasks.start).not.toHaveBeenCalled();
+  f.access.get('b').status = 'ACTIVE';
+  await f.accept(p);
+  expect(f.db.apuracaoSnapshot.findMany).toHaveBeenCalledWith({
+    where: { portalClientId: { in: ['a', 'b'] }, competencia: pa },
+    select: { portalClientId: true, idempotencyKey: true, simulacaoSerpro: true },
+  });
+  expect(f.transport).not.toHaveBeenCalled();
 });

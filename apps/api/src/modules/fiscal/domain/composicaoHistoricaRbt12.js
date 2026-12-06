@@ -21,18 +21,21 @@ export function comporHistoricoRbt12({ competencia, fontes = [], notas = [], abe
   const meses = janelaRbt12(competencia).map(pa => {
     const candidatos = fontes.flatMap(f => (f.receitas || []).filter(r => r.pa === pa).map(r => ({ fonte: f, valores: par(r) })))
       .filter(c => c.valores && c.fonte.situacao === 'VIGENTE');
-    candidatos.sort((a, b) => b.fonte.competencia.localeCompare(a.fonte.competencia));
+    candidatos.sort((a, b) => b.fonte.competencia.localeCompare(a.fonte.competencia) || a.fonte.id.localeCompare(b.fonte.id));
     const selecionado = candidatos[0];
-    const conflito = fontes.some(f => f.competencia === pa && f.situacao === 'INCONCLUSIVA') ||
-      candidatos.some(c =>
+    const vigenciaIncerta = fontes.filter(f => f.competencia === pa && f.situacao === 'INCONCLUSIVA');
+    const valoresDivergentes = candidatos.some(c =>
         (c.valores.interno !== selecionado.valores.interno || c.valores.externo !== selecionado.valores.externo));
+    const motivos = [...(vigenciaIncerta.length ? ['VIGENCIA_INCONCLUSIVA'] : []), ...(valoresDivergentes ? ['VALORES_DIVERGENTES'] : [])];
+    const conflito = motivos.length > 0;
     const declarada = conflito ? null : publico(selecionado?.valores);
     const documentos = notas.filter(n => n.pa === pa);
     const valoresNotas = documentos.map(n => centavos(n.total));
     const documental = !notasLimitadas && documentos.length && valoresNotas.every(v => v !== null)
       ? valoresNotas.reduce((s, v) => s + v, 0) / 100 : null;
     const anteriorAbertura = !!abertura && pa < abertura.slice(0, 7);
-    return { pa, declarada, documental, quantidadeNotas: documentos.length, anteriorAbertura,
+    return { pa, declarada, documental, quantidadeNotas: documentos.length, anteriorAbertura, motivos,
+      fontesInconclusivas: vigenciaIncerta.map(f => f.id).sort(),
       situacao: conflito ? 'CONFLITO' : declarada ? 'DECLARADA' : anteriorAbertura ? 'ANTERIOR_ABERTURA' : 'LACUNA',
       divergencia: declarada !== null && documental !== null && centavos(declarada.total) !== centavos(documental),
       fonteId: declarada ? selecionado.fonte.id : null,
@@ -44,4 +47,36 @@ export function comporHistoricoRbt12({ competencia, fontes = [], notas = [], abe
     totalDeclarado: completos === 12 ? meses.reduce((s, m) => s + centavos(m.declarada.total), 0) / 100 : null,
     coberturaCompleta: completos === 12, autorizaCalculo: false,
     limite: 'Consulta de evidências locais. Não altera a base do cálculo salvo, confirmações ou transmissão. Notas locais não comprovam cobertura completa; períodos anteriores à abertura não implicam dispensa fiscal.' };
+}
+
+// Entrada do consumidor fiscal: a mesma composição consultiva, sem promover
+// notas parciais, simulações ou ausência a uma receita declarada.
+export function prepararConsumoRbt12(composicao) {
+  const impedimentos = [];
+  const contexto = composicao.contextoTributario;
+  if (!contexto?.inicioAtividade) impedimentos.push('ABERTURA_NAO_COMPROVADA');
+  if (contexto?.regimeDoPeriodo !== 'SIMPLES_NACIONAL') impedimentos.push('REGIME_DO_PERIODO_NAO_COMPROVADO');
+  if (contexto?.opcao !== 'COMPETENCIA') impedimentos.push('OPCAO_DO_PERIODO_NAO_SUPORTADA');
+  if (composicao.limitado) impedimentos.push('LEITURA_LIMITADA');
+  if (composicao.meses.some(m => m.anteriorAbertura)) impedimentos.push('JANELA_INICIO_ATIVIDADE_A_CONFERIR');
+  for (const mes of composicao.meses) {
+    for (const motivo of mes.motivos || []) impedimentos.push(`${mes.pa}:${motivo}`);
+    if (!mes.anteriorAbertura && !mes.declarada && !(mes.motivos?.length)) impedimentos.push(`${mes.pa}:RECEITA_NAO_COMPROVADA`);
+  }
+  const detalhePorMes = composicao.meses.filter(m => m.declarada).map(m => ({ pa: m.pa,
+    valorInterno: m.declarada.valorInterno, valorExterno: m.declarada.valorExterno }));
+  const completo = composicao.coberturaCompleta && !composicao.limitado;
+  const mesesExistencia = composicao.meses.filter(m => !m.anteriorAbertura);
+  return { rbt12: completo ? composicao.totalDeclarado : null, detalhePorMes,
+    coberturaCompleta: completo, elegivelCalculo: completo && impedimentos.length === 0,
+    serieExistenciaCompleta: mesesExistencia.length > 0 && mesesExistencia.every(m => m.declarada !== null),
+    origem: completo ? 'EXTRATO_PGDAS' : 'HISTORICO_INCOMPLETO', impedimentos,
+    evidencia: { versao: 1, portalClientId: composicao.portalClientId, competencia: composicao.competencia,
+      contextoTributario: contexto || null,
+      meses: composicao.meses.map(m => ({ pa: m.pa, declarada: m.declarada, fonteId: m.fonteId, motivos: m.motivos,
+        fontesInconclusivas: m.fontesInconclusivas })),
+      fontes: composicao.fontes.filter(f => composicao.meses.some(m => m.fonteId === f.id || m.fontesInconclusivas?.includes(f.id)))
+        .map(f => ({ id: f.id, competencia: f.competencia, numeroDeclaracao: f.numeroDeclaracao, situacao: f.situacao }))
+        .sort((a, b) => a.competencia.localeCompare(b.competencia) || a.id.localeCompare(b.id)),
+    } };
 }
