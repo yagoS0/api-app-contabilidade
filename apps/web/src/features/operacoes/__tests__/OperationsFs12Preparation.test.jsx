@@ -52,6 +52,34 @@ test('D063 orienta cadastro antes da folha, conserva contexto e relê sem comand
   expect(api.getFs12Confirmacoes).not.toHaveBeenCalled();
 });
 
+test.each([['p1', '2026-11'], ['p2', '2026-12']])('D071 opção documental abre seu editor sem confundir receitas: %s %s', async (portalClientId, pa) => {
+  const api = apiFixture();
+  const acoes = [
+    ['CADASTRO_FISCAL', 'Conferir cadastro fiscal', 'perfil-fiscal'],
+    ['APURACAO', 'Conferir receitas na Apuração', 'cadastro-fiscal'],
+    ['CADASTRO_EMPRESA', 'Conferir abertura e vigências', 'edit'],
+    ['FONTES_RECEITA', 'Configurar fontes de receita', 'automacao'],
+  ];
+  api.previewOperationsCalculation.mockResolvedValue({ companyId: portalClientId, competencia: pa, regime: 'SIMPLES', revision: contexto,
+    canCalculate: false, blockers: ['Opção documental pendente.'], preparacao: { versao: 1, permitePrepararFolha: false,
+      itens: acoes.map(([destino, rotulo]) => ({ codigo: destino, mensagem: rotulo, acao: { destino, rotulo } })) } });
+  render(<OperationsCalculationBatch api={api} items={items.filter(item => item.companyId === portalClientId)} competencia={pa} />);
+  for (const [, rotulo, path] of acoes) {
+    const link = await screen.findByRole('link', { name: `${rotulo} (nova aba)` });
+    expect(link).toHaveAttribute('href', `/companies/${portalClientId}/${path}?competencia=${pa}&origem=operacoes`);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  }
+  expect(screen.getAllByRole('link')).toHaveLength(4);
+  const reads = api.previewOperationsCalculation.mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Atualizar preparação' }));
+  await waitFor(() => expect(api.previewOperationsCalculation).toHaveBeenCalledTimes(reads + 1));
+  expect(api.previewOperationsCalculation).toHaveBeenLastCalledWith(portalClientId, pa);
+  expect(api.executeOperationsCalculation).not.toHaveBeenCalled();
+  expect(api.confirmarFs12Fechamento).not.toHaveBeenCalled();
+  expect(api.getFs12Confirmacoes).not.toHaveBeenCalled();
+});
+
 test('D063 retorno com falha não conserva autorização anterior', async () => {
   const api = apiFixture();
   api.previewOperationsCalculation.mockResolvedValue({companyId:'p1',competencia,regime:'SIMPLES',revision:contexto,canCalculate:true,blockers:[],preparacao:{versao:1,itens:[{codigo:'RECEITA_A_CONFERIR',mensagem:'Confira a distribuição.',acao:{destino:'APURACAO',rotulo:'Conferir receitas na Apuração'}}]}});
