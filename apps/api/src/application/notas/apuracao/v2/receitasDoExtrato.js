@@ -1,3 +1,4 @@
+import { competenciaDoDocumentoPgdas } from '../../../../modules/fiscal/publicPgdas.js';
 // Lê somente as tabelas de receitas do extrato já salvo, sem nova consulta à RFB.
 export function receitasDoExtrato(rawText) {
   const text = String(rawText || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -18,11 +19,11 @@ export function receitasDoExtrato(rawText) {
   }
   // Só usar meses com ambos os mercados lidos: ausência não prova receita zero.
   const receitas = [...meses.values()].filter(m => m.valorInterno != null && m.valorExterno != null);
-  const pa = text.match(/Periodo\s+de\s+Apuracao\s*\(PA\)\s*:?\s*(0[1-9]|1[0-2])\/(\d{4})/i);
+  const pa = competenciaDoDocumentoPgdas(text);
   const atual = text.match(new RegExp('Receita\\s+Bruta\\s+do\\s+PA\\s*\\(RPA\\)\\s*[-–—]\\s*Competencia\\s*:?\\s*' + money + '\\s*' + money + '\\s*' + money, 'i'));
   // O terceiro valor verifica a segregação, não substitui um mercado ausente.
   if (pa && atual && Math.round(numero(atual[1]) * 100) + Math.round(numero(atual[2]) * 100) === Math.round(numero(atual[3]) * 100)) {
-    receitas.push({ pa: `${pa[2]}-${pa[1]}`, valorInterno: numero(atual[1]), valorExterno: numero(atual[2]) });
+    receitas.push({ pa, valorInterno: numero(atual[1]), valorExterno: numero(atual[2]) });
   }
   return receitas;
 }

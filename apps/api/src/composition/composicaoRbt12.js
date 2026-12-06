@@ -29,7 +29,7 @@ export const comDocumentosAutomaticosRbt12 = (db, companyIds, competencia, run) 
 });
 const manifesto = fonte => createHash('sha256').update(JSON.stringify([
   fonte.portalClientId, fonte.cnpj, fonte.competencia, fonte.id, fonte.numeroDeclaracao,
-  fonte.situacao, fonte.storageKey, fonte.rawText,
+  fonte.situacao, fonte.storageKey, fonte.rawText, fonte.metadata?.dados, fonte.metadata?.rawPayload,
 ])).digest('hex');
 
 // Resposta documental já persistida: valida texto integral sem I/O sob transação.

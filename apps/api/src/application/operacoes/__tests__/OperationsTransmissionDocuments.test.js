@@ -1,18 +1,14 @@
-jest.mock('../../fiscal/serpro/PgdasHistoricoService.js', () => ({ arquivoHistoricoPgdas: jest.fn(async () => 'private/file.pdf'), listarHistoricoPgdas: jest.fn(async () => ({versoes:[],limitado:false})) }));
+jest.mock('../../fiscal/serpro/PgdasHistoricoService.js', () => ({ arquivoHistoricoPgdas: jest.fn(async () => 'private/file.pdf'), listarHistoricoPgdas: jest.fn(async () => ({versoes:[],limitado:false})),
+  baixarArquivoHistoricoPgdas: jest.fn(async (companyId, competencia, id, tipo, db, ler) => ({
+    ...await ler({ portalClientId: companyId, cnpj: '12345678000190', competencia, numeroDeclaracao: '123',
+      storageKey: 'serpro/pgdas/a/2026-10/PGDAS_' + (tipo === 'recibo' ? 'RECIBO' : 'DECLARACAO') + '-fixture.pdf' }, { tipo }), revisaoDocumental: 'fixture' })) }));
 import { arquivoHistoricoPgdas, listarHistoricoPgdas } from '../../fiscal/serpro/PgdasHistoricoService.js';
 import { readTransmissionDocuments, downloadTransmissionDocument, prepareTransmissionArchive } from '../OperationsTransmissionDocuments.js';
 
-// Minimal real PDF, with object offsets and cross-reference table, no fiscal data.
-function pdfFixture() {
-  let body = '%PDF-1.4\n';
-  const offsets = [0];
-  for (const [i, content] of ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>'].entries()) {
-    offsets.push(Buffer.byteLength(body)); body += `${i + 1} 0 obj\n${content}\nendobj\n`;
-  }
-  const start = Buffer.byteLength(body);
-  body += `xref\n0 4\n0000000000 65535 f \n${offsets.slice(1).map(n => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
-  return Buffer.from(body);
-}
+import { pdfPgdasSintetico } from '../../fiscal/serpro/__tests__/fixtures/pgdasDocumentalSintetico.js';
+let bufferSintetico;
+beforeAll(async () => { bufferSintetico = await pdfPgdasSintetico('CNPJ Matriz: 12.345.678/0001-90 Número da Declaração: 123 Período de Apuração: 01/10/2026 a 31/10/2026'); });
+const pdfFixture = () => bufferSintetico;
 function setup() {
   const selection = { companyId: 'a', competencia: '2026-10', releaseId: 'release', versionId: 'a'.repeat(64), tipo: 'extrato' };
   const version = { id: selection.versionId, companyId: 'a', competencia: '2026-10', numeroDeclaracao: '123', receitaBruta: 0, dasTotal: 17, declaracaoFileId: 'private/file.pdf', reciboFileId: 'private/receipt.pdf' };
@@ -51,7 +47,7 @@ test('download resolves exact immutable version; receipt is distinct from extrac
   const result = await downloadTransmissionDocument(db, storage, { ...selection, tipo: 'recibo' });
   expect(result.buffer).toEqual(pdfFixture());
   expect(arquivoHistoricoPgdas).toHaveBeenCalledWith('a', '2026-10', selection.versionId, 'recibo', db);
-  expect(storage.downloadBuffer).toHaveBeenCalledWith({ key: 'private/file.pdf' });
+  expect(storage.downloadBuffer).toHaveBeenCalledWith({ key: 'serpro/pgdas/a/2026-10/PGDAS_RECIBO-fixture.pdf' });
 });
 test.each(['corrupt', 'fake-pdf', 'large', 'missing', 'changed'])('download refuses %s without external recovery', async kind => {
   const { db, storage, selection, version } = setup();

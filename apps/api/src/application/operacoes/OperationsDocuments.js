@@ -1,4 +1,5 @@
-import { documentosPgdas, whereDasSalvo } from '../fiscal/serpro/pgdasDocumentos.js';
+import { consultarDisponibilidadePgdas } from '../../composition/documentosPgdas.js';
+import { whereDasSalvo } from '../fiscal/serpro/pgdasDocumentos.js';
 import { comContextoSerpro, contextoSerproAtual } from '../fiscal/serpro/serproCallContext.js';
 
 const documentIdentity = circular => ({ id: circular?.id || null, portalClientId: circular?.portalClientId || null,
@@ -31,11 +32,12 @@ export const motivosBloqueioDocumental = {
 
 export async function completarDocumentosOperacao(db, { portalClientId, competencia, indiceExistente }, deps = {}) {
   const read = async () => {
-    const [circular, guide] = await Promise.all([
+    const [circular, guide, company] = await Promise.all([
       db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } }),
       db.guide.findFirst({ where: whereDasSalvo(portalClientId, competencia) }),
+      db.portalClient.findUnique({ where: { id: portalClientId }, select: { id: true, cnpj: true } }),
     ]);
-    return documentosPgdas(circular, guide);
+    return (deps.disponibilidade || consultarDisponibilidadePgdas)(circular, guide, company, competencia);
   };
   const before = await read(), out = { extrato: { ok: before.extrato, reutilizado: before.extrato }, guia: { ok: before.das, reutilizado: before.das } };
   const interromper = async error => {

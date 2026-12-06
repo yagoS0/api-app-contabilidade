@@ -23,7 +23,7 @@ test('recupera receitas de PDF sintético com o parser real instalado', async ()
   expect(resultado).toMatchObject({ meio: 'PDF_LOCAL', erro: null, receitas: [{ pa: '2026-10', valorInterno: 100, valorExterno: 0 }] });
 });
 test('recupera PDF legível, mercados explícitos e nunca chama fiscal', async () => {
-  const downloadBuffer = jest.fn(async () => Buffer.from('%PDF')), parsePdf = jest.fn(async () => ({ text: texto, numpages: 2 }));
+  const downloadBuffer = jest.fn(async () => Buffer.from('%PDF-1.4')), parsePdf = jest.fn(async () => ({ text: texto, numpages: 2 }));
   const r = await criarLeituraDocumentoRbt12({ downloadBuffer, parsePdf })(fonte, reserva);
   expect(r.receitas).toEqual([{ pa: '2026-10', valorInterno: 100, valorExterno: 0 }]);
   expect(downloadBuffer).toHaveBeenCalledWith({ key: fonte.storageKey }); expect(r.meio).toBe('PDF_LOCAL');
@@ -34,7 +34,7 @@ test('texto completo evita PDF e parcial sobrevive a erro individual', async () 
   const interno = Array.from({ length: 12 }, (_, i) => `${String(i + 1).padStart(2, '0')}/2025 0,00`).join(' ');
   expect((await ler({ ...fonte, rawText: `${identidade}2.2.1) Mercado Interno ${interno} 2.2.2) Mercado Externo ${interno} 2.3)` }, reserva)).receitas).toHaveLength(12);
   expect(downloadBuffer).not.toHaveBeenCalled();
-  expect(await ler({ ...fonte, rawText: texto }, reserva)).toMatchObject({ erro: 'PDF_INDISPONIVEL_OU_ILEGIVEL', receitas: [{ valorInterno: 100 }] });
+  expect(await ler({ ...fonte, rawText: texto }, reserva)).toMatchObject({ erro: 'PDF_ARMAZENAMENTO_INDISPONIVEL', receitas: [{ valorInterno: 100 }] });
 });
 test('vínculo de outra empresa, arquivo ausente e limite não baixam', async () => {
   const downloadBuffer = jest.fn(), parsePdf = jest.fn(); const ler = criarLeituraDocumentoRbt12({ downloadBuffer, parsePdf });
@@ -44,7 +44,7 @@ test('vínculo de outra empresa, arquivo ausente e limite não baixam', async ()
   expect(downloadBuffer).not.toHaveBeenCalled();
 });
 test('PDF ilegível e tamanho excedido não inventam zero', async () => {
-  const downloadBuffer = jest.fn(async () => Buffer.from('%PDF')), parsePdf = jest.fn(async () => ({ text: identidade + 'sem tabela' }));
+  const downloadBuffer = jest.fn(async () => Buffer.from('%PDF-1.4')), parsePdf = jest.fn(async () => ({ text: identidade + 'sem tabela' }));
   const ler = criarLeituraDocumentoRbt12({ downloadBuffer, parsePdf });
   expect(await ler(fonte, reserva)).toMatchObject({ receitas: [], erro: 'RECEITAS_NAO_LEGIVEIS' });
   parsePdf.mockClear(); downloadBuffer.mockResolvedValue(Buffer.alloc(LIMITE_PDF_RBT12 + 1));
@@ -57,12 +57,12 @@ test.each([
   ['Período de Apuração: 11/2026', 'Período de Apuração: 10/2026'],
 ])('identidade divergente impede consumo do texto e PDF: %s', async (de, para) => {
   const outro = texto.replace(de, para);
-  const ler = criarLeituraDocumentoRbt12({ downloadBuffer: async () => Buffer.from('%PDF'), parsePdf: async () => ({ text: outro }) });
+  const ler = criarLeituraDocumentoRbt12({ downloadBuffer: async () => Buffer.from('%PDF-1.4'), parsePdf: async () => ({ text: outro }) });
   expect(await ler({ ...fonte, rawText: outro }, reserva)).toMatchObject({ receitas: [], erro: 'IDENTIDADE_DOCUMENTAL_NAO_COMPROVADA' });
 });
 
 test('não sobrescreve receita divergente entre texto e PDF da mesma identidade', async () => {
-  const ler = criarLeituraDocumentoRbt12({ downloadBuffer: async () => Buffer.from('%PDF'), parsePdf: async () => ({ text: texto.replace('100,00', '200,00') }) });
+  const ler = criarLeituraDocumentoRbt12({ downloadBuffer: async () => Buffer.from('%PDF-1.4'), parsePdf: async () => ({ text: texto.replace('100,00', '200,00') }) });
   expect((await ler({ ...fonte, rawText: texto }, reserva)).receitas.map(r => r.valorInterno)).toEqual([100, 200]);
 });
 

@@ -2,7 +2,7 @@ import { registrarVersaoPgdas, listarHistoricoPgdas, arquivoHistoricoPgdas, hash
 jest.mock("../../../../infrastructure/db/prisma.js", () => ({ prisma: {} }));
 let db, registros;
 const circular={pgdasNumeroDeclaracao:"123",pgdasDeclaracaoFileId:"pdf-1",pgdasReciboFileId:"rec-1",receitaBruta:100,dasTotal:6};
-beforeEach(()=>{registros=new Map();db={apuracaoSnapshot:{findUnique:jest.fn(async()=>null)},appSetting:{upsert:jest.fn(async a=>{if(!registros.has(a.where.key))registros.set(a.where.key,a.create);return registros.get(a.where.key);}),findMany:jest.fn(async()=>[...registros.values()].reverse()),findUnique:jest.fn(async a=>registros.get(a.where.key))},companyMonthlyCircular:{findUnique:jest.fn(async()=>circular)}};});
+beforeEach(()=>{registros=new Map();db={portalClient:{findUnique:jest.fn(async()=>({id:"a",cnpj:"12345678000190"}))},apuracaoSnapshot:{findUnique:jest.fn(async()=>null)},appSetting:{upsert:jest.fn(async a=>{if(!registros.has(a.where.key))registros.set(a.where.key,a.create);return registros.get(a.where.key);}),findMany:jest.fn(async()=>[...registros.values()].reverse()),findUnique:jest.fn(async a=>registros.get(a.where.key))},companyMonthlyCircular:{findUnique:jest.fn(async()=>circular)}};});
 test("mesmo conteúdo não duplica nem altera referência preservada",async()=>{
  const input={companyId:"a",competencia:"2026-09",circular,hashes:[hashDocumentoPgdas(Buffer.from("pdf")),"rec"]};
  const id=await registrarVersaoPgdas(input,db);
@@ -41,4 +41,12 @@ test("apurada fora do fluxo interno tem evidência sem fechar apuração",async(
 test("números diferentes não atribuem origem externa nem ordenam transmissão",async()=>{
  db.apuracaoSnapshot.findUnique.mockResolvedValue({estado:"transmitida",numeroDeclaracao:"124"});
  expect(await listarHistoricoPgdas("a","2026-09",db)).toMatchObject({entregaSemTransmissaoInterna:false,declaracaoDiferenteDaInterna:true});
+});
+
+test('versão fora do limite de leitura permanece consultável sob demanda sem afirmar disponibilidade', async () => {
+ for (let i = 0; i < 13; i++) await registrarVersaoPgdas({ companyId: 'a', competencia: '2026-09', circular: { ...circular, pgdasNumeroDeclaracao: String(100 + i) } }, db);
+ const r = await listarHistoricoPgdas('a', '2026-09', db);
+ const desconhecidas = r.versoes.filter(v => v.disponibilidade.erro === 'NAO_VERIFICADO');
+ expect(desconhecidas.length).toBeGreaterThan(0);
+ expect(desconhecidas[0]).toMatchObject({ temDeclaracao: null, temRecibo: null, podeAbrirDeclaracao: true, podeAbrirRecibo: true });
 });

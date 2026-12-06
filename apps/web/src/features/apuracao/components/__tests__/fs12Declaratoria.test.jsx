@@ -18,6 +18,28 @@ function preparar(extra = {}, fatorR = false) {
 }
 const props = { portalClientId: 'p1', competencia: '2026-11', razao: 'Empresa exemplo', feedback: {}, onClose: jest.fn(), onChanged: jest.fn() };
 
+test('aproveitamento documental é explícito, preserva rascunho e expõe conflitos sem confirmar', async () => {
+  const api = preparar();
+  const out = resposta('p1', '2026-11', ['2026-08', '2026-09', '2026-10']);
+  out.fs12.documental = { confirmada: false, evidencias: [], meses: [
+    { mes: '2026-08', situacao: 'DISPONIVEL', valorCentavos: 0, fontes: [{ competencia: '2026-09', numeroDeclaracao: '123' }] },
+    { mes: '2026-09', situacao: 'DISPONIVEL', valorCentavos: 12300, fontes: [{ competencia: '2026-10', numeroDeclaracao: '456' }] },
+    { mes: '2026-10', situacao: 'CONFLITO', valorCentavos: null, fontes: [] },
+  ] };
+  api.getFs12Fechamento.mockResolvedValue(out);
+  render(<FechamentoModal {...props} api={api} />);
+  const zero = await screen.findByLabelText('Folha 08/2026');
+  const manual = screen.getByLabelText('Folha 09/2026');
+  expect(zero).toHaveValue('');
+  fireEvent.change(manual, { target: { value: '88' } });
+  fireEvent.click(screen.getByRole('button', { name: /Aproveitar folha documental/ }));
+  expect(zero).toHaveValue('0,00'); expect(manual).toHaveValue('88');
+  expect(screen.getByLabelText('Folha 10/2026')).toHaveValue('');
+  expect(screen.getByText(/Documentos PGDAS com valores divergentes/)).toBeInTheDocument();
+  expect(screen.getByText(/Zero explícito · não conferido/)).toBeInTheDocument();
+  expect(api.calcularFechamento).not.toHaveBeenCalled(); expect(api.transmitirFechamento).not.toHaveBeenCalled();
+});
+
 test.each([false, true])('mostra FS12 com Fator R=%s; vazio, zero e preenchido são distintos', async fatorR => {
   const api = preparar({}, fatorR); render(<FechamentoModal {...props} api={api} />);
   const campo = await screen.findByLabelText('Folha 10/2026');

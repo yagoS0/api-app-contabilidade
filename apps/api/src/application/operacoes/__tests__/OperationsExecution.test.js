@@ -1,3 +1,6 @@
+// Fronteira documental simulada; leitura de conteúdo/identidade tem testes do adaptador real.
+jest.mock('../../../composition/documentosPgdas.js', () => ({ consultarDisponibilidadePgdas: async (c, g) =>
+  jest.requireActual('../../../modules/fiscal/publicPgdas.js').documentosPgdas(c, g, { declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId } }) }));
 // A preparação documental e sua guarda transacional são exercitadas com composição real
 // em preparacaoAutomaticaSimples.test.js; aqui permanecem as assertivas da operação fiscal.
 jest.mock('../../../composition/composicaoRbt12.js', () => ({

@@ -1,9 +1,10 @@
+import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../../../../composition/documentosPgdas.js';
 import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
 import { transacaoCoordenadaFs12, transacaoCoordenadaCommitAutomatico } from '../../../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { executarFiscalFs12, recuperarPedidoFiscalFs12, recuperarFiscalFs12, exigirRuntimeFs12, avaliarAptidaoFiscalOperacoes } from '../../../../composition/execucaoFs12.js';
 import { selecionarSerieDeclaratoriaFs12 } from '../../../../modules/fiscal/domain/selecionarSerieDeclaratoriaFs12.js';
 import { comContextoSerpro, contextoSerproAtual } from "../../../fiscal/serpro/serproCallContext.js";
-import { exigirDespachoPgdasFs12Permitido, documentosPgdas } from '../../../../modules/fiscal/public.js';
+import { exigirDespachoPgdasFs12Permitido } from '../../../../modules/fiscal/public.js';
 import { validarFs12ParaNovoCalculo, validarUsoFs12DoCalculo } from '../../../../composition/fs12DoCalculo.js';
 // Q15.5 — Orquestrador do fechamento de apuração (motor do FechamentoModal).
 //
@@ -415,10 +416,15 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db
     select: {
       semFaturamento: true, semFaturamentoEm: true, semFaturamentoConferencia: true,
       pgdasNumeroDeclaracao: true, pgdasDeclaracaoFileId: true, pgdasReciboFileId: true,
-      receitaBruta: true, dasTotal: true,
+      receitaBruta: true, dasTotal: true, metadata: true,
       serproSyncStatus: true, serproLastSyncAt: true,
     },
   }).catch(error => { if (preparacaoAutomatica) throw error; return null; });
+  // A preparação do cálculo usa apenas fatos fiscais; disponibilidade do PDF é apresentação.
+  // Não ler storage nem extrair PDFs sob os locks da preparação transacional.
+  const disponibilidadePgdas = preparacaoAutomatica || typeof db.$transaction !== 'function'
+    ? { declaracao: { ok: null, erro: 'DISPONIBILIDADE_NAO_CONFERIDA' } }
+    : await conferirDisponibilidadePgdas(circularDoMes, { ...portal, id: portalClientId }, competencia);
   const entregaExterna = await lerEntregaExternaPgdas({ portalClientId, competencia, db, strict: preparacaoAutomatica });
   const { receitaPorTipoMercado: rtm, receitaPorTipo, semClassificacao } =
     await receitaPorTipoMercado({ portalClientId, competencia, db });
@@ -533,7 +539,8 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db
       // posterior sobrescreveu, ou é formato antigo). `pgdasNumeroDeclaracao` é coluna e
       // sobreviveu — perder o PDF não pode virar "não foi entregue".
       numeroDeclaracaoRfb: circularDoMes?.pgdasNumeroDeclaracao || null,
-      temPdfDaDeclaracao: Boolean(circularDoMes?.pgdasDeclaracaoFileId),
+      temPdfDaDeclaracao: disponibilidadePgdas.declaracao.ok,
+      erroDocumentoDeclaracao: disponibilidadePgdas.declaracao.erro || null,
       // ⚠ "Nunca consultamos" ≠ "consultamos e não há". `NOT_FOUND` é a Receita respondendo que não
       // existe declaração no período; `null` é ninguém ter perguntado. Sem esta distinção, toda
       // competência que ninguém buscou apareceria como obrigação em aberto.
@@ -1144,9 +1151,10 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
     const { syncPgdasByCompetencia } = await import("../../../fiscal/serpro/SerproPgdasDeclaracaoService.js");
     const r = await syncPgdasByCompetencia({ portalClientId, competencia, indiceExistente, atualizar });
     guiaSincronizada = r?.guide;
+    const disponibilidade = await consultarDisponibilidadePgdas(r?.circular, r?.guide, r?.company, competencia);
     out.extrato = {
-      ok: documentosPgdas(r?.circular, r?.guide).extrato,
-      skipped: !documentosPgdas(r?.circular, r?.guide).extrato,
+      ok: disponibilidade.extrato,
+      skipped: !disponibilidade.extrato,
       receitaStatus: r?.circular?.receitaStatus ?? null,
       receitaBruta: r?.circular?.receitaBruta ?? null,
       dasTotal: r?.circular?.dasTotal ?? null,

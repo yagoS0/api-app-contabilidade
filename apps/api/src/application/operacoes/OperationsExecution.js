@@ -3,7 +3,7 @@ import { comDocumentosAutomaticosRbt12, conferirTextoDocumentoRbt12 } from '../.
 import { conferirCalculoManualOperacoes } from './OperationsCalculationService.js';
 import { contextoOrigemCalculo } from '../notas/apuracao/v2/RecuperacaoCalculo.js';
 import { lerOperacao } from './OperationsService.js';
-import { procuracaoPermitePgdas, documentosPgdas } from '../fiscal/serpro/pgdasDocumentos.js';
+import { procuracaoPermitePgdas } from '../fiscal/serpro/pgdasDocumentos.js';
 import { createHash } from 'node:crypto';
 import { comContextoSerpro } from '../fiscal/serpro/serproCallContext.js';
 import { completarDocumentosOperacao, motivosBloqueioDocumental } from './OperationsDocuments.js';
@@ -40,7 +40,7 @@ async function conferirSerieDocumental(snapshot, circular, portal, competencia) 
   if (base.detalhePorMes.length !== 12) throw documentalFail();
   const atual = await conferirTextoDocumentoRbt12({ portalClientId: portal.id, cnpj: digits(portal.cnpj), competencia,
     id: circular.metadata?.pgdasHistoricoId || circular.id, numeroDeclaracao: String(circular.pgdasNumeroDeclaracao), situacao: 'VIGENTE',
-    storageKey: circular.pgdasDeclaracaoFileId || null, rawText: circular.metadata?.parsedPgdas?.rawText || null }, periodos);
+    metadata: circular.metadata || null, storageKey: circular.pgdasDeclaracaoFileId || null, rawText: circular.metadata?.parsedPgdas?.rawText || null }, periodos);
   const baseHash = proofHash(serie(base.detalhePorMes));
   if (proofHash(serie(atual.receitas)) !== baseHash) throw documentalFail();
   return { baseHash, manifesto: base.manifesto };
@@ -58,7 +58,7 @@ export async function conferirEvolucaoDocumental(db, { companyId, competencia, r
     || !estadoCompativelComDocumento(snapshot, evidence) || snapshot.idempotencyKey !== calculoId
     || proofHash(snapshot.simulacaoSerpro?._portalCalculo) !== evidence.proofHash
     || (snapshot.numeroDeclaracao && snapshot.numeroDeclaracao !== evidence.documento.numeroDeclaracao)
-    || evidence.cnpj !== digits(portal?.cnpj) || !documentosPgdas(circular, null).extrato
+    || evidence.cnpj !== digits(portal?.cnpj) || !(circular?.pgdasNumeroDeclaracao && circular?.pgdasDeclaracaoFileId && circular?.pgdasReciboFileId)
     || proofHash(evidence.documento) !== proofHash(identidadeDocumental(circular))) throw documentalFail();
   if (evidence.contextoDocumental) {
     const bridge = evidence.contextoDocumental;
@@ -132,7 +132,7 @@ async function executarOperacaoPreparada(db, args, deps) {
       || snapshot?.idempotencyKey !== claim.calculoId || !estadoCompativelComDocumento(snapshot, procedencia)
       || proofHash(snapshot.simulacaoSerpro?._portalCalculo) !== claim.calculationProofHash
       || result?.company?.id !== companyId || !digits(portal?.cnpj) || digits(result.company.cnpj) !== digits(portal.cnpj)
-      || document.portalClientId !== companyId || document.competencia !== competencia || !documentosPgdas(circular, null).extrato
+      || document.portalClientId !== companyId || document.competencia !== competencia || !(circular?.pgdasNumeroDeclaracao && circular?.pgdasDeclaracaoFileId && circular?.pgdasReciboFileId)
       || proofHash(document) !== proofHash(returned) || String(result?.dados?.numeroDeclaracao || '') !== String(document.numeroDeclaracao)
       || result?.files?.declaracaoFileId !== document.declaracaoFileId || result?.files?.reciboFileId !== document.reciboFileId
       || (before.id && before.id !== document.id) || (before.numeroDeclaracao && before.numeroDeclaracao !== document.numeroDeclaracao)

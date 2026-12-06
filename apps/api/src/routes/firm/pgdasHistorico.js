@@ -1,6 +1,7 @@
 import { Router } from "express";
-import { listarHistoricoPgdas, arquivoHistoricoPgdas } from "../../application/fiscal/serpro/PgdasHistoricoService.js";
+import { listarHistoricoPgdas, baixarArquivoHistoricoPgdas } from "../../application/fiscal/serpro/PgdasHistoricoService.js";
 import { GuideStorageService } from "../../application/guides/GuideStorageService.js";
+import { criarLeitorDocumentoPgdas } from '../../composition/documentosPgdas.js';
 
 export function createPgdasHistoricoRouter({ prisma, requireFirmCompanyAccess, storage = () => GuideStorageService.create() }) {
   const router = Router();
@@ -15,11 +16,10 @@ export function createPgdasHistoricoRouter({ prisma, requireFirmCompanyAccess, s
     const tipo = req.query.tipo || "declaracao";
     if (!["declaracao", "recibo"].includes(tipo) || !/^[a-f0-9]{64}$/.test(req.params.versao)) return res.status(400).json({ error: "versao_ou_tipo_invalido" });
     try {
-      const key = await arquivoHistoricoPgdas(req.params.companyId, req.params.competencia, req.params.versao, tipo, prisma);
-      if (!key) return res.status(404).json({ error: "pdf_not_available" });
-      let buf;
-      try { buf = await storage().downloadBuffer({ key }); } catch { return res.status(404).json({ error: "pdf_not_available" }); }
-      if (!buf?.length) return res.status(404).json({ error: "pdf_not_available" });
+      const documento = await baixarArquivoHistoricoPgdas(req.params.companyId, req.params.competencia, req.params.versao, tipo, prisma,
+        criarLeitorDocumentoPgdas(entrada => storage().downloadBuffer(entrada)));
+      if (documento.erro) return res.status(['PDF_AUSENTE', 'VINCULO_DOCUMENTAL_INVALIDO'].includes(documento.erro) ? 404 : 409).json({ error: documento.erro });
+      const buf = documento.buffer;
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Cache-Control", "private, no-store");
       res.setHeader("Content-Disposition", `inline; filename="pgdas-${tipo}-${req.params.competencia}.pdf"`);

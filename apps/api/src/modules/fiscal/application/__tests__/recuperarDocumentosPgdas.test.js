@@ -5,7 +5,7 @@ function fixture() {
   const portas = { autorizar: jest.fn(async () => {}), ler: jest.fn(async () => estado),
     registrarConsulta: jest.fn(async dados => { estado.consulta = dados; }),
     consultarIndice: jest.fn(async () => ({ status: 200, dados: JSON.stringify([{ numeroDeclaracao: 'oficial' }]) })),
-    recuperarExtrato: jest.fn(async () => { estado.circular = { pgdasNumeroDeclaracao: 'oficial', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r', dasTotal: 100 }; }),
+    recuperarExtrato: jest.fn(async () => { estado.disponibilidade = { declaracao: { ok: true }, recibo: { ok: true } }; estado.circular = { pgdasNumeroDeclaracao: 'oficial', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r', dasTotal: 100 }; }),
     recuperarGuia: jest.fn(async () => { estado.guide = { id: 'g', extracted: { pgdasNumeroDeclaracao: 'oficial' }, pdfBytes: Buffer.from('%PDF'), valor: 100 }; }) };
   return { estado, portas };
 }

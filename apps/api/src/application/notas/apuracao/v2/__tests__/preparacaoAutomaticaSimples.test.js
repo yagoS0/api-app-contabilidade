@@ -44,6 +44,8 @@ test('captura real propaga tx a todos os helpers, sem prisma global, escrita ou 
   expect(result.prova.atividades).toEqual(expect.arrayContaining([expect.objectContaining({ valorInterno: 100, sujeitoFatorR: false })]));
   expect(result.hash).toBe(hashCalculo(result.prova));
   expect(result.dados.folhaDerivada).toBeNull();
+  expect(result.dados.entregaPgdas).toMatchObject({ temPdfDaDeclaracao: null, erroDocumentoDeclaracao: 'DISPONIBILIDADE_NAO_CONFERIDA' });
+  expect(mockDownloadRbt).not.toHaveBeenCalled(); expect(mockParseRbt).not.toHaveBeenCalled();
   expect(derivarFolha12m).not.toHaveBeenCalled();
   for (const name of ['portalClient', 'cadastroFiscal', 'companyMonthlyCircular', 'entregaObrigacaoArquivo', 'apuracaoConfigMemory', 'atividadePgdasd', 'cnaeAnexo', 'rbtExtratoCache', 'accountingEntry', 'apuracaoSnapshot']) expect(tx[name].findUnique.mock.calls.length + tx[name].findMany.mock.calls.length).toBeGreaterThan(0);
   // Uma leitura curta do manifesto, PDF fora dela, depois visão fiscal consistente.

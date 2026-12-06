@@ -1,4 +1,5 @@
 import { identificarDeclaracaoNoIndice, validarExtratoDocumentalPgdas, validarDasDocumentalPgdas, projetarEstadoDocumentalPgdas } from '../evidenciaDocumentalPgdas.js';
+const disponibilidade = { declaracao: { ok: true }, recibo: { ok: true } };
 const ctx = { competencia: '2026-10', contribuinteCnpj: '12345678000199' };
 const envelope = dados => ({ status: 200, dados: JSON.stringify(dados) });
 test('índice sem ecos aceita identidade da requisição, sem atribuir cálculo', () => {
@@ -32,7 +33,7 @@ test('marca manual não comprova transmissão; zero exige extrato completo', () 
   expect(out.documentos.guia.estado).toBe('PENDENTE');
 });
 test('extrato zerado, pagamento e tentativa incerta permanecem independentes', () => {
-  const out = projetarEstadoDocumentalPgdas({ circular: { pgdasNumeroDeclaracao: '1', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r', dasTotal: 0 }, snapshot: { estado: 'erro_transmissao' } });
+  const out = projetarEstadoDocumentalPgdas({ disponibilidade, circular: { pgdasNumeroDeclaracao: '1', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r', dasTotal: 0 }, snapshot: { estado: 'erro_transmissao' } });
   expect(out.documentos.guia.estado).toBe('NAO_DEVIDO');
   expect(out.transmissao.tentativaLocalIncerta).toBe(true);
   expect(out.pagamento.estado).toBe('NAO_CONFIRMADO');
@@ -60,7 +61,7 @@ test.each(['', ' ', -1, Infinity, NaN, false, null])('valor inválido estrito n�
 });
 
 test('zero comprovado novo prevalece sobre PDF antigo pago', () => {
-  const out = projetarEstadoDocumentalPgdas({ consulta: { numeroDeclaracao: 'nova' }, circular: { pgdasNumeroDeclaracao: 'nova', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r', dasTotal: 0, dasNumeroDocumento: null }, guide: { id: 'velha', pdfBytes: Buffer.from('%PDF'), paymentStatus: 'PAID' } });
+  const out = projetarEstadoDocumentalPgdas({ disponibilidade, consulta: { numeroDeclaracao: 'nova' }, circular: { pgdasNumeroDeclaracao: 'nova', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r', dasTotal: 0, dasNumeroDocumento: null }, guide: { id: 'velha', pdfBytes: Buffer.from('%PDF'), paymentStatus: 'PAID' } });
   expect(out.documentos.guia.estado).toBe('NAO_DEVIDO'); expect(out.documentos.guia.guideId).toBeNull(); expect(out.pagamento.estado).toBe('NAO_CONFIRMADO');
 });
 test('sem número DAS, apenas vínculo documental explícito permite PDF corrente', () => {

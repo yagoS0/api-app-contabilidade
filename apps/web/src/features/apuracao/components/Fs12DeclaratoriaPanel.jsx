@@ -68,6 +68,11 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
   const meses = politica?.janela?.competencias || [];
   const { serie, informados, completa, totalCentavos } = serieDoRascunhoFs12(meses, rascunho);
   const confirmacao = leitura.dados?.confirmacao;
+  const mesesDocumentais = leitura.dados?.documental?.meses || [];
+  const folhaDocumental = mes => {
+    const evidencia = mesesDocumentais.find(m => m.mes === mes && m.situacao === 'DISPONIVEL');
+    return evidencia ? { ...evidencia.fontes[0], valorCentavos: evidencia.valorCentavos } : null;
+  };
   const inalterada = confirmacao && confirmacao.contextoRevisao === leitura.dados.contextoRevisao
     && JSON.stringify(serie) === JSON.stringify(confirmacao.serie);
   const estado = inalterada ? 'Confirmada' : confirmacao ? 'Alterada' : completa ? 'Pronta para confirmar'
@@ -130,6 +135,14 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
       Somente valores confirmados são gravados. O rascunho é descartado ao fechar ou trocar a competência. Confirmar não calcula nem transmite.
       {recuperado && ' O cálculo recuperado e suas ações continuam usando exclusivamente os dados anteriores, sem incorporar este rascunho.'}
     </Aviso>
+      {meses.some(mes => folhaDocumental(mes)) && <Button type="button" variant="secondary"
+        disabled={disabled || gravando || confirmando}
+        onClick={() => {
+          setRascunho(atual => Object.fromEntries(meses.map(mes => [mes, atual[mes]?.trim() ? atual[mes]
+            : folhaDocumental(mes) ? (folhaDocumental(mes).valorCentavos / 100).toFixed(2).replace('.', ',') : ''])));
+          setConferido(false);
+        }}>Aproveitar folha documental nos campos vazios</Button>}
+      {(leitura.dados?.documental?.erro || leitura.dados?.documental?.evidencias?.some(e => e.erro)) && <p role="status">Evidência documental indisponível. Os valores manuais foram preservados.</p>}
       <p role="status" tabIndex={-1} ref={focoAcao}><strong>{estado}</strong> · {informados} de {meses.length} meses preenchidos</p>
       {completa && <p><strong>{inalterada ? 'Total confirmado' : 'Total informado — ainda não confirmado'}:</strong> {dinheiro(totalCentavos)}</p>}
       {!completa && informados === meses.length && <p role="alert">O total ultrapassa o limite permitido. Revise os valores antes de confirmar.</p>}
@@ -140,6 +153,7 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
           const informado = valorFolhaInformado(valor);
           const invalido = valor.trim() !== '' && informado === null;
           const anterior = referenciasFolha(referencia, mes);
+          const documental = folhaDocumental(mes);
           const id = `fs12-${mes}`;
           return <div className="fs12-mes" key={mes}>
             <label htmlFor={id}>Folha {mesLegivel(mes)}</label>
@@ -149,7 +163,9 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
             <span id={`${id}-estado`} className="fs12-situacao">{invalido ? 'Informe valor não negativo com até 2 casas.'
               : informado === null ? 'Ausente · informe a folha do mês.'
                 : inalterada ? 'Valor confirmado pelo contador.' : informado === 0 ? 'Zero explícito · não conferido.' : 'Digitado neste rascunho · não conferido.'}</span>
+            {mesesDocumentais.some(m => m.mes === mes && m.situacao === 'CONFLITO') && <span className="fs12-pendencia">Documentos PGDAS com valores divergentes · confira as declarações antes de informar a folha.</span>}
             {anterior.situacao === 'DUPLICADA' && <span className="fs12-pendencia">Referências duplicadas · confira a origem.</span>}
+            {documental && <span className="fs12-situacao">Documento PGDAS {mesLegivel(documental.competencia)} · declaração {documental.numeroDeclaracao}: {dinheiro(documental.valorCentavos)}. Evidência documental, não confirmada pelo contador.</span>}
             {anterior.situacao === 'INVALIDA' && <span className="fs12-pendencia">Referência histórica inválida · confira a origem.</span>}
             {anterior.valor !== null && <span className="fs12-situacao">{recuperado ? 'No cálculo recuperado' : 'Memória anterior'}: {dinheiro(anterior.valor)} · referência sem comprovação mensal.
               {informado !== null && informado !== anterior.valor && ' Diverge do rascunho.'}</span>}

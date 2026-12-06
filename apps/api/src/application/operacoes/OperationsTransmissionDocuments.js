@@ -1,4 +1,5 @@
-import { arquivoHistoricoPgdas, listarHistoricoPgdas } from '../fiscal/serpro/PgdasHistoricoService.js';
+import { criarLeitorDocumentoPgdas } from '../../composition/documentosPgdas.js';
+import { arquivoHistoricoPgdas, listarHistoricoPgdas, baixarArquivoHistoricoPgdas } from '../fiscal/serpro/PgdasHistoricoService.js';
 
 const fail = (message, status = 422) => Object.assign(new Error(message), { status });
 const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -55,7 +56,7 @@ export async function readTransmissionDocuments(db, companyId, competencia) {
     numeroDeclaracao: v.numeroDeclaracao, receitaBruta: money(v.receitaBruta), dasTotal: money(v.dasTotal),
     registradaEm: v.observadaEm || null, consultadaEm: v.consultadaEm || null,
     legado: Boolean(v.legado), origemRegistro: v.origem || null, atual: v.atual === true,
-    documentos: { extrato: v.temDeclaracao === true, recibo: v.temRecibo === true },
+    documentos: { extrato: (v.podeAbrirDeclaracao ?? v.temDeclaracao) === true, recibo: (v.podeAbrirRecibo ?? v.temRecibo) === true },
   }));
   return { companyId, competencia, items, historicalItems, unavailable, confirmation,
     limitado: executions.length > 100 || history.length > 500 || confirmations.length > 100 || historical.limitado };
@@ -70,21 +71,16 @@ export async function downloadTransmissionDocument(db, storage, selection) {
   const item = candidates(data).find(i => i.releaseId === releaseId && i.versionId === versionId);
   if (!item || !item.documentos[tipo]) throw fail('Documento desta revisão indisponível.', 404);
   const key = await arquivoHistoricoPgdas(companyId, competencia, versionId, tipo === 'extrato' ? 'declaracao' : 'recibo', db);
-  if (!key) throw fail('Documento desta revisão indisponível.', 404);
-  let buffer;
-  try { buffer = await storage.downloadBuffer({ key }); } catch { throw fail('Arquivo armazenado indisponível.', 404); }
-  if (!Buffer.isBuffer(buffer) || buffer.length > 8 * 1024 * 1024 || buffer.subarray(0, 5).toString() !== '%PDF-' || !buffer.subarray(-1024).includes(Buffer.from('%%EOF'))) throw fail('PDF ausente, inválido ou acima de 8 MiB.', 422);
-  try {
-    const parse = (await import('pdf-parse')).default;
-    // pdf.js antigo espera Uint8Array.slice copiando; Buffer.slice compartilha a memória.
-    // A cópia preserva os bytes originais entregues ao usuário e evita corrupção no parser.
-    const pdf = await parse(new Uint8Array(buffer));
-    if (!Number.isInteger(pdf.numpages) || pdf.numpages < 1) throw Error('PDF sem páginas.');
-  } catch { throw fail('Não foi possível validar o PDF armazenado.', 422); }
+  const documento = await baixarArquivoHistoricoPgdas(companyId, competencia, versionId, tipo === 'extrato' ? 'declaracao' : 'recibo', db,
+    criarLeitorDocumentoPgdas(entrada => storage.downloadBuffer(entrada)));
+  if (documento.erro) throw fail('Arquivo, identidade ou leitura documental indisponível.', ['PDF_AUSENTE', 'PDF_ARMAZENAMENTO_INDISPONIVEL'].includes(documento.erro) ? 404 : 422);
+  const buffer = documento.buffer;
   const fresh = await readTransmissionDocuments(db, companyId, competencia);
   if (!candidates(fresh).some(i => i.releaseId === releaseId && i.versionId === versionId && JSON.stringify(i) === JSON.stringify(item))) throw fail('O vínculo documental mudou. Confira novamente.', 409);
   const freshKey = await arquivoHistoricoPgdas(companyId, competencia, versionId, tipo === 'extrato' ? 'declaracao' : 'recibo', db);
   if (freshKey !== key) throw fail('O documento mudou. Confira novamente.', 409);
+  const revisao = await baixarArquivoHistoricoPgdas(companyId, competencia, versionId, tipo === 'extrato' ? 'declaracao' : 'recibo', db, async () => ({}));
+  if (revisao.erro || revisao.revisaoDocumental !== documento.revisaoDocumental) throw fail('O documento mudou. Confira novamente.', 409);
   return { buffer, item, tipo };
 }
 

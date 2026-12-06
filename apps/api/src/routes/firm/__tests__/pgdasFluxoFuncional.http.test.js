@@ -1,3 +1,7 @@
+// A fronteira documental é simulada junto dos conectores; não há leitura real de storage.
+jest.mock('../../../composition/documentosPgdas.js', () => ({ conferirDisponibilidadePgdas: async c => ({
+  declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId },
+}) }));
 import express from 'express';
 import request from 'supertest';
 

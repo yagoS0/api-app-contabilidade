@@ -1,5 +1,9 @@
 import { consultarFs12DaApuracao, confirmarFs12DaApuracao } from '../modules/fiscal/publicFs12.js';
 import { criarPersistenciaFs12 } from '../modules/fiscal/infrastructure/prisma/fs12DaApuracao.js';
+import { consultarFolhaDocumentalPgdas } from '../modules/fiscal/publicPgdas.js';
+import { lerFontesRbt12 } from '../modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js';
+import { prisma } from '../infrastructure/db/prisma.js';
+import { lerDocumentoPgdas } from './documentosPgdas.js';
 const portas = criarPersistenciaFs12();
 const publica = r => {
   if (!r) return null;
@@ -8,7 +12,19 @@ const publica = r => {
 };
 export async function consultarSerieFs12DaApuracao(entrada) {
   const out = await consultarFs12DaApuracao(entrada, portas);
-  return { ...out, confirmacao: publica(out.confirmacao), historico: out.historico.map(publica) };
+  let documental;
+  try {
+    documental = out.politica?.janela?.competencias?.length ? await consultarFolhaDocumentalPgdas({ ...entrada, meses: out.politica.janela.competencias }, {
+      lerFontes: e => lerFontesRbt12(prisma, e), lerDocumento: lerDocumentoPgdas,
+    }) : { origem: 'DOCUMENTO_PGDAS', confirmada: false, evidencias: [] };
+  } catch {
+    documental = { origem: 'DOCUMENTO_PGDAS', confirmada: false, evidencias: [], erro: 'LEITURA_DOCUMENTAL_INDISPONIVEL' };
+  }
+  await portas.transacionar(async p => {
+    await p.autorizar(entrada);
+    if (p.hash(await p.lerContexto(entrada)) !== out.contextoRevisao) throw Object.assign(new Error('O contexto da folha mudou. Recarregue a apuração.'), { status: 409 });
+  }, { escrita: false });
+  return { ...out, documental, confirmacao: publica(out.confirmacao), historico: out.historico.map(publica) };
 }
 export async function confirmarSerieFs12DaApuracao(entrada) {
   const out = await confirmarFs12DaApuracao(entrada, portas);

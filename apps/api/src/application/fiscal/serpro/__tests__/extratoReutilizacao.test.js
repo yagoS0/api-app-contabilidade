@@ -1,3 +1,8 @@
+// Fronteira de leitura documental simulada; conteúdo e identidade são cobertos pelo leitor real.
+jest.mock('../../../../composition/documentosPgdas.js', () => ({ consultarDisponibilidadePgdas: async (c, g) =>
+  jest.requireActual('../../../../modules/fiscal/publicPgdas.js').documentosPgdas(c, g, {
+    declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId },
+  }) }));
 import { syncPgdasByCompetencia } from '../SerproPgdasDeclaracaoService.js';
 import { prisma } from '../../../../infrastructure/db/prisma.js';
 import { getResolvedSerproCredentials } from '../SerproRuntimeSettings.js';
