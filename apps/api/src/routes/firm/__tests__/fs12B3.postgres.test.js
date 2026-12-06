@@ -151,13 +151,23 @@ suite('B3 characterization of B2 with PostgreSQL16, not a fiscal release', () =>
     expect((await get(f)).body.fs12.integracao.permiteNovoCalculo).toBe(false);
     assertReadOnly(); // otherDb fixture writes excluded from the reader's query log.
   });
-  test('legacy fingerprint ignores opening/history changes: documented gap, not approval to dispatch', async () => {
+  test('opening and tributary history each invalidate the material fingerprint without authorizing dispatch', async () => {
     const f = await fixture(); const input = { portalClientId: f.portal.id, competencia: '2026-11' };
     const before = await contextoOrigemCalculo(input, mockDb);
-    await mockDb.regimeHistorico.update({ where: { id: f.history.id }, data: { regime: 'LUCRO_REAL' } });
-    await mockDb.company.update({ where: { id: f.company.id }, data: { dataAbertura: date('2025-01-01') } });
-    expect(await contextoOrigemCalculo(input, mockDb)).toEqual(before);
-    expect((await get(f)).body.fs12.politica.situacao).toBe('FORA_DO_ESCOPO');
+    await otherDb.company.update({ where: { id: f.company.id }, data: { dataAbertura: date('2025-01-01') } });
+    queries = [];
+    const changedOpening = await contextoOrigemCalculo(input, mockDb);
+    expect(changedOpening.hash).not.toBe(before.hash);
+    expect(changedOpening.manifestoRbt12).not.toBe(before.manifestoRbt12);
+    expect(await contextoOrigemCalculo(input, mockDb)).toEqual(changedOpening);
+    await otherDb.regimeHistorico.update({ where: { id: f.history.id }, data: { regime: 'LUCRO_REAL' } });
+    const changedHistory = await contextoOrigemCalculo(input, mockDb);
+    expect(changedHistory.hash).not.toBe(changedOpening.hash);
+    expect(changedHistory.manifestoRbt12).not.toBe(changedOpening.manifestoRbt12);
+    const response = await get(f);
+    expect(response.body.fs12.politica.situacao).toBe('FORA_DO_ESCOPO');
+    expect(response.body.fs12.autorizaEfeitoFiscal).toBe(false);
+    assertReadOnly();
   });
   test('read failure rolls back the read transaction and returns sanitized 503', async () => {
     const f = await fixture(); queries = [];

@@ -32,6 +32,17 @@ const manifesto = fonte => createHash('sha256').update(JSON.stringify([
   fonte.situacao, fonte.storageKey, fonte.rawText,
 ])).digest('hex');
 
+// Resposta documental já persistida: valida texto integral sem I/O sob transação.
+export async function conferirTextoDocumentoRbt12(fonte, periodos) {
+  const resultado = await criarLeituraDocumentoRbt12({
+    downloadBuffer: async () => { throw new Error('Leitura externa não permitida nesta conferência.'); },
+    parsePdf: async () => { throw new Error('Extração externa não permitida nesta conferência.'); },
+  })(fonte, { periodos, reservarArquivo: () => false });
+  if (resultado.erro || resultado.meio !== 'TEXTO_SALVO') throw Object.assign(new Error('Série histórica do documento não comprovada.'), { code: 'RBT12_DOCUMENTO_NAO_COMPROVADO', status: 409 });
+  documentosDaOperacao.getStore()?.set(manifesto(fonte), resultado);
+  return resultado;
+}
+
 export const consultarComposicaoRbt12 = (entrada, db = prisma) => criarConsultaComposicaoRbt12({
   lerFontes: e => db.$transaction ? db.$transaction(tx => lerFontesRbt12(tx, e), { isolationLevel: 'RepeatableRead' }) : lerFontesRbt12(db, e),
   lerDocumento: async (fonte, options) => {

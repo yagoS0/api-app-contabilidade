@@ -64,7 +64,7 @@ export async function listarEvidenciasOperacoes(db, companyIds, competencia, { r
       regimeHistorico: many(histories.filter(h => h.companyId === portals.find(p => p.id === companyId)?.companyId)),
       portalClient: unique(portals), company: unique(companies.map(c => ({ ...c, regimeHistorico: histories.filter(h => h.companyId === c.id) }))), cadastroFiscal: unique(cadastros), rbtExtratoCache: unique(rbts),
       apuracaoSnapshot: { ...unique(snapshots), ...many(snapshots.filter(s => s.portalClientId === companyId)) },
-      companyMonthlyCircular: many(circulares.filter(c => c.portalClientId === companyId)),
+      companyMonthlyCircular: { ...unique(circulares.filter(c => c.portalClientId === companyId)), ...many(circulares.filter(c => c.portalClientId === companyId)) },
       appSetting: { ...unique([...settings, ...executions]), ...many(historicoPgdas.filter(h => h.key.startsWith("pgdas_historico:" + companyId + ":"))) },
       portalInvoice: many(notas.filter(n => n.clientId === companyId)), accountingEntry: many(folha.filter(e => e.portalClientId === companyId)),
       pendenciaPosFechamento: many(pendencias.filter(p => p.portalClientId === companyId)),

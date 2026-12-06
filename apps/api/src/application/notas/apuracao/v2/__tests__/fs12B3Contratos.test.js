@@ -50,7 +50,13 @@ jest.mock("../../../../fiscal/serpro/SerproRuntimeSettings.js", () => ({
   getResolvedSerproCredentials: jest.fn(async () => ({ certificate: { hasCertificate: true, document: "11111111111111" } })),
 }));
 jest.mock("../RbtExtratoService.js", () => ({
-  getRbt12: jest.fn(async () => ({ rbt12: 480000, origem: "teste", detalhePorMes: [] })),
+  getRbt12: jest.fn(async ({ competencia }) => {
+    const [ano, mes] = competencia.split('-').map(Number);
+    return { rbt12: 480000, origem: 'EXTRATO_PGDAS', elegivelCalculo: true, manifesto: 'b'.repeat(64),
+      detalhePorMes: Array.from({ length: 12 }, (_, i) => ({
+        pa: new Date(Date.UTC(ano, mes - 13 + i, 1)).toISOString().slice(0, 7), valorInterno: 40000, valorExterno: 0,
+      })) };
+  }),
   lerPeriodosAceitos: jest.fn(async () => null),
   gravarPeriodosAceitos: jest.fn(async () => null),
 }));
@@ -85,7 +91,7 @@ import { montarAtividadesDefault } from "../AtividadeResolver.js";
 import { executarCicloSimples } from '../CicloSimplesService.js';
 import { registrarRuntimeFs12 } from '../../../../../composition/execucaoFs12.js';
 const PERIODOS = ['2026-10', '2026-11', '2026-12', '2027-01'];
-const origem = { versao: 1, hash: 'a'.repeat(64), contribuinteCnpj: '12345678000190', regimeApuracao: 'COMPETENCIA' };
+const origem = { versao: 1, hash: 'a'.repeat(64), manifestoRbt12: 'b'.repeat(64), contribuinteCnpj: '12345678000190', regimeApuracao: 'COMPETENCIA' };
 const formulario = { atividades: [{ idAtividade: 1, valorInterno: 100, valorExterno: 0, sujeitoFatorR: false }], folhaMensal12: [], regimeApuracao: 'COMPETENCIA' };
 const lease = { assertActive: jest.fn(), release: jest.fn(async () => {}) };
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -257,7 +263,7 @@ function automatico(competencia) {
     $queryRaw: jest.fn(async () => []),
   };
   db.$transaction = run => run(db);
-  const dados = { estado: 'aberta', rbtPreparado: { rbt12: 480000, origem: 'EXTRATO_PGDAS', detalhePorMes: [] }, rbt12: 480000, rbt12Origem: 'EXTRATO_PGDAS', origemAtividades: 'notas', semClassificacao: 0, atividades: clone(formulario.atividades), faturamento: { total: 100 }, disparidades: [], folhaMensal12: [{ pa: competencia, valor: 999 }] };
+  const dados = { estado: 'aberta', rbtPreparado: { rbt12: 480000, origem: 'EXTRATO_PGDAS', elegivelCalculo: true, manifesto: origem.manifestoRbt12, detalhePorMes: Array.from({ length: 12 }, (_, i) => { const [ano, mes] = competencia.split('-').map(Number); return { pa: new Date(Date.UTC(ano, mes - 13 + i, 1)).toISOString().slice(0, 7), valorInterno: 40000, valorExterno: 0 }; }) }, rbt12: 480000, rbt12Origem: 'EXTRATO_PGDAS', origemAtividades: 'notas', semClassificacao: 0, atividades: clone(formulario.atividades), faturamento: { total: 100 }, disparidades: [], folhaMensal12: [{ pa: competencia, valor: 999 }] };
   const deps = { db, now: () => next, resolverIdentidade: async () => ({ contratanteCnpj: '11111111111111', contribuinteCnpj: origem.contribuinteCnpj }), envolverTentativa: (_args, run) => run(), conferir: jest.fn(async () => ({ version: 1 })), contexto: jest.fn(async () => origem), coletarAdn: jest.fn(async () => ({ ok: true, complete: true })), getDados: jest.fn(async () => dados), calcular: jest.fn(async () => ({ ok: true, calculoId: 'calc-sintetico', dasValor: 6 })) };
   return { args, deps, dados, rows };
 }

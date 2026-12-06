@@ -207,7 +207,7 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
       await mutate(batch, value => { value.schedulingError = 'Aceite preservado. Agendamento não confirmado; confira os itens antes de retomar os não iniciados.'; }).catch(() => {});
     }
   }
-  async function dispatchGuard(database, batch, item) {
+  async function dispatchGuard(database, batch, item, { despachoDocumental = false } = {}) {
     await conferirAtorOperacoes(database, batch.userId, item.companyId);
     const current = await read(database, key(batch.id));
     if (current?.generation !== batch.generation || now().getTime() > Date.parse(batch.expiresAt)) throw fail('Liberação expirada ou substituída. Confira os itens não iniciados.');
@@ -224,6 +224,15 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
       if (attempt?.token !== proof.attemptId || attempt.revision !== proof.revision || attempt.calculo?.calculoId !== item.calculoId) throw fail('Tentativa automática alterada.');
       const prepared = await prepararSimplesConsistente({ portalClientId: item.companyId, competencia: batch.competencia }, { db });
       const actual = copy(prepared.prova), expected = copy(proof.prova);
+      if (despachoDocumental && documentaryEvidence?.contextoDocumental) {
+        const bridge = documentaryEvidence.contextoDocumental;
+        const semFontes = rbt => { const { manifesto, evidencia, ...dados } = rbt || {}; return dados; };
+        if (bridge.antes !== expected.contextoV1?.hash || bridge.depois !== actual.contextoV1?.hash
+          || hash(semFontes(actual.rbt)) !== hash(semFontes(expected.rbt))) throw fail('Base histórica mudou na evolução documental.');
+        // Somente a origem documental comprovada pode evoluir; valores e todos os demais insumos seguem comparados.
+        actual.contextoV1 = copy(expected.contextoV1);
+        actual.rbt = copy(expected.rbt);
+      }
       // Somente o número comprovado pela transmissão ou pelo extrato desta claim pode evoluir.
       // Entrega externa manual e os demais elementos da prova permanecem comparados.
       if ((snapshot.estado === 'transmitida' || documentaryEvidence?.origem === 'CONSULTA_EXTERNA')
@@ -260,7 +269,7 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
         const actor = await conferirAtorOperacoes(db, batch.userId, companyId);
         await comAutomacaoCicloFiscal({ version: batch.policyVersion, scheduledAt: batch.acceptedAt }, () => comAutomacaoEmpresa(companyId,
           () => execute(db, { companyId, competencia: batch.competencia, userId: batch.userId, isAdmin: actor.role === 'admin', revision: item.releaseRevision },
-            { ...executionDeps, credentials, beforeDispatch: tx => dispatchGuard(tx, batch, item) }), db), db);
+            { ...executionDeps, credentials, beforeDispatch: (tx, options) => dispatchGuard(tx, batch, item, options) }), db), db);
         await mutate(batch, value => { value.items.find(i => i.companyId === companyId).state = 'DONE'; });
       } catch {
         await mutate(batch, value => { const target = value.items.find(i => i.companyId === companyId); target.state = 'ATTENTION'; target.message = 'Resultado a conferir na apuração e em Tarefas. Esta tentativa não será repetida.'; });

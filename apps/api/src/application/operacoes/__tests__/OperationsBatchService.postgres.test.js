@@ -1,3 +1,4 @@
+import { getRbt12 } from '../../notas/apuracao/v2/RbtExtratoService.js';
 import { createFirmPortalRouter } from '../../../routes/firm/index.js';
 // Credenciais exclusivamente sintéticas; preparação, persistência e guarda são reais.
 jest.mock('../../fiscal/serpro/SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn(async () => ({ certificate: { hasCertificate: true, document: '11111111000191' } })) }));
@@ -72,22 +73,27 @@ async function fixture(run, { realTransmission = false, confirmed = true } = {})
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i], companyId = companyIds[i];
       const cnpj = (BigInt(`0x${randomUUID().replace(/-/g, '')}`) % 100000000000000n).toString().padStart(14, '0');
-      await pg.company.create({ data: { id: companyId, clientId, cnpj, razaoSocial: 'R2B SYNTHETIC', atividades: [], regimeTributario: 'SIMPLES' } });
+      await pg.company.create({ data: { id: companyId, clientId, cnpj, razaoSocial: 'R2B SYNTHETIC', atividades: [], regimeTributario: 'SIMPLES', dataAbertura: new Date('2020-01-01T00:00:00Z') } });
       await pg.portalClient.create({ data: { id, companyId, cnpj, razao: `R2B ${i}`, status: 'ATIVA' } });
       await pg.companyFirmAccess.create({ data: { companyId: id, userId, role: 'ACCOUNTANT', status: 'ACTIVE' } });
       await pg.cadastroFiscal.create({ data: { portalClientId: id, regime: 'SIMPLES_NACIONAL', regimeApuracao: 'COMPETENCIA', cnaePrincipal: '6201501', dataOpcaoSN: new Date('2020-01-01T00:00:00Z'), usaFatorR: false } });
       await pg.appSetting.create({ data: { key: `ciclo_simples_config:${id}`, value: { enabled: true, fontes: ['NFSE'] } } });
       await pg.appSetting.create({ data: { key: `serpro_procuration_status:${id}`, value: { cnpj, procuradorCnpj: '11111111000191', status: 'ATIVA', systems: ['PGDAS-D'], checkedAt: new Date().toISOString(), validUntil: new Date(Date.now() + 86400000).toISOString() } } });
+      await pg.regimeHistorico.create({ data: { companyId, regime: 'SIMPLES', vigenciaInicio: new Date('2020-01-01T00:00:00Z') } });
+      const numeroAnterior = id.replace(/\D/g, '') + '09';
+      await pg.companyMonthlyCircular.create({ data: { portalClientId: id, competencia: '2026-09', serproSyncStatus: 'SUCCESS', pgdasNumeroDeclaracao: numeroAnterior,
+        metadata: { parsedPgdas: { rawText: textoHistoricoSintetico(cnpj, numeroAnterior, '09/2026') } } } });
       const input = { portalClientId: id, competencia: pa };
       // Evidência separada para cada empresa do lote, sem promover default do cadastro.
       await pg.appSetting.create({ data: { key: `opcao_apuracao:${id}:${pa}`, value: { ...input, valor: 'COMPETENCIA', versao: 1, revisao: 1, revisaoAnterior: 0, revisaoEsperada: 0, autorId: userId, referencia: `Documento sintético conferido para ${id}/${pa}`, motivo: 'Conferência inicial sintética', confirmadoEm: '2026-10-01T00:00:00.000Z', chaveIdempotencia: `opcao-sintetica-${pa}`, pedidoHash: `opcao-sintetica-${id}-${pa}` } } });
       const prepared = i === 0 ? await prepararSimplesConsistente(input, { db: pg }) : null;
       const context = prepared?.contexto || await contextoOrigemCalculo(input, pg);
+      const rbtBase = prepared?.rbt || await getRbt12({ ...input, db: pg, persistir: false });
       const proof = prepared ? { versao: 1, attemptId: randomUUID(), revision: 1, hash: prepared.hash, prova: prepared.prova } : undefined;
       const formulario = { atividades: prepared?.dados.atividades || [], folhaMensal12: prepared?.dados.folhaMensal12 || [], regimeApuracao: 'COMPETENCIA' };
       const v = criarVinculoCalculo({ ...input, contribuinteCnpj: cnpj, contratanteCnpj: '11111111000191', contextoOrigem: context,
         formulario, preparacaoAutomatica: proof });
-      await pg.apuracaoSnapshot.create({ data: { ...input, estado: 'calculada', idempotencyKey: v.calculoId, dasSimuladoSerpro: 10, rbt12: 0, receitaPorTipo: {}, atividadesEscolhidas: clean(formulario.atividades), folhaMensal12: clean(formulario.folhaMensal12), simulacaoSerpro: { _portalCalculo: clean(v) } } });
+      await pg.apuracaoSnapshot.create({ data: { ...input, estado: 'calculada', idempotencyKey: v.calculoId, dasSimuladoSerpro: 10, rbt12: 0, receitaPorTipo: {}, atividadesEscolhidas: clean(formulario.atividades), folhaMensal12: clean(formulario.folhaMensal12), simulacaoSerpro: { _portalCalculo: clean(v), _rbt12Base: clean(rbtBase) } } });
       if (proof) await pg.appSetting.create({ data: { key: `ciclo_simples:${id}:${pa}`, value: { token: proof.attemptId, revision: 1, calculo: { calculoId: v.calculoId } } } });
       const op = await lerOperacao(pg, id, pa);
       expect(op.blocked).toBeNull(); expect(op.calculation.calculoId).toBe(v.calculoId);
@@ -114,7 +120,13 @@ async function fixture(run, { realTransmission = false, confirmed = true } = {})
   }
 }
 
+function textoHistoricoSintetico(cnpj, numero, periodo) {
+  const meses = Array.from({ length: 12 }, (_, i) => { const d = new Date(Date.UTC(2025, 9 + i, 1)); return `${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()} 0,00`; }).join('\n');
+  return `CNPJ da Matriz: ${cnpj}\nNúmero da Declaração: ${numero}\nPeríodo de Apuração (PA): ${periodo}\n2.2.1) Mercado Interno\n${meses}\n2.2.2) Mercado Externo\n${meses}\n2.3)`;
+}
 async function syntheticPdf(identity) {
+  const portal = await pg.portalClient.findUnique({ where: { id: identity.slice(0, 36) } });
+  if (!portal) throw Error('Documento sintético sem identidade empresarial.');
   // PDF sintético válido; o parser fiscal permanece real.
   // Identidade única evita colisão de Guide.hash entre empresas.
   return new Promise((resolve, reject) => {
@@ -123,6 +135,7 @@ async function syntheticPdf(identity) {
     pdf.on('error', reject);
     pdf.on('end', () => resolve(Buffer.concat(chunks).toString('base64')));
     pdf.text(`Documento sintetico R2B. Sem validade fiscal. ${identity}`);
+    pdf.text(textoHistoricoSintetico(portal.cnpj, portal.id.replace(/\D/g, ""), "10/2026"));
     pdf.text("Receita Bruta Informada: R$ 1.000,00");
     pdf.text("Valor Total do Documento 10,00");
     pdf.end();

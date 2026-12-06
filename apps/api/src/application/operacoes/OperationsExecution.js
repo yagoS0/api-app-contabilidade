@@ -1,4 +1,5 @@
-import { comDocumentosAutomaticosRbt12 } from '../../composition/composicaoRbt12.js';
+import { janelaRbt12 } from '../../modules/fiscal/domain/composicaoHistoricaRbt12.js';
+import { comDocumentosAutomaticosRbt12, conferirTextoDocumentoRbt12 } from '../../composition/composicaoRbt12.js';
 import { conferirCalculoManualOperacoes } from './OperationsCalculationService.js';
 import { contextoOrigemCalculo } from '../notas/apuracao/v2/RecuperacaoCalculo.js';
 import { lerOperacao } from './OperationsService.js';
@@ -26,24 +27,52 @@ export function identidadeDocumental(circular) {
     declaracaoFileId: circular?.pgdasDeclaracaoFileId || null, reciboFileId: circular?.pgdasReciboFileId || null };
 }
 
+async function conferirSerieDocumental(snapshot, circular, portal, competencia) {
+  const base = snapshot?.simulacaoSerpro?._rbt12Base || snapshot?.simulacaoSerpro?._portalCalculo?.rbt12Base || snapshot?.simulacaoSerpro?._portalCalculo?.preparacaoAutomatica?.prova?.rbt;
+  const periodos = janelaRbt12(competencia);
+  if (base?.origem !== 'EXTRATO_PGDAS' || base.elegivelCalculo !== true || !base.manifesto || !Array.isArray(base.detalhePorMes)) throw documentalFail();
+  const serie = rows => periodos.map(pa => {
+    const values = rows.filter(row => row.pa === pa).map(row => [row.valorInterno, row.valorExterno]);
+    if (!values.length || values.some(v => v.some(n => typeof n !== 'number' || !Number.isFinite(n) || n < 0))
+      || values.some(v => proofHash(v) !== proofHash(values[0]))) throw documentalFail();
+    return { pa, valorInterno: values[0][0], valorExterno: values[0][1] };
+  });
+  if (base.detalhePorMes.length !== 12) throw documentalFail();
+  const atual = await conferirTextoDocumentoRbt12({ portalClientId: portal.id, cnpj: digits(portal.cnpj), competencia,
+    id: circular.metadata?.pgdasHistoricoId || circular.id, numeroDeclaracao: String(circular.pgdasNumeroDeclaracao), situacao: 'VIGENTE',
+    storageKey: circular.pgdasDeclaracaoFileId || null, rawText: circular.metadata?.parsedPgdas?.rawText || null }, periodos);
+  const baseHash = proofHash(serie(base.detalhePorMes));
+  if (proofHash(serie(atual.receitas)) !== baseHash) throw documentalFail();
+  return { baseHash, manifesto: base.manifesto };
+}
 // Evidência suplementar da mesma tentativa; nunca substitui a prova fiscal original.
-export async function conferirEvolucaoDocumental(db, { companyId, competencia, releaseId, calculoId, calculationProof }) {
+export async function conferirEvolucaoDocumental(db, { companyId, competencia, releaseId, calculoId, calculationProof, modoHistorico = false }) {
   const saved = (await db.appSetting.findUnique({ where: { key: `operations_execution:${companyId}:${competencia}:${releaseId}` } }))?.value;
   const evidence = saved?.evolucaoDocumental;
   if (!evidence) return null;
   const circular = await db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } });
   const portal = await db.portalClient.findUnique({ where: { id: companyId } });
   const snapshot = await db.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } });
-  if (saved.status !== 'RUNNING' || saved.companyId !== companyId || saved.competencia !== competencia
+  if (saved.status !== (modoHistorico ? 'DONE' : 'RUNNING') || saved.companyId !== companyId || saved.competencia !== competencia
     || evidence.releaseId !== releaseId || evidence.calculoId !== calculoId || evidence.proofHash !== proofHash(calculationProof)
     || !estadoCompativelComDocumento(snapshot, evidence) || snapshot.idempotencyKey !== calculoId
     || proofHash(snapshot.simulacaoSerpro?._portalCalculo) !== evidence.proofHash
     || (snapshot.numeroDeclaracao && snapshot.numeroDeclaracao !== evidence.documento.numeroDeclaracao)
     || evidence.cnpj !== digits(portal?.cnpj) || !documentosPgdas(circular, null).extrato
     || proofHash(evidence.documento) !== proofHash(identidadeDocumental(circular))) throw documentalFail();
+  if (evidence.contextoDocumental) {
+    const bridge = evidence.contextoDocumental;
+    const state = (await db.appSetting.findUnique({ where: { key: `operations:v1:${companyId}:${competencia}` } }))?.value;
+    const atual = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, db);
+    const serie = await conferirSerieDocumental(snapshot, circular, portal, competencia);
+    if (bridge.antes !== state?.contextHash || bridge.antes !== calculationProof?.contextoOrigem?.hash
+      || bridge.depois !== atual.hash || bridge.demaisFatos !== atual.hashSemDocumentoPa
+      || bridge.serie !== serie.baseHash || bridge.manifestoBase !== serie.manifesto
+      || bridge.manifestoBase !== calculationProof?.contextoOrigem?.manifestoRbt12) throw documentalFail();
+  }
   return evidence;
 }
-export async function conferirExecucao(db, { companyId, competencia, userId, isAdmin, contextHash }, procurador) {
+export async function conferirExecucao(db, { companyId, competencia, userId, isAdmin, contextHash, releaseId, calculoId, calculationProof, despachoDocumental = false }, procurador) {
   await conferirCalculoManualOperacoes(db, companyId, competencia, { autorId: userId });
   if (!isAdmin) {
     const access = await db.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: String(userId) } } });
@@ -51,7 +80,11 @@ export async function conferirExecucao(db, { companyId, competencia, userId, isA
   }
   if (await db.pendenciaPosFechamento.count({ where: { portalClientId: companyId, competencia, resolvida: false } })) throw fail('Nota ou evento posterior à apuração. Revise a competência antes de transmitir.');
   const context = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, db);
-  if (context.hash !== contextHash) throw fail('Os dados fiscais mudaram após a confirmação. Confira novamente.');
+  if (context.hash !== contextHash) {
+    if (!despachoDocumental) throw fail('Os dados fiscais mudaram após a confirmação. Confira novamente.');
+    const evidence = await conferirEvolucaoDocumental(db, { companyId, competencia, releaseId, calculoId, calculationProof });
+    if (evidence?.contextoDocumental?.antes !== contextHash || evidence.contextoDocumental.depois !== context.hash) throw documentalFail();
+  }
   const stored = (await db.appSetting.findUnique({ where: { key: `serpro_procuration_status:${companyId}` } }))?.value;
   const age = Date.now() - new Date(stored?.checkedAt).getTime();
   if (!procuracaoPermitePgdas(stored) || !(new Date(stored?.validUntil).getTime() > Date.now()) || !(age >= 0 && age < 86400000)
@@ -76,14 +109,15 @@ async function executarOperacaoPreparada(db, args, deps) {
     const current = await lerOperacao(tx, companyId, competencia, { rootDb: db, fiscalDb: tx, autorId: userId });
     if (current.status !== 'RELEASED' || current.revision !== revision || current.blocked) throw fail(current.blocked || 'A liberação mudou. Atualize antes de executar.');
     const context = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, tx);
-    const guardArgs = { ...args, contextHash: context.hash };
+    const calculation = await tx.apuracaoSnapshot?.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } });
+    const guardArgs = { ...args, contextHash: context.hash, releaseId: state.releaseId, calculoId: current.calculation.calculoId, calculationProof: calculation?.simulacaoSerpro?._portalCalculo };
     await conferirExecucao(tx, guardArgs, procurador);
     await deps.beforeDispatch?.(tx);
     const circular = await tx.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } });
-    const calculation = await tx.apuracaoSnapshot?.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } });
+
     const value = { companyId, competencia, userId: String(userId), status: 'RUNNING', startedAt: new Date().toISOString() };
     await tx.appSetting.create({ data: { key, value } });
-    return { key, value, releaseId: state.releaseId, estadoCalculo: calculation?.estado, calculationProofHash: proofHash(calculation?.simulacaoSerpro?._portalCalculo), calculoId: current.calculation.calculoId, guardArgs, declaracaoComprovada: Boolean(circular?.pgdasNumeroDeclaracao) };
+    return { key, value, releaseId: state.releaseId, estadoCalculo: calculation?.estado, calculationProofHash: proofHash(calculation?.simulacaoSerpro?._portalCalculo), calculoId: current.calculation.calculoId, guardArgs, contextoAntes: context, declaracaoComprovada: Boolean(circular?.pgdasNumeroDeclaracao) };
   }, { isolationLevel: 'Serializable', timeout: 20000 });
   const registrarEvolucaoDocumental = ({ before, result }) => db.$transaction(async tx => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`operations:v1:${companyId}:${competencia}`}))::text`;
@@ -105,6 +139,21 @@ async function executarOperacaoPreparada(db, args, deps) {
       || (snapshot.numeroDeclaracao && snapshot.numeroDeclaracao !== document.numeroDeclaracao)) throw documentalFail();
     const evidence = { ...procedencia, releaseId: claim.releaseId, calculoId: claim.calculoId, proofHash: proofHash(snapshot.simulacaoSerpro?._portalCalculo),
       cnpj: digits(portal.cnpj), before, documento: document, recordedAt: new Date().toISOString() };
+    const depois = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, tx);
+    if (depois.hash !== claim.contextoAntes.hash) {
+      if (!claim.contextoAntes.hashSemDocumentoPa || claim.contextoAntes.hashSemDocumentoPa !== depois.hashSemDocumentoPa) throw documentalFail();
+      const anteriores = claim.contextoAntes.fontesDocumentoPa, posteriores = depois.fontesDocumentoPa;
+      if (!Array.isArray(anteriores) || !Array.isArray(posteriores)
+        || anteriores.some(f => !posteriores.some(p => proofHash(p) === proofHash(f)))) throw documentalFail();
+      const novas = posteriores.filter(p => !anteriores.some(f => proofHash(p) === proofHash(f)));
+      if (novas.length !== 1 || novas[0][0] !== (circular.metadata?.pgdasHistoricoId || circular.id)
+        || novas[0][1] !== competencia || novas[0][2] !== String(document.numeroDeclaracao)
+        || novas[0][3] !== 'VIGENTE' || novas[0][4] !== document.declaracaoFileId) throw documentalFail();
+      const serie = await conferirSerieDocumental(snapshot, circular, portal, competencia);
+      if (serie.manifesto !== claim.contextoAntes.manifestoRbt12) throw documentalFail();
+      evidence.contextoDocumental = { antes: claim.contextoAntes.hash, depois: depois.hash,
+        demaisFatos: depois.hashSemDocumentoPa, serie: serie.baseHash, manifestoBase: serie.manifesto };
+    }
     if (saved.evolucaoDocumental) {
       if (proofHash(saved.evolucaoDocumental.documento) !== proofHash(document)) throw documentalFail();
       return;
@@ -125,9 +174,10 @@ async function executarOperacaoPreparada(db, args, deps) {
         calculoId: claim.calculoId, somenteDocumentosFaltantes: true, antesDeTransmitir: () => conferirExecucao(db, claim.guardArgs, procurador) });
     });
     const result = deps.beforeDispatch
-      ? await comVerificacaoTentativaAutomatica({ portalClientId: companyId, competencia, verificar: async ({ db: tx }) => {
-        await conferirExecucao(tx, claim.guardArgs, procurador);
-        await deps.beforeDispatch(tx);
+      ? await comVerificacaoTentativaAutomatica({ portalClientId: companyId, competencia, verificar: async ({ db: tx, despacho }) => {
+        const despachoDocumental = despacho?.rota === '/Emitir' && ['GERARDAS12', 'GERARDASCOBRANCA17'].includes(despacho?.idServico);
+        await conferirExecucao(tx, { ...claim.guardArgs, despachoDocumental }, procurador);
+        await deps.beforeDispatch(tx, { despachoDocumental });
       } }, run)
       : await run();
     if (result?.ok !== true) throw fail('A execução não confirmou o resultado. Confira a apuração antes de uma nova ação.');

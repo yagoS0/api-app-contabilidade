@@ -61,11 +61,14 @@ export async function lerFontesRbt12(db, { portalClientId, competencia }) {
     notas: notas.slice(0, 10000).map(n => ({ id: n.id, pa: new Date(n.competencia).toISOString().slice(0, 7), total: n.total == null ? null : Number(n.total) })) };
   const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   // O produtor PGDAS usa nova key por conteúdo; não é garantia contra adulteração externa do storage.
-  leitura.manifesto = digest({ versao: 1, portalClientId, competencia, cnpj: String(portal.cnpj || '').replace(/\D/g, ''),
+  const material = { versao: 1, portalClientId, competencia, cnpj: String(portal.cnpj || '').replace(/\D/g, ''),
     abertura, contextoTributario: leitura.contextoTributario, limitado: leitura.limitado, notasLimitadas: leitura.notasLimitadas,
     vigencias: (company?.regimeHistorico || []).map(h => [h.id, h.companyId, h.regime, h.vigenciaInicio, h.vigenciaFim]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
     fontes: fontes.map(f => [f.id, f.competencia, f.numeroDeclaracao, f.situacao, f.storageKey || null, digest(f.rawText || '')])
       .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-  });
+  };
+  leitura.fontesDocumentoPa = material.fontes.filter(f => f[1] === competencia);
+  leitura.manifesto = digest(material);
+  leitura.manifestoSemDocumentoPa = digest({ ...material, fontes: material.fontes.filter(f => f[1] !== competencia) });
   return leitura;
 }

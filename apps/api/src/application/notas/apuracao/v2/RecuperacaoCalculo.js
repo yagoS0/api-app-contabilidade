@@ -77,7 +77,7 @@ async function contextoComDocumentos({ portalClientId, competencia }, db) {
     fatos.folha = ordenar(fatos.folha.map(e => ({ ...e, lines: ordenar(e.lines) })));
     if (Array.isArray(fatos.rbt?.detalhePorMes)) fatos.rbt.detalhePorMes = ordenar(fatos.rbt.detalhePorMes);
     for (const fonte of [fatos.cadastro, fatos.company]) if (fonte?.cnaesSecundarios) fonte.cnaesSecundarios.sort();
-    return { versao: 1, hash: hashCalculo(fatos), manifestoRbt12: rbt.manifesto, contribuinteCnpj: documento(portal.cnpj), regimeApuracao: opcao.comprovada ? opcao.valor : cadastro?.regimeApuracao || "COMPETENCIA" };
+    return { versao: 1, hash: hashCalculo(fatos), fontesDocumentoPa: rbt.fontesDocumentoPa || [], hashSemDocumentoPa: rbt.manifestoSemDocumentoPa ? hashCalculo({ ...fatos, rbt: { manifesto: rbt.manifestoSemDocumentoPa } }) : null, manifestoRbt12: rbt.manifesto, contribuinteCnpj: documento(portal.cnpj), regimeApuracao: opcao.comprovada ? opcao.valor : cadastro?.regimeApuracao || "COMPETENCIA" };
   };
   return db.$transaction ? db.$transaction(ler, { isolationLevel: "RepeatableRead" }) : ler(db);
 }
