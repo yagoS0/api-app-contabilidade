@@ -10,7 +10,7 @@ export function validateTransmissionContext(companyId, competencia) {
 
 // Only an immutable history record AND the persisted execution proof establish
 // this relationship. The mutable snapshot/circular must never supply old values.
-export async function readTransmissionDocuments(db, companyId, competencia) {
+export async function readTransmissionDocuments(db, companyId, competencia, { verificarDisponibilidade = true } = {}) {
   validateTransmissionContext(companyId, competencia);
   const prefix = `operations_execution:${companyId}:${competencia}:`;
   const [executions, history] = await Promise.all([
@@ -44,7 +44,7 @@ export async function readTransmissionDocuments(db, companyId, competencia) {
   }
   // Historical consultation is independent of execution/FS12 causality. Keep it in
   // a separate collection so existing consumers cannot promote it to execution proof.
-  const historical = await listarHistoricoPgdas(companyId, competencia, db);
+  const historical = await listarHistoricoPgdas(companyId, competencia, db, { verificarDisponibilidade });
   // Current in the documentary history is presentation metadata, not proof of
   // execution or FS12. Preserve it also when that document already has a link.
   for (const item of items) {
@@ -66,7 +66,8 @@ export async function downloadTransmissionDocument(db, storage, selection) {
   const { companyId, competencia, releaseId, versionId, origem, tipo = 'extrato' } = selection || {};
   validateTransmissionContext(companyId, competencia);
   if (!hash(versionId) || (origem === 'HISTORICO' ? releaseId != null : typeof releaseId !== 'string') || (origem != null && origem !== 'HISTORICO') || !['extrato', 'recibo'].includes(tipo)) throw fail('Seleção documental inválida.');
-  const data = await readTransmissionDocuments(db, companyId, competencia);
+  // No download, a listagem só resolve referências. O leitor abaixo valida o conteúdo uma vez.
+  const data = await readTransmissionDocuments(db, companyId, competencia, { verificarDisponibilidade: false });
   const candidates = value => origem === 'HISTORICO' ? value.historicalItems : value.items;
   const item = candidates(data).find(i => i.releaseId === releaseId && i.versionId === versionId);
   if (!item || !item.documentos[tipo]) throw fail('Documento desta revisão indisponível.', 404);
@@ -75,7 +76,7 @@ export async function downloadTransmissionDocument(db, storage, selection) {
     criarLeitorDocumentoPgdas(entrada => storage.downloadBuffer(entrada)));
   if (documento.erro) throw fail('Arquivo, identidade ou leitura documental indisponível.', ['PDF_AUSENTE', 'PDF_ARMAZENAMENTO_INDISPONIVEL'].includes(documento.erro) ? 404 : 422);
   const buffer = documento.buffer;
-  const fresh = await readTransmissionDocuments(db, companyId, competencia);
+  const fresh = await readTransmissionDocuments(db, companyId, competencia, { verificarDisponibilidade: false });
   if (!candidates(fresh).some(i => i.releaseId === releaseId && i.versionId === versionId && JSON.stringify(i) === JSON.stringify(item))) throw fail('O vínculo documental mudou. Confira novamente.', 409);
   const freshKey = await arquivoHistoricoPgdas(companyId, competencia, versionId, tipo === 'extrato' ? 'declaracao' : 'recibo', db);
   if (freshKey !== key) throw fail('O documento mudou. Confira novamente.', 409);

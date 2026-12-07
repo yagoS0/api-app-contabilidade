@@ -39,7 +39,7 @@ export async function registrarVersaoPgdas({ circular, companyId, competencia, h
 
 export const hashDocumentoPgdas = buffer => buffer ? hash(buffer) : null;
 
-export async function listarHistoricoPgdas(companyId, competencia, db = prisma) {
+export async function listarHistoricoPgdas(companyId, competencia, db = prisma, { verificarDisponibilidade = true } = {}) {
   const [registros, circular, snapshot] = await Promise.all([
     db.appSetting.findMany({ where: { key: { startsWith: prefixo(companyId, competencia) } }, orderBy: [{ createdAt: "desc" }, { key: "desc" }], select: { value: true }, take: 501 }),
     db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } }),
@@ -52,7 +52,7 @@ export async function listarHistoricoPgdas(companyId, competencia, db = prisma) 
   const company = await db.portalClient.findUnique({ where: { id: companyId }, select: { id: true, cnpj: true } });
   const disponibilidade = new Map();
   // A listagem não varre centenas de PDFs; versões antigas continuam abrindo sob demanda.
-  for (const v of versoes.slice(-12)) {
+  for (const v of verificarDisponibilidade ? versoes.slice(-12) : []) {
     disponibilidade.set(v.id, await conferirDisponibilidadePgdas({
       portalClientId: companyId, competencia, pgdasNumeroDeclaracao: v.numeroDeclaracao,
       pgdasDeclaracaoFileId: v.declaracaoFileId, pgdasReciboFileId: v.reciboFileId,
@@ -68,9 +68,9 @@ export async function listarHistoricoPgdas(companyId, competencia, db = prisma) 
     versoes: versoes.map(v => ({ id: v.id, numeroDeclaracao: v.numeroDeclaracao, receitaBruta: v.receitaBruta, dasTotal: v.dasTotal,
       observadaEm: v.observadaEm, consultadaEm: v.consultadaEm, legado: v.legado, origem: v.origem,
       temDeclaracao: disponibilidade.has(v.id) ? disponibilidade.get(v.id).declaracao.ok : null,
-      podeAbrirDeclaracao: disponibilidade.has(v.id) ? disponibilidade.get(v.id).declaracao.ok : !!v.declaracaoFileId,
+      podeAbrirDeclaracao: disponibilidade.has(v.id) ? disponibilidade.get(v.id).declaracao.ok : Boolean(v.declaracaoFileId || (v.id === atual?.id && (circular?.metadata?.dados || circular?.metadata?.rawPayload))),
       temRecibo: disponibilidade.has(v.id) ? disponibilidade.get(v.id).recibo.ok : null,
-      podeAbrirRecibo: disponibilidade.has(v.id) ? disponibilidade.get(v.id).recibo.ok : !!v.reciboFileId,
+      podeAbrirRecibo: disponibilidade.has(v.id) ? disponibilidade.get(v.id).recibo.ok : Boolean(v.reciboFileId || (v.id === atual?.id && (circular?.metadata?.dados || circular?.metadata?.rawPayload))),
       disponibilidade: disponibilidade.get(v.id) || { erro: 'NAO_VERIFICADO' }, atual: v.id === atual?.id })).reverse() };
 }
 

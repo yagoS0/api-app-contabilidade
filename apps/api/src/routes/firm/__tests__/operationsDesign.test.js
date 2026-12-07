@@ -10,6 +10,7 @@ jest.mock('../../../application/operacoes/OperationsBatchService.js', () => ({ c
 jest.mock('../../../application/tasks/ManualTaskService.js', () => ({ ...jest.requireActual('../../../application/tasks/ManualTaskService.js'),backgroundRoute: (_, handler) => handler,respondWithTask:(_req,res,_spec,fn)=>fn(res,async()=>{}) }));
 jest.mock('../../../workers/guideEmailWorker.js',()=>({runGuideEmailWorkerOnce:jest.fn(),runGuideEmailWorkerSelected:jest.fn()}));
 jest.mock('../../../application/guides/GuideStorageService.js', () => ({ GuideStorageService: class { static create = jest.fn(); } }));
+import { GuideStorageService } from '../../../application/guides/GuideStorageService.js';
 import { prisma as accessDb } from '../../../infrastructure/db/prisma.js';
 import { requireFirmCompanyAccess } from '../../../middlewares/requireFirmCompanyAccess.js';
 import { executarOperacao } from '../../../application/operacoes/OperationsExecution.js';
@@ -26,7 +27,7 @@ beforeAll(async () => {
     const pdf = new PDFDocument({ compress: false }), chunks = [];
     pdf.on('data', chunk => chunks.push(chunk)); pdf.on('error', reject);
     pdf.on('end', () => resolve(Buffer.concat(chunks)));
-    pdf.text('Documento sintetico de teste. Sem validade fiscal.'); pdf.end();
+    pdf.text('Documento sintetico. CNPJ Matriz: 12.345.678/0001-90 Número da Declaração: 123 Período de Apuração: 01/10/2026 a 31/10/2026'); pdf.end();
   });
 });
 const versionId = 'a'.repeat(64);
@@ -35,13 +36,15 @@ const base = '/companies/a/operacoes/2026-10/transmission-documents';
 beforeEach(() => {
   jest.clearAllMocks(); user = { id: 'u', role: 'contador' };
   accessDb.companyFirmAccess.findUnique.mockResolvedValue({ role: 'ACCOUNTANT', status: 'ACTIVE' });
-  const version = { id: versionId, companyId: 'a', competencia: '2026-10', numeroDeclaracao: '123', declaracaoFileId: 'private/extract', reciboFileId: null, receitaBruta: 12, dasTotal: 1 };
-  records = [{ key: `pgdas_historico:a:2026-10:${versionId}`, value: version }, { key: 'operations_execution:a:2026-10:r', value: { companyId: 'a', competencia: '2026-10', status: 'DONE', evolucaoDocumental: { releaseId: 'r', calculoId: 'calc', proofHash: 'b'.repeat(64), documento: { portalClientId: 'a', competencia: '2026-10', numeroDeclaracao: '123', declaracaoFileId: 'private/extract', reciboFileId: null } } } }];
+  const version = { id: versionId, companyId: 'a', competencia: '2026-10', numeroDeclaracao: '123', declaracaoFileId: 'serpro/pgdas/a/2026-10/PGDAS_DECLARACAO-extract.pdf', reciboFileId: null, receitaBruta: 12, dasTotal: 1 };
+  records = [{ key: `pgdas_historico:a:2026-10:${versionId}`, value: version }, { key: 'operations_execution:a:2026-10:r', value: { companyId: 'a', competencia: '2026-10', status: 'DONE', evolucaoDocumental: { releaseId: 'r', calculoId: 'calc', proofHash: 'b'.repeat(64), documento: { portalClientId: 'a', competencia: '2026-10', numeroDeclaracao: '123', declaracaoFileId: 'serpro/pgdas/a/2026-10/PGDAS_DECLARACAO-extract.pdf', reciboFileId: null } } } }];
   db = { appSetting: { findMany: jest.fn(async ({ where }) => records.filter(r => r.key.startsWith(where.key.startsWith))), findUnique: jest.fn(async ({ where }) => records.find(r => r.key === where.key)) } };
+  db.portalClient = { findUnique: jest.fn(async ({ where }) => ({ id: where.id, cnpj: '12345678000190' })) };
   db.companyMonthlyCircular = {findUnique: jest.fn(async()=>null)};
   db.apuracaoSnapshot = {findUnique: jest.fn(async()=>null)};
   db.$transaction = jest.fn(async fn=>fn(db));
   storage = { downloadBuffer: jest.fn(async () => fixture) };
+  GuideStorageService.create.mockReturnValue(storage);
   app = express(); app.use(express.json()); app.use((req, res, next) => { req.auth = { user }; next(); });
   app.use(createOperationsRouter({ prisma: db, requireFirmCompanyAccess, transmissionStorage: () => storage }));
 });
@@ -50,6 +53,7 @@ test.each(['STAFF', 'ACCOUNTANT', 'FIRM_ADMIN'])('active %s can read linked evid
   const dto = await request(app).get(base);
   expect(dto.status).toBe(200); expect(dto.body.items).toHaveLength(1);
   expect(JSON.stringify(dto.body)).not.toContain('private/');
+  expect(JSON.stringify(dto.body)).not.toContain('serpro/pgdas/');
   const pdf = await request(app).get(`${base}/r/${versionId}/extrato`);
   expect(pdf.status).toBe(200); expect(pdf.headers['content-disposition']).toMatch(/^attachment;/);
   expect(pdf.headers['cache-control']).toContain('no-store');
@@ -72,6 +76,7 @@ test('ZIP rechecks the same ACL for each identity and returns no denied PDF', as
   const response = await request(app).post('/operacoes/transmission-documents/zip').send({ items: [selection, { ...selection, companyId: 'denied' }] });
   expect(response.status).toBe(200); expect(response.headers['content-type']).toContain('application/zip');
   expect(storage.downloadBuffer).toHaveBeenCalledTimes(1);
+  expect(GuideStorageService.create).not.toHaveBeenCalled();
   expect(accessDb.companyFirmAccess.findUnique.mock.calls.map(([args]) => args.where.companyId_userId.companyId)).toEqual(['a', 'a', 'denied']);
   expect(executarOperacao).not.toHaveBeenCalled();
 });
@@ -133,7 +138,7 @@ test('historical GET and ZIP without execution use saved documents and retain te
 
 test('legacy circular document remains consultable without writing a historical version',async()=>{
  records=[];
- db.companyMonthlyCircular.findUnique.mockResolvedValue({pgdasNumeroDeclaracao:'legacy',pgdasDeclaracaoFileId:'private/legacy',receitaBruta:0,dasTotal:0});
+ db.companyMonthlyCircular.findUnique.mockResolvedValue({pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'serpro/pgdas/a/2026-10/PGDAS_DECLARACAO-legacy.pdf',receitaBruta:0,dasTotal:0});
  const dto=await request(app).get(base);
  expect(dto.status).toBe(200);expect(dto.body.items).toEqual([]);
  expect(dto.body.historicalItems[0]).toMatchObject({legado:true,origem:'HISTORICO',receitaBruta:0});
