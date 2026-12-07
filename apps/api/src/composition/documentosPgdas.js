@@ -4,6 +4,8 @@ import { criarLeituraDocumentoPgdas } from '../modules/fiscal/infrastructure/doc
 import { documentosPgdas } from '../modules/fiscal/publicPgdas.js';
 
 export const criarLeitorDocumentoPgdas = (downloadBuffer, parsePdfImpl = pdfParse) => criarLeituraDocumentoPgdas({ downloadBuffer, parsePdf: parsePdfImpl });
+export const criarLeitorDownloadDocumentoPgdas = (downloadBuffer, parsePdfImpl = pdfParse) => criarLeituraDocumentoPgdas({ downloadBuffer, parsePdf: parsePdfImpl, finalidade: 'DOWNLOAD' });
+export const lerDownloadDocumentoPgdas = criarLeitorDownloadDocumentoPgdas(entrada => GuideStorageService.create().downloadBuffer(entrada));
 export const lerDocumentoPgdas = criarLeituraDocumentoPgdas({
   downloadBuffer: entrada => GuideStorageService.create().downloadBuffer(entrada), parsePdf: pdfParse,
 });
@@ -14,7 +16,7 @@ export const fonteDocumentoPgdas = (circular, company, competencia, tipo = 'decl
   numeroDeclaracao: circular?.pgdasNumeroDeclaracao, metadata: circular?.metadata,
   storageKey: tipo === 'recibo' ? circular?.pgdasReciboFileId : circular?.pgdasDeclaracaoFileId,
 });
-export async function conferirDisponibilidadePgdas(circular, company, competencia, ler = lerDocumentoPgdas) {
+export async function conferirDisponibilidadePgdas(circular, company, competencia, ler = lerDownloadDocumentoPgdas) {
   const disponibilidade = {};
   for (const tipo of ['declaracao', 'recibo']) {
     const r = await ler(fonteDocumentoPgdas(circular, company, competencia, tipo), { tipo });

@@ -20,7 +20,8 @@ function setup() {
 }
 beforeEach(() => { jest.clearAllMocks(); listarHistoricoPgdas.mockResolvedValue({versoes:[],limitado:false}); });
 test('binds historical values to calculation/document identity, never current reopened snapshot or storage keys', async () => {
-  const { db } = setup();
+  const { db, version } = setup();
+  listarHistoricoPgdas.mockResolvedValue({ versoes: [{ id: version.id, temDeclaracao: true, temRecibo: true }] });
   const data = await readTransmissionDocuments(db, 'a', '2026-10');
   expect(data.items).toHaveLength(1);
   expect(data.items[0]).toMatchObject({ calculoId: 'old-calculation', receitaBruta: 0, dasTotal: 17, documentos: { extrato: true, recibo: true } });
@@ -136,4 +137,32 @@ test('historical storage reference changed during download is refused even when 
  arquivoHistoricoPgdas.mockResolvedValueOnce('private/original').mockResolvedValueOnce('private/replacement');
  const {releaseId,...selection}=f.selection;
  await expect(downloadTransmissionDocument(f.db,f.storage,{...selection,origem:'HISTORICO'})).rejects.toMatchObject({status:409});
+});
+
+
+test.each([5 * 1024 * 1024 + 1, 8 * 1024 * 1024])('download preserva PDF válido de %i bytes e lê apenas uma vez', async size => {
+ const f = setup();
+ const pdf = Buffer.concat([pdfFixture(), Buffer.alloc(size - pdfFixture().length, 32)]);
+ f.storage.downloadBuffer.mockResolvedValue(pdf);
+ expect((await downloadTransmissionDocument(f.db, f.storage, f.selection)).buffer).toEqual(pdf);
+ expect(f.storage.downloadBuffer).toHaveBeenCalledTimes(1);
+});
+
+test.each([false,true])('histórico não verificado abre sob demanda, sem promover disponibilidade; arquivo presente=%s', async present => {
+ const f=setup(); f.records.splice(0,1);
+ listarHistoricoPgdas.mockResolvedValue({versoes:[{id:f.version.id,numeroDeclaracao:'123',temDeclaracao:null,temRecibo:null,podeAbrirDeclaracao:true,podeAbrirRecibo:true}]});
+ const data=await readTransmissionDocuments(f.db,'a','2026-10');
+ expect(data.historicalItems[0]).toMatchObject({documentos:{extrato:null,recibo:null},podeAbrirDocumentos:{extrato:true,recibo:true}});
+ const {releaseId,...selection}=f.selection;
+ if(!present) f.storage.downloadBuffer.mockRejectedValue(Object.assign(Error('missing'),{code:'ENOENT'}));
+ const result=downloadTransmissionDocument(f.db,f.storage,{...selection,origem:'HISTORICO'});
+ if(present) await expect(result).resolves.toHaveProperty('buffer');
+ else await expect(result).rejects.toMatchObject({status:404});
+ expect(f.storage.downloadBuffer).toHaveBeenCalledTimes(1);
+});
+
+test('vínculo de execução e identificador não comprovam disponibilidade',async()=>{
+ const f=setup();
+ const data=await readTransmissionDocuments(f.db,'a','2026-10');
+ expect(data.items[0]).toMatchObject({documentos:{extrato:null,recibo:null},podeAbrirDocumentos:{extrato:true,recibo:true}});
 });

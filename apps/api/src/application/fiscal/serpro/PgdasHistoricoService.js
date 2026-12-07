@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import { contextoSerproAtual } from "./serproCallContext.js";
-import { conferirDisponibilidadePgdas, fonteDocumentoPgdas, lerDocumentoPgdas } from '../../../composition/documentosPgdas.js';
+import { conferirDisponibilidadePgdas, fonteDocumentoPgdas, lerDownloadDocumentoPgdas } from '../../../composition/documentosPgdas.js';
 
 const prefixo = (companyId, competencia) => `pgdas_historico:${companyId}:${competencia}:`;
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -74,7 +74,7 @@ export async function listarHistoricoPgdas(companyId, competencia, db = prisma, 
       disponibilidade: disponibilidade.get(v.id) || { erro: 'NAO_VERIFICADO' }, atual: v.id === atual?.id })).reverse() };
 }
 
-export async function baixarArquivoHistoricoPgdas(companyId, competencia, id, tipo, db = prisma, ler = lerDocumentoPgdas) {
+export async function baixarArquivoHistoricoPgdas(companyId, competencia, id, tipo, db = prisma, ler = lerDownloadDocumentoPgdas) {
   if (!/^[a-f0-9]{64}$/.test(id) || !['declaracao', 'recibo'].includes(tipo)) return { erro: 'VINCULO_DOCUMENTAL_INVALIDO' };
   const [registro, circular, company] = await Promise.all([
     db.appSetting.findUnique({ where: { key: prefixo(companyId, competencia) + id } }),

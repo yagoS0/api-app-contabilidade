@@ -2,11 +2,14 @@ import { identidadeDocumentoPgdasConfere } from '../../domain/identidadeDocument
 import { validarIdentidadeDocumentalPgdas } from '../../domain/evidenciaDocumentalPgdas.js';
 
 export const LIMITE_PDF_PGDAS = 5 * 1024 * 1024;
+export const LIMITE_DOWNLOAD_PGDAS = 8 * 1024 * 1024;
 export const LIMITE_TEXTO_PGDAS = 2 * 1024 * 1024;
 const json = v => { if (typeof v !== 'string') return v; try { return JSON.parse(v); } catch { return null; } };
 const falha = erro => ({ erro, buffer: null, rawText: null, meio: null });
 
-export function criarLeituraDocumentoPgdas({ downloadBuffer, parsePdf }) {
+export function criarLeituraDocumentoPgdas({ downloadBuffer, parsePdf, finalidade = 'EXTRACAO' }) {
+  if (!['EXTRACAO', 'DOWNLOAD'].includes(finalidade)) throw new Error('Finalidade documental inválida.');
+  const limitePdf = finalidade === 'DOWNLOAD' ? LIMITE_DOWNLOAD_PGDAS : LIMITE_PDF_PGDAS;
   return async (fonte, { tipo = 'declaracao', reservarArquivo = () => true } = {}) => {
     if (!['declaracao', 'recibo'].includes(tipo) || fonte?.contextoIncompativel || !fonte?.portalClientId || !fonte.numeroDeclaracao
       || !/^\d{14}$/.test(String(fonte.cnpj || '').replace(/\D/g, ''))
@@ -26,7 +29,7 @@ export function criarLeituraDocumentoPgdas({ downloadBuffer, parsePdf }) {
     let reservado = false;
     const ler = async (buffer, meio) => {
       if (!Buffer.isBuffer(buffer) || !buffer.length) return falha('PDF_AUSENTE');
-      if (buffer.length > LIMITE_PDF_PGDAS) return falha('PDF_MUITO_GRANDE');
+      if (buffer.length > limitePdf) return falha('PDF_MUITO_GRANDE');
       if (buffer.subarray(0, 5).toString() !== '%PDF-') return falha('PDF_ILEGIVEL');
       if (!reservado) { if (!reservarArquivo()) return falha('LIMITE_ARQUIVOS'); reservado = true; }
       let pdf;
@@ -51,7 +54,7 @@ export function criarLeituraDocumentoPgdas({ downloadBuffer, parsePdf }) {
       }
     }
     for (const base64 of candidatos) {
-      if (base64.length > Math.ceil(LIMITE_PDF_PGDAS / 3) * 4 + 4) { erro = 'PDF_MUITO_GRANDE'; continue; }
+      if (base64.length > Math.ceil(limitePdf / 3) * 4 + 4) { erro = 'PDF_MUITO_GRANDE'; continue; }
       if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64.trim())) { erro = 'PDF_ILEGIVEL'; continue; }
       const resultado = await ler(Buffer.from(base64.trim(), 'base64'), 'PDF_ENVELOPE');
       if (!resultado.erro || resultado.erro === 'IDENTIDADE_DOCUMENTAL_NAO_COMPROVADA' || resultado.erro === 'LIMITE_ARQUIVOS') return resultado;

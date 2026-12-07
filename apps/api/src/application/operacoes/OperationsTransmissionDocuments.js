@@ -1,4 +1,4 @@
-import { criarLeitorDocumentoPgdas } from '../../composition/documentosPgdas.js';
+import { criarLeitorDownloadDocumentoPgdas } from '../../composition/documentosPgdas.js';
 import { arquivoHistoricoPgdas, listarHistoricoPgdas, baixarArquivoHistoricoPgdas } from '../fiscal/serpro/PgdasHistoricoService.js';
 
 const fail = (message, status = 422) => Object.assign(new Error(message), { status });
@@ -50,13 +50,16 @@ export async function readTransmissionDocuments(db, companyId, competencia, { ve
   for (const item of items) {
     const version = historical.versoes.find(v => v.id === item.versionId);
     item.atual = version ? version.atual === true : null;
+    item.podeAbrirDocumentos = { extrato: version?.podeAbrirDeclaracao ?? item.documentos.extrato, recibo: version?.podeAbrirRecibo ?? item.documentos.recibo };
+    item.documentos = { extrato: version?.temDeclaracao ?? null, recibo: version?.temRecibo ?? null };
   }
   const historicalItems = historical.versoes.filter(v => hash(v.id) && !items.some(i => i.versionId === v.id)).map(v => ({
     companyId, competencia, origem: 'HISTORICO', versionId: v.id,
     numeroDeclaracao: v.numeroDeclaracao, receitaBruta: money(v.receitaBruta), dasTotal: money(v.dasTotal),
     registradaEm: v.observadaEm || null, consultadaEm: v.consultadaEm || null,
     legado: Boolean(v.legado), origemRegistro: v.origem || null, atual: v.atual === true,
-    documentos: { extrato: (v.podeAbrirDeclaracao ?? v.temDeclaracao) === true, recibo: (v.podeAbrirRecibo ?? v.temRecibo) === true },
+    documentos: { extrato: v.temDeclaracao ?? null, recibo: v.temRecibo ?? null },
+    podeAbrirDocumentos: { extrato: (v.podeAbrirDeclaracao ?? v.temDeclaracao) === true, recibo: (v.podeAbrirRecibo ?? v.temRecibo) === true },
   }));
   return { companyId, competencia, items, historicalItems, unavailable, confirmation,
     limitado: executions.length > 100 || history.length > 500 || confirmations.length > 100 || historical.limitado };
@@ -70,10 +73,10 @@ export async function downloadTransmissionDocument(db, storage, selection) {
   const data = await readTransmissionDocuments(db, companyId, competencia, { verificarDisponibilidade: false });
   const candidates = value => origem === 'HISTORICO' ? value.historicalItems : value.items;
   const item = candidates(data).find(i => i.releaseId === releaseId && i.versionId === versionId);
-  if (!item || !item.documentos[tipo]) throw fail('Documento desta revisão indisponível.', 404);
+  if (!item || !item.podeAbrirDocumentos[tipo]) throw fail('Documento desta revisão indisponível.', 404);
   const key = await arquivoHistoricoPgdas(companyId, competencia, versionId, tipo === 'extrato' ? 'declaracao' : 'recibo', db);
   const documento = await baixarArquivoHistoricoPgdas(companyId, competencia, versionId, tipo === 'extrato' ? 'declaracao' : 'recibo', db,
-    criarLeitorDocumentoPgdas(entrada => storage.downloadBuffer(entrada)));
+    criarLeitorDownloadDocumentoPgdas(entrada => storage.downloadBuffer(entrada)));
   if (documento.erro) throw fail('Arquivo, identidade ou leitura documental indisponível.', ['PDF_AUSENTE', 'PDF_ARMAZENAMENTO_INDISPONIVEL'].includes(documento.erro) ? 404 : 422);
   const buffer = documento.buffer;
   const fresh = await readTransmissionDocuments(db, companyId, competencia, { verificarDisponibilidade: false });

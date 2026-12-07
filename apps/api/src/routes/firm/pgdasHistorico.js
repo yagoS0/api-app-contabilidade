@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { listarHistoricoPgdas, baixarArquivoHistoricoPgdas } from "../../application/fiscal/serpro/PgdasHistoricoService.js";
 import { GuideStorageService } from "../../application/guides/GuideStorageService.js";
-import { criarLeitorDocumentoPgdas } from '../../composition/documentosPgdas.js';
+import { criarLeitorDownloadDocumentoPgdas } from '../../composition/documentosPgdas.js';
 
 export function createPgdasHistoricoRouter({ prisma, requireFirmCompanyAccess, storage = () => GuideStorageService.create() }) {
   const router = Router();
@@ -17,7 +17,7 @@ export function createPgdasHistoricoRouter({ prisma, requireFirmCompanyAccess, s
     if (!["declaracao", "recibo"].includes(tipo) || !/^[a-f0-9]{64}$/.test(req.params.versao)) return res.status(400).json({ error: "versao_ou_tipo_invalido" });
     try {
       const documento = await baixarArquivoHistoricoPgdas(req.params.companyId, req.params.competencia, req.params.versao, tipo, prisma,
-        criarLeitorDocumentoPgdas(entrada => storage().downloadBuffer(entrada)));
+        criarLeitorDownloadDocumentoPgdas(entrada => storage().downloadBuffer(entrada)));
       if (documento.erro) return res.status(['PDF_AUSENTE', 'VINCULO_DOCUMENTAL_INVALIDO'].includes(documento.erro) ? 404 : 409).json({ error: documento.erro });
       const buf = documento.buffer;
       res.setHeader("Content-Type", "application/pdf");

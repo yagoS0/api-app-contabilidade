@@ -34,3 +34,19 @@ test('envelope incompatível e chave de outra empresa não permitem fallback', a
   expect((await ler({ ...fonteSintetica, storageKey: storageKey.replace('/empresa-sintetica/', '/outra/') })).erro).toBe('VINCULO_DOCUMENTAL_INVALIDO');
   expect(downloadBuffer).not.toHaveBeenCalled();
 });
+
+
+test.each(['PDF_LOCAL','PDF_ENVELOPE'])('limites de extração e download permanecem distintos em %s',async meio=>{
+ const bytes=Buffer.alloc(5*1024*1024+1,32);bytes.write('%PDF-1.4');
+ const parsePdf=jest.fn(async()=>({text:textoPgdasSintetico(),numpages:1}));
+ const downloadBuffer=jest.fn(async()=>bytes);
+ const fonte=meio==='PDF_LOCAL'?{...fonteSintetica,storageKey}:{...fonteSintetica,metadata:{dados:{numeroDeclaracao:fonteSintetica.numeroDeclaracao,declaracao:{pdf:bytes.toString('base64')}}}};
+ expect((await criarLeituraDocumentoPgdas({downloadBuffer,parsePdf})(fonte)).erro).toBe('PDF_MUITO_GRANDE');
+ expect(parsePdf).not.toHaveBeenCalled();
+ const download=criarLeituraDocumentoPgdas({downloadBuffer,parsePdf,finalidade:'DOWNLOAD'});
+ expect((await download(fonte)).erro).toBeNull();
+ parsePdf.mockResolvedValue({text:textoPgdasSintetico(),numpages:51});
+ expect((await download(fonte)).erro).toBe('PDF_MUITO_GRANDE');
+ parsePdf.mockResolvedValue({text:'x'.repeat(2*1024*1024+1),numpages:1});
+ expect((await download(fonte)).erro).toBe('PDF_MUITO_GRANDE');
+});
