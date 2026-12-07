@@ -6,6 +6,7 @@ import { referenciasFolha, respostaFs12Valida, valorFolhaInformado, serieDoRascu
 
 const dinheiro = centavos => formatarCentavosFs12(centavos) ?? 'Indisponível';
 const mesLegivel = mes => `${mes.slice(5)}/${mes.slice(0, 4)}`;
+const nomeComponente = tipo => ({ REMUNERACOES: 'Remunerações', PRO_LABORE: 'Pró-labore', CPP_DAS: 'CPP dentro do DAS', CPP_FORA_DAS: 'CPP fora do DAS', FGTS: 'FGTS' }[tipo] || 'Componente da folha');
 
 // A confirmação manual é isolada por empresa/PA e não alimenta o cálculo. A avaliação B1 só vem do servidor.
 export function Fs12DeclaratoriaPanel(props) {
@@ -143,6 +144,23 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
           setConferido(false);
         }}>Aproveitar folha documental nos campos vazios</Button>}
       {(leitura.dados?.documental?.erro || leitura.dados?.documental?.evidencias?.some(e => e.erro)) && <p role="status">Evidência documental indisponível. Os valores manuais foram preservados.</p>}
+      {leitura.dados?.documental?.composicao && <details className="fs12-historico">
+        <summary>Composição documental e recolhimentos</summary>
+        <p>A folha declarada é um agregado: encargos identificados não são somados novamente. Valores apurados não comprovam pagamento e nenhuma evidência confirma a folha automaticamente.</p>
+        {(leitura.dados.documental.limitacoes || []).map(texto => <p key={texto}>{texto}</p>)}
+        <ul>{leitura.dados.documental.composicao.map(m => <li key={m.mes}>
+          {mesLegivel(m.mes)}: {m.situacao === 'CONFLITO' ? 'divergência entre evidências; confira antes de aproveitar os valores.'
+            : m.origem === 'FS12_DOCUMENTAL_AGREGADA' ? `Agregado declarado: ${dinheiro(m.valorCentavos)}. Recolhimentos individuais não certificados.`
+              : m.situacao === 'DISPONIVEL' ? `Componentes com cobertura comprovada: ${dinheiro(m.valorCentavos)}. Ainda não confirmados pelo contador.`
+              : 'Composição mensal incompleta; ausência de prova não significa valor zero.'}
+          {(m.componentes || []).filter(c => c.situacao === 'PAGO_COMPROVADO').map(c => <span key={`${c.tipo}:${c.evidenciaId}`}> {nomeComponente(c.tipo)}: {dinheiro(c.valorCentavos)} com evidência de pagamento; sem acréscimo automático.</span>)}
+        </li>)}</ul>
+        {!!leitura.dados.documental.tributosDeclarados?.length && <ul>{leitura.dados.documental.tributosDeclarados.map((t, i) => <li key={`${t.fonteId}:${i}`}>
+          Declaração {t.numeroDeclaracao} · {mesLegivel(t.competencia)}: valor atribuído à CPP {dinheiro(t.cppApuradaCentavos)}, identificação ainda inconclusiva; CPP paga —. Repartição ainda exige conferência e conciliação.
+        </li>)}</ul>}
+        {!!leitura.dados.documental.pendenciasRecolhimentos?.length && <p>Há recolhimentos sem comprovação integral ou sem vínculo com a composição da CPP. Confira as guias e seus comprovantes; não os acrescente automaticamente à folha documental.</p>}
+        {leitura.dados.documental.recolhimentosLimitados && <p>Consulta de recolhimentos incompleta. A cobertura mensal não foi certificada.</p>}
+      </details>}
       <p role="status" tabIndex={-1} ref={focoAcao}><strong>{estado}</strong> · {informados} de {meses.length} meses preenchidos</p>
       {completa && <p><strong>{inalterada ? 'Total confirmado' : 'Total informado — ainda não confirmado'}:</strong> {dinheiro(totalCentavos)}</p>}
       {!completa && informados === meses.length && <p role="alert">O total ultrapassa o limite permitido. Revise os valores antes de confirmar.</p>}

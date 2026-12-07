@@ -228,7 +228,7 @@ export async function calcularApuracaoLocal({ portalClientId, competencia, folha
   // ─── FATOR R (Q14.4): decide anexo do SERVICO_FATOR_R mensalmente ────────
   let decisaoFatorR = null;
   if (receitaPorTipo.SERVICO_FATOR_R > 0) {
-    // Resolve folha 12m: override > circular atual > sugestão da anterior
+    // Agregado anterior permanece sugestão; não comprova a janela atual.
     let folha12m = folha12mOverride;
     let fonteFolha = "MANUAL";
     if (folha12m == null) {
@@ -253,9 +253,12 @@ export async function calcularApuracaoLocal({ portalClientId, competencia, folha
       // ⚠ O LOG DO FATOR R TAMBÉM É ESCRITA. Sem este desvio, o modo "não persistir" gravaria
       // `LogDecisaoFatorR` mesmo assim — a decisão III↔V da competência, registrada por uma
       // leitura. A conta é a mesma nos dois lados (`decidirFatorR`).
+      const entradaFatorR = { portalClientId, competencia, folha12m, fonteFolha,
+        rbt12: rbt12Base.receitaJanela ?? rbt12,
+        inicioAtividade: rbt12Base.evidencia?.contextoTributario?.inicioAtividade };
       decisaoFatorR = persistir
-        ? await calcularEPersistirFatorR({ portalClientId, competencia, folha12m, rbt12, fonteFolha })
-        : decidirFatorR({ folha12m, rbt12 });
+        ? await calcularEPersistirFatorR(entradaFatorR)
+        : decidirFatorR(entradaFatorR);
     } catch (err) {
       if (err instanceof FatorRError) {
         return {
@@ -332,6 +335,8 @@ export async function calcularApuracaoLocal({ portalClientId, competencia, folha
 
   // ─── IDEMPOTÊNCIA ────────────────────────────────────────────────────────
   const snapshot = {
+    politicaCalculo: rbt12Base.politica || null,
+    evidenciaRbt12: rbt12Base.evidencia || null,
     rbt12: rbt12.toFixed(2),
     receitaPorTipo,
     receitaPorAnexo,
@@ -347,7 +352,7 @@ export async function calcularApuracaoLocal({ portalClientId, competencia, folha
   // ─── UPSERT ApuracaoSnapshot ─────────────────────────────────────────────
   const data = {
     rbt12,
-    folha12m: decisaoFatorR?.folha12m || null,
+    folha12m: decisaoFatorR?.folha12m ?? null,
     fatorR: decisaoFatorR?.fatorR || null,
     receitaPorTipo, receitaPorAnexo,
     dasCalculadoLocal,
@@ -360,6 +365,9 @@ export async function calcularApuracaoLocal({ portalClientId, competencia, folha
     estado: "calculada",
     idempotencyKey,
     erroMensagem: null,
+    simulacaoSerpro: { _motorLocal: { rbt12Base, politicaCalculo: rbt12Base.politica || null,
+      fatorR: decisaoFatorR ? { fatorR: decisaoFatorR.fatorR, folha12m: decisaoFatorR.folha12m,
+        receitaJanela: decisaoFatorR.rbt12, anexoDecidido: decisaoFatorR.anexoDecidido } : null } },
   };
 
   let snap = null;
@@ -369,6 +377,7 @@ export async function calcularApuracaoLocal({ portalClientId, competencia, folha
     });
     exigirEstadoLivre(existing);
     if (existing) {
+      data.simulacaoSerpro = { ...(existing.simulacaoSerpro || {}), ...data.simulacaoSerpro };
       const salvo = await prisma.apuracaoSnapshot.updateMany({ where: { id: existing.id, idempotencyKey: existing.idempotencyKey, estado: existing.estado }, data });
       if (salvo.count !== 1) throw erroCalculoObsoleto();
       snap = { ...existing, ...data };

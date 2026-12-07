@@ -12,6 +12,7 @@
 // Q15 (futuro) integra eSocial S-1200/S-5011.
 
 import { prisma } from "../../../../infrastructure/db/prisma.js";
+import { calcularFatorRContextual } from '../../../../modules/fiscal/domain/politicaCalculoSimples.js';
 
 const THRESHOLD = 0.28;
 
@@ -43,7 +44,7 @@ export async function resolverFolha12m({ portalClientId, competencia }) {
     select: { fs12Manual: true, fs12Origem: true, competencia: true },
   });
   if (previa) return {
-    folha12m: Number(previa.fs12Manual), origem: previa.fs12Origem || "MANUAL",
+    folha12m: null, sugestaoFolha12m: Number(previa.fs12Manual), origem: previa.fs12Origem || "MANUAL",
     fonte: `sugestao_de_${previa.competencia}`,
   };
   return { folha12m: null, origem: null, fonte: null };
@@ -62,15 +63,9 @@ export async function resolverFolha12m({ portalClientId, competencia }) {
  *
  * @returns {{fatorR, anexoDecidido, threshold, folha12m, rbt12}}
  */
-export function decidirFatorR({ folha12m, rbt12 }) {
-  const f = Number(folha12m);
-  const r = Number(rbt12);
-  if (!Number.isFinite(f) || f < 0) throw new FatorRError("INVALID_FOLHA", "folha12m inválida");
-  if (!Number.isFinite(r) || r < 0) throw new FatorRError("INVALID_RBT12", "rbt12 inválido");
-
-  const fatorR = r > 0 ? +(f / r).toFixed(4) : 0;
-  const anexoDecidido = fatorR >= THRESHOLD ? "III" : "V";
-  return { fatorR, anexoDecidido, threshold: THRESHOLD, folha12m: f, rbt12: r };
+export function decidirFatorR(entrada) {
+  try { return calcularFatorRContextual(entrada); }
+  catch (e) { throw new FatorRError(e.code, e.message); }
 }
 
 /**
@@ -85,12 +80,12 @@ export function decidirFatorR({ folha12m, rbt12 }) {
  * @returns {Promise<{fatorR, anexoDecidido, threshold, folha12m, rbt12, log}>}
  */
 export async function calcularEPersistirFatorR({
-  portalClientId, competencia, folha12m, rbt12, fonteFolha = "MANUAL",
+  portalClientId, competencia, folha12m, rbt12, inicioAtividade, fonteFolha = "MANUAL",
 }) {
   if (!portalClientId) throw new FatorRError("MISSING_PORTAL", "portalClientId obrigatório");
   if (!/^\d{4}-\d{2}$/.test(competencia)) throw new FatorRError("INVALID_COMPETENCIA", "");
 
-  const { fatorR, anexoDecidido, folha12m: f, rbt12: r } = decidirFatorR({ folha12m, rbt12 });
+  const { fatorR, anexoDecidido, folha12m: f, rbt12: r } = decidirFatorR({ folha12m, rbt12, competencia, inicioAtividade });
 
   // Upsert log (1 por empresa+competência)
   const existing = await prisma.logDecisaoFatorR.findUnique({

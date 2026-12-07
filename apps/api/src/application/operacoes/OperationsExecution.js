@@ -29,7 +29,7 @@ export function identidadeDocumental(circular) {
 
 async function conferirSerieDocumental(snapshot, circular, portal, competencia) {
   const base = snapshot?.simulacaoSerpro?._rbt12Base || snapshot?.simulacaoSerpro?._portalCalculo?.rbt12Base || snapshot?.simulacaoSerpro?._portalCalculo?.preparacaoAutomatica?.prova?.rbt;
-  const periodos = janelaRbt12(competencia);
+  const periodos = janelaRbt12(competencia, base?.evidencia?.contextoTributario?.inicioAtividade);
   if (base?.origem !== 'EXTRATO_PGDAS' || base.elegivelCalculo !== true || !base.manifesto || !Array.isArray(base.detalhePorMes)) throw documentalFail();
   const serie = rows => periodos.map(pa => {
     const values = rows.filter(row => row.pa === pa).map(row => [row.valorInterno, row.valorExterno]);
@@ -37,7 +37,7 @@ async function conferirSerieDocumental(snapshot, circular, portal, competencia) 
       || values.some(v => proofHash(v) !== proofHash(values[0]))) throw documentalFail();
     return { pa, valorInterno: values[0][0], valorExterno: values[0][1] };
   });
-  if (base.detalhePorMes.length !== 12) throw documentalFail();
+  if (base.detalhePorMes.length !== periodos.length) throw documentalFail();
   const atual = await conferirTextoDocumentoRbt12({ portalClientId: portal.id, cnpj: digits(portal.cnpj), competencia,
     id: circular.metadata?.pgdasHistoricoId || circular.id, numeroDeclaracao: String(circular.pgdasNumeroDeclaracao), situacao: 'VIGENTE',
     metadata: circular.metadata || null, storageKey: circular.pgdasDeclaracaoFileId || null, rawText: circular.metadata?.parsedPgdas?.rawText || null }, periodos);

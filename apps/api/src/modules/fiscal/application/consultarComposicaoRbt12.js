@@ -2,10 +2,11 @@ import { janelaRbt12, comporHistoricoRbt12 } from '../domain/composicaoHistorica
 
 export function criarConsultaComposicaoRbt12({ lerFontes, lerDocumento }) {
   return async function consultar({ portalClientId, competencia }) {
-    const periodos = janelaRbt12(competencia);
+    janelaRbt12(competencia); // valida antes da leitura
     if (typeof portalClientId !== 'string' || !portalClientId.trim()) throw Object.assign(new Error('Empresa inválida.'), { status: 400, code: 'EMPRESA_INVALIDA' });
     const leitura = await lerFontes({ portalClientId, competencia });
     if (!leitura) throw Object.assign(new Error('Empresa não encontrada.'), { status: 404, code: 'EMPRESA_NAO_ENCONTRADA' });
+    const periodos = janelaRbt12(competencia, leitura.abertura);
     const fontes = [];
     let arquivos = 0;
     for (const fonte of leitura.fontes) {

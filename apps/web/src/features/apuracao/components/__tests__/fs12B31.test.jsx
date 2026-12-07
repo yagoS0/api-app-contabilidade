@@ -38,6 +38,24 @@ beforeEach(() => {
   let numero = 0;
   Object.defineProperty(global.crypto, 'randomUUID', { configurable: true, value: jest.fn(() => `fixture-chave-${++numero}-12345678`) });
 });
+test('composição consultiva distingue apurado, pago e conflito sem preencher ou confirmar', async () => {
+  const api = preparar(); const out = resposta();
+  out.fs12.documental = { meses: [{ mes: '2026-10', situacao: 'CONFLITO', valorCentavos: null }],
+    composicao: [{ mes: '2026-10', situacao: 'CONFLITO', componentes: [{ tipo: 'CPP_FORA_DAS', evidenciaId: 'e1', situacao: 'PAGO_COMPROVADO', valorCentavos: 5000 }] },
+      { mes: '2026-09', situacao: 'DISPONIVEL', origem: 'COMPONENTES_COMPROVADOS', valorCentavos: 1000 }],
+    tributosDeclarados: [{ fonteId: 'd1', numeroDeclaracao: '1', competencia: '2026-10', cppApuradaCentavos: 3000, cppPagaCentavos: null }],
+    limitacoes: ['Cobertura mensal não comprovada.'], pendenciasRecolhimentos: [{ motivo: 'CPP_COMPOSICAO_E_VINCULO_NECESSARIOS' }] };
+  api.getFs12Confirmacoes.mockResolvedValue(out);
+  render(<Fs12DeclaratoriaPanel {...props} api={api} />);
+  expect(await screen.findByLabelText('Folha 10/2026')).toHaveValue('');
+  fireEvent.click(screen.getByText('Composição documental e recolhimentos'));
+  expect(screen.getByText(/identificação ainda inconclusiva/)).toHaveTextContent('CPP paga —');
+  expect(screen.getByText(/Componentes com cobertura comprovada/)).toHaveTextContent('R$ 10,00');
+  expect(screen.getByText(/CPP fora do DAS:/)).toBeInTheDocument();
+  expect(screen.getByText(/divergência entre evidências/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Aproveitar folha documental/ })).not.toBeInTheDocument();
+  expect(api.confirmarFs12Fechamento).not.toHaveBeenCalled();
+});
 
 test('vazio e série parcial não têm total; zero explícito completo requer confirmação', async () => {
   const api = preparar(); api.getFs12Confirmacoes.mockResolvedValue(resposta([], 'p1', '2026-11', ['2026-09', '2026-10']));

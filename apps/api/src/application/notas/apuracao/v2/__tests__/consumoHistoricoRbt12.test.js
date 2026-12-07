@@ -88,9 +88,20 @@ test.each([
 });
 
 test('início de atividade exige janela comprovada e substituída não participa', async () => {
-  expect((await ler(composicao([fonte], { abertura: '2026-08-01' }))).impedimentos).toContain('JANELA_INICIO_ATIVIDADE_A_CONFERIR');
+  expect((await ler(composicao([fonte], { abertura: '2026-08-01' }))).impedimentos).toContain('JANELA_INCOMPATIVEL_COM_CONTEXTO');
   const antiga = { ...fonte, id: 'old', situacao: 'SUBSTITUIDA', receitas: receitas.map(r => ({ ...r, valorInterno: 999 })) };
   expect((await ler(composicao([antiga, fonte]))).rbt12).toBe(144.36);
+});
+
+test('janela de existência completa alimenta faixa proporcional e conserva receita efetiva', async () => {
+  const contexto = { ...contextoTributario, inicioAtividade: '2026-08' };
+  const c = composicao([fonte], { abertura: '2026-08-13', contextoTributario: contexto });
+  const r = await ler(c);
+  expect(r).toMatchObject({ elegivelCalculo: true, receitaJanela: 36.09, rbt12: 144.36 });
+  expect(r.detalhePorMes.map(m => m.pa)).toEqual(['2026-08','2026-09','2026-10']);
+  expect(r.evidencia.politica).toMatchObject({ mesesDivisor: 3, anualizar: true });
+  const incompleta = composicao([{ ...fonte, receitas: receitas.filter(m => m.pa !== '2026-08') }], { abertura: '2026-08-13', contextoTributario: contexto });
+  expect(await ler(incompleta)).toMatchObject({ elegivelCalculo: false, rbt12: null });
 });
 
 test('releitura não muda prova; revisão/valor material mudam a evidência', async () => {
@@ -98,4 +109,15 @@ test('releitura não muda prova; revisão/valor material mudam a evidência', as
   expect(await ler(composicao())).toEqual(a);
   expect((await ler(composicao([{ ...fonte, id: 'v2', numeroDeclaracao: 'retificadora' }]))).evidencia).not.toEqual(a.evidencia);
   expect((await ler(composicao([{ ...fonte, receitas: receitas.map(r => ({ ...r, valorInterno: 11 })) }]))).rbt12).toBe(156.24);
+});
+test('motor separa receita efetiva do Fator R da receita anualizada da faixa no início', async () => {
+  prisma.cadastroFiscal.findUnique.mockResolvedValue({ regime: 'SIMPLES_NACIONAL' });
+  prisma.filaPendencia.count.mockResolvedValue(0);
+  prisma.portalInvoice.findMany.mockResolvedValue([{ total: 100, itens: [{ valor: 100, tipoReceita: 'SERVICO_FATOR_R' }] }]);
+  consultarComposicaoRbt12.mockResolvedValue(composicao([fonte], { abertura: '2026-08-13', contextoTributario: { ...contextoTributario, inicioAtividade: '2026-08' } }));
+  resolverAliquota.mockResolvedValue({ aliquotaNominal: 0.06, parcelaDeduzir: 0, faixa: 1, vigenciaInicio: new Date('2020-01-01') });
+  calcularAliquotaEfetiva.mockReturnValue(0.06);
+  const r = await calcularApuracaoLocal({ ...entrada, folha12mOverride: 11 });
+  expect(r).toMatchObject({ ok: true, rbt12: 144.36, fatorR: { fatorR: 0.30, anexoDecidido: 'III', folha12m: 11 } });
+  expect(resolverAliquota).toHaveBeenLastCalledWith({ anexo: 'III', rbt12: 144.36, dataReferencia: new Date('2026-11-01') });
 });

@@ -37,7 +37,7 @@ describe("PGDAS-2026-A — fatos do legado, não nova regra fiscal", () => {
     prisma.companyMonthlyCircular.findFirst.mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ fs12Manual: "1000", fs12Origem: "MANUAL", competencia: "2026-10" });
     expect(await resolverFolha12m({ portalClientId: "sintetica", competencia: "2026-11" }))
-      .toMatchObject({ folha12m: 1000, fonte: "sugestao_de_2026-10" });
+      .toMatchObject({ folha12m: null, sugestaoFolha12m: 1000, fonte: "sugestao_de_2026-10" });
     expect(prisma.companyMonthlyCircular.findFirst.mock.calls[1][0].where)
       .toMatchObject({ portalClientId: "sintetica", competencia: { lt: "2026-11" } });
   });
@@ -46,8 +46,8 @@ describe("PGDAS-2026-A — fatos do legado, não nova regra fiscal", () => {
     expect(await resolverFolha12m({ portalClientId: "sintetica", competencia: "2026-11" }))
       .toEqual({ folha12m: null, origem: null, fonte: null });
   });
-  test.each([[280, 1000, 0.28, "III"], [279, 1000, 0.279, "V"], [0, 0, 0, "V"], [100, 0, 0, "V"]])(
-    "Fator R legado %p/%p = %p anexo %s, inclusive limitação de receita zero", (folha12m, rbt12, fatorR, anexoDecidido) => {
+  test.each([[280, 1000, 0.28, "III"], [279, 1000, 0.27, "V"], [0, 0, 0.01, "V"], [100, 0, 0.28, "III"]])(
+    "Fator R %p/%p = %p anexo %s, zeros comprovados e truncamento", (folha12m, rbt12, fatorR, anexoDecidido) => {
       expect(decidirFatorR({ folha12m, rbt12 })).toMatchObject({ fatorR, anexoDecidido });
     });
   test("folhas aceitas ficam no token; alterá-las invalida confirmação, sem substituir histórico", () => {

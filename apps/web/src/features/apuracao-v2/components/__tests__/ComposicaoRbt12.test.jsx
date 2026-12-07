@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { ComposicaoRbt12 } from '../ComposicaoRbt12';
-const resposta = (empresa = 'p', competencia = '2026-11') => ({ ok: true, composicao: { portalClientId: empresa, competencia, mesesDeclarados: 1, totalDeclarado: null, fontes: [],
+const resposta = (empresa = 'p', competencia = '2026-11') => ({ ok: true, composicao: { portalClientId: empresa, competencia, mesesDeclarados: 1, mesesExigidos: 12, totalDeclarado: null, fontes: [],
   meses: [{ pa: '2026-10', declarada: { valorInterno: 0, valorExterno: 0 }, documental: null, quantidadeNotas: 0, situacao: 'DECLARADA' }] } });
 const abrir = () => fireEvent.click(screen.getByText('Composição histórica do RBT12'));
 
@@ -38,4 +38,11 @@ test('falha e resposta de outra empresa não se tornam dados vazios', async () =
   render(<ComposicaoRbt12 api={api} companyId="p" competencia="2026-11" />); abrir();
   fireEvent.click(screen.getByRole('button', { name: 'Consultar fontes locais' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível'); expect(screen.queryByText(/1\/12 meses/)).toBeNull();
+});
+test('janela de existência exibe denominador recebido, sem inventar meses anteriores à abertura',async()=>{
+ const r=resposta(); r.composicao.mesesExigidos=3;
+ render(<ComposicaoRbt12 api={{getComposicaoRbt12:async()=>r}} companyId="p" competencia="2026-11"/>);
+ abrir();fireEvent.click(screen.getByRole('button',{name:'Consultar fontes locais'}));
+ expect(await screen.findByText(/1\/3 meses/)).toBeInTheDocument();
+ expect(screen.getByText('Janela do RBT12 para 2026-11')).toBeInTheDocument();
 });
