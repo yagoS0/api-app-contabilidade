@@ -1,9 +1,13 @@
 jest.mock('../../../../../infrastructure/db/prisma.js', () => ({ prisma: {
   cadastroFiscal: { findUnique: jest.fn() }, filaPendencia: { count: jest.fn() }, portalInvoice: { findMany: jest.fn() },
+  apuracaoSnapshot: { findUnique: jest.fn(), create: jest.fn(), updateMany: jest.fn() },
+  logDecisaoFatorR: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
+  rbtExtratoCache: { findUnique: jest.fn(), create: jest.fn() },
 } }));
 jest.mock('../../../../../composition/composicaoRbt12.js', () => ({ comDocumentosRbt12: run => run(), consultarComposicaoRbt12: jest.fn() }));
 jest.mock('../AliquotaResolver.js', () => ({ resolverAliquota: jest.fn(), calcularAliquotaEfetiva: jest.fn(), AliquotaResolverError: class extends Error {} }));
 import { prisma } from '../../../../../infrastructure/db/prisma.js';
+import { createHash } from 'node:crypto';
 import { consultarComposicaoRbt12 } from '../../../../../composition/composicaoRbt12.js';
 import { resolverAliquota, calcularAliquotaEfetiva } from '../AliquotaResolver.js';
 import { calcularApuracaoLocal } from '../MotorApuracaoService.js';
@@ -120,4 +124,33 @@ test('motor separa receita efetiva do Fator R da receita anualizada da faixa no 
   const r = await calcularApuracaoLocal({ ...entrada, folha12mOverride: 11 });
   expect(r).toMatchObject({ ok: true, rbt12: 144.36, fatorR: { fatorR: 0.30, anexoDecidido: 'III', folha12m: 11 } });
   expect(resolverAliquota).toHaveBeenLastCalledWith({ anexo: 'III', rbt12: 144.36, dataReferencia: new Date('2026-11-01') });
+});
+test('Fator R positivo truncado a zero sobrevive à gravação, releitura e identidade do cálculo', async () => {
+  prisma.cadastroFiscal.findUnique.mockResolvedValue({ regime: 'SIMPLES_NACIONAL' });
+  prisma.filaPendencia.count.mockResolvedValue(0);
+  prisma.portalInvoice.findMany.mockResolvedValue([{ total: 100, itens: [{ valor: 100, tipoReceita: 'SERVICO_FATOR_R' }] }]);
+  const serie = receitas.map((r, i) => ({ ...r, valorInterno: i === 0 ? 10000 : 0, valorExterno: 0 }));
+  consultarComposicaoRbt12.mockResolvedValue(composicao([{ ...fonte, receitas: serie }]));
+  resolverAliquota.mockResolvedValue({ aliquotaNominal: 0.155, parcelaDeduzir: 0, faixa: 1, vigenciaInicio: new Date('2020-01-01') });
+  calcularAliquotaEfetiva.mockReturnValue(0.155);
+  prisma.logDecisaoFatorR.findUnique.mockResolvedValue(null);
+  prisma.logDecisaoFatorR.create.mockImplementation(async ({ data }) => ({ id: 'log', ...data }));
+  prisma.rbtExtratoCache.findUnique.mockResolvedValue(null);
+  prisma.rbtExtratoCache.create.mockImplementation(async ({ data }) => ({ id: 'cache', ...data }));
+  let salvo = null;
+  prisma.apuracaoSnapshot.findUnique.mockImplementation(async () => salvo);
+  prisma.apuracaoSnapshot.create.mockImplementation(async ({ data }) => (salvo = { id: 'snap', ...data }));
+  prisma.apuracaoSnapshot.updateMany.mockImplementation(async ({ data }) => { salvo = { ...salvo, ...data }; return { count: 1 }; });
+  const pedido = { ...entrada, persistir: true, folha12mOverride: 50 };
+  const r = await calcularApuracaoLocal(pedido);
+  expect(r).toMatchObject({ ok: true, fatorR: { fatorR: 0, anexoDecidido: 'V' }, snapshot: { fatorR: 0, folha12m: 50 } });
+  const identidade = { portalClientId: entrada.portalClientId, competencia: entrada.competencia,
+    politicaCalculo: r.rbt12Base.politica, evidenciaRbt12: r.rbt12Base.evidencia, rbt12: '10000.00',
+    receitaPorTipo: r.receitaPorTipo, receitaPorAnexo: r.receitaPorAnexo, dasCalculadoLocal: '15.50',
+    vigencia: '2020-01-01T00:00:00.000Z', fatorR: 0 };
+  expect(r.snapshot.idempotencyKey).toBe(createHash('sha256').update(JSON.stringify(identidade)).digest('hex'));
+  expect(await prisma.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId: entrada.portalClientId, competencia: entrada.competencia } } })).toMatchObject({ fatorR: 0 });
+  const repetido = await calcularApuracaoLocal(pedido);
+  expect(repetido.snapshot).toMatchObject({ fatorR: 0, idempotencyKey: r.snapshot.idempotencyKey });
+  expect(prisma.apuracaoSnapshot.updateMany).toHaveBeenCalledTimes(1);
 });

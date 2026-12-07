@@ -342,7 +342,7 @@ export async function calcularApuracaoLocal({ portalClientId, competencia, folha
     receitaPorAnexo,
     dasCalculadoLocal: dasCalculadoLocal.toFixed(2),
     vigencia: vigenciaAliquotaUsada?.toISOString() || null,
-    fatorR: decisaoFatorR?.fatorR || null,
+    fatorR: decisaoFatorR?.fatorR ?? null,
   };
   const idempotencyKey = crypto
     .createHash("sha256")
@@ -353,7 +353,7 @@ export async function calcularApuracaoLocal({ portalClientId, competencia, folha
   const data = {
     rbt12,
     folha12m: decisaoFatorR?.folha12m ?? null,
-    fatorR: decisaoFatorR?.fatorR || null,
+    fatorR: decisaoFatorR?.fatorR ?? null,
     receitaPorTipo, receitaPorAnexo,
     dasCalculadoLocal,
     // ⚠ A MARCA VIAJA COM O NÚMERO, na mesma escrita. Sem ela, `dasCalculadoLocal` volta a ser uma
