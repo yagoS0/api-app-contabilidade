@@ -33,13 +33,14 @@ const manifesto = fonte => createHash('sha256').update(JSON.stringify([
 ])).digest('hex');
 
 // Resposta documental já persistida: valida texto integral sem I/O sob transação.
-export async function conferirTextoDocumentoRbt12(fonte, periodos) {
+export async function conferirTextoDocumentoRbt12(fonte, periodos, { somenteReceitaAtual = false } = {}) {
   const resultado = await criarLeituraDocumentoRbt12({
     downloadBuffer: async () => { throw new Error('Leitura externa não permitida nesta conferência.'); },
     parsePdf: async () => { throw new Error('Extração externa não permitida nesta conferência.'); },
-  })(fonte, { periodos, reservarArquivo: () => false });
+  })(fonte, { periodos, somenteReceitaAtual, reservarArquivo: () => false });
   if (resultado.erro || resultado.meio !== 'TEXTO_SALVO') throw Object.assign(new Error('Série histórica do documento não comprovada.'), { code: 'RBT12_DOCUMENTO_NAO_COMPROVADO', status: 409 });
-  documentosDaOperacao.getStore()?.set(manifesto(fonte), resultado);
+  // A projeção estrita do PA não substitui a leitura histórica completa no cache.
+  if (!somenteReceitaAtual) documentosDaOperacao.getStore()?.set(manifesto(fonte), resultado);
   return resultado;
 }
 
