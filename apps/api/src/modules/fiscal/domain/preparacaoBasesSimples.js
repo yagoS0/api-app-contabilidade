@@ -31,8 +31,9 @@ export function prepararBasesSimples({ regime, cadastro, fontes, receitaForaNfse
   if (base) {
     if (base.receita === null || base.distribuicaoIndefinida || base.semClassificacao > 0 || base.divergencias?.length) itens.push(pendencia('RECEITA_A_CONFERIR', 'DIVERGENCIA',
       'Confira notas, classificação e distribuição da receita da competência. Leitura incompleta não comprova ausência de movimento.', 'APURACAO', 'Conferir receitas na Apuração'));
-    if (base.rbt12 === null || base.rbt12Origem !== 'EXTRATO_PGDAS') itens.push(pendencia('RBT12_A_RECUPERAR', 'RECUPERACAO',
-      'Confira as receitas anteriores e recupere o extrato no fluxo da Apuração, com a confirmação de consulta aplicável.', 'APURACAO', 'Conferir receitas na Apuração'));
+    if (base.rbt12 === null || !['EXTRATO_PGDAS','RECEITA_CORRENTE_COMPROVADA'].includes(base.rbt12Origem)) itens.push(pendencia('RBT12_A_RECUPERAR', 'RECUPERACAO',
+      base.primeiroPeriodo ? 'No primeiro período, a receita corrente conferida define a base. A execução precisa concluir a coleta e conferir todas as fontes; uma declaração anterior não é exigida.'
+        : 'Confira as receitas anteriores e recupere o extrato no fluxo da Apuração, com a confirmação de consulta aplicável.', 'APURACAO', 'Conferir receitas na Apuração'));
   }
   return { versao: 1, itens, permitePrepararFolha: folha?.permitePrepararFolha ?? null, autorizaCalculo: false };
 }

@@ -49,7 +49,7 @@ export function comporHistoricoRbt12({ competencia, fontes = [], notas = [], abe
 
 // Entrada do consumidor fiscal: a mesma composição consultiva, sem promover
 // notas parciais, simulações ou ausência a uma receita declarada.
-export function prepararConsumoRbt12(composicao) {
+export function prepararConsumoRbt12(composicao, { receitaAtual = null } = {}) {
   const impedimentos = [];
   const contexto = composicao.contextoTributario;
   if (!contexto?.inicioAtividade) impedimentos.push('ABERTURA_NAO_COMPROVADA');
@@ -57,6 +57,19 @@ export function prepararConsumoRbt12(composicao) {
   if (contexto?.opcao !== 'COMPETENCIA') impedimentos.push('OPCAO_DO_PERIODO_NAO_SUPORTADA');
   if (composicao.limitado) impedimentos.push('LEITURA_LIMITADA');
   const politica = politicaCalculoSimples({ competencia: composicao.competencia, inicioAtividade: contexto?.inicioAtividade || null });
+  const historico = composicao;
+  if (politica.fase === 'PRIMEIRO_PERIODO') {
+    const valores = par(receitaAtual);
+    const provaValida = valores && receitaAtual.portalClientId === composicao.portalClientId && receitaAtual.competencia === composicao.competencia
+      && ['FORMULARIO_ATUAL', 'COLETA_ADN_CONFERIDA'].includes(receitaAtual.origem)
+      && /^[a-f0-9]{64}$/.test(receitaAtual.revisao || '') && /^[a-f0-9]{64}$/.test(receitaAtual.contextoHash || '');
+    if (provaValida) composicao = { ...composicao, totalDeclarado: (valores.interno + valores.externo) / 100, coberturaCompleta: true,
+      meses: [{ pa: composicao.competencia, declarada: publico(valores), motivos: [], fontesInconclusivas: [], fonteId: null }] };
+    else {
+      impedimentos.push('RECEITA_CORRENTE_NAO_COMPROVADA');
+      composicao = { ...composicao, totalDeclarado: null, coberturaCompleta: false };
+    }
+  }
   if (JSON.stringify(composicao.meses.map(m => m.pa)) !== JSON.stringify(politica.competencias)) impedimentos.push('JANELA_INCOMPATIVEL_COM_CONTEXTO');
   for (const mes of composicao.meses) {
     for (const motivo of mes.motivos || []) impedimentos.push(`${mes.pa}:${motivo}`);
@@ -70,9 +83,10 @@ export function prepararConsumoRbt12(composicao) {
     receitaJanela: completo ? composicao.totalDeclarado : null, politica, detalhePorMes,
     coberturaCompleta: completo, elegivelCalculo: completo && impedimentos.length === 0,
     serieExistenciaCompleta: mesesExistencia.length > 0 && mesesExistencia.every(m => m.declarada !== null),
-    origem: completo ? 'EXTRATO_PGDAS' : 'HISTORICO_INCOMPLETO', impedimentos,
+    origem: completo ? politica.fase === 'PRIMEIRO_PERIODO' ? 'RECEITA_CORRENTE_COMPROVADA' : 'EXTRATO_PGDAS' : 'HISTORICO_INCOMPLETO', impedimentos,
     evidencia: { versao: 2, politica, portalClientId: composicao.portalClientId, competencia: composicao.competencia,
       contextoTributario: contexto || null,
+      ...(politica.fase === 'PRIMEIRO_PERIODO' ? { receitaAtual: completo ? receitaAtual : null, historicoDeclarado: historico.meses } : {}),
       meses: composicao.meses.map(m => ({ pa: m.pa, declarada: m.declarada, fonteId: m.fonteId, motivos: m.motivos,
         fontesInconclusivas: m.fontesInconclusivas })),
       fontes: composicao.fontes.filter(f => composicao.meses.some(m => m.fonteId === f.id || m.fontesInconclusivas?.includes(f.id)))

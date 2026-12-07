@@ -94,9 +94,9 @@ export function rbt12Conhecido(valor) {
  * @param {number|string|null} p.rbt12
  * @returns {{anexos: string[], situacao: string, fatorR: number|null, limiteFatorR: number}}
  */
-export function anexosDaEmpresa({ atividades = [], folha12m = null, rbt12 = null } = {}) {
+export function anexosDaEmpresa({ atividades = [], folha12m = null, rbt12 = null, referenciaFatorR } = {}) {
   const lista = Array.isArray(atividades) ? atividades : [];
-  const fr = fatorR(folha12m, rbt12);
+  const fr = referenciaFatorR !== undefined ? referenciaFatorR?.fatorR ?? null : fatorR(folha12m, rbt12);
 
   if (!lista.length) {
     return { anexos: [], situacao: SITUACAO_ANEXO.SEM_ATIVIDADE, fatorR: fr, limiteFatorR: FATOR_R_LIMITE };
@@ -114,7 +114,9 @@ export function anexosDaEmpresa({ atividades = [], folha12m = null, rbt12 = null
       // `Number(null) === 0`, que passa em `Number.isFinite`, e devolve `anexoDecidido: "V"` — quem
       // protege é o chamador. `anexoPorFatorR` já devolve `null` para folha ausente, e é essa a
       // guarda que queremos.
-      const decidido = anexoPorFatorR(folha12m, rbt12);
+      // A Apuração fornece sempre a referência contextual (inclusive null sem prova).
+      // Compatibilidade dos consumidores de planejamento não autoriza fallback nessa rota.
+      const decidido = referenciaFatorR !== undefined ? referenciaFatorR?.anexoDecidido : anexoPorFatorR(folha12m, rbt12);
       if (decidido) {
         achados.add(decidido);
       } else {

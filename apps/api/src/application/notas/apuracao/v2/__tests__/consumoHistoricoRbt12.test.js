@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { consultarComposicaoRbt12 } from '../../../../../composition/composicaoRbt12.js';
 import { resolverAliquota, calcularAliquotaEfetiva } from '../AliquotaResolver.js';
 import { calcularApuracaoLocal } from '../MotorApuracaoService.js';
-import { getRbt12 } from '../RbtExtratoService.js';
+import { getRbt12, comprovarReceitaAtual } from '../RbtExtratoService.js';
 import { comporHistoricoRbt12, janelaRbt12 } from '../../../../../modules/fiscal/domain/composicaoHistoricaRbt12.js';
 import { criarConsultaComposicaoRbt12 } from '../../../../../modules/fiscal/application/consultarComposicaoRbt12.js';
 import { criarLeituraDocumentoRbt12 } from '../../../../../modules/fiscal/infrastructure/documentos/leituraDocumentoRbt12.js';
@@ -25,6 +25,25 @@ function composicao(fontes = [fonte], extra = {}) {
     portalClientId: entrada.portalClientId, contextoTributario, fontes, ...extra };
 }
 const ler = c => getRbt12({ ...entrada, consultar: async () => c });
+
+test('primeiro PA consome revisão corrente e preserva declaração antiga sem usá-la como base', async () => {
+  const c = composicao([{ ...fonte, competencia: '2026-11', receitas: [{ pa: '2026-11', valorInterno: 10000, valorExterno: 0 }] }],
+    { abertura: '2026-11-01', contextoTributario: { ...contextoTributario, inicioAtividade: '2026-11' } });
+  const proof = valor => comprovarReceitaAtual({ ...entrada, contexto: { hash: 'a'.repeat(64) }, formulario: { atividades: [{ valorInterno: valor, valorExterno: 0 }] } });
+  const sem = await ler(c);
+  expect(sem).toMatchObject({ rbt12: null, elegivelCalculo: false });
+  expect(sem.impedimentos).toContain('RECEITA_CORRENTE_NAO_COMPROVADA');
+  const a = await getRbt12({ ...entrada, consultar: async () => c, receitaAtual: proof(10000) });
+  const b = await getRbt12({ ...entrada, consultar: async () => c, receitaAtual: proof(20000) });
+  expect(a).toMatchObject({ rbt12: 120000, receitaJanela: 10000, elegivelCalculo: true });
+  expect(b).toMatchObject({ rbt12: 240000, receitaJanela: 20000, elegivelCalculo: true, origem: 'RECEITA_CORRENTE_COMPROVADA' });
+  expect(b.evidencia.receitaAtual.revisao).not.toBe(a.evidencia.receitaAtual.revisao);
+  expect(b.evidencia.historicoDeclarado[0].declarada.total).toBe(10000);
+  const semDeclaracao = composicao([], { abertura: '2026-11-01', contextoTributario: { ...contextoTributario, inicioAtividade: '2026-11' } });
+  expect(await getRbt12({ ...entrada, consultar: async () => semDeclaracao, receitaAtual: proof(20000) })).toMatchObject({ rbt12: 240000, elegivelCalculo: true });
+  expect(comprovarReceitaAtual({ ...entrada, contexto: { hash: 'a'.repeat(64) }, formulario: { atividades: [{ valorInterno: 0, valorExterno: null }] } })).toBeNull();
+  expect(comprovarReceitaAtual({ ...entrada, contexto: { hash: 'a'.repeat(64) }, formulario: { atividades: [] } })).toBeNull();
+});
 
 test('motor efetivamente usa a composição no resolvedor de faixa e na alíquota; lacuna impede a conta', async () => {
   prisma.cadastroFiscal.findUnique.mockResolvedValue({ regime: 'SIMPLES_NACIONAL' });

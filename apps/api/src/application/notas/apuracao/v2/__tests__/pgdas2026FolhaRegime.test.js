@@ -3,10 +3,20 @@ jest.mock("../../../../../infrastructure/db/prisma.js", () => ({
 }));
 import { prisma } from "../../../../../infrastructure/db/prisma.js";
 import { competenciasDe12Meses, compararFolha12m } from "../FolhaDerivadaService.js";
-import { decidirFatorR, resolverFolha12m } from "../FatorRService.js";
+import { decidirFatorR, resolverFolha12m, referenciaFatorRDaBase } from "../FatorRService.js";
 import { criarVinculoCalculo, validarCalculoConfirmado, insumosFormulario } from "../CalculoConfirmado.js";
 
 beforeEach(() => jest.resetAllMocks());
+
+test('referência contextual usa receita efetiva, janela exata e não confirma folha', () => {
+  const meses = ['2026-08','2026-09','2026-10'];
+  const base = { elegivelCalculo: true, rbt12: 120000, receitaJanela: 30000, politica: { competencias: meses }, evidencia: { contextoTributario: { inicioAtividade: '2026-08' } } };
+  const entrada = { base, competencia: '2026-11', folhaMensal12: meses.map(pa => ({ pa, valor: 3000 })) };
+  expect(referenciaFatorRDaBase(entrada)).toMatchObject({ fatorR: 0.30, anexoDecidido: 'III', receitaJanela: 30000, rbt12Faixa: 120000, folhaMinima: 8400, confirmada: false });
+  expect(referenciaFatorRDaBase({ ...entrada, folhaMensal12: entrada.folhaMensal12.slice(1) })).toBeNull();
+  expect(referenciaFatorRDaBase({ ...entrada, folhaMensal12: meses.map(pa => ({ pa, valor: null })) })).toBeNull();
+  expect(referenciaFatorRDaBase({ ...entrada, base: { ...base, elegivelCalculo: false } })).toBeNull();
+});
 
 describe("PGDAS-2026-A — fatos do legado, não nova regra fiscal", () => {
   test.each([

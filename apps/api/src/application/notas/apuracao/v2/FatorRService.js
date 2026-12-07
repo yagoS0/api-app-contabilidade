@@ -68,6 +68,23 @@ export function decidirFatorR(entrada) {
   catch (e) { throw new FatorRError(e.code, e.message); }
 }
 
+// Referência consultiva da mesma janela, sem confirmar folha ou recalcular apuração.
+export function referenciaFatorRDaBase({ base, folhaMensal12, competencia }) {
+  const periodos = base?.politica?.competencias;
+  if (!base?.elegivelCalculo || !Array.isArray(periodos) || !periodos.length || !Array.isArray(folhaMensal12)
+    || folhaMensal12.length !== periodos.length || new Set(folhaMensal12.map(m => m.pa)).size !== periodos.length
+    || folhaMensal12.some(m => !periodos.includes(m.pa) || m.valor == null || m.valor === '' || !Number.isFinite(Number(m.valor)) || Number(m.valor) < 0)) return null;
+  const folha = folhaMensal12.reduce((s,m) => s + Math.round(Number(m.valor) * 100), 0);
+  if (!Number.isSafeInteger(folha)) return null;
+  try {
+    const decisao = decidirFatorR({ folha12m: folha / 100, rbt12: base.receitaJanela, competencia,
+      inicioAtividade: base.evidencia?.contextoTributario?.inicioAtividade });
+    return { ...decisao, receitaJanela: base.receitaJanela, rbt12Faixa: base.rbt12,
+      folhaMinima: Math.ceil(Math.round(base.receitaJanela * 100) * 28 / 100) / 100,
+      competencias: periodos, confirmada: false };
+  } catch { return null; }
+}
+
 /**
  * Calcula e persiste decisão Fator R pra (empresa, competência).
  *

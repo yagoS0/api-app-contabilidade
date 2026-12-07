@@ -54,6 +54,7 @@ function mockBaseRbt({ competencia = '2026-10' } = {}, recusa = false) {
     origem: 'EXTRATO_PGDAS', elegivelCalculo: true, manifesto: 'd'.repeat(64), detalhePorMes };
 }
 jest.mock("../RbtExtratoService.js", () => ({
+  comprovarReceitaAtual: jest.requireActual("../RbtExtratoService.js").comprovarReceitaAtual,
   getRbt12: jest.fn(async input => mockBaseRbt(input)),
   lerPeriodosAceitos: jest.fn(async () => null),
   gravarPeriodosAceitos: jest.fn(async () => null),
@@ -88,6 +89,7 @@ import { acquireGuideLease } from "../../../../guides/GuideLockService.js";
 import { montarAtividadesDefault } from "../AtividadeResolver.js";
 import { executarCicloSimples } from '../CicloSimplesService.js';
 import { getRbt12 } from '../RbtExtratoService.js';
+import { comporHistoricoRbt12, prepararConsumoRbt12 } from '../../../../../modules/fiscal/domain/composicaoHistoricaRbt12.js';
 import { getResolvedSerproCredentials } from '../../../../fiscal/serpro/SerproRuntimeSettings.js';
 import * as automaticContext from '../../../../fiscal/automacaoCicloFiscalContext.js';
 const args = { portalClientId: "p1", competencia: "2026-10", userId: 'contador-ficticio', autorId: 'contador-ficticio' };
@@ -288,6 +290,33 @@ test("DAS zero numérico explícito permanece válido", async () => {
   expect(result).toMatchObject({ ok: true, dasValor: 0, snapshot: { estado: "calculada", dasSimuladoSerpro: 0 } });
   expect(prisma.apuracaoSnapshot.updateMany).toHaveBeenCalledTimes(1);
   expect(mockTransmitir).not.toHaveBeenCalled();
+});
+
+test.each([10000, 20000])('primeiro cálculo individual usa receita corrente %i sem exigir declaração do próprio PA', async valor => {
+  prisma.apuracaoSnapshot.findUnique.mockResolvedValue(null);
+  getRbt12.mockImplementation(async ({ receitaAtual }) => ({ ...prepararConsumoRbt12({
+    ...comporHistoricoRbt12({ competencia: args.competencia, abertura: `${args.competencia}-01`, fontes: [] }),
+    portalClientId: args.portalClientId, fontes: [], contextoTributario: { inicioAtividade: args.competencia, regimeDoPeriodo: 'SIMPLES_NACIONAL', opcao: 'COMPETENCIA' },
+  }, { receitaAtual }), manifesto: origem.manifestoRbt12 }));
+  const out = await calcularFechamento({ ...args, ...form, atividades: [{ ...form.atividades[0], valorInterno: valor, valorExterno: 0 }] });
+  expect(out).toMatchObject({ ok: true, rbt12: valor * 12, rbt12Base: { receitaJanela: valor, origem: 'RECEITA_CORRENTE_COMPROVADA' } });
+  expect(mockSimular).toHaveBeenCalledWith(expect.objectContaining({ receitasBrutasAnteriores: [] }));
+  expect(mockTransmitir).not.toHaveBeenCalled();
+});
+
+test.each([true, false])('preparo real do primeiro PA projeta receita somente com coleta completa=%s', async complete => {
+  prisma.apuracaoSnapshot.findUnique.mockResolvedValue(null);
+  prisma.portalInvoice.findMany.mockResolvedValue([{ total: 20000, itens: [{ valor: 20000, tipoReceita: 'SERVICO_ANEXO_III', flagExportacao: false }] }]);
+  montarAtividadesDefault.mockResolvedValue({ atividades: [{ idAtividade: 1, valorInterno: 20000, valorExterno: 0 }], semMapeamento: [] });
+  getRbt12.mockImplementation(async ({ receitaAtual }) => ({ ...prepararConsumoRbt12({
+    ...comporHistoricoRbt12({ competencia: args.competencia, abertura: `${args.competencia}-01`, fontes: [] }),
+    portalClientId: args.portalClientId, fontes: [], contextoTributario: { inicioAtividade: args.competencia, regimeDoPeriodo: 'SIMPLES_NACIONAL', opcao: 'COMPETENCIA' },
+  }, { receitaAtual }), manifesto: origem.manifestoRbt12 }));
+  const out = await getDadosFechamento({ ...args, preparacaoAutomatica: true,
+    provaReceitaAtual: { coleta: { complete, checkedAt: '2026-10-31T12:00:00Z' }, contexto: origem } });
+  expect(out.rbt12).toBe(complete ? 240000 : null);
+  expect(out.rbtPreparado.elegivelCalculo).toBe(complete);
+  expect(mockSimular).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled();
 });
 
 // Complemento: documento criado pelo núcleo real, com sua tentativa persistida.

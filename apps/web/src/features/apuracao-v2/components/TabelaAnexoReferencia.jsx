@@ -235,8 +235,8 @@ function TabelaDeUmAnexo({ chave, rbt12, compacta }) {
  * @param {number|string|null} p.rbt12
  * @param {number|string|null} p.folha12m  ⚠ `null` é "não informada", e NÃO zero
  */
-export function TabelaAnexoReferencia({ atividades, rbt12, folha12m, onClassificar, classificacao, compacta = false }) {
-  const { anexos, situacao, fatorR, limiteFatorR } = anexosDaEmpresa({ atividades, folha12m, rbt12 });
+export function TabelaAnexoReferencia({ atividades, rbt12, folha12m, referenciaFatorR, onClassificar, classificacao, compacta = false }) {
+  const { anexos, situacao, fatorR, limiteFatorR } = anexosDaEmpresa({ atividades, folha12m, rbt12, referenciaFatorR });
 
   return (
     <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>

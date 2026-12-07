@@ -13,7 +13,7 @@ const limiteCurto = texto => texto.startsWith('CPP') ? 'CPP não estimada: remun
 const campo = { display: 'grid', gap: 6, minWidth: 0 };
 const input = { width: '100%', minWidth: 0, boxSizing: 'border-box', minHeight: 44, background: PANEL.field, color: PANEL.text, border: `1px solid ${PANEL.border}`, borderRadius: 6, padding: '8px 10px', font: 'inherit' };
 
-export function ComparacaoTributaria({ competencia, rbt12, origem, receitaMensal, receitaExterna = 0, folha12m, atividades = [] }) {
+export function ComparacaoTributaria({ competencia, rbt12, origem, receitaMensal, receitaExterna = 0, folha12m, atividades = [], referenciaFatorR }) {
   const [folhaEditada, setFolha] = useState(null);
   const [remuneracoes, setRemuneracoes] = useState('');
   const [iss, setIss] = useState('');
@@ -25,12 +25,13 @@ export function ComparacaoTributaria({ competencia, rbt12, origem, receitaMensal
   const issNumero = numero(iss);
   const issInvalido = iss !== '' && (issNumero == null || issNumero < 2 || issNumero > 5);
   const aliquotaIss = issNumero == null || issInvalido ? null : issNumero / 100;
-  const fator = folhaParaFatorR(folha, rbt);
+  const receitaFatorR = referenciaFatorR !== undefined ? referenciaFatorR?.receitaJanela ?? null : rbt;
+  const fator = folhaEditada === null && referenciaFatorR !== undefined ? referenciaFatorR : folhaParaFatorR(folha, receitaFatorR);
   // Arredondar para cima: arredondamento comum pode deixar a folha abaixo dos 28%.
-  const alvo = rbt > 0 ? Math.ceil(Math.round(rbt * 100) * Math.round(FATOR_R_LIMITE * 100) / 100) / 100 : null;
+  const alvo = referenciaFatorR !== undefined ? referenciaFatorR?.folhaMinima ?? null : rbt > 0 ? Math.ceil(Math.round(rbt * 100) * Math.round(FATOR_R_LIMITE * 100) / 100) / 100 : null;
   const falta = alvo == null || folha == null ? null : Math.max(0, Math.round((alvo - folha) * 100) / 100);
   const sujeita = atividades.some(a => a.sujeitoFatorR === true);
-  const atuais = anexosDaEmpresa({ atividades, rbt12, folha12m: folha }).anexos;
+  const atuais = anexosDaEmpresa({ atividades, rbt12, folha12m: folha12m, referenciaFatorR }).anexos;
   const podeComparar = rbt > 0 && receita != null && Number(receitaExterna) === 0 && !issInvalido;
   const comum = { rbt12: rbt, receitaAnual: receita * 12, folhaAnual: remuneracao, aliquotaIss };
   const linhas = podeComparar ? [
@@ -50,8 +51,9 @@ export function ComparacaoTributaria({ competencia, rbt12, origem, receitaMensal
       <strong>Quanto falta para atingir 28%</strong>
       {fator?.fatorR != null && <progress aria-label="Progresso para atingir o Fator R de 28%" max={28} value={Math.min(28, fator.fatorR * 100)} style={{ width: '100%', height: 12, accentColor: 'var(--accent-cyan)' }} />}
       <p style={{ margin: 0 }}>{sujeita ? 'Meta: 28% para o Anexo III.' : 'O Fator R não altera o anexo das atividades atuais.'}</p>
-      <label style={campo}>Folha elegível dos 12 meses anteriores (R$)
-        <input aria-label="Folha elegível dos 12 meses anteriores (R$)" type="number" min="0" step="0.01" style={input} value={folhaEditada === null ? folha12m ?? '' : folhaEditada} onChange={e => setFolha(e.target.value)} />
+      {folhaEditada !== null && <p style={{ margin: 0 }}>Cenário hipotético de folha; não altera o Fator R nem o anexo da apuração vigente.</p>}
+      <label style={campo}>Folha elegível na janela (R$)
+        <input aria-label="Folha elegível na janela (R$)" type="number" min="0" step="0.01" style={input} value={folhaEditada === null ? folha12m ?? '' : folhaEditada} onChange={e => setFolha(e.target.value)} />
       </label>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: 16 }}>
         <div>Folha mínima na janela<br/><strong>{alvo == null ? 'RBT12 não disponível' : fmtMoney(alvo)}</strong></div>

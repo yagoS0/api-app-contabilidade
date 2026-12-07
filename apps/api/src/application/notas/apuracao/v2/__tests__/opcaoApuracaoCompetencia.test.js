@@ -2,6 +2,7 @@ jest.mock('../../../../../infrastructure/db/prisma.js', () => ({ prisma: { appSe
 jest.mock('../../../../guides/GuideLockService.js', () => ({ acquireGuideLease: jest.fn() }));
 // Esta suíte isola a guarda da opção; a preparação documental tem cobertura própria.
 jest.mock('../RbtExtratoService.js', () => ({
+  comprovarReceitaAtual: jest.requireActual('../RbtExtratoService.js').comprovarReceitaAtual,
   ...jest.requireActual('../RbtExtratoService.js'),
   getRbt12: jest.fn(async () => ({ elegivel: false, pendencias: [] })),
 }));
