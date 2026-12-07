@@ -266,7 +266,8 @@ function fixtureDocumental() {
  f.db.$transaction=jest.fn(async run=>{expect(emTx).toBe(false);emTx=true;try{return await run(tx);}finally{emTx=false;}});
  const months=Array.from({length:12},(_,i)=>new Date(Date.UTC(2025,9+i,1)).toISOString().slice(0,7));
  const lines=value=>months.map(pa=>pa.slice(5)+'/'+pa.slice(0,4)+' '+value).join(' ');
- mockDownloadRbtBoundary.mockImplementation(async()=>{expect(emTx).toBe(false);return Buffer.from('synthetic PDF');});
+ // O parser é simulado; os bytes precisam atravessar a guarda de assinatura do leitor real.
+ mockDownloadRbtBoundary.mockImplementation(async()=>{expect(emTx).toBe(false);return Buffer.from('%PDF-1.4 synthetic fixture');});
  mockParseRbtBoundary.mockResolvedValue({text:'CNPJ: 12345678000199 Número da Declaração: 202610001 Período de Apuração (PA): 10/2026 2.2.1) Mercado Interno '+lines('100,00')+' 2.2.2) Mercado Externo '+lines('0,00')+' 2.3)'});
  const dados=f.deps.getDados.getMockImplementation();
  f.deps.getDados.mockImplementation(async args=>{const base=await getRbt12({...args,persistir:false});return{...await dados(args),rbt12:base.rbt12,rbt12Origem:base.origem};});
