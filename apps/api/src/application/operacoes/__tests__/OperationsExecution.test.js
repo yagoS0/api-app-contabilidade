@@ -332,6 +332,66 @@ test('ponte reconhece a base efetivamente persistida no contrato FS12 individual
     await expect(conferirEvolucaoDocumental(f.db, f.args)).rejects.toThrow();
   } finally { f.restore(); }
 });
+
+async function pontePrimeiroPaFixture(origem = 'FORMULARIO_ATUAL') {
+  const f = await ponteDocumentalFixture();
+  const competencia = f.args.competencia, contextoHash = 'c'.repeat(64);
+  Object.assign(f.base, { origem: 'RECEITA_CORRENTE_COMPROVADA', politica: { fase: 'PRIMEIRO_PERIODO' },
+    detalhePorMes: [{ pa: competencia, valorInterno: 10000, valorExterno: 2000 }],
+    evidencia: { portalClientId: 'a', competencia, contextoTributario: { inicioAtividade: competencia },
+      receitaAtual: { portalClientId: 'a', competencia, origem, revisao: 'e'.repeat(64), contextoHash, valorInterno: 10000, valorExterno: 2000 } } });
+  f.args.calculationProof.contextoOrigem.hash = contextoHash;
+  f.args.calculationProof.rbt12Base = f.base;
+  f.evidence.proofHash = f.digest(f.args.calculationProof);
+  f.evidence.contextoDocumental.antes = contextoHash;
+  f.evidence.contextoDocumental.serie = f.digest({ serie: f.base.detalhePorMes, provaCorrente: f.base.evidencia.receitaAtual });
+  const estado = await f.db.appSetting.findUnique({ where: { key: `operations:v1:a:${competencia}` } });
+  estado.value.contextHash = contextoHash;
+  f.circular.metadata.parsedPgdas.rawText = `CNPJ Matriz: 12345678000190 Número da Declaração: 1001 Período de Apuração (PA): 09/2026 Receita Bruta do PA (RPA) - Competência: 10.000,00 2.000,00 12.000,00`;
+  return f;
+}
+
+test.each(['FORMULARIO_ATUAL','COLETA_ADN_CONFERIDA'])('ponte do primeiro PA compara RPA segregada com prova %s sem promover confirmação', async origem => {
+  const f = await pontePrimeiroPaFixture(origem);
+  try {
+    expect(await conferirEvolucaoDocumental(f.db, f.args)).toBe(f.evidence);
+    expect(f.snapshot.estado).toBe('calculada'); expect(f.snapshot.numeroDeclaracao).toBeNull();
+    f.execution.status = 'DONE';
+    expect(await conferirEvolucaoDocumental(f.db, { ...f.args, modoHistorico: true })).toBe(f.evidence);
+  } finally { f.restore(); }
+});
+
+test.each(['interno','externo','mercados-invertidos','total','sem-rpa','historico-nao-e-rpa','cnpj','pa','retificacao',
+  'arquivo','fonte','revisao','contexto','empresa-base','origem-base','periodo-base','prova-ausente'])(
+  'ponte primeiro PA recusa divergência ou troca de %s', async change => {
+    const f = await pontePrimeiroPaFixture();
+    try {
+      const alterarTexto = (de, para) => { f.circular.metadata.parsedPgdas.rawText = f.circular.metadata.parsedPgdas.rawText.replace(de, para); };
+      if (change === 'interno') alterarTexto('10.000,00 2.000,00 12.000,00', '11.000,00 2.000,00 13.000,00');
+      if (change === 'externo') alterarTexto('10.000,00 2.000,00 12.000,00', '10.000,00 3.000,00 13.000,00');
+      if (change === 'mercados-invertidos') alterarTexto('10.000,00 2.000,00', '2.000,00 10.000,00');
+      if (change === 'total') alterarTexto('12.000,00', '13.000,00');
+      if (change === 'sem-rpa') alterarTexto('Receita Bruta do PA (RPA)', 'Informação indisponível');
+      if (change === 'historico-nao-e-rpa') alterarTexto('Receita Bruta do PA (RPA) - Competência: 10.000,00 2.000,00 12.000,00', '2.2.1) Mercado Interno 09/2026 10.000,00 2.2.2) Mercado Externo 09/2026 2.000,00 2.3)');
+      if (change === 'cnpj') alterarTexto('12345678000190', '99999999000199');
+      if (change === 'pa') alterarTexto('(PA): 09/2026', '(PA): 08/2026');
+      if (change === 'retificacao') alterarTexto('Declaração: 1001', 'Declaração: 1002');
+      if (change === 'arquivo') f.circular.pgdasDeclaracaoFileId = 'outro';
+      if (change === 'fonte') f.snapshot.simulacaoSerpro._rbt12Base = { ...f.base, evidencia: { ...f.base.evidencia,
+        receitaAtual: { ...f.base.evidencia.receitaAtual, origem: 'COLETA_ADN_CONFERIDA' } } };
+      if (change === 'revisao') f.base.evidencia.receitaAtual.revisao = 'f'.repeat(64);
+      if (change === 'contexto') f.base.evidencia.receitaAtual.contextoHash = 'f'.repeat(64);
+      if (change === 'empresa-base') f.base.evidencia.receitaAtual.portalClientId = 'outra';
+      if (change === 'origem-base') f.base.evidencia.receitaAtual.origem = 'NOTAS_PARCIAIS';
+      if (change === 'periodo-base') f.base.evidencia.contextoTributario.inicioAtividade = '2026-08';
+      if (change === 'prova-ausente') delete f.base.evidencia.receitaAtual;
+      // Mantém a prova da execução consistente para testar a guarda interna da ponte.
+      f.evidence.proofHash = f.digest(f.args.calculationProof);
+      await expect(conferirEvolucaoDocumental(f.db, f.args)).rejects.toThrow();
+      expect(f.snapshot.estado).toBe('calculada'); expect(f.snapshot.numeroDeclaracao).toBeNull();
+    } finally { f.restore(); }
+  },
+);
 test('equivalência documental não libera nova execução fiscal pelo hash antigo', async () => {
   const f = await ponteDocumentalFixture();
   const { conferirExecucao } = await import('../OperationsExecution.js');

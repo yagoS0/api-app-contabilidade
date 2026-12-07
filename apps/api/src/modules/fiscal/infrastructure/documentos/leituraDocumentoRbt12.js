@@ -7,10 +7,10 @@ import { identidadeDocumentoPgdasConfere as identidadeConfere } from '../../doma
 import { criarLeituraDocumentoPgdas } from './leituraDocumentoPgdas.js';
 
 export function criarLeituraDocumentoRbt12({ downloadBuffer, parsePdf }) {
-  return async function lerDocumento(fonte, { reservarArquivo, periodos = null }) {
+  return async function lerDocumento(fonte, { reservarArquivo, periodos = null, somenteReceitaAtual = false }) {
     const texto = typeof fonte.rawText === 'string' ? fonte.rawText : '';
     const identidadeTexto = !fonte.contextoIncompativel && texto.length <= LIMITE_TEXTO && identidadeConfere(texto, fonte);
-    const receitas = identidadeTexto ? receitasDoExtrato(texto) : [];
+    const receitas = identidadeTexto ? receitasDoExtrato(texto, { somenteAtual: somenteReceitaAtual }) : [];
     // Uma declaração pode não conter todos os 12 meses; o texto salvo continua sendo a primeira fonte.
     const lidos = new Set(receitas.map(r => r.pa));
     if (periodos ? periodos.every(pa => lidos.has(pa)) : lidos.size >= 12) return { receitas, meio: 'TEXTO_SALVO', erro: null };
@@ -18,7 +18,7 @@ export function criarLeituraDocumentoRbt12({ downloadBuffer, parsePdf }) {
     const documento = await criarLeituraDocumentoPgdas({ downloadBuffer, parsePdf })(fonte, { reservarArquivo });
     if (documento.erro) return parcial(documento.erro === 'PDF_AUSENTE' && texto && !identidadeTexto
       ? 'IDENTIDADE_DOCUMENTAL_NAO_COMPROVADA' : documento.erro);
-    const recuperadas = receitasDoExtrato(documento.rawText);
+    const recuperadas = receitasDoExtrato(documento.rawText, { somenteAtual: somenteReceitaAtual });
     return { receitas: [...receitas, ...recuperadas], meio: documento.meio,
       erro: recuperadas.length ? null : 'RECEITAS_NAO_LEGIVEIS' };
   };

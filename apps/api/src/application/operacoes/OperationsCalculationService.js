@@ -81,6 +81,7 @@ async function previewInTransaction(tx, companyId, competencia, d, includeBase =
       baseAtual = { origem: 'BASE_LOCAL_DA_COMPETENCIA', receita: finite(dados.faturamento?.total) ? Number(dados.faturamento.total) : null,
         semMovimentoDisponivel: dados.semMovimentoDisponivel === true,
         rbt12: finite(dados.rbt12) ? Number(dados.rbt12) : null, rbt12Origem: dados.rbt12Origem || null,
+        primeiroPeriodo: dados.rbt12Base?.politica?.fase === 'PRIMEIRO_PERIODO',
         distribuicaoIndefinida: dados.prefillValor?.indefinido === true,
         motivoDistribuicao: dados.prefillValor?.motivo || null, semClassificacao: dados.semClassificacao ?? null,
         divergencias: Array.isArray(dados.disparidades) ? dados.disparidades : [],
@@ -115,7 +116,7 @@ function form(dados, cadastro, aptidaoFiscal, competencia, confirmSemMovimento) 
   if (!Array.isArray(atividades) || (!atividades.length && !zeroComprovado) || dados.prefillValor?.indefinido || dados.disparidades?.length || dados.semClassificacao > 0 || atividades._semMapeamento?.length || atividades.some(a => !a.idAtividade || !finite(a.valorInterno) || !finite(a.valorExterno))) throw fail('Confira atividades, classificação e distribuição das receitas na Apuração.');
   const total = atividades.reduce((n, a) => n + Number(a.valorInterno) + Number(a.valorExterno), 0);
   if (!(total > 0 || total === 0 && zeroComprovado) || !finite(dados.faturamento?.total) || Math.abs(total - Number(dados.faturamento.total)) > 0.005) throw fail('Receita incompleta ou sem movimento. Confira explicitamente a base na Apuração.');
-  if (dados.rbt12Origem !== 'EXTRATO_PGDAS' || !finite(dados.rbt12)) throw fail('Confira a base completa de receitas anteriores (RBT12).');
+  if (!['EXTRATO_PGDAS','RECEITA_CORRENTE_COMPROVADA'].includes(dados.rbt12Origem) || !finite(dados.rbt12)) throw fail('Confira a base completa de receitas anteriores (RBT12).');
   const fatorR = cadastro.usaFatorR || atividades.some(a => a.sujeitoFatorR !== false);
   // A memória de outra competência não comprova folha atual. O formulário individual
   // permite sua conferência explícita, inclusive zero, sem criar uma dispensa fiscal.
@@ -177,7 +178,11 @@ async function executarCalculoComDocumentos(db, { companyId, competencia, userId
       if (current.auditSummary.reason) throw fail(current.auditSummary.reason);
       const context = await d.context({ portalClientId: companyId, competencia }, tx);
       if (rbtPreparado?.manifesto && context.manifestoRbt12 !== rbtPreparado.manifesto) throw fail('As fontes históricas mudaram durante o preparo. Atualize a prévia.');
-      const dados = await d.getDados({ portalClientId: companyId, competencia, db: tx, preparacaoAutomatica: true });
+      const primeiroPeriodo = rbtPreparado?.politica?.fase === 'PRIMEIRO_PERIODO';
+      if (primeiroPeriodo && (state.collection?.complete !== true || current.auditSummary.status !== 'COMPLETE' || current.outside
+        || !current.config?.fontes?.length || current.config.fontes.some(f => f !== 'NFSE'))) throw fail('A receita corrente exige coleta completa e conferência de todas as fontes antes do primeiro cálculo.');
+      const dados = await d.getDados({ portalClientId: companyId, competencia, db: tx, preparacaoAutomatica: true,
+        ...(primeiroPeriodo ? { provaReceitaAtual: { coleta: state.collection, contexto: context, semMovimento: confirmSemMovimento === true } } : {}) });
       const formulario = form(dados, current.cadastro, current.aptidaoFiscal, competencia, confirmSemMovimento);
       return { current, context, dados, formulario, hash: hash([current.inputHash, context, current.audit, formulario]) };
     };

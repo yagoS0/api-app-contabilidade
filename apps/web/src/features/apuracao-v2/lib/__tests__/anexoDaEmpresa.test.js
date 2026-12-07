@@ -12,6 +12,15 @@ import {
   SITUACAO_FAIXA,
 } from "../anexoDaEmpresa";
 import { ANEXOS, LIMITES_SIMPLES, FATOR_R_LIMITE } from "../../../planejamento/lib/tabelasFiscais";
+import { baseTabelaAnexo } from '../baseTabelaAnexo';
+
+test('contrato da Apuração usa decisão contextual e não divide folha pelo RBT12 proporcional', () => {
+  const fechamento = { atividades: [{ sujeitoFatorR: true }], rbt12: 120000,
+    referenciaFatorR: { fatorR: 0.30, anexoDecidido: 'III', receitaJanela: 30000, folha12m: 9000 } };
+  expect(anexosDaEmpresa(baseTabelaAnexo(fechamento, null))).toMatchObject({ anexos: ['III'], fatorR: 0.30 });
+  expect(anexosDaEmpresa(baseTabelaAnexo({ ...fechamento, referenciaFatorR: null }, { folha12m: 9000 })))
+    .toMatchObject({ anexos: ['III','V'], fatorR: null, situacao: SITUACAO_ANEXO.DEPENDE_DO_FATOR_R });
+});
 
 const comercio = { anexoImplicito: "I", sujeitoFatorR: false };
 const servicoIV = { anexoImplicito: "IV", sujeitoFatorR: false };

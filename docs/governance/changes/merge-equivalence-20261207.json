@@ -1,0 +1,39 @@
+{
+  "summary": "Equivalência estrita de commits de integração regenerados pelo GitHub, sem aceitar alteração de árvore, base ou candidata.",
+  "risk": "high",
+  "domains": [
+    "governance"
+  ],
+  "operationalImpact": "Somente guarda de identidade da evidência remota: autentica ambos commits, árvore integral e exatamente dois pais ordenados nas três verificações. Nenhuma alteração fiscal, de catálogo, cobertura, autenticação, workflow ou autorização produtiva.",
+  "tests": [
+    "28/28 testes focais de remote-evidence.test.mjs aprovados; log test-evidence/d068/merge-equivalence-focal.log.",
+    "Revisão independente p0_policy_review: approved sobre hashes sourceSha256; sem testes repetidos pelo revisor.",
+    "CI47909013972 e quinze pareceres de domínio/técnica/UI/UX/sistêmico continuam vinculados exclusivamente à fonte3d22f0b, conforme registro runtime-2026-12-07T20-42-39-909Z-b6fd5ebd.json.",
+    "Checks finais do commit integrado são condição própria após push; não declarados aprovados por este registro."
+  ],
+  "humanDecisions": [
+    "Guarda mínima, testes focais, revisão independente e reuso de CI equivalente autorizados pelo proprietário em07/12/2026.",
+    "Merge manual pelo proprietário; agente não autorizado a merge/deploy."
+  ],
+  "rollback": "Reverter apenas remote-evidence.mjs e seu teste para3d22f0b; preservar candidato funcional e evidências históricas.",
+  "sourceCommit": "72954e42902bd905e67b316dab055fa4a1378e09",
+  "sourceBase": "3d22f0bb530b0f0a701031813ea3119a99b3b4a4",
+  "sourceSha256": {
+    "scripts/governance/remote-evidence.mjs": "5ddb25519b13726a823ae764d750f7b9fcf5063f1933621dd3703d4a7b38cbe8",
+    "scripts/governance/remote-evidence.test.mjs": "084d9f2117848e35df6a2c9e9bef998e593c2f0ccab80eb03d22fadb93f690d6"
+  },
+  "independentReview": {
+    "reviewer": "p0_policy_review",
+    "verdict": "approved",
+    "conditions": "Runtime externo byte-a-byte; target3d limpo; hashes antes/durante/depois; sem atribuir CI antiga ao delta novo."
+  },
+  "productEvidence": {
+    "head": "3d22f0bb530b0f0a701031813ea3119a99b3b4a4",
+    "ci": "47909013972",
+    "run": "2026-12-07T20-42-39-909Z-b6fd5ebd",
+    "approvals": 15,
+    "reused": 3,
+    "newCalls": 12,
+    "cumulativeCalls": 38
+  }
+}

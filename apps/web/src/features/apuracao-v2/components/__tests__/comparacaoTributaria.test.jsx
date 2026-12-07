@@ -5,6 +5,18 @@ import { ComparacaoTributaria } from '../ComparacaoTributaria';
 const abrirComparacao = () => {};
 
 const base = { competencia:'2026-09', rbt12:293653.78, receitaMensal:23076.26, origem:'EXTRATO_PGDAS', atividades:[{anexoImplicito:'III',sujeitoFatorR:true}] };
+test('referência do servidor preserva Fator R 30% e anexo III sobre faixa anualizada, inclusive ao simular outra folha', () => {
+  render(<ComparacaoTributaria {...base} rbt12={120000} folha12m={9000}
+    referenciaFatorR={{ fatorR: 0.30, anexoDecidido: 'III', receitaJanela: 30000, folhaMinima: 8400 }} />);
+  expect(screen.getByRole('progressbar').value).toBe(28);
+  expect(screen.getByText('30,0000%')).toBeInTheDocument();
+  const linhas = within(screen.getByRole('table')).getAllByRole('row');
+  expect(linhas.find(r => r.textContent.includes('Anexo III'))).toHaveTextContent('Atividade atual');
+  expect(linhas.find(r => r.textContent.includes('Anexo V'))).toHaveTextContent('Hipotético');
+  fireEvent.change(screen.getByLabelText('Folha elegível na janela (R$)'), { target: { value: '100' } });
+  expect(screen.getByText(/Cenário hipotético de folha/)).toBeInTheDocument();
+  expect(linhas.find(r => r.textContent.includes('Anexo III'))).toHaveTextContent('Atividade atual');
+});
 test('mostra meta, falta e compara os cinco anexos com o Presumido', () => {
   render(<ComparacaoTributaria {...base} folha12m={60000}/>);
   abrirComparacao();
@@ -15,7 +27,7 @@ test('mostra meta, falta e compara os cinco anexos com o Presumido', () => {
   const iii = within(table).getAllByRole('row').find(r => r.textContent.includes('Anexo III'));
   expect(iii).toHaveTextContent('1.849,00');
   expect(iii).toHaveTextContent('8,0126%');
-  fireEvent.change(screen.getByLabelText('Folha elegível dos 12 meses anteriores (R$)'), {target:{value:'82223.06'}});
+  fireEvent.change(screen.getByLabelText('Folha elegível na janela (R$)'), {target:{value:'82223.06'}});
   expect(screen.getByText('Limite de 28% atingido')).toBeInTheDocument();
 });
 test('folha ausente não vira zero; atividade sem Fator R mantém explicação', () => {
@@ -24,7 +36,7 @@ test('folha ausente não vira zero; atividade sem Fator R mantém explicação',
   expect(screen.getByText('Informe a folha elegível')).toBeInTheDocument();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(screen.getByText(/não altera o anexo das atividades atuais/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Folha elegível dos 12 meses anteriores (R$)'), {target:{value:'0'}});
+  fireEvent.change(screen.getByLabelText('Folha elegível na janela (R$)'), {target:{value:'0'}});
   expect(screen.queryByText('Informe a folha elegível')).not.toBeInTheDocument();
 });
 test('limitações de folha, ISS e RBT12 parcial ficam explícitas e ISS inválido bloqueia', () => {
@@ -45,7 +57,7 @@ test('exportações não recebem simulação de mercado interno', () => {
 
 test('Fator R e comparativo ficam visíveis, com progresso e planejamento híbrido sem valores inventados', () => {
   render(<ComparacaoTributaria {...base} folha12m={60000}/>);
-  expect(screen.getByLabelText('Folha elegível dos 12 meses anteriores (R$)')).toBeVisible();
+  expect(screen.getByLabelText('Folha elegível na janela (R$)')).toBeVisible();
   expect(screen.getByRole('table')).toBeVisible();
   expect(screen.getByRole('progressbar')).toHaveAttribute('max', '28');
   expect(Number(screen.getByRole('progressbar').value)).toBeCloseTo(20.432, 2);
@@ -56,7 +68,7 @@ test('Fator R e comparativo ficam visíveis, com progresso e planejamento híbri
 test('Fator R informa RBT12 parcial antes de abrir a comparação dos anexos', () => {
   render(<ComparacaoTributaria {...base} origem="PARCIAL_LOCAL" folha12m={60000}/>);
   abrirComparacao();
-  expect(screen.getByLabelText('Folha elegível dos 12 meses anteriores (R$)')).toBeVisible();
+  expect(screen.getByLabelText('Folha elegível na janela (R$)')).toBeVisible();
   expect(screen.getByRole('table')).toBeVisible();
   expect(screen.getAllByRole('status').some(aviso => /RBT12 parcial/.test(aviso.textContent))).toBe(true);
   expect(screen.getByText(/82\.223,06/)).toBeVisible();

@@ -6,6 +6,21 @@
 import { prisma } from "../../../../infrastructure/db/prisma.js";
 import { consultarComposicaoRbt12 } from "../../../../composition/composicaoRbt12.js";
 import { prepararConsumoRbt12 } from "../../../../modules/fiscal/domain/composicaoHistoricaRbt12.js";
+import { hashCalculo } from './CalculoConfirmado.js';
+
+// Só os casos de uso internos constroem esta projeção; nunca é lida do corpo HTTP.
+export function comprovarReceitaAtual({ portalClientId, competencia, formulario, contexto, coleta = null }) {
+  if (!/^[a-f0-9]{64}$/.test(contexto?.hash || '') || !Array.isArray(formulario?.atividades)) return null;
+  if (coleta && (coleta.complete !== true || !coleta.checkedAt)) return null;
+  const valido = v => v != null && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0;
+  if (formulario.atividades.some(a => !valido(a.valorInterno) || !valido(a.valorExterno))) return null;
+  const interno = formulario.atividades.reduce((s,a) => s + Math.round(Number(a.valorInterno) * 100), 0);
+  const externo = formulario.atividades.reduce((s,a) => s + Math.round(Number(a.valorExterno) * 100), 0);
+  if (!Number.isSafeInteger(interno + externo) || (interno + externo === 0 && formulario.semMovimento !== true)) return null;
+  return { portalClientId, competencia, valorInterno: interno / 100, valorExterno: externo / 100,
+    origem: coleta ? 'COLETA_ADN_CONFERIDA' : 'FORMULARIO_ATUAL', contextoHash: contexto.hash,
+    revisao: hashCalculo({ formulario, contexto, coleta }) };
+}
 
 function paFromCompetencia(comp) { return String(comp || "").replace("-", ""); }
 function round2(n) { return +Number(n || 0).toFixed(2); }
@@ -22,9 +37,9 @@ export function pasAnteriores(competencia, n = 12) {
 }
 
 /** Reutiliza a composição histórica; cache/simulação não comprovam receitas. */
-export async function getRbt12({ portalClientId, competencia, persistir = true, db = prisma, consultar = consultarComposicaoRbt12 }) {
+export async function getRbt12({ portalClientId, competencia, persistir = true, db = prisma, consultar = consultarComposicaoRbt12, receitaAtual = null }) {
   const composicao = await consultar({ portalClientId, competencia }, db);
-  const base = prepararConsumoRbt12(composicao);
+  const base = prepararConsumoRbt12(composicao, { receitaAtual });
   // Não persistir total parcial como zero. A evidência completa é revalidada a cada uso.
   if (persistir && base.rbt12 !== null) await upsertCache({ portalClientId, competencia,
     rbt12: base.rbt12, detalhePorMes: base.detalhePorMes, origem: base.origem, db });

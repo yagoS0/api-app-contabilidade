@@ -2,7 +2,8 @@ const mockDownloadRbtBoundary = jest.fn();
 const mockParseRbtBoundary = jest.fn();
 jest.mock('../../guides/GuideStorageService.js', () => ({ GuideStorageService: { create: () => ({ downloadBuffer: (...args) => mockDownloadRbtBoundary(...args) }) } }));
 jest.mock('pdf-parse/lib/pdf-parse.js', () => (...args) => mockParseRbtBoundary(...args));
-import { getRbt12 } from '../../notas/apuracao/v2/RbtExtratoService.js';
+import { getRbt12, comprovarReceitaAtual } from '../../notas/apuracao/v2/RbtExtratoService.js';
+import { comporHistoricoRbt12, prepararConsumoRbt12 } from '../../../modules/fiscal/domain/composicaoHistoricaRbt12.js';
 import express from 'express';
 import request from 'supertest';
 import { createOperationsRouter } from '../../../routes/firm/operacoes.js';
@@ -33,6 +34,38 @@ function fixture() {
  return {db,deps,settings,audit,setSnapshot:v=>snapshot=v};
 }
 async function command(f) {return {companyId:'a',competencia:'2026-10',userId:'user',requestId:'request-123',confirmCompetencia:'2026-10',expectedRevision:(await prepararCalculoOperacoes(f.db,'a','2026-10',f.deps)).revision};}
+
+test.each([true, false])('primeiro PA em lote exige coleta completa=%s antes de projetar receita corrente', async complete => {
+ const f = fixture();
+ const contexto = { hash: 'c'.repeat(64), manifestoRbt12: 'd'.repeat(64) };
+ const composicao = { ...comporHistoricoRbt12({ competencia: '2026-10', abertura: '2026-10-01', fontes: [] }), portalClientId: 'a', fontes: [],
+  contextoTributario: { inicioAtividade: '2026-10', regimeDoPeriodo: 'SIMPLES_NACIONAL', opcao: 'COMPETENCIA' } };
+ const base = prepararConsumoRbt12(composicao);
+ f.deps.context.mockResolvedValue(contexto);
+ f.deps.prepareRbt.mockResolvedValue({ ...base, manifesto: contexto.manifestoRbt12 });
+ f.deps.collect.mockResolvedValue({ ok: true, complete, partial: !complete, cnpj: '12345678000199' });
+ f.deps.getDados.mockImplementation(async ({ provaReceitaAtual }) => {
+  const atividades = [{ idAtividade: '1', valorInterno: 20000, valorExterno: 0, sujeitoFatorR: false }];
+  const prova = provaReceitaAtual && comprovarReceitaAtual({ portalClientId: 'a', competencia: '2026-10', formulario: { atividades },
+    contexto: provaReceitaAtual.contexto, coleta: provaReceitaAtual.coleta });
+  const rbt = prepararConsumoRbt12(composicao, { receitaAtual: prova });
+  return { atividades, faturamento: { total: 20000 }, rbt12Base: rbt, rbt12: rbt.rbt12, rbt12Origem: rbt.origem };
+ });
+ const previa = await prepararCalculoOperacoes(f.db, 'a', '2026-10', f.deps);
+ expect(previa.baseAtual.rbt12).toBeNull();
+ expect(previa.preparacao.itens).toContainEqual(expect.objectContaining({ codigo: 'RBT12_A_RECUPERAR', mensagem: expect.stringContaining('primeiro período') }));
+ const out = await executarCalculoOperacoes(f.db, await command(f), f.deps);
+ expect(out.status).toBe(complete ? 'CALCULATED' : 'REVIEW');
+ if (complete) {
+  const chamadas = f.deps.getDados.mock.calls.filter(([arg]) => arg.provaReceitaAtual);
+  expect(chamadas.length).toBeGreaterThan(0);
+  expect(await f.deps.getDados(chamadas[0][0])).toMatchObject({ rbt12: 240000, rbt12Origem: 'RECEITA_CORRENTE_COMPROVADA' });
+  expect(f.deps.calculate).toHaveBeenCalledTimes(1);
+ } else {
+  expect(f.deps.calculate).not.toHaveBeenCalled();
+  expect(f.deps.getDados.mock.calls.some(([arg]) => arg.provaReceitaAtual)).toBe(false);
+ }
+});
 
 test('D063 fontes são corrigidas sem ativação; releitura preserva bloqueios e não grava RBT nem executa', async () => {
  const f = fixture();

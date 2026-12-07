@@ -82,6 +82,8 @@ const real = new Set([
   'application/guides/lerLinhaDigitavelDoPdf.js',
   'application/guides/linhaDigitavelArrecadacao.js',
   'modules/guides/public.js',
+  'modules/guides/infrastructure/prisma/leituraRecolhimentosFolhaFiscal.js',
+  'application/guides/lib/comprovantePagamento.js',
   'modules/guides/domain/classificacaoDocumento.js',
   'modules/guides/infrastructure/documentos/leituraPdfGuia.js',
   'modules/guides/application/preverCorrecaoValorGuia.js',

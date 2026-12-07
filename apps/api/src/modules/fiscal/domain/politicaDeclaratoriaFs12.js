@@ -1,4 +1,5 @@
 // Política independente do motor tributário. Nenhum resultado autoriza transporte.
+import { politicaCalculoSimples } from './politicaCalculoSimples.js';
 export const VERSAO_POLITICA_FS12 = "PGDAS-2026-B1.v1";
 export const FUNDAMENTO_FS12 = Object.freeze({
   documento: "Manual PGDAS-D/DEFIS 2018–2026, versão 13/11/2026",
@@ -63,11 +64,10 @@ export function determinarPoliticaDeclaratoriaFs12(entrada = {}) {
     return resultado;
   }
   const idade = pa - abertura;
-  const inicio = idade === 0 ? pa : Math.max(abertura, pa - 12);
-  const fim = idade === 0 ? pa : pa - 1;
+  const janelaComum = politicaCalculoSimples({ competencia: competenciaApuracao, inicioAtividade });
   resultado.janela = {
     fase: idade === 0 ? "PRIMEIRO_PERIODO" : idade < 12 ? "PRIMEIRO_ANO" : "ESTABELECIDA",
-    competencias: Array.from({ length: fim - inicio + 1 }, (_, i) => competenciaDoIndice(inicio + i)),
+    competencias: janelaComum.competencias,
     fundamento: "Manual 8.2.1: PA da abertura; depois abertura até mês anterior, limitado a 12 anteriores.",
   };
   return { ...resultado, situacao: "EXIGIDA" };

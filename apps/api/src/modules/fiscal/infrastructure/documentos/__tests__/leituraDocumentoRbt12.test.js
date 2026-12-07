@@ -6,6 +6,20 @@ const texto = identidade + '2.2.1) Mercado Interno 10/2026 100,00 2.2.2) Mercado
 const fonte = { portalClientId: 'p', cnpj: '12345678000190', numeroDeclaracao: '12345678000190202611001', competencia: '2026-11', storageKey: 'serpro/pgdas/p/2026-11/PGDAS_DECLARACAO-file.pdf' };
 const reserva = { reservarArquivo: () => true };
 
+test('projeção do PA usa somente RPA identificada; não substitui por tabela histórica nem acessa arquivo', async () => {
+  const downloadBuffer = jest.fn(), parsePdf = jest.fn();
+  const ler = criarLeituraDocumentoRbt12({ downloadBuffer, parsePdf });
+  const rawText = texto + ' Receita Bruta do PA (RPA) - Competência: 200,00 50,00 250,00';
+  const result = await ler({ ...fonte, rawText }, { periodos: ['2026-11'], somenteReceitaAtual: true, reservarArquivo: () => false });
+  expect(result).toMatchObject({ meio: 'TEXTO_SALVO', erro: null, receitas: [{ pa: '2026-11', valorInterno: 200, valorExterno: 50 }] });
+  const ausente = await ler({ ...fonte, rawText: texto.replaceAll('10/2026', '11/2026') }, { periodos: ['2026-11'], somenteReceitaAtual: true, reservarArquivo: () => false });
+  expect(ausente.receitas).toEqual([]); expect(ausente.erro).not.toBeNull();
+  const conflitante = await ler({ ...fonte, rawText: rawText + ' Receita Bruta do PA (RPA) - Competência: 210,00 50,00 260,00' },
+    { periodos: ['2026-11'], somenteReceitaAtual: true, reservarArquivo: () => false });
+  expect(conflitante.receitas).toEqual([]); expect(conflitante.erro).not.toBeNull();
+  expect(downloadBuffer).not.toHaveBeenCalled(); expect(parsePdf).not.toHaveBeenCalled();
+});
+
 test('recupera receitas de PDF sintético com o parser real instalado', async () => {
   const buffer = await new Promise((resolve, reject) => {
     const doc = new PDFDocument({ compress: false });

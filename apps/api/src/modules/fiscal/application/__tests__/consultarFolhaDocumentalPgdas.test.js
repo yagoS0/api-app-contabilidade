@@ -20,3 +20,24 @@ test('falha de leitura não fabrica ausência nem confirmação', async () => {
   expect(out).toMatchObject({ confirmada: false, evidencias: [{ serie: [], erro: 'IDENTIDADE_DOCUMENTAL_NAO_COMPROVADA' }],
     meses: [{ situacao: 'AUSENTE', valorCentavos: null }] });
 });
+
+test('compõe agregado válido sem acrescentar FGTS novamente e preserva CPP apurada distinta de paga', async () => {
+ const out=await consultarFolhaDocumentalPgdas(entrada,{lerFontes:async()=>({fontes:[{id:'v1',situacao:'VIGENTE',competencia:'2026-10',numeroDeclaracao:'d1'}]}),
+  lerDocumento:async()=>({rawText:texto,tributos:{somaConfere:true,total:100,reparticao:{'INSS/CPP':40,ISS:60}}}),
+  lerRecolhimentos:async()=>({componentes:[{empresaId:'sintetica',mes:'2026-09',tipo:'FGTS',valorCentavos:100,evidenciaId:'g1',versao:'1',situacao:'PAGO_COMPROVADO',dataPagamento:'2026-09-15'}],cobertura:[],pendencias:[]})});
+ expect(out.meses[0].valorCentavos).toBe(32100);
+ expect(out.composicao[0]).toMatchObject({valorCentavos:32100,encargosNaoSomados:['g1'],confirmada:false});
+ expect(out.tributosDeclarados[0]).toMatchObject({cppApuradaCentavos:4000,cppPagaCentavos:null});
+});
+test('falha dos recolhimentos preserva a evidência documental já recuperada',async()=>{
+ const out=await consultarFolhaDocumentalPgdas(entrada,{lerFontes:async()=>({fontes:[{situacao:'VIGENTE',competencia:'2026-10',numeroDeclaracao:'d1'}]}),
+ lerDocumento:async()=>({rawText:texto}),lerRecolhimentos:async()=>{throw Error('db')}});
+ expect(out.meses[0]).toMatchObject({situacao:'DISPONIVEL',valorCentavos:32100});
+ expect(out.pendenciasRecolhimentos).toEqual([{motivo:'LEITURA_RECOLHIMENTOS_INDISPONIVEL'}]);expect(out.confirmada).toBe(false);
+});
+test('divergência comprovada preserva agregado original sem oferecer preenchimento automático',async()=>{
+ const out=await consultarFolhaDocumentalPgdas(entrada,{lerFontes:async()=>({fontes:[{situacao:'VIGENTE',competencia:'2026-10',numeroDeclaracao:'d1'}]}),
+ lerDocumento:async()=>({rawText:texto}),lerRecolhimentos:async()=>({componentes:[{empresaId:'sintetica',mes:'2026-09',tipo:'FGTS',valorCentavos:40000,evidenciaId:'g1',versao:'1',situacao:'PAGO_COMPROVADO',dataPagamento:'2026-09-15'}],cobertura:[],pendencias:[]})});
+ expect(out.meses[0]).toMatchObject({situacao:'CONFLITO',valorCentavos:null,valorDeclaradoCentavos:32100});
+ expect(out.composicao[0].impedimentos).toContain('COMPONENTES_SUPERAM_FS12_DOCUMENTAL');
+});

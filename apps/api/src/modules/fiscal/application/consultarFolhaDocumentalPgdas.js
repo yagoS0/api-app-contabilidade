@@ -1,10 +1,13 @@
 import { folhaDoExtratoPgdas } from '../domain/folhaDoExtratoPgdas.js';
 import { conciliarFolhaDocumentalPgdas } from '../domain/conciliarFolhaDocumentalPgdas.js';
+import { composicaoTributariaPgdas } from '../domain/composicaoTributariaPgdas.js';
+import { comporMesesFolhaFiscal } from '../domain/composicaoMensalFolhaFiscal.js';
 
 // Não confirma FS12 e não escreve. A política da janela continua no fluxo manual existente.
-export async function consultarFolhaDocumentalPgdas(entrada, { lerFontes, lerDocumento }) {
+export async function consultarFolhaDocumentalPgdas(entrada, { lerFontes, lerDocumento, lerRecolhimentos }) {
   const leitura = await lerFontes(entrada);
   const evidencias = [];
+  const tributosDeclarados = [];
   let arquivos = 0;
   for (const fonte of leitura?.fontes || []) {
     if (fonte.situacao !== 'VIGENTE') continue;
@@ -15,8 +18,21 @@ export async function consultarFolhaDocumentalPgdas(entrada, { lerFontes, lerDoc
     }
     evidencias.push({ competencia: fonte.competencia, numeroDeclaracao: fonte.numeroDeclaracao,
       meio: documento.meio, ...folhaDoExtratoPgdas(documento.rawText) });
+    const tributos = composicaoTributariaPgdas(documento.tributos, fonte);
+    if (tributos) tributosDeclarados.push(tributos);
   }
+  const meses = conciliarFolhaDocumentalPgdas(evidencias, entrada.meses || []);
+  let recolhimentos = { componentes: [], cobertura: [], pendencias: [] };
+  try { if (lerRecolhimentos) recolhimentos = await lerRecolhimentos(entrada); }
+  catch { recolhimentos = { componentes: [], cobertura: [], limitado: true,
+    pendencias: [{ motivo: 'LEITURA_RECOLHIMENTOS_INDISPONIVEL' }] }; }
+  const composicao = comporMesesFolhaFiscal({ empresaId: entrada.portalClientId, meses: entrada.meses || [], documental: meses,
+    componentes: recolhimentos.componentes, cobertura: recolhimentos.limitado ? [] : recolhimentos.cobertura });
   return { portalClientId: entrada.portalClientId, competencia: entrada.competencia,
     origem: 'DOCUMENTO_PGDAS', confirmada: false, evidencias,
-    meses: conciliarFolhaDocumentalPgdas(evidencias, entrada.meses || []) };
+    meses: meses.map(m => composicao.find(c => c.mes === m.mes)?.situacao === 'CONFLITO'
+      ? { ...m, situacao: 'CONFLITO', valorDeclaradoCentavos: m.valorCentavos, valorCentavos: null } : m),
+    tributosDeclarados, composicao,
+    limitacoes: ['Composição automática por remunerações, pró-labore e CPP ainda indisponível: os contratos atuais não comprovam cobertura mensal e vínculo integral com recolhimentos.'],
+    pendenciasRecolhimentos: recolhimentos.pendencias, recolhimentosLimitados: recolhimentos.limitado === true };
 }

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { janelaRbt12 } from '../../domain/composicaoHistoricaRbt12.js';
+import { politicaCalculoSimples } from '../../domain/politicaCalculoSimples.js';
 import { interpretarContextoMensalFs12 } from '../../domain/contextoMensalFs12.js';
 import { lerOpcaoPersistida } from './opcaoApuracaoCompetencia.js';
 
@@ -67,6 +68,10 @@ export async function lerFontesRbt12(db, { portalClientId, competencia }) {
     fontes: fontes.map(f => [f.id, f.competencia, f.numeroDeclaracao, f.situacao, f.storageKey || null, digest(f.rawText || '')].concat(f.metadata?.dados || f.metadata?.rawPayload ? [digest([f.metadata?.dados, f.metadata?.rawPayload])] : []))
       .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
   };
+  // Contextos efetivamente alterados invalidam confirmações dependentes na próxima ação;
+  // nenhuma escrita/revisão histórica é produzida por esta leitura.
+  const politica = politicaCalculoSimples({ competencia, inicioAtividade: contexto?.inicioAtividade || null });
+  if (politica.competencias.length !== 12 || competencia >= '2027-01') material.politicaCalculo = politica;
   leitura.fontesDocumentoPa = material.fontes.filter(f => f[1] === competencia);
   leitura.manifesto = digest(material);
   leitura.manifestoSemDocumentoPa = digest({ ...material, fontes: material.fontes.filter(f => f[1] !== competencia) });

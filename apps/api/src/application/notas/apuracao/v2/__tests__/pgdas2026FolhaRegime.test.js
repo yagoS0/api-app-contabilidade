@@ -3,10 +3,20 @@ jest.mock("../../../../../infrastructure/db/prisma.js", () => ({
 }));
 import { prisma } from "../../../../../infrastructure/db/prisma.js";
 import { competenciasDe12Meses, compararFolha12m } from "../FolhaDerivadaService.js";
-import { decidirFatorR, resolverFolha12m } from "../FatorRService.js";
+import { decidirFatorR, resolverFolha12m, referenciaFatorRDaBase } from "../FatorRService.js";
 import { criarVinculoCalculo, validarCalculoConfirmado, insumosFormulario } from "../CalculoConfirmado.js";
 
 beforeEach(() => jest.resetAllMocks());
+
+test('referência contextual usa receita efetiva, janela exata e não confirma folha', () => {
+  const meses = ['2026-08','2026-09','2026-10'];
+  const base = { elegivelCalculo: true, rbt12: 120000, receitaJanela: 30000, politica: { competencias: meses }, evidencia: { contextoTributario: { inicioAtividade: '2026-08' } } };
+  const entrada = { base, competencia: '2026-11', folhaMensal12: meses.map(pa => ({ pa, valor: 3000 })) };
+  expect(referenciaFatorRDaBase(entrada)).toMatchObject({ fatorR: 0.30, anexoDecidido: 'III', receitaJanela: 30000, rbt12Faixa: 120000, folhaMinima: 8400, confirmada: false });
+  expect(referenciaFatorRDaBase({ ...entrada, folhaMensal12: entrada.folhaMensal12.slice(1) })).toBeNull();
+  expect(referenciaFatorRDaBase({ ...entrada, folhaMensal12: meses.map(pa => ({ pa, valor: null })) })).toBeNull();
+  expect(referenciaFatorRDaBase({ ...entrada, base: { ...base, elegivelCalculo: false } })).toBeNull();
+});
 
 describe("PGDAS-2026-A — fatos do legado, não nova regra fiscal", () => {
   test.each([
@@ -37,7 +47,7 @@ describe("PGDAS-2026-A — fatos do legado, não nova regra fiscal", () => {
     prisma.companyMonthlyCircular.findFirst.mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ fs12Manual: "1000", fs12Origem: "MANUAL", competencia: "2026-10" });
     expect(await resolverFolha12m({ portalClientId: "sintetica", competencia: "2026-11" }))
-      .toMatchObject({ folha12m: 1000, fonte: "sugestao_de_2026-10" });
+      .toMatchObject({ folha12m: null, sugestaoFolha12m: 1000, fonte: "sugestao_de_2026-10" });
     expect(prisma.companyMonthlyCircular.findFirst.mock.calls[1][0].where)
       .toMatchObject({ portalClientId: "sintetica", competencia: { lt: "2026-11" } });
   });
@@ -46,8 +56,8 @@ describe("PGDAS-2026-A — fatos do legado, não nova regra fiscal", () => {
     expect(await resolverFolha12m({ portalClientId: "sintetica", competencia: "2026-11" }))
       .toEqual({ folha12m: null, origem: null, fonte: null });
   });
-  test.each([[280, 1000, 0.28, "III"], [279, 1000, 0.279, "V"], [0, 0, 0, "V"], [100, 0, 0, "V"]])(
-    "Fator R legado %p/%p = %p anexo %s, inclusive limitação de receita zero", (folha12m, rbt12, fatorR, anexoDecidido) => {
+  test.each([[280, 1000, 0.28, "III"], [279, 1000, 0.27, "V"], [0, 0, 0.01, "V"], [100, 0, 0.28, "III"]])(
+    "Fator R %p/%p = %p anexo %s, zeros comprovados e truncamento", (folha12m, rbt12, fatorR, anexoDecidido) => {
       expect(decidirFatorR({ folha12m, rbt12 })).toMatchObject({ fatorR, anexoDecidido });
     });
   test("folhas aceitas ficam no token; alterá-las invalida confirmação, sem substituir histórico", () => {

@@ -44,13 +44,13 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida }) 
         <ul>{baseConsumida.detalhePorMes?.map(m => <li key={m.pa}>{m.pa} · interno {moeda(m.valorInterno)} · externo {moeda(m.valorExterno)}</li>)}</ul>
       </details>}
       {dados && <>
-        <p>{dados.mesesDeclarados}/12 meses com receita declarada · Total declarado: {moeda(dados.totalDeclarado)}</p>
+        <p>{dados.mesesDeclarados}/{dados.mesesExigidos ?? dados.meses.length} meses com receita declarada · Total declarado: {moeda(dados.totalDeclarado)}</p>
         <p>{dados.limite}</p>
         <p>— indica informação desconhecida; não equivale a valor zero.</p>
         {dados.abertura && <p>Abertura cadastrada: {dados.abertura}</p>}
         {dados.limitado && <p role="alert">Leitura limitada. O conjunto consultado está incompleto.</p>}
         <div className="composicao-rbt12__tabela" tabIndex={0} role="region" aria-label="Receitas mensais do RBT12">
-          <table><caption>12 meses anteriores a {competencia}</caption><thead><tr>
+          <table><caption>Janela do RBT12 para {competencia}</caption><thead><tr>
             <th scope="col">Competência</th><th scope="col">Declarada · interno / externo</th><th scope="col">Notas disponíveis</th><th scope="col">Situação e fonte</th>
           </tr></thead><tbody>{dados.meses.map(m => {
             const fonte = dados.fontes.find(f => f.id === m.fonteId);

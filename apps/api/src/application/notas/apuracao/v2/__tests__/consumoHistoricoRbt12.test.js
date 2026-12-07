@@ -1,13 +1,17 @@
 jest.mock('../../../../../infrastructure/db/prisma.js', () => ({ prisma: {
   cadastroFiscal: { findUnique: jest.fn() }, filaPendencia: { count: jest.fn() }, portalInvoice: { findMany: jest.fn() },
+  apuracaoSnapshot: { findUnique: jest.fn(), create: jest.fn(), updateMany: jest.fn() },
+  logDecisaoFatorR: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
+  rbtExtratoCache: { findUnique: jest.fn(), create: jest.fn() },
 } }));
 jest.mock('../../../../../composition/composicaoRbt12.js', () => ({ comDocumentosRbt12: run => run(), consultarComposicaoRbt12: jest.fn() }));
 jest.mock('../AliquotaResolver.js', () => ({ resolverAliquota: jest.fn(), calcularAliquotaEfetiva: jest.fn(), AliquotaResolverError: class extends Error {} }));
 import { prisma } from '../../../../../infrastructure/db/prisma.js';
+import { createHash } from 'node:crypto';
 import { consultarComposicaoRbt12 } from '../../../../../composition/composicaoRbt12.js';
 import { resolverAliquota, calcularAliquotaEfetiva } from '../AliquotaResolver.js';
 import { calcularApuracaoLocal } from '../MotorApuracaoService.js';
-import { getRbt12 } from '../RbtExtratoService.js';
+import { getRbt12, comprovarReceitaAtual } from '../RbtExtratoService.js';
 import { comporHistoricoRbt12, janelaRbt12 } from '../../../../../modules/fiscal/domain/composicaoHistoricaRbt12.js';
 import { criarConsultaComposicaoRbt12 } from '../../../../../modules/fiscal/application/consultarComposicaoRbt12.js';
 import { criarLeituraDocumentoRbt12 } from '../../../../../modules/fiscal/infrastructure/documentos/leituraDocumentoRbt12.js';
@@ -21,6 +25,25 @@ function composicao(fontes = [fonte], extra = {}) {
     portalClientId: entrada.portalClientId, contextoTributario, fontes, ...extra };
 }
 const ler = c => getRbt12({ ...entrada, consultar: async () => c });
+
+test('primeiro PA consome revisão corrente e preserva declaração antiga sem usá-la como base', async () => {
+  const c = composicao([{ ...fonte, competencia: '2026-11', receitas: [{ pa: '2026-11', valorInterno: 10000, valorExterno: 0 }] }],
+    { abertura: '2026-11-01', contextoTributario: { ...contextoTributario, inicioAtividade: '2026-11' } });
+  const proof = valor => comprovarReceitaAtual({ ...entrada, contexto: { hash: 'a'.repeat(64) }, formulario: { atividades: [{ valorInterno: valor, valorExterno: 0 }] } });
+  const sem = await ler(c);
+  expect(sem).toMatchObject({ rbt12: null, elegivelCalculo: false });
+  expect(sem.impedimentos).toContain('RECEITA_CORRENTE_NAO_COMPROVADA');
+  const a = await getRbt12({ ...entrada, consultar: async () => c, receitaAtual: proof(10000) });
+  const b = await getRbt12({ ...entrada, consultar: async () => c, receitaAtual: proof(20000) });
+  expect(a).toMatchObject({ rbt12: 120000, receitaJanela: 10000, elegivelCalculo: true });
+  expect(b).toMatchObject({ rbt12: 240000, receitaJanela: 20000, elegivelCalculo: true, origem: 'RECEITA_CORRENTE_COMPROVADA' });
+  expect(b.evidencia.receitaAtual.revisao).not.toBe(a.evidencia.receitaAtual.revisao);
+  expect(b.evidencia.historicoDeclarado[0].declarada.total).toBe(10000);
+  const semDeclaracao = composicao([], { abertura: '2026-11-01', contextoTributario: { ...contextoTributario, inicioAtividade: '2026-11' } });
+  expect(await getRbt12({ ...entrada, consultar: async () => semDeclaracao, receitaAtual: proof(20000) })).toMatchObject({ rbt12: 240000, elegivelCalculo: true });
+  expect(comprovarReceitaAtual({ ...entrada, contexto: { hash: 'a'.repeat(64) }, formulario: { atividades: [{ valorInterno: 0, valorExterno: null }] } })).toBeNull();
+  expect(comprovarReceitaAtual({ ...entrada, contexto: { hash: 'a'.repeat(64) }, formulario: { atividades: [] } })).toBeNull();
+});
 
 test('motor efetivamente usa a composição no resolvedor de faixa e na alíquota; lacuna impede a conta', async () => {
   prisma.cadastroFiscal.findUnique.mockResolvedValue({ regime: 'SIMPLES_NACIONAL' });
@@ -88,9 +111,20 @@ test.each([
 });
 
 test('início de atividade exige janela comprovada e substituída não participa', async () => {
-  expect((await ler(composicao([fonte], { abertura: '2026-08-01' }))).impedimentos).toContain('JANELA_INICIO_ATIVIDADE_A_CONFERIR');
+  expect((await ler(composicao([fonte], { abertura: '2026-08-01' }))).impedimentos).toContain('JANELA_INCOMPATIVEL_COM_CONTEXTO');
   const antiga = { ...fonte, id: 'old', situacao: 'SUBSTITUIDA', receitas: receitas.map(r => ({ ...r, valorInterno: 999 })) };
   expect((await ler(composicao([antiga, fonte]))).rbt12).toBe(144.36);
+});
+
+test('janela de existência completa alimenta faixa proporcional e conserva receita efetiva', async () => {
+  const contexto = { ...contextoTributario, inicioAtividade: '2026-08' };
+  const c = composicao([fonte], { abertura: '2026-08-13', contextoTributario: contexto });
+  const r = await ler(c);
+  expect(r).toMatchObject({ elegivelCalculo: true, receitaJanela: 36.09, rbt12: 144.36 });
+  expect(r.detalhePorMes.map(m => m.pa)).toEqual(['2026-08','2026-09','2026-10']);
+  expect(r.evidencia.politica).toMatchObject({ mesesDivisor: 3, anualizar: true });
+  const incompleta = composicao([{ ...fonte, receitas: receitas.filter(m => m.pa !== '2026-08') }], { abertura: '2026-08-13', contextoTributario: contexto });
+  expect(await ler(incompleta)).toMatchObject({ elegivelCalculo: false, rbt12: null });
 });
 
 test('releitura não muda prova; revisão/valor material mudam a evidência', async () => {
@@ -98,4 +132,44 @@ test('releitura não muda prova; revisão/valor material mudam a evidência', as
   expect(await ler(composicao())).toEqual(a);
   expect((await ler(composicao([{ ...fonte, id: 'v2', numeroDeclaracao: 'retificadora' }]))).evidencia).not.toEqual(a.evidencia);
   expect((await ler(composicao([{ ...fonte, receitas: receitas.map(r => ({ ...r, valorInterno: 11 })) }]))).rbt12).toBe(156.24);
+});
+test('motor separa receita efetiva do Fator R da receita anualizada da faixa no início', async () => {
+  prisma.cadastroFiscal.findUnique.mockResolvedValue({ regime: 'SIMPLES_NACIONAL' });
+  prisma.filaPendencia.count.mockResolvedValue(0);
+  prisma.portalInvoice.findMany.mockResolvedValue([{ total: 100, itens: [{ valor: 100, tipoReceita: 'SERVICO_FATOR_R' }] }]);
+  consultarComposicaoRbt12.mockResolvedValue(composicao([fonte], { abertura: '2026-08-13', contextoTributario: { ...contextoTributario, inicioAtividade: '2026-08' } }));
+  resolverAliquota.mockResolvedValue({ aliquotaNominal: 0.06, parcelaDeduzir: 0, faixa: 1, vigenciaInicio: new Date('2020-01-01') });
+  calcularAliquotaEfetiva.mockReturnValue(0.06);
+  const r = await calcularApuracaoLocal({ ...entrada, folha12mOverride: 11 });
+  expect(r).toMatchObject({ ok: true, rbt12: 144.36, fatorR: { fatorR: 0.30, anexoDecidido: 'III', folha12m: 11 } });
+  expect(resolverAliquota).toHaveBeenLastCalledWith({ anexo: 'III', rbt12: 144.36, dataReferencia: new Date('2026-11-01') });
+});
+test('Fator R positivo truncado a zero sobrevive à gravação, releitura e identidade do cálculo', async () => {
+  prisma.cadastroFiscal.findUnique.mockResolvedValue({ regime: 'SIMPLES_NACIONAL' });
+  prisma.filaPendencia.count.mockResolvedValue(0);
+  prisma.portalInvoice.findMany.mockResolvedValue([{ total: 100, itens: [{ valor: 100, tipoReceita: 'SERVICO_FATOR_R' }] }]);
+  const serie = receitas.map((r, i) => ({ ...r, valorInterno: i === 0 ? 10000 : 0, valorExterno: 0 }));
+  consultarComposicaoRbt12.mockResolvedValue(composicao([{ ...fonte, receitas: serie }]));
+  resolverAliquota.mockResolvedValue({ aliquotaNominal: 0.155, parcelaDeduzir: 0, faixa: 1, vigenciaInicio: new Date('2020-01-01') });
+  calcularAliquotaEfetiva.mockReturnValue(0.155);
+  prisma.logDecisaoFatorR.findUnique.mockResolvedValue(null);
+  prisma.logDecisaoFatorR.create.mockImplementation(async ({ data }) => ({ id: 'log', ...data }));
+  prisma.rbtExtratoCache.findUnique.mockResolvedValue(null);
+  prisma.rbtExtratoCache.create.mockImplementation(async ({ data }) => ({ id: 'cache', ...data }));
+  let salvo = null;
+  prisma.apuracaoSnapshot.findUnique.mockImplementation(async () => salvo);
+  prisma.apuracaoSnapshot.create.mockImplementation(async ({ data }) => (salvo = { id: 'snap', ...data }));
+  prisma.apuracaoSnapshot.updateMany.mockImplementation(async ({ data }) => { salvo = { ...salvo, ...data }; return { count: 1 }; });
+  const pedido = { ...entrada, persistir: true, folha12mOverride: 50 };
+  const r = await calcularApuracaoLocal(pedido);
+  expect(r).toMatchObject({ ok: true, fatorR: { fatorR: 0, anexoDecidido: 'V' }, snapshot: { fatorR: 0, folha12m: 50 } });
+  const identidade = { portalClientId: entrada.portalClientId, competencia: entrada.competencia,
+    politicaCalculo: r.rbt12Base.politica, evidenciaRbt12: r.rbt12Base.evidencia, rbt12: '10000.00',
+    receitaPorTipo: r.receitaPorTipo, receitaPorAnexo: r.receitaPorAnexo, dasCalculadoLocal: '15.50',
+    vigencia: '2020-01-01T00:00:00.000Z', fatorR: 0 };
+  expect(r.snapshot.idempotencyKey).toBe(createHash('sha256').update(JSON.stringify(identidade)).digest('hex'));
+  expect(await prisma.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId: entrada.portalClientId, competencia: entrada.competencia } } })).toMatchObject({ fatorR: 0 });
+  const repetido = await calcularApuracaoLocal(pedido);
+  expect(repetido.snapshot).toMatchObject({ fatorR: 0, idempotencyKey: r.snapshot.idempotencyKey });
+  expect(prisma.apuracaoSnapshot.updateMany).toHaveBeenCalledTimes(1);
 });

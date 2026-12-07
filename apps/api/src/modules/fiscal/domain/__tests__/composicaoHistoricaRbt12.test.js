@@ -21,9 +21,10 @@ test('substituída nunca prevalece; versões concorrentes divergentes exigem con
   expect(comporHistoricoRbt12({ competencia, fontes: [vigente, fonte([mes('2026-10', 200)])] }).meses[11].situacao).toBe('CONFLITO');
   expect(comporHistoricoRbt12({ competencia, fontes: [vigente, fonte([], { competencia: '2026-10', situacao: 'INCONCLUSIVA' })] }).meses[11].declarada).toBeNull();
 });
-test('abertura apenas identifica período e notas incompletas não provam cobertura', () => {
+test('abertura delimita existência e notas incompletas não provam cobertura', () => {
   const r = comporHistoricoRbt12({ competencia, abertura: '2026-08-10', fontes: [fonte([mes('2026-09', 10, null)])], notasLimitadas: true, notas: [{ pa: '2026-10', total: 20 }] });
-  expect(r.meses[0]).toMatchObject({ situacao: 'ANTERIOR_ABERTURA', declarada: null });
-  expect(r.meses[11].documental).toBeNull(); expect(r.totalDeclarado).toBeNull(); expect(r.mesesDeclarados).toBe(0);
+  expect(r.meses.map(m=>m.pa)).toEqual(['2026-08','2026-09','2026-10']);
+  expect(r.meses[0]).toMatchObject({ situacao: 'LACUNA', declarada: null });
+  expect(r.meses[2].documental).toBeNull(); expect(r.totalDeclarado).toBeNull(); expect(r.mesesDeclarados).toBe(0);
 });
 test.each(['2026-13', '2026-00', 'x', '2026-1'])('competência inválida %s', pa => expect(() => janelaRbt12(pa)).toThrow('Competência inválida'));

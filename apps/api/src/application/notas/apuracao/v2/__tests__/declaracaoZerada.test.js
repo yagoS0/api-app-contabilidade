@@ -50,6 +50,7 @@ jest.mock("../../../../fiscal/serpro/SerproRuntimeSettings.js", () => ({
   getResolvedSerproCredentials: jest.fn(async () => ({ certificate: { hasCertificate: true, document: "11111111111111" } })),
 }));
 jest.mock("../RbtExtratoService.js", () => ({
+  comprovarReceitaAtual: jest.requireActual("../RbtExtratoService.js").comprovarReceitaAtual,
   getRbt12: jest.fn(async ({ competencia }) => {
     const [ano, mes] = competencia.split('-').map(Number);
     return { rbt12: 0, origem: 'EXTRATO_PGDAS', elegivelCalculo: true, manifesto: 'd'.repeat(64),

@@ -4,6 +4,8 @@ import { consultarFolhaDocumentalPgdas } from '../modules/fiscal/publicPgdas.js'
 import { lerFontesRbt12 } from '../modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js';
 import { prisma } from '../infrastructure/db/prisma.js';
 import { lerDocumentoPgdas } from './documentosPgdas.js';
+import { lerRecolhimentosFolhaFiscal } from '../modules/guides/public.js';
+import { parseTributosPgdas } from '../application/fiscal/serpro/parseTributosPgdas.js';
 const portas = criarPersistenciaFs12();
 const publica = r => {
   if (!r) return null;
@@ -15,7 +17,9 @@ export async function consultarSerieFs12DaApuracao(entrada) {
   let documental;
   try {
     documental = out.politica?.janela?.competencias?.length ? await consultarFolhaDocumentalPgdas({ ...entrada, meses: out.politica.janela.competencias }, {
-      lerFontes: e => lerFontesRbt12(prisma, e), lerDocumento: lerDocumentoPgdas,
+      lerFontes: e => lerFontesRbt12(prisma, e),
+      lerDocumento: async (f, opcoes) => { const d = await lerDocumentoPgdas(f, opcoes); return d.erro ? d : { ...d, tributos: parseTributosPgdas(d.rawText) }; },
+      lerRecolhimentos: e => lerRecolhimentosFolhaFiscal(prisma, e),
     }) : { origem: 'DOCUMENTO_PGDAS', confirmada: false, evidencias: [] };
   } catch {
     documental = { origem: 'DOCUMENTO_PGDAS', confirmada: false, evidencias: [], erro: 'LEITURA_DOCUMENTAL_INDISPONIVEL' };

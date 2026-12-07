@@ -12,6 +12,7 @@
 // Q15 (futuro) integra eSocial S-1200/S-5011.
 
 import { prisma } from "../../../../infrastructure/db/prisma.js";
+import { calcularFatorRContextual } from '../../../../modules/fiscal/domain/politicaCalculoSimples.js';
 
 const THRESHOLD = 0.28;
 
@@ -43,7 +44,7 @@ export async function resolverFolha12m({ portalClientId, competencia }) {
     select: { fs12Manual: true, fs12Origem: true, competencia: true },
   });
   if (previa) return {
-    folha12m: Number(previa.fs12Manual), origem: previa.fs12Origem || "MANUAL",
+    folha12m: null, sugestaoFolha12m: Number(previa.fs12Manual), origem: previa.fs12Origem || "MANUAL",
     fonte: `sugestao_de_${previa.competencia}`,
   };
   return { folha12m: null, origem: null, fonte: null };
@@ -62,15 +63,26 @@ export async function resolverFolha12m({ portalClientId, competencia }) {
  *
  * @returns {{fatorR, anexoDecidido, threshold, folha12m, rbt12}}
  */
-export function decidirFatorR({ folha12m, rbt12 }) {
-  const f = Number(folha12m);
-  const r = Number(rbt12);
-  if (!Number.isFinite(f) || f < 0) throw new FatorRError("INVALID_FOLHA", "folha12m inválida");
-  if (!Number.isFinite(r) || r < 0) throw new FatorRError("INVALID_RBT12", "rbt12 inválido");
+export function decidirFatorR(entrada) {
+  try { return calcularFatorRContextual(entrada); }
+  catch (e) { throw new FatorRError(e.code, e.message); }
+}
 
-  const fatorR = r > 0 ? +(f / r).toFixed(4) : 0;
-  const anexoDecidido = fatorR >= THRESHOLD ? "III" : "V";
-  return { fatorR, anexoDecidido, threshold: THRESHOLD, folha12m: f, rbt12: r };
+// Referência consultiva da mesma janela, sem confirmar folha ou recalcular apuração.
+export function referenciaFatorRDaBase({ base, folhaMensal12, competencia }) {
+  const periodos = base?.politica?.competencias;
+  if (!base?.elegivelCalculo || !Array.isArray(periodos) || !periodos.length || !Array.isArray(folhaMensal12)
+    || folhaMensal12.length !== periodos.length || new Set(folhaMensal12.map(m => m.pa)).size !== periodos.length
+    || folhaMensal12.some(m => !periodos.includes(m.pa) || m.valor == null || m.valor === '' || !Number.isFinite(Number(m.valor)) || Number(m.valor) < 0)) return null;
+  const folha = folhaMensal12.reduce((s,m) => s + Math.round(Number(m.valor) * 100), 0);
+  if (!Number.isSafeInteger(folha)) return null;
+  try {
+    const decisao = decidirFatorR({ folha12m: folha / 100, rbt12: base.receitaJanela, competencia,
+      inicioAtividade: base.evidencia?.contextoTributario?.inicioAtividade });
+    return { ...decisao, receitaJanela: base.receitaJanela, rbt12Faixa: base.rbt12,
+      folhaMinima: Math.ceil(Math.round(base.receitaJanela * 100) * 28 / 100) / 100,
+      competencias: periodos, confirmada: false };
+  } catch { return null; }
 }
 
 /**
@@ -85,12 +97,12 @@ export function decidirFatorR({ folha12m, rbt12 }) {
  * @returns {Promise<{fatorR, anexoDecidido, threshold, folha12m, rbt12, log}>}
  */
 export async function calcularEPersistirFatorR({
-  portalClientId, competencia, folha12m, rbt12, fonteFolha = "MANUAL",
+  portalClientId, competencia, folha12m, rbt12, inicioAtividade, fonteFolha = "MANUAL",
 }) {
   if (!portalClientId) throw new FatorRError("MISSING_PORTAL", "portalClientId obrigatório");
   if (!/^\d{4}-\d{2}$/.test(competencia)) throw new FatorRError("INVALID_COMPETENCIA", "");
 
-  const { fatorR, anexoDecidido, folha12m: f, rbt12: r } = decidirFatorR({ folha12m, rbt12 });
+  const { fatorR, anexoDecidido, folha12m: f, rbt12: r } = decidirFatorR({ folha12m, rbt12, competencia, inicioAtividade });
 
   // Upsert log (1 por empresa+competência)
   const existing = await prisma.logDecisaoFatorR.findUnique({

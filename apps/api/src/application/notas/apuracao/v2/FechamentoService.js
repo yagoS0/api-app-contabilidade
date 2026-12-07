@@ -29,7 +29,8 @@ import { getResolvedSerproCredentials } from "../../../fiscal/serpro/SerproRunti
 import { SerproPgdasdService } from "../../../fiscal/serpro/SerproPgdasdService.js";
 import { PgdasSimulacaoService, parseRetornoSimulacao } from "../../../fiscal/serpro/PgdasSimulacaoService.js";
 import { montarAtividadesDefault, carregarAtividades } from "./AtividadeResolver.js";
-import { getRbt12, lerPeriodosAceitos, gravarPeriodosAceitos } from "./RbtExtratoService.js";
+import { getRbt12, lerPeriodosAceitos, gravarPeriodosAceitos, comprovarReceitaAtual } from "./RbtExtratoService.js";
+import { referenciaFatorRDaBase } from './FatorRService.js';
 import { lerConfigMemory, salvarConfigMemory, normalizarFormaAtividades } from "./ApuracaoConfigMemoryService.js";
 import { detectarDisparidades } from "./DisparidadeService.js";
 
@@ -390,7 +391,7 @@ export async function registrarEntregaExternaPgdas({
  * Dados pro modal de fechamento. Pré-preenche atividades/folha da memória de config.
  */
 export async function getDadosFechamento(args) { return comDocumentosRbt12(() => getDadosFechamentoComDocumentos(args)); }
-async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db = prisma, preparacaoAutomatica = false }) {
+async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db = prisma, preparacaoAutomatica = false, provaReceitaAtual = null }) {
   const portal = await db.portalClient.findUnique({
     where: { id: portalClientId },
     select: { cnpj: true, razao: true, companyId: true, empresaZerada: true },
@@ -488,8 +489,14 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db
   const snapshot = await db.apuracaoSnapshot.findUnique({
     where: { portalClientId_competencia: { portalClientId, competencia } },
   });
-  const rbt = await getRbt12({ portalClientId, competencia, db, persistir: false });
+  let rbt = await getRbt12({ portalClientId, competencia, db, persistir: false });
   const disparidades = await detectarDisparidades({ portalClientId, atividadesEscolhidas: atividades, receitaPorTipo, db });
+  if (rbt.politica?.fase === 'PRIMEIRO_PERIODO' && provaReceitaAtual?.coleta?.complete === true && !prefillValor?.indefinido && !semClassificacao && !disparidades.length
+    && !atividades?._semMapeamento?.length && Math.abs(somaAtividades(atividades) - faturamentoInterno - faturamentoExterno) < 0.005) {
+    const receitaAtual = comprovarReceitaAtual({ portalClientId, competencia, contexto: provaReceitaAtual.contexto,
+      coleta: provaReceitaAtual.coleta, formulario: { atividades, semMovimento: provaReceitaAtual.semMovimento === true } });
+    if (receitaAtual) rbt = await getRbt12({ portalClientId, competencia, db, persistir: false, receitaAtual });
+  }
 
 
   let contextoAtual = null;
@@ -502,8 +509,12 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db
   }
   const opcaoApuracao = await resolverOpcaoDaCompetencia({ portalClientId, competencia }, db);
   const recuperacao = recuperarCalculo(snapshot, { portalClientId, competencia, cnpj: portal.cnpj, regimeApuracao: opcaoApuracao.comprovada ? opcaoApuracao.valor : cadastro?.regimeApuracao || "COMPETENCIA", contextoOrigem: contextoAtual, preparacaoAtual });
+  const baseRecuperada = snapshot?.simulacaoSerpro?._rbt12Base || snapshot?.simulacaoSerpro?._portalCalculo?.rbt12Base;
+  const referenciaFatorR = referenciaFatorRDaBase({ competencia, base: recuperacao.calculoRecuperavel ? baseRecuperada : rbt,
+    folhaMensal12: recuperacao.calculoRecuperavel?.formulario?.folhaMensal12 || memory?.folhaMensal12 });
   return {
     ...recuperacao,
+    referenciaFatorR,
     portalClientId, competencia,
     razao: portal.razao, cnpj: portal.cnpj,
     regimeApuracao: opcaoApuracao.valor,
@@ -834,11 +845,12 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   const semAtividades = declaracaoZerada;
   const { contratanteCnpj, contribuinteCnpj } = await resolverCnpjs(portalClientId);
   if (preparo && (preparo.identidade.contribuinteCnpj !== contribuinteCnpj || preparo.identidade.contratanteCnpj !== contratanteCnpj)) throw erroCalculoObsoleto();
-  const rbt = preparo ? preparo.rbt : await getRbt12({ portalClientId, competencia });
-  if (rbt.rbt12 == null || rbt.origem !== 'EXTRATO_PGDAS' || rbt.elegivelCalculo !== true) throw new FechamentoError(
+  const contextoOrigem = preparo ? preparo.contexto : await contextoOrigemCalculo({ portalClientId, competencia });
+  const rbt = preparo ? preparo.rbt : await getRbt12({ portalClientId, competencia,
+    receitaAtual: comprovarReceitaAtual({ portalClientId, competencia, formulario: { atividades, folhaMensal12, regimeApuracao, semMovimento }, contexto: contextoOrigem }) });
+  if (rbt.rbt12 == null || !['EXTRATO_PGDAS', 'RECEITA_CORRENTE_COMPROVADA'].includes(rbt.origem) || rbt.elegivelCalculo !== true) throw new FechamentoError(
     'RBT12_NAO_COMPROVADO', 'Confira a composição histórica do RBT12 antes de calcular.', { impedimentos: rbt.impedimentos || [] });
 
-  const contextoOrigem = preparo ? preparo.contexto : await contextoOrigemCalculo({ portalClientId, competencia });
   if (rbt.manifesto !== contextoOrigem.manifestoRbt12) throw erroCalculoObsoleto();
   if (automatico && expectedAutomaticContextHash && hashCalculo(contextoOrigem) !== expectedAutomaticContextHash) throw erroCalculoObsoleto();
   const recuperacao = recuperarCalculo(anterior, { portalClientId, competencia, cnpj: contribuinteCnpj, regimeApuracao: regimeCadastrado?.regimeApuracao || 'COMPETENCIA', contextoOrigem });
@@ -869,7 +881,8 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
       ? (lista || []).filter((r) => aceitosPa.includes(String(r.pa)))
       : (lista || [])
   );
-  const receitasIniciais = provaFs12 ? rbt.detalhePorMes : preparo ? preparo.receitasBrutasAnteriores : podar(rbt.detalhePorMes, aceitos?.receitas);
+  const receitasAnteriores = rbt.politica?.fase === 'PRIMEIRO_PERIODO' ? [] : rbt.detalhePorMes;
+  const receitasIniciais = provaFs12 ? receitasAnteriores : preparo ? preparo.receitasBrutasAnteriores : podar(receitasAnteriores, aceitos?.receitas);
   const folhasIniciais = provaFs12 ? folhasSalario : podar(folhasSalario, aceitos?.folhas);
 
   const executar = async p => {
