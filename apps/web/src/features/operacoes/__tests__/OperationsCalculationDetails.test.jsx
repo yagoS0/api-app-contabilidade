@@ -347,3 +347,34 @@ test('current historical rectification supplies values and batch download instea
  fireEvent.click(screen.getByRole('button', { name: 'Baixar extrato' }));
  await waitFor(() => expect(api.downloadOperationsTransmissionDocuments).toHaveBeenLastCalledWith([{ companyId: 'a', competencia: '2026-10', releaseId: 'r', versionId: response.items[0].versionId, tipo: 'extrato' }], false));
 });
+
+
+test('documento não verificado conserva abertura sob demanda sem afirmar disponibilidade',async()=>{
+ const response=transmissionResponse('a','2026-10');
+ response.items[0].documentos={extrato:null,recibo:false};
+ response.items[0].podeAbrirDocumentos={extrato:true,recibo:false};
+ const api={getOperationsTransmissionDocuments:jest.fn(async()=>response),downloadOperationsTransmissionDocuments:jest.fn(async()=>{throw Error('arquivo ausente');})};
+ render(<OperationsTransmissionTable api={api} rows={[transmissionRows[0]]} visibleRows={[transmissionRows[0]]} competencia="2026-10"/>);
+ const extract=await screen.findByRole('button',{name:'Baixar extrato · Disponibilidade não verificada'});
+ expect(extract).toBeEnabled();expect(extract).not.toHaveClass('operacoes-guide-tag-valid');
+ expect(screen.getByRole('button',{name:'Baixar recibo · Indisponível'})).toBeDisabled();
+ fireEvent.click(screen.getByRole('button',{name:'Detalhes da transmissão de Empresa a'}));
+ expect(screen.getByText('Disponibilidade não verificada')).toBeVisible();
+ fireEvent.click(extract);
+ await screen.findByText(/Download não confirmado: arquivo ausente/);
+ expect(api.downloadOperationsTransmissionDocuments).toHaveBeenCalledTimes(1);
+ expect(extract).toHaveAttribute('title','Disponibilidade não verificada');
+});
+
+test('sem item documental não oferece abertura nem confunde ausência de vínculo com verificação pendente',async()=>{
+ const api={getOperationsTransmissionDocuments:jest.fn(async()=>({ok:true,companyId:'a',competencia:'2026-10',items:[],historicalItems:[]})),downloadOperationsTransmissionDocuments:jest.fn()};
+ render(<OperationsTransmissionTable api={api} rows={[transmissionRows[0]]} visibleRows={[transmissionRows[0]]} competencia="2026-10"/>);
+ await waitFor(()=>expect(screen.queryByRole('status')).not.toBeInTheDocument());
+ for(const tipo of ['recibo','extrato']) expect(screen.getByRole('button',{name:`Baixar ${tipo} · Indisponível`})).toBeDisabled();
+ expect(screen.queryByRole('button',{name:/Disponibilidade não verificada/})).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Detalhes da transmissão de Empresa a'}));
+ const details=within(screen.getByRole('region',{name:'Detalhes da transmissão'}));
+ expect(details.getAllByText('Indisponível',{exact:true})).toHaveLength(2);
+ expect(details.queryByText('Disponibilidade não verificada')).not.toBeInTheDocument();
+ expect(api.downloadOperationsTransmissionDocuments).not.toHaveBeenCalled();
+});

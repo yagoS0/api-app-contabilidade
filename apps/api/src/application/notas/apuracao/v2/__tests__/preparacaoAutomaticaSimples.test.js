@@ -44,6 +44,8 @@ test('captura real propaga tx a todos os helpers, sem prisma global, escrita ou 
   expect(result.prova.atividades).toEqual(expect.arrayContaining([expect.objectContaining({ valorInterno: 100, sujeitoFatorR: false })]));
   expect(result.hash).toBe(hashCalculo(result.prova));
   expect(result.dados.folhaDerivada).toBeNull();
+  expect(result.dados.entregaPgdas).toMatchObject({ temPdfDaDeclaracao: null, erroDocumentoDeclaracao: 'DISPONIBILIDADE_NAO_CONFERIDA' });
+  expect(mockDownloadRbt).not.toHaveBeenCalled(); expect(mockParseRbt).not.toHaveBeenCalled();
   expect(derivarFolha12m).not.toHaveBeenCalled();
   for (const name of ['portalClient', 'cadastroFiscal', 'companyMonthlyCircular', 'entregaObrigacaoArquivo', 'apuracaoConfigMemory', 'atividadePgdasd', 'cnaeAnexo', 'rbtExtratoCache', 'accountingEntry', 'apuracaoSnapshot']) expect(tx[name].findUnique.mock.calls.length + tx[name].findMany.mock.calls.length).toBeGreaterThan(0);
   // Uma leitura curta do manifesto, PDF fora dela, depois visão fiscal consistente.
@@ -152,13 +154,14 @@ test('PDF é extraído fora da transação, uma vez por operação; manifesto al
   fontes[0].pgdasDeclaracaoFileId = `serpro/pgdas/${args.portalClientId}/2026-09/PGDAS_DECLARACAO-fixture.pdf`;
   let transacao = false;
   db.$transaction.mockImplementation(async run => { transacao = true; try { return await run(tx); } finally { transacao = false; } });
-  mockDownloadRbt.mockImplementation(async () => { expect(transacao).toBe(false); return Buffer.from('%PDF sintético'); });
+  mockDownloadRbt.mockImplementation(async () => { expect(transacao).toBe(false); return Buffer.from('%PDF-1.4 sintético'); });
   mockParseRbt.mockResolvedValue({ text: texto, numpages: 1 });
   await comDocumentosRbt12(async () => {
     await consultarComposicaoRbt12(args, db);
     await db.$transaction(tx => consultarComposicaoRbt12(args, tx));
     await db.$transaction(tx => consultarComposicaoRbt12(args, tx));
     expect(mockDownloadRbt).toHaveBeenCalledTimes(1);
+    expect(mockParseRbt).toHaveBeenCalledTimes(1);
     fontes[0].pgdasNumeroDeclaracao = '11222333000181202609002';
     await expect(db.$transaction(tx => consultarComposicaoRbt12(args, tx))).rejects.toMatchObject({ code: 'RBT12_DOCUMENTO_NAO_PREPARADO' });
     expect(mockDownloadRbt).toHaveBeenCalledTimes(1);
@@ -190,12 +193,13 @@ test('lote aquece apenas automáticos fora da transação e impede download post
     { portalClientId: args.portalClientId, idempotencyKey: 'fech:auto:fixture' },
   ]) };
   let dentro = false;
-  mockDownloadRbt.mockImplementation(async () => { expect(dentro).toBe(false); return Buffer.from('%PDF'); });
+  mockDownloadRbt.mockImplementation(async () => { expect(dentro).toBe(false); return Buffer.from('%PDF-1.4 sintético'); });
   mockParseRbt.mockResolvedValue({ text, numpages: 1 });
   await comDocumentosAutomaticosRbt12(db, ['manual', args.portalClientId], args.competencia, async () => {
     dentro = true;
     await consultarComposicaoRbt12(args, tx);
     expect(mockDownloadRbt).toHaveBeenCalledTimes(1);
+    expect(mockParseRbt).toHaveBeenCalledTimes(1);
     fontes[0].pgdasDeclaracaoFileId += '-alterado';
     await expect(consultarComposicaoRbt12(args, db)).rejects.toMatchObject({ code: 'RBT12_DOCUMENTO_NAO_PREPARADO' });
     expect(mockDownloadRbt).toHaveBeenCalledTimes(1);

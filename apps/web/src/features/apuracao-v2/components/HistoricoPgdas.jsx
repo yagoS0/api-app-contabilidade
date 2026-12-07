@@ -112,8 +112,8 @@ export function HistoricoPgdas({ api, companyId, competencia, onClose, onAtualiz
           <span>{v.legado ? "Registro preexistente" : "Versão recuperada"} · Consulta: {data(v.consultadaEm)}</span>
           <dl><div><dt>Receita bruta</dt><dd>{moeda(v.receitaBruta)}</dd></div><div><dt>Imposto apurado</dt><dd>{moeda(v.dasTotal)}</dd></div></dl>
           <div className="pgdas-historico-acoes">
-            <Button variant="secondary" aria-label={`Declaração PDF ${v.numeroDeclaracao}, versão ${indice + 1}`} aria-busy={abrindoPdf === `${v.id}:declaracao`} disabled={!v.temDeclaracao || conferindo || !!abrindoPdf} onClick={() => abrir(v, "declaracao")}>{abrindoPdf === `${v.id}:declaracao` ? "Abrindo…" : "Declaração"}</Button>
-            <Button variant="secondary" aria-label={`Recibo PDF ${v.numeroDeclaracao}, versão ${indice + 1}`} aria-busy={abrindoPdf === `${v.id}:recibo`} disabled={!v.temRecibo || conferindo || !!abrindoPdf} onClick={() => abrir(v, "recibo")}>{abrindoPdf === `${v.id}:recibo` ? "Abrindo…" : "Recibo"}</Button>
+            <Button variant="secondary" aria-label={`Declaração PDF ${v.numeroDeclaracao}, versão ${indice + 1}`} aria-busy={abrindoPdf === `${v.id}:declaracao`} disabled={!(v.podeAbrirDeclaracao ?? v.temDeclaracao) || conferindo || !!abrindoPdf} onClick={() => abrir(v, "declaracao")}>{abrindoPdf === `${v.id}:declaracao` ? "Abrindo…" : v.temDeclaracao === null ? "Conferir declaração" : "Declaração"}</Button>
+            <Button variant="secondary" aria-label={`Recibo PDF ${v.numeroDeclaracao}, versão ${indice + 1}`} aria-busy={abrindoPdf === `${v.id}:recibo`} disabled={!(v.podeAbrirRecibo ?? v.temRecibo) || conferindo || !!abrindoPdf} onClick={() => abrir(v, "recibo")}>{abrindoPdf === `${v.id}:recibo` ? "Abrindo…" : v.temRecibo === null ? "Conferir recibo" : "Recibo"}</Button>
           </div>
         </li>)}</ol>
       </>}

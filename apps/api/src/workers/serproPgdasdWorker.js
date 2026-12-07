@@ -1,3 +1,4 @@
+import { consultarDisponibilidadePgdas } from '../composition/documentosPgdas.js';
 import { comAutomacaoEmpresa } from '../application/fiscal/automacaoCicloFiscalContext.js';
 import { prepararAcompanhamentoParcelamentosEmpresa } from "../application/fiscal/serpro/ParcelamentoDescobertaService.js";
 import { comContextoSerpro, contextoSerproAtual } from "../application/fiscal/serpro/serproCallContext.js";
@@ -16,7 +17,7 @@ import { createSerproExecutionLog } from "../application/fiscal/serpro/SerproExe
 import { idsComRotinaAtiva } from "../application/fiscal/serpro/CompanyRotinasService.js";
 import { runRoutineLoop } from "./runRoutineLoop.js";
 import { previousCompetencia } from "./routineSchedule.js";
-import { documentosPgdas, procuracaoPermitePgdas, whereDasSalvo } from "../application/fiscal/serpro/pgdasDocumentos.js";
+import { procuracaoPermitePgdas, whereDasSalvo } from "../application/fiscal/serpro/pgdasDocumentos.js";
 
 const LOCK_ID = "serpro_pgdasd_capture_lock";
 const LOCK_TTL_MS = 30 * 60 * 1000;
@@ -118,7 +119,12 @@ async function executarPgdasd(options = {}) {
             prisma.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: company.id, competencia } } }),
             prisma.guide.findFirst({ where: whereDasSalvo(company.id, competencia), orderBy: { updatedAt: "desc" }, select: { id: true, pdfBytes: true } }),
           ]);
-          documentos = documentosPgdas(circular, guide);
+          documentos = await consultarDisponibilidadePgdas(circular, guide, company, competencia);
+          if (circular?.pgdasNumeroDeclaracao && !documentos.extrato) {
+            results.push({ companyId: company.id, competencia, status: 'aguardando_conferencia' });
+            extratoResults.push({ companyId: company.id, competencia, status: 'documento_local_indisponivel', requerAcao: true });
+            return;
+          }
           // Retorno fiscal negativo exige uma nova consulta explícita do contador.
           // Falha técnica/documento incompleto não entra nesta condição.
           if (circular?.serproSyncStatus === "NOT_FOUND" && !documentos.declaracao) {
@@ -258,14 +264,17 @@ async function executarPgdasd(options = {}) {
           const circ = await prisma.companyMonthlyCircular.findUnique({
             where: { portalClientId_competencia: { portalClientId: company.id, competencia } },
           });
-          if (!documentosPgdas(circ, null).extrato) {
+          const extratoDisponivel = (await consultarDisponibilidadePgdas(circ, null, company, competencia)).extrato;
+          if (!extratoDisponivel && circ?.pgdasNumeroDeclaracao) {
+            extratoResults.push({ companyId: company.id, competencia, status: 'documento_local_indisponivel', requerAcao: true });
+          } else if (!extratoDisponivel) {
             try {
               // eslint-disable-next-line no-await-in-loop
               lease.assertActive(); options.assertActive?.();
                 const sincronizada = await syncPgdasByCompetencia({ portalClientId: company.id, competencia, somenteDocumentos: true });
               extratoResults.push({
                 companyId: company.id, razao: company.razao, competencia,
-                status: documentosPgdas(sincronizada?.circular, null).extrato ? "extrato_ok" : "extrato_incompleto",
+                status: (await consultarDisponibilidadePgdas(sincronizada?.circular, null, company, competencia)).extrato ? "extrato_ok" : "extrato_incompleto",
               });
             } catch (err) {
               extratoResults.push({

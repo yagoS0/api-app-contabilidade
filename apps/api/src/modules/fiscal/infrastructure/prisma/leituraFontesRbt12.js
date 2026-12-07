@@ -38,7 +38,7 @@ export async function lerFontesRbt12(db, { portalClientId, competencia }) {
       || (numeroTexto && String(numeroTexto) !== String(c.pgdasNumeroDeclaracao));
     fontes.push({ id: idAtual || c.id, competencia: c.competencia, numeroDeclaracao: String(c.pgdasNumeroDeclaracao),
       situacao: inconclusiva ? 'INCONCLUSIVA' : 'VIGENTE', portalClientId, cnpj: String(portal.cnpj || '').replace(/\D/g, ''),
-      rawText: c.metadata?.parsedPgdas?.rawText || null,
+      rawText: c.metadata?.parsedPgdas?.rawText || null, metadata: c.metadata || null,
       storageKey: c.pgdasDeclaracaoFileId || atualHistorico?.declaracaoFileId || null });
     for (const r of registros) {
       if (r.id === idAtual) continue;
@@ -64,7 +64,7 @@ export async function lerFontesRbt12(db, { portalClientId, competencia }) {
   const material = { versao: 1, portalClientId, competencia, cnpj: String(portal.cnpj || '').replace(/\D/g, ''),
     abertura, contextoTributario: leitura.contextoTributario, limitado: leitura.limitado, notasLimitadas: leitura.notasLimitadas,
     vigencias: (company?.regimeHistorico || []).map(h => [h.id, h.companyId, h.regime, h.vigenciaInicio, h.vigenciaFim]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-    fontes: fontes.map(f => [f.id, f.competencia, f.numeroDeclaracao, f.situacao, f.storageKey || null, digest(f.rawText || '')])
+    fontes: fontes.map(f => [f.id, f.competencia, f.numeroDeclaracao, f.situacao, f.storageKey || null, digest(f.rawText || '')].concat(f.metadata?.dados || f.metadata?.rawPayload ? [digest([f.metadata?.dados, f.metadata?.rawPayload])] : []))
       .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
   };
   leitura.fontesDocumentoPa = material.fontes.filter(f => f[1] === competencia);

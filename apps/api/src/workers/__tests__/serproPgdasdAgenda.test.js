@@ -1,3 +1,6 @@
+// Fronteira documental simulada; leitura de conteúdo/identidade tem testes do adaptador real.
+jest.mock('../../composition/documentosPgdas.js', () => ({ consultarDisponibilidadePgdas: async (c, g) =>
+  jest.requireActual('../../modules/fiscal/publicPgdas.js').documentosPgdas(c, g, { declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId } }) }));
 jest.mock("../../config.js", () => ({ log: {}, INTEGRACAO_SERPRO_PARCELAMENTO: true }));
 jest.mock("../../infrastructure/db/prisma.js", () => ({ prisma: { portalClient: { findMany: jest.fn() }, company: { findMany: jest.fn() }, guide: { findFirst: jest.fn() }, parcelamento: { findMany: jest.fn() }, companyMonthlyCircular: { findUnique: jest.fn() } } }));
 jest.mock("../../application/guides/GuideLockService.js", () => ({ acquireGuideLease: jest.fn(async () => ({ assertActive() {}, release: jest.fn() })) }));
@@ -74,10 +77,11 @@ test("documentos do fechamento completos dispensam inclusive consulta de procura
   expect(SerproProcurationService.mock.results.at(-1).value.checkCompanyProcuration).not.toHaveBeenCalled();
 });
 
-test("SUCCESS sem recibo ainda precisa recuperar documentos", async () => {
+test("SUCCESS sem recibo exige recuperação explícita, sem retry automático", async () => {
   prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ serproSyncStatus: "SUCCESS", pgdasNumeroDeclaracao: "123", pgdasDeclaracaoFileId: "declaracao" });
-  await runSerproPgdasdWorkerOnce({ routines: ["extrato"], competencia: "2026-08" });
-  expect(syncPgdasByCompetencia).toHaveBeenCalledTimes(1);
+  const r = await runSerproPgdasdWorkerOnce({ routines: ["extrato"], competencia: "2026-08" });
+  expect(syncPgdasByCompetencia).not.toHaveBeenCalled();
+  expect(r.extratoResults[0]).toMatchObject({ status: "documento_local_indisponivel", requerAcao: true });
 });
 
 test("procuração ativa para outro serviço não autoriza PGDAS", async () => {

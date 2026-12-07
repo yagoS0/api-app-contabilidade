@@ -1,3 +1,8 @@
+// Fronteira de leitura documental simulada; conteúdo e identidade são cobertos pelo leitor real.
+jest.mock('../../../../composition/documentosPgdas.js', () => ({ consultarDisponibilidadePgdas: async (c, g) =>
+  jest.requireActual('../../../../modules/fiscal/publicPgdas.js').documentosPgdas(c, g, {
+    declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId },
+  }) }));
 // Cache documental e gerador REAL; apenas persistência e integrações são sintéticas.
 jest.mock("../../../../infrastructure/db/prisma.js", () => ({ prisma: {} }));
 jest.mock("../SerproHttpClient.js", () => ({ SerproHttpClient: jest.fn(() => { throw new Error("rede_proibida"); }) }));

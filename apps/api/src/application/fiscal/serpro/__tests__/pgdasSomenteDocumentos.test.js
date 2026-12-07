@@ -1,3 +1,8 @@
+// Fronteira de leitura documental simulada; conteúdo e identidade são cobertos pelo leitor real.
+jest.mock('../../../../composition/documentosPgdas.js', () => ({ consultarDisponibilidadePgdas: async (c, g) =>
+  jest.requireActual('../../../../modules/fiscal/publicPgdas.js').documentosPgdas(c, g, {
+    declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId },
+  }) }));
 jest.mock("../../../../infrastructure/db/prisma.js", () => ({ prisma: {
  appSetting: { upsert: jest.fn(async ({create}) => create) },
  portalClient: { findUnique: jest.fn(async () => ({ id: "c", cnpj: "11222333000181" })) },

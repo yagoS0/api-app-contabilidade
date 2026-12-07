@@ -1,3 +1,4 @@
+import { lerDownloadDocumentoPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas } from '../../composition/documentosPgdas.js';
 import { prepararAtualizacaoRegimeHistorico, aplicarAtualizacaoRegimeHistorico } from '../../composition/atualizacaoRegimeHistorico.js';
 import { lerAgendaEventosGlobal, salvarAgendaEventosGlobal } from '../../application/fiscal/serpro/AgendaEventosService.js';
 import { createSolicitacoesRouter } from './solicitacoes.js';
@@ -4973,25 +4974,20 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       if (!/^\d{4}-\d{2}$/.test(competencia)) return res.status(400).json({ error: "competencia_required" });
       if (tipo !== "declaracao" && tipo !== "recibo") return res.status(400).json({ error: "tipo_invalido" });
 
-      const circular = await prisma.companyMonthlyCircular.findUnique({
-        where: { portalClientId_competencia: { portalClientId: portalCompanyId, competencia } },
-        select: { pgdasDeclaracaoFileId: true, pgdasReciboFileId: true },
-      });
-      const key = tipo === "recibo" ? circular?.pgdasReciboFileId : circular?.pgdasDeclaracaoFileId;
-      if (!key) return res.status(404).json({ error: "pdf_not_available" });
-
       try {
-        const buf = await GuideStorageService.create().downloadBuffer({ key });
-        if (!buf?.length) return res.status(404).json({ error: "pdf_not_available" });
-        res.setHeader("Content-Type", "application/pdf");
-        res.setHeader("Content-Disposition", `inline; filename="${sanitizeFilename(`pgdas-${tipo}-${competencia}.pdf`)}"`);
-        res.setHeader("Cache-Control", "private, max-age=300");
-        return res.send(buf);
-      } catch (err) {
-        log.warn({ err: err?.message, portalCompanyId, competencia, tipo }, "PGDAS: falha ao ler PDF do storage");
-        return res.status(404).json({ error: "pdf_not_available" });
-      }
-    }
+        const [circular, company] = await Promise.all([
+          prisma.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: portalCompanyId, competencia } } }),
+          prisma.portalClient.findUnique({ where: { id: portalCompanyId }, select: { id: true, cnpj: true } }),
+        ]);
+        const documento = await lerDownloadDocumentoPgdas(fonteDocumentoPgdas(circular, company, competencia, tipo), { tipo });
+        if (documento.erro) return res.status(documento.erro === 'PDF_AUSENTE' ? 404 : 409).json({ error: documento.erro });
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename="pgdas-${tipo}-${competencia}.pdf"`);
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.send(documento.buffer);
+      } catch {
+        return res.status(503).json({ error: 'PGDAS_LEITURA_INDISPONIVEL' });
+      }    }
   );
 
   // Q40 Fase C: relatório de situação fiscal (SITFIS) por empresa. Resolve o polling inline (≤~28s);
@@ -5691,11 +5687,14 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       select: {
         portalClientId: true, estado: true, lockedAt: true,
         rb12: true, fs12Manual: true, fatorR: true,
-        pgdasNumeroDeclaracao: true, pgdasDeclaracaoFileId: true, pgdasReciboFileId: true, dasTotal: true, dasNumeroDocumento: true,
+        pgdasNumeroDeclaracao: true, pgdasDeclaracaoFileId: true, pgdasReciboFileId: true, dasTotal: true, dasNumeroDocumento: true, metadata: true,
         serproSyncStatus: true, serproLastSyncAt: true,
       },
     });
     const byPc = new Map(circulars.map((c) => [c.portalClientId, c]));
+
+    const disponibilidadePorEmpresa = new Map();
+    for (const company of companies) disponibilidadePorEmpresa.set(company.id, await conferirDisponibilidadePgdas(byPc.get(company.id), company, competencia));
 
     // Range do mês pra contar notas/somar receita
     const [yy, mm] = competencia.split("-").map(Number);
@@ -5757,9 +5756,9 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         numeroDeclaracao: snap?.numeroDeclaracao || null,
         entregaPgdas: {
           numeroDeclaracaoRfb: circ?.pgdasNumeroDeclaracao || null,
-          temPdfDaDeclaracao: Boolean(circ?.pgdasDeclaracaoFileId),
-          temRecibo: Boolean(circ?.pgdasReciboFileId),
-          dasDispensado: Boolean(circ?.pgdasNumeroDeclaracao && circ?.pgdasDeclaracaoFileId && circ?.pgdasReciboFileId && circ.dasTotal != null && Number(circ.dasTotal) === 0 && !circ.dasNumeroDocumento),
+          temPdfDaDeclaracao: disponibilidadePorEmpresa.get(c.id)?.declaracao.ok === true,
+          temRecibo: disponibilidadePorEmpresa.get(c.id)?.recibo.ok === true,
+          dasDispensado: Boolean(circ?.pgdasNumeroDeclaracao && disponibilidadePorEmpresa.get(c.id)?.declaracao.ok && disponibilidadePorEmpresa.get(c.id)?.recibo.ok && circ.dasTotal != null && Number(circ.dasTotal) === 0 && !circ.dasNumeroDocumento),
           extratoStatus: circ?.serproSyncStatus || null,
           extratoConsultadoEm: circ?.serproLastSyncAt || null,
         },

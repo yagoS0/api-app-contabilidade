@@ -50,7 +50,7 @@ test('consome a segregação histórica exata, sem somar notas nem promover simu
 test('PDF recuperado pelo módulo PR327 alimenta o mesmo consumidor', async () => {
   const interno = receitas.map(r => `${r.pa.slice(5)}/${r.pa.slice(0, 4)} 10,01`).join(' ');
   const externo = receitas.map(r => `${r.pa.slice(5)}/${r.pa.slice(0, 4)} 2,02`).join(' ');
-  const downloadBuffer = jest.fn(async () => Buffer.from('%PDF sintético'));
+  const downloadBuffer = jest.fn(async () => Buffer.from('%PDF-1.4 sintético'));
   const consultar = criarConsultaComposicaoRbt12({
     lerFontes: async () => ({ contextoTributario, fontes: [{ ...fonte, receitas: undefined, portalClientId: 'sintetica', cnpj: '12345678000190', numeroDeclaracao: '12345678000190202610001',
       storageKey: 'serpro/pgdas/sintetica/2026-10/PGDAS_DECLARACAO-fixture.pdf' }], notas: [] }),

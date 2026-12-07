@@ -72,3 +72,14 @@ test('PDF em andamento bloqueia duplicação e erro arquivo ausente preserva his
 test('consulta tardia após remontagem por empresa não atualiza nem relê contexto antigo',async()=>{
  const api=cliente(),atualizado=jest.fn();let resolver;api.syncPgdasCircular.mockImplementation(()=>new Promise(r=>{resolver=r;}));const props={api,companyId:'a',competencia:'2026-09',onClose:()=>{},onAtualizado:atualizado};const view=render(<HistoricoPgdas key="a" {...props}/>);await screen.findByText(/Declaração 123/);fireEvent.click(screen.getByRole('button',{name:'Conferir na Receita'}));fireEvent.click(screen.getByRole('button',{name:'Confirmar consulta paga'}));api.getPgdasHistorico.mockResolvedValue({ok:true,versoes:[]});view.rerender(<HistoricoPgdas key="b" {...props} companyId="b"/>);await screen.findByText(/Nenhuma declaração registrada/);const count=api.getPgdasHistorico.mock.calls.length;await act(async()=>resolver({ok:true,result:{circular:{}}}));expect(atualizado).not.toHaveBeenCalled();expect(api.getPgdasHistorico).toHaveBeenCalledTimes(count);expect(screen.queryByText(/Conferência sem documentação completa/)).not.toBeInTheDocument();
 });
+
+test('disponibilidade não verificada mantém abertura sob demanda sem afirmar PDF disponível', async () => {
+ const api = cliente();
+ api.getPgdasHistorico.mockResolvedValue({ ...historico, versoes: [{ ...historico.versoes[0], temDeclaracao: null, temRecibo: null, podeAbrirDeclaracao: true, podeAbrirRecibo: true }] });
+ render(<HistoricoPgdas api={api} companyId="a" competencia="2026-09" onClose={() => {}} />);
+ await screen.findByText(/Declaração 123/);
+ expect(screen.getByRole('button', { name: /Declaração PDF 123/ })).toBeEnabled();
+ expect(screen.getByRole('button', { name: /Recibo PDF 123/ })).toBeEnabled();
+ expect(screen.getByText('Conferir declaração')).toBeVisible();
+ expect(api.fetchPgdasPdfBlob).not.toHaveBeenCalled(); expect(api.syncPgdasCircular).not.toHaveBeenCalled();
+});

@@ -1,3 +1,4 @@
+import { consultarDisponibilidadePgdas } from '../../../composition/documentosPgdas.js';
 import { validarExtratoDocumentalPgdas } from '../../../modules/fiscal/publicPgdas.js';
 import { randomUUID } from "node:crypto";
 import { registrarVersaoPgdas, hashDocumentoPgdas } from "./PgdasHistoricoService.js";
@@ -581,7 +582,7 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
   if ((!validacaoDocumental || salva?.pgdasNumeroDeclaracao === validacaoDocumental.numeroDeclaracao) && !atualizar && !contextoSerproAtual().atualizar && !indiceExistente && salva?.serproSyncStatus === "NOT_FOUND" && !salva.dasNumeroDocumento && Date.now() - new Date(salva.serproLastSyncAt).getTime() < 60 * 60 * 1000) {
     return { company, circular: salva, guide: null, reutilizado: true, accounting: { ok: true, generatedEntries: [] }, dados: salva.metadata?.dados, dasIndex: salva.metadata?.dasIndex };
   }
-  if ((!validacaoDocumental || salva?.pgdasNumeroDeclaracao === validacaoDocumental.numeroDeclaracao) && !atualizar && !contextoSerproAtual().atualizar && !indiceExistente && salva?.serproSyncStatus === "SUCCESS" && salva.pgdasNumeroDeclaracao && salva.pgdasDeclaracaoFileId && salva.pgdasReciboFileId) {
+  if ((!validacaoDocumental || salva?.pgdasNumeroDeclaracao === validacaoDocumental.numeroDeclaracao) && !atualizar && !contextoSerproAtual().atualizar && !indiceExistente && salva?.serproSyncStatus === "SUCCESS" && salva.pgdasNumeroDeclaracao && (await consultarDisponibilidadePgdas(salva, null, company, competenciaStorage)).extrato) {
     const guide = await prisma.guide.findFirst({ where: whereDasSalvo(company.id, competenciaStorage), orderBy: { updatedAt: "desc" } });
     { // O extrato completo basta para contabilizar; falta de PDF da guia não autoriza nova consulta paga.
       const accounting = somenteDocumentos
