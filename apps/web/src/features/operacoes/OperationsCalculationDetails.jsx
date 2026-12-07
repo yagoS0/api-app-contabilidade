@@ -10,7 +10,7 @@ import { formatarCentavosFs12 } from '../apuracao/lib/fs12Formulario';
 const guideDocumentState = g => ({ PROCESSED: 'Disponível', ERROR: 'Erro de processamento', NEEDS_REVIEW: 'Em conferência', PROCESSING: 'Em processamento', VAZIO: g.vazioPor && g.vazioEm ? 'Dispensado' : 'Ausência registrada', DOCUMENTO_NAO_ARRECADATORIO: 'Documento não arrecadatório' })[g.status] || 'A verificar';
 
 const canOpenDocument = (item, tipo) => (item?.podeAbrirDocumentos?.[tipo] ?? item?.documentos?.[tipo]) === true;
-const documentState = (item, tipo) => item?.documentos?.[tipo] === true ? 'Disponível' : item?.documentos?.[tipo] === false ? 'Indisponível' : 'Disponibilidade não verificada';
+const documentState = (item, tipo) => !item ? 'Indisponível' : item.documentos?.[tipo] === true ? 'Disponível' : item.documentos?.[tipo] === false ? 'Indisponível' : 'Disponibilidade não verificada';
 
 const evidenceSources = { snapshot: 'Cálculo salvo', auditoria: 'Auditoria de notas', history: 'Histórico PGDAS' };
 const auditReasons = {

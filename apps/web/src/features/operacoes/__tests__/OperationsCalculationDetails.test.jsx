@@ -365,3 +365,16 @@ test('documento não verificado conserva abertura sob demanda sem afirmar dispon
  expect(api.downloadOperationsTransmissionDocuments).toHaveBeenCalledTimes(1);
  expect(extract).toHaveAttribute('title','Disponibilidade não verificada');
 });
+
+test('sem item documental não oferece abertura nem confunde ausência de vínculo com verificação pendente',async()=>{
+ const api={getOperationsTransmissionDocuments:jest.fn(async()=>({ok:true,companyId:'a',competencia:'2026-10',items:[],historicalItems:[]})),downloadOperationsTransmissionDocuments:jest.fn()};
+ render(<OperationsTransmissionTable api={api} rows={[transmissionRows[0]]} visibleRows={[transmissionRows[0]]} competencia="2026-10"/>);
+ await waitFor(()=>expect(screen.queryByRole('status')).not.toBeInTheDocument());
+ for(const tipo of ['recibo','extrato']) expect(screen.getByRole('button',{name:`Baixar ${tipo} · Indisponível`})).toBeDisabled();
+ expect(screen.queryByRole('button',{name:/Disponibilidade não verificada/})).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Detalhes da transmissão de Empresa a'}));
+ const details=within(screen.getByRole('region',{name:'Detalhes da transmissão'}));
+ expect(details.getAllByText('Indisponível',{exact:true})).toHaveLength(2);
+ expect(details.queryByText('Disponibilidade não verificada')).not.toBeInTheDocument();
+ expect(api.downloadOperationsTransmissionDocuments).not.toHaveBeenCalled();
+});
