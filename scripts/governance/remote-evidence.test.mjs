@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { validateReport, validateRun, readArtifact, workflowPath, identity, clean, selectArtifact, verifyGitHubEvidence, recheckGitHubEvidence, validateProfileManifest, selectedCatalog } from './remote-evidence.mjs';
+import { validateReport, validateRun, readArtifact, workflowPath, identity, clean, selectArtifact, verifyGitHubEvidence, recheckGitHubEvidence, validateProfileManifest, selectedCatalog, verifyWorkflowMerge } from './remote-evidence.mjs';
 import { ciDatabaseProfiles, custodySuites, validateDatabaseIdentity } from './run-jest-batches.mjs';
 import { runOrchestration } from './orchestrate.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
@@ -108,6 +108,32 @@ test('remote implementation pauses before any local gate or reviewer; Git identi
   assert.equal(identity(root).tree,before.tree);assert.equal(readFileSync(resolve(root,'src/value.txt'),'utf8'),'after');
 });
 
+test('authenticated merge equivalence requires exact SHA, full tree and ordered two-parent identity',async()=>{
+  const expected={repository:'owner/repo',workflowSha:'a'.repeat(40),mergeSha:'b'.repeat(40),base:'c'.repeat(40),head:'d'.repeat(40),tree:'e'.repeat(40)};
+  for(const changed of ['workflowSha','mergeSha']) for(const fault of ['sha','missing-sha','tree','missing-tree','reversed','one-parent','three-parents','different-base','different-head']) {
+    const api=async path=>{
+      const id=path.split('/').at(-1), result={sha:id,parents:[{sha:expected.base},{sha:expected.head}],commit:{tree:{sha:expected.tree}}};
+      if(id!==expected[changed])return result;
+      if(fault==='sha')result.sha='f'.repeat(40);
+      if(fault==='missing-sha')delete result.sha;
+      if(fault==='tree')result.commit.tree.sha='f'.repeat(40);
+      if(fault==='missing-tree')delete result.commit.tree;
+      if(fault==='reversed')result.parents.reverse();
+      if(fault==='one-parent')result.parents.pop();
+      if(fault==='three-parents')result.parents.push({sha:expected.head});
+      if(fault==='different-base')result.parents[0].sha='f'.repeat(40);
+      if(fault==='different-head')result.parents[1].sha='f'.repeat(40);
+      return result;
+    };
+    await assert.rejects(()=>verifyWorkflowMerge(api,expected),undefined,`${changed}:${fault}`);
+  }
+  const reads=[];
+  const api=async path=>{reads.push(path);return {sha:path.split('/').at(-1),parents:[{sha:expected.base},{sha:expected.head}],commit:{tree:{sha:expected.tree}}};};
+  await verifyWorkflowMerge(api,expected);assert.equal(reads.length,2);
+  await verifyWorkflowMerge(api,{...expected,mergeSha:expected.workflowSha});assert.equal(reads.length,3);
+  await assert.rejects(()=>verifyWorkflowMerge(api,{...expected,mergeSha:null}),/identity/);
+});
+
 test('authenticated importer refuses altered jobs, digest, integration tree, parents and stale PR before review',async t=>{
   const root=mkdtempSync(resolve(tmpdir(),'altan-remote-import-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
   for(const dir of ['docs/governance','apps/api/src','.github/workflows','src'])mkdirSync(resolve(root,dir),{recursive:true});
@@ -132,7 +158,7 @@ test('authenticated importer refuses altered jobs, digest, integration tree, par
   const jobs={total_count:1,jobs:[{name:'usability-regression',run_id:123,head_sha:head,status:'completed',conclusion:'success',steps:['Run unchanged mandatory catalog','Upload authenticated catalog evidence'].map(name=>({name,conclusion:'success'}))}]};
   const artifacts={total_count:1,artifacts:[{id:42,name:`altan-gates-${head}-1`,expired:false,workflow_run:{id:123,head_sha:head},digest:'sha256:'+hash(bytes)}]};
   const previous=process.env.GH_TOKEN;process.env.GH_TOKEN='synthetic-no-network';t.after(()=>{if(previous===undefined)delete process.env.GH_TOKEN;else process.env.GH_TOKEN=previous;});
-  for(const scenario of ['valid','job','digest','stale','integration-tree','missing-integration-tree','parents']) {
+  for(const scenario of ['valid','regenerated','regenerated-after-download','regenerated-after-review','invalid-after-download','invalid-after-review','job','digest','stale','integration-tree','missing-integration-tree','parents']) {
     let prReads=0;const requested=[];
     const mock=t.mock.method(globalThis,'fetch',async (url,options)=>{
       assert.equal(options.headers.Authorization,'Bearer synthetic-no-network');requested.push(url.pathname);
@@ -140,18 +166,27 @@ test('authenticated importer refuses altered jobs, digest, integration tree, par
       if(url.pathname===prefix+'/actions/runs/123')value=run;
       else if(url.pathname===prefix+'/actions/workflows/99')value={path:workflowPath};
       else if(url.pathname===prefix+'/actions/runs/123/attempts/1/jobs')value=scenario==='job'?{...jobs,jobs:[{...jobs.jobs[0],conclusion:'failure'}]}:jobs;
-      else if(url.pathname===prefix+'/pulls/1') {prReads++;value=scenario==='stale'&&prReads>1?{...pr,head:{...pr.head,sha:'e'.repeat(40)}}:pr;}
+      else if(url.pathname===prefix+'/pulls/1') {
+        prReads++;value=scenario==='stale'&&prReads>1?{...pr,head:{...pr.head,sha:'e'.repeat(40)}}:pr;
+        if(scenario==='regenerated' || ['regenerated-after-download','invalid-after-download'].includes(scenario)&&prReads>1
+          || ['regenerated-after-review','invalid-after-review'].includes(scenario)&&prReads>2)value={...value,merge_commit_sha:'e'.repeat(40)};
+      }
       else if(url.pathname===prefix+'/actions/runs/123/artifacts')value=scenario==='digest'?{...artifacts,artifacts:[{...artifacts.artifacts[0],digest:'sha256:'+'f'.repeat(64)}]}:artifacts;
       else if(url.pathname===prefix+'/actions/artifacts/42/zip')return new Response(bytes);
-      else if(url.pathname===prefix+'/commits/'+mergeSha)value={parents:[{sha:scenario==='parents'?head:base},{sha:head}],commit:scenario==='missing-integration-tree'?{}:{tree:{sha:scenario==='integration-tree'?'e'.repeat(40):before.tree}}};
+      else if([prefix+'/commits/'+mergeSha,prefix+'/commits/'+'e'.repeat(40)].includes(url.pathname)) {
+        const id=url.pathname.split('/').at(-1);
+        value={sha:id,parents:[{sha:scenario==='parents'?head:base},{sha:head}],commit:scenario==='missing-integration-tree'?{}:{tree:{sha:scenario==='integration-tree'||id!==mergeSha&&scenario.startsWith('invalid-')?'f'.repeat(40):before.tree}}};
+      }
       else if(url.pathname===prefix+'/contents/'+workflowPath)value={encoding:'base64',content:Buffer.from('name: synthetic\n').toString('base64')};
       else throw Error('Unexpected network request');
       return new Response(JSON.stringify(value),{headers:{'content-type':'application/json'}});
     });
     const operation=()=>verifyGitHubEvidence({root,repository,runId:'123',base,trustedGovernance:base});
-    if(scenario==='valid') {
+    if(['valid','regenerated','regenerated-after-download','regenerated-after-review','invalid-after-review'].includes(scenario)) {
       const result=await operation();assert.equal(result.provenance.head,head);assert.ok(requested.includes('/repos/owner/repo/actions/artifacts/42/zip'));assert.equal(prReads,2);
+      if(scenario==='invalid-after-review') {await assert.rejects(()=>recheckGitHubEvidence(root,result),/GitHub integration tree differs/);mock.mock.restore();continue;}
       await recheckGitHubEvidence(root,result);assert.equal(requested.filter(path=>path.endsWith('/zip')).length,1);
+      if(scenario.startsWith('regenerated'))assert.ok(requested.includes('/repos/owner/repo/commits/'+'e'.repeat(40)));
       writeFileSync(resolve(result.target,[...f.files.keys()][0]),'tampered');
       await assert.rejects(()=>recheckGitHubEvidence(root,result),/evidence changed/);
     }

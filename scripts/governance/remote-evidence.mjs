@@ -176,6 +176,18 @@ export function selectArtifact(artifacts,{head,runId,attempt}) {
   return selected[0];
 }
 
+// GitHub can regenerate a merge commit without changing its tested parents/tree.
+// Authenticate every referenced commit; SHA inequality alone grants no equivalence.
+export async function verifyWorkflowMerge(api,{repository,workflowSha,mergeSha,base,head,tree}) {
+  requireThat([workflowSha,mergeSha,base,head,tree].every(commit),'Missing or invalid integration commit identity');
+  for(const expectedSha of new Set([workflowSha,mergeSha])) {
+    const integration=await api(`repos/${repository}/commits/${expectedSha}`);
+    requireThat(integration.sha===expectedSha,'Workflow merge commit identity mismatch');
+    requireThat(integration.parents?.length===2 && integration.parents[0].sha===base && integration.parents[1].sha===head,'Workflow merge ancestry mismatch');
+    requireThat(integration.commit?.tree?.sha===tree,'GitHub integration tree differs from tested candidate');
+  }
+}
+
 export function githubClient(root) {
   let token=process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
   if(!token) {
@@ -225,10 +237,7 @@ export async function verifyGitHubEvidence({root,repository,runId,base,trustedGo
   requireThat(archive.size===1 && archive.has('evidence.json'),'Artifact must contain only evidence.json');
   const bundle=JSON.parse(archive.get('evidence.json')), files=new Map();
   requireThat(commit(bundle.report?.workflowSha),'Missing executed workflow revision');
-  requireThat(bundle.report.workflowSha===pr.merge_commit_sha,'Workflow revision is not the current PR merge revision');
-  const merge=await api(`repos/${repository}/commits/${bundle.report.workflowSha}`);
-  requireThat(merge.parents?.length===2 && merge.parents[0].sha===base && merge.parents[1].sha===current.head,'Workflow merge ancestry mismatch');
-  requireThat(merge.commit?.tree?.sha===current.tree,'GitHub integration tree differs from tested candidate');
+  await verifyWorkflowMerge(api,{repository,workflowSha:bundle.report.workflowSha,mergeSha:pr.merge_commit_sha,base,head:current.head,tree:current.tree});
   const executedWorkflow=await api(`repos/${repository}/contents/${workflowPath}?ref=${bundle.report.workflowSha}`);
   const reviewedWorkflow=execFileSync('git',['show',`HEAD:${workflowPath}`],{cwd:root});
   requireThat(executedWorkflow.encoding==='base64' && sha(Buffer.from(executedWorkflow.content,'base64'))===sha(reviewedWorkflow),'Executed workflow differs from reviewed definition');
@@ -240,6 +249,7 @@ export async function verifyGitHubEvidence({root,repository,runId,base,trustedGo
   // Recheck mutable references after downloading, before importing any result.
   const again=await api(`repos/${repository}/pulls/${pr.number}`), latest=await api(`repos/${repository}/actions/runs/${runId}`);
   requireThat(again.head.sha===current.head && again.base.sha===base && again.state==='open' && latest.run_attempt===run.run_attempt && latest.conclusion==='success','Remote references changed during verification');
+  await verifyWorkflowMerge(api,{repository,workflowSha:bundle.report.workflowSha,mergeSha:again.merge_commit_sha,base,head:current.head,tree:current.tree});
   clean(root); requireThat(JSON.stringify(identity(root))===JSON.stringify(current),'Local sources changed during verification');
   const target=resolve(root,'.altan-governance/verified',`${runId}-${run.run_attempt}`); mkdirSync(target,{recursive:true});
   for(const [name,value] of files) {
@@ -257,7 +267,8 @@ export async function recheckGitHubEvidence(root, verified) {
   validateRun(run,{repository:p.repository,head:p.head});
   requireThat(run.run_attempt===p.attempt,'Run attempt changed after review');
   const pr=await api(`repos/${p.repository}/pulls/${p.prNumber}`);
-  requireThat(pr.state==='open' && pr.head?.sha===p.head && pr.head.repo?.full_name===p.repository && pr.base?.sha===p.base && pr.merge_commit_sha===p.workflowSha,'PR changed after review');
+  requireThat(pr.state==='open' && pr.head?.sha===p.head && pr.head.repo?.full_name===p.repository && pr.base?.sha===p.base,'PR changed after review');
+  await verifyWorkflowMerge(api,{repository:p.repository,workflowSha:p.workflowSha,mergeSha:pr.merge_commit_sha,base:p.base,head:p.head,tree:p.tree});
   const artifact=selectArtifact(await api(`repos/${p.repository}/actions/runs/${p.runId}/artifacts?per_page=100`),{head:p.head,runId:p.runId,attempt:p.attempt});
   requireThat(artifact.id===p.artifactId && artifact.digest===p.digest,'Authenticated artifact changed after review');
   for(const [name,digest] of Object.entries(report.files)) requireThat(sha(readFileSync(resolve(target,name)))===digest,'Local evidence changed after review');
