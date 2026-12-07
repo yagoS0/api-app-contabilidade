@@ -1,4 +1,4 @@
-import { lerDocumentoPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas } from '../../composition/documentosPgdas.js';
+import { lerDownloadDocumentoPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas } from '../../composition/documentosPgdas.js';
 import { prepararAtualizacaoRegimeHistorico, aplicarAtualizacaoRegimeHistorico } from '../../composition/atualizacaoRegimeHistorico.js';
 import { lerAgendaEventosGlobal, salvarAgendaEventosGlobal } from '../../application/fiscal/serpro/AgendaEventosService.js';
 import { createSolicitacoesRouter } from './solicitacoes.js';
@@ -4979,7 +4979,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           prisma.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: portalCompanyId, competencia } } }),
           prisma.portalClient.findUnique({ where: { id: portalCompanyId }, select: { id: true, cnpj: true } }),
         ]);
-        const documento = await lerDocumentoPgdas(fonteDocumentoPgdas(circular, company, competencia, tipo), { tipo });
+        const documento = await lerDownloadDocumentoPgdas(fonteDocumentoPgdas(circular, company, competencia, tipo), { tipo });
         if (documento.erro) return res.status(documento.erro === 'PDF_AUSENTE' ? 404 : 409).json({ error: documento.erro });
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `inline; filename="pgdas-${tipo}-${competencia}.pdf"`);

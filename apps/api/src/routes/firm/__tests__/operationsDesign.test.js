@@ -33,6 +33,48 @@ beforeAll(async () => {
 const versionId = 'a'.repeat(64);
 const selection = { companyId: 'a', competencia: '2026-10', releaseId: 'r', versionId, tipo: 'extrato' };
 const base = '/companies/a/operacoes/2026-10/transmission-documents';
+
+function currentDocumentApp() {
+  accessDb.portalClient = { findUnique: jest.fn(async () => ({ id: 'a', cnpj: '12345678000190' })) };
+  accessDb.companyMonthlyCircular = { findUnique: jest.fn(async () => ({
+    portalClientId: 'a', competencia: '2026-10', pgdasNumeroDeclaracao: '123',
+    pgdasDeclaracaoFileId: 'serpro/pgdas/a/2026-10/PGDAS_DECLARACAO-extract.pdf',
+  })) };
+  const router = express();
+  const ensureAuthorized = async req => { req.auth = { user: { id: 'u', role: 'contador', accountType: 'FIRM' } }; return true; };
+  router.locals.ensureAuthorized = ensureAuthorized;
+  router.use(createFirmPortalRouter({ ensureAuthorized, log: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } }));
+  return router;
+}
+
+test.each([[6 * 1024 * 1024, 200], [8 * 1024 * 1024 + 1, 409]])('current PGDAS HTTP download preserves 8 MiB limit (%i bytes)', async (size, status) => {
+  const router = currentDocumentApp();
+  const bytes = Buffer.concat([fixture, Buffer.alloc(size - fixture.length, 32)]);
+  storage.downloadBuffer.mockResolvedValue(bytes);
+  const response = await request(router).get('/companies/a/pgdas/2026-10/pdf');
+  expect(response.status).toBe(status);
+  if (status === 200) {
+    expect(Buffer.from(response.body).equals(bytes)).toBe(true);
+    expect(response.headers['cache-control']).toBe('private, no-store');
+  } else expect(response.body.error).toBe('PDF_MUITO_GRANDE');
+  expect(storage.downloadBuffer).toHaveBeenCalledTimes(1);
+  expect(executarOperacao).not.toHaveBeenCalled();
+});
+
+test('current PGDAS HTTP download retains company ACL and PDF identity', async () => {
+  const router = currentDocumentApp();
+  accessDb.companyFirmAccess.findUnique.mockResolvedValue(null);
+  expect((await request(router).get('/companies/a/pgdas/2026-10/pdf')).status).toBe(403);
+  expect(storage.downloadBuffer).not.toHaveBeenCalled();
+  expect(accessDb.companyMonthlyCircular.findUnique).not.toHaveBeenCalled();
+  accessDb.companyFirmAccess.findUnique.mockResolvedValue({ role: 'ACCOUNTANT', status: 'ACTIVE' });
+  accessDb.portalClient.findUnique.mockResolvedValue({ id: 'a', cnpj: '98765432000190' });
+  const response = await request(router).get('/companies/a/pgdas/2026-10/pdf');
+  expect(response.status).toBe(409);
+  expect(response.body.error).toBe('IDENTIDADE_DOCUMENTAL_NAO_COMPROVADA');
+  expect(executarOperacao).not.toHaveBeenCalled();
+});
+
 beforeEach(() => {
   jest.clearAllMocks(); user = { id: 'u', role: 'contador' };
   accessDb.companyFirmAccess.findUnique.mockResolvedValue({ role: 'ACCOUNTANT', status: 'ACTIVE' });
