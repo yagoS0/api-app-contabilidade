@@ -132,10 +132,23 @@ describe('B3.3 — histórico consultável não comprova a série mensal', () =>
   test('versão documental não contém meses/valores da folha nem cálculo causal', async () => {
     const versao = versaoPgdas(circular, empresaId, '2026-11');
     expect(Object.keys(versao).sort()).toEqual(['id', 'numeroDeclaracao', 'receitaBruta', 'dasTotal', 'declaracaoFileId', 'reciboFileId'].sort());
-    const db = { appSetting: { findMany: jest.fn(async () => []) },
+    const db = { portalClient: { findUnique: jest.fn(async () => ({ id: empresaId, cnpj })) },
+      appSetting: { findMany: jest.fn(async () => []) },
       companyMonthlyCircular: { findUnique: jest.fn(async () => circular) },
       apuracaoSnapshot: { findUnique: jest.fn(async () => ({ estado: 'transmitida', numeroDeclaracao: 'fixture-declaracao-anterior' })) } };
-    const historico = await listarHistoricoPgdas(empresaId, '2026-11', db);
+    // Neste contrato, a porta documental representa PDFs já validados; o leitor real tem suíte própria.
+    const documental = jest.spyOn(require('../../../../composition/documentosPgdas.js'), 'conferirDisponibilidadePgdas')
+      .mockImplementation(async (fonte, empresa, pa) => {
+        expect(empresa).toEqual({ id: empresaId, cnpj });
+        expect(pa).toBe('2026-11');
+        expect(fonte).toMatchObject({ portalClientId: empresaId, competencia: pa,
+          pgdasNumeroDeclaracao: circular.pgdasNumeroDeclaracao,
+          pgdasDeclaracaoFileId: circular.pgdasDeclaracaoFileId, pgdasReciboFileId: circular.pgdasReciboFileId });
+        return { declaracao: { ok: true, erro: null, meio: 'PDF_LOCAL' }, recibo: { ok: true, erro: null, meio: 'PDF_LOCAL' } };
+      });
+    let historico;
+    try { historico = await listarHistoricoPgdas(empresaId, '2026-11', db); }
+    finally { documental.mockRestore(); }
     expect(historico.versoes).toHaveLength(1);
     expect(historico.versoes[0]).toMatchObject({ temDeclaracao: true, temRecibo: true });
     for (const campo of ['folhasSalario', 'mesesDeclarados', 'calculoId', 'fs12']) expect(historico.versoes[0]).not.toHaveProperty(campo);
@@ -156,7 +169,8 @@ describe('B3.3 — histórico consultável não comprova a série mensal', () =>
   });
 
   test('histórico local de outra empresa/PA é descartado, sem inferir folha zero', async () => {
-    const db = { appSetting: { findMany: jest.fn(async () => [
+    const db = { portalClient: { findUnique: jest.fn(async () => ({ id: empresaId, cnpj })) },
+      appSetting: { findMany: jest.fn(async () => [
       { value: { companyId: 'outra-empresa', competencia: '2026-11', numeroDeclaracao: 'fixture-alheia' } },
       { value: { companyId: empresaId, competencia: '2026-10', numeroDeclaracao: 'fixture-outro-pa' } },
     ]) }, companyMonthlyCircular: { findUnique: jest.fn(async () => null) },
