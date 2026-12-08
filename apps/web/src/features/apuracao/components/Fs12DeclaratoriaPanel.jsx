@@ -160,6 +160,26 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
         </li>)}</ul>}
         {!!leitura.dados.documental.pendenciasRecolhimentos?.length && <p>Há recolhimentos sem comprovação integral ou sem vínculo com a composição da CPP. Confira as guias e seus comprovantes; não os acrescente automaticamente à folha documental.</p>}
         {leitura.dados.documental.recolhimentosLimitados && <p>Consulta de recolhimentos incompleta. A cobertura mensal não foi certificada.</p>}
+        {!!leitura.dados.documental.contabilidade?.candidatos?.length && <details>
+          <summary>Lançamentos contábeis para conferência</summary>
+          <p>Os valores das linhas não identificam, por si, bruto, retenções ou líquido da folha. Baixa contábil não certifica recolhimento fiscal. Confira a declaração e a cobertura mensal antes de informar valores.</p>
+          <ul>{leitura.dados.documental.contabilidade.candidatos.map(c => <li key={c.lancamentoId}>
+            {mesLegivel(c.competencia)} · {c.subtipo === 'PROLABORE' ? 'Pró-labore' : 'Folha'} · registro contábil {c.dataRegistro || 'sem data'} · {c.status}.
+            <ul>{(c.linhas || []).map((l, i) => <li key={l.id || i}>{l.lado === 'D' ? 'Débito' : 'Crédito'} · conta {l.conta}: {dinheiro(l.valorCentavos)}</li>)}</ul>
+            <p>Bruto: {dinheiro(c.brutoCentavos)} · retido: {dinheiro(c.retidoCentavos)} · líquido: {dinheiro(c.liquidoCentavos)}. Pagamento fiscal: não comprovado. Declaração e cobertura mensal: não vinculadas.</p>
+            {!!c.baixas?.length && <ul>{c.baixas.map(b => <li key={b.id}>
+              {b.tipo === 'ESTORNO' || b.estornoDeEntryId ? 'Estorno vinculado' : 'Baixa vinculada'} · registro {b.dataRegistro || 'sem data'} · {b.status}.
+              {(b.linhas || []).map((l, i) => <span key={i}> {l.lado === 'D' ? 'Débito' : 'Crédito'}: {dinheiro(l.valorCentavos)}.</span>)}
+            </li>)}</ul>}
+          </li>)}</ul>
+        </details>}
+        {leitura.dados.documental.contabilidade?.limitado && <p role="status">Leitura contábil incompleta ou indisponível. Confira os lançamentos; ausência de retorno não significa folha zero.</p>}
+        {!!leitura.dados.documental.pendenciasRecolhimentos?.length && <ul>{leitura.dados.documental.pendenciasRecolhimentos.map((p, i) => <li key={`${p.guiaId || 'leitura'}:${i}`}>
+          {p.tipo || 'Recolhimentos'}{p.competenciaGuia ? ` · competência ${mesLegivel(p.competenciaGuia)}` : ''} · pagamento {p.dataPagamento || 'sem data efetiva comprovada'}.
+          {p.motivo === 'CPP_COMPOSICAO_E_VINCULO_NECESSARIOS' ? ' CPP desconhecida: falta composição conferida e vínculo com a declaração vigente.'
+            : p.motivo === 'DATA_EFETIVA_RECOLHIMENTO_NAO_COMPROVADA' ? ' Confira a data no comprovante.'
+              : ' Recolhimento integral não comprovado ou leitura indisponível.'}
+        </li>)}</ul>}
       </details>}
       <p role="status" tabIndex={-1} ref={focoAcao}><strong>{estado}</strong> · {informados} de {meses.length} meses preenchidos</p>
       {completa && <p><strong>{inalterada ? 'Total confirmado' : 'Total informado — ainda não confirmado'}:</strong> {dinheiro(totalCentavos)}</p>}

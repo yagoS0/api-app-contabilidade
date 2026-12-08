@@ -5,6 +5,7 @@ import { lerFontesRbt12 } from '../modules/fiscal/infrastructure/prisma/leituraF
 import { prisma } from '../infrastructure/db/prisma.js';
 import { lerDocumentoPgdas } from './documentosPgdas.js';
 import { lerRecolhimentosFolhaFiscal } from '../modules/guides/public.js';
+import { lerFatosFolhaFiscal } from '../modules/accounting/public.js';
 import { parseTributosPgdas } from '../application/fiscal/serpro/parseTributosPgdas.js';
 const portas = criarPersistenciaFs12();
 const publica = r => {
@@ -20,6 +21,7 @@ export async function consultarSerieFs12DaApuracao(entrada) {
       lerFontes: e => lerFontesRbt12(prisma, e),
       lerDocumento: async (f, opcoes) => { const d = await lerDocumentoPgdas(f, opcoes); return d.erro ? d : { ...d, tributos: parseTributosPgdas(d.rawText) }; },
       lerRecolhimentos: e => lerRecolhimentosFolhaFiscal(prisma, e),
+      lerFatosContabeis: e => lerFatosFolhaFiscal(prisma, e),
     }) : { origem: 'DOCUMENTO_PGDAS', confirmada: false, evidencias: [] };
   } catch {
     documental = { origem: 'DOCUMENTO_PGDAS', confirmada: false, evidencias: [], erro: 'LEITURA_DOCUMENTAL_INDISPONIVEL' };
