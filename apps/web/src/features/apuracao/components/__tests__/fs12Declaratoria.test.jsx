@@ -18,6 +18,27 @@ function preparar(extra = {}, fatorR = false) {
 }
 const props = { portalClientId: 'p1', competencia: '2026-11', razao: 'Empresa exemplo', feedback: {}, onClose: jest.fn(), onChanged: jest.fn() };
 
+test('candidato contábil e estorno ficam consultáveis sem preencher ou confirmar folha', async () => {
+  const api = preparar();
+  const out = resposta();
+  out.fs12.documental = { meses: [], composicao: [{ mes: '2026-10', situacao: 'PENDENTE', componentes: [] }],
+    contabilidade: { candidatos: [{ lancamentoId: 'c1', competencia: '2026-10', subtipo: 'PROLABORE',
+      dataRegistro: '2026-10-28', status: 'CONFIRMADO', brutoCentavos: null, retidoCentavos: null, liquidoCentavos: null,
+      linhas: [{ id: 'l1', lado: 'D', conta: 'conta-sintetica', valorCentavos: 731023 }],
+      baixas: [{ id: 'e1', tipo: 'ESTORNO', dataRegistro: '2026-10-30', status: 'CONFIRMADO', linhas: [] }] }] },
+    pendenciasRecolhimentos: [{ guiaId: 'g1', tipo: 'SIMPLES', competenciaGuia: '2026-09',
+      dataPagamento: '2026-10-20', motivo: 'CPP_COMPOSICAO_E_VINCULO_NECESSARIOS' }] };
+  api.getFs12Fechamento.mockResolvedValue(out);
+  render(<FechamentoModal {...props} api={api} />);
+  expect(await screen.findByLabelText('Folha 10/2026')).toHaveValue('');
+  expect(screen.getByText('Lançamentos contábeis para conferência')).toBeInTheDocument();
+  expect(screen.getByText(/Estorno vinculado/)).toBeInTheDocument();
+  expect(screen.getByText(/CPP desconhecida/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Aproveitar folha documental/ })).not.toBeInTheDocument();
+  expect(api.calcularFechamento).not.toHaveBeenCalled();
+  expect(api.transmitirFechamento).not.toHaveBeenCalled();
+});
+
 test('aproveitamento documental é explícito, preserva rascunho e expõe conflitos sem confirmar', async () => {
   const api = preparar();
   const out = resposta('p1', '2026-11', ['2026-08', '2026-09', '2026-10']);

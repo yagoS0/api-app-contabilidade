@@ -15,6 +15,27 @@ function preparar() {
     }) };
   return { portas, deps: { transacionar: fn => fn(portas) }, rows };
 }
+
+test('fontes conferidas usam a confirmação existente e gravam sua prova na mesma transação', async () => {
+  const f = preparar(), e = { ...entrada(), fontes: { versao: 1, fontesHash: 'a'.repeat(64), confirmado: true } };
+  const prova = { fontesHash: e.fontes.fontesHash, resultado: { completa: true, serie: e.serie }, origem: 'CONFERENCIA_HUMANA_DOCUMENTAL' };
+  f.portas.conferirFontes = jest.fn(async () => prova); f.portas.registrarFontes = jest.fn();
+  const out = await confirmarFs12DaApuracao(e, f.deps);
+  expect(f.portas.registrarFontes).toHaveBeenCalledWith(out.confirmacao, prova);
+  expect(out.autorizaEfeitoFiscal).toBe(false);
+  expect(out.confirmacao.contexto).toEqual(contexto);
+  expect(out.confirmacao.motivo).toBeNull();
+  await confirmarFs12DaApuracao(e, f.deps);
+  expect(f.portas.inserir).toHaveBeenCalledTimes(1); expect(f.portas.registrarFontes).toHaveBeenCalledTimes(1);
+  await expect(confirmarFs12DaApuracao({ ...e, fontes: { ...e.fontes, fontesHash: 'b'.repeat(64) } }, f.deps)).rejects.toMatchObject({ code: 'FS12_IDEMPOTENCIA_CONFLITO' });
+});
+test('fonte mudou desde a prévia ou valor diverge: não grava série nem auditoria', async () => {
+  const f = preparar(), e = { ...entrada(), fontes: { fontesHash: 'a'.repeat(64) } };
+  f.portas.registrarFontes = jest.fn();
+  f.portas.conferirFontes = jest.fn(async () => ({ fontesHash: 'b'.repeat(64), resultado: { completa: true, serie: e.serie } }));
+  await expect(confirmarFs12DaApuracao(e, f.deps)).rejects.toMatchObject({ code: 'FS12_FONTES_DIVERGENTES' });
+  expect(f.portas.inserir).not.toHaveBeenCalled(); expect(f.portas.registrarFontes).not.toHaveBeenCalled();
+});
 test('confirmação inicial, replay preserva autoria/instante e revalida autorização', async () => {
   const { portas, deps } = preparar();
   const first = await confirmarFs12DaApuracao(entrada(), deps);

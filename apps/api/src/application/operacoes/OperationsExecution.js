@@ -109,7 +109,7 @@ export async function conferirExecucao(db, { companyId, competencia, userId, isA
 
 // Apenas a ação explícita aceita executa. Tentativa registrada jamais é repetida em polling/startup.
 export async function executarOperacao(db, args, deps = {}) {
-  return comDocumentosAutomaticosRbt12(db, [args.companyId], args.competencia, () => executarOperacaoPreparada(db, args, deps));
+  return comDocumentosAutomaticosRbt12(db, [args.companyId], args.competencia, () => executarOperacaoPreparada(db, args, deps), { autorId: args.userId });
 }
 async function executarOperacaoPreparada(db, args, deps) {
   const { companyId, competencia, userId, revision } = args;

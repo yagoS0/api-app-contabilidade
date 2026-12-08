@@ -21,6 +21,7 @@ jest.mock("../../../../../infrastructure/db/prisma.js", () => {
       entregaObrigacaoArquivo: model(),
       portalInvoice: model(),
       apuracaoSnapshot: model(),
+      apuracaoFs12Revisao: model(),
       cadastroFiscal: model(),
       filaPendencia: model(),
       companyMonthlyCircular: model(),

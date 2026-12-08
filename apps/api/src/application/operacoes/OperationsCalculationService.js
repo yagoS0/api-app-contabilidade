@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { comDocumentosRbt12 } from '../../composition/composicaoRbt12.js';
+import { comFontesDaRevisaoFs12 } from '../../composition/fontesConferenciaFs12.js';
 import { resolverOpcaoDaCompetencia } from '../../composition/opcaoApuracaoCompetencia.js';
 import { prepararBasesSimples } from '../../modules/fiscal/publicFs12.js';
 import { avaliarAptidaoFiscalOperacoes, recuperarFiscalFs12 } from '../../composition/execucaoFs12.js';
@@ -97,7 +98,7 @@ async function previewInTransaction(tx, companyId, competencia, d, includeBase =
 }
 export async function prepararCalculoOperacoes(db, companyId, competencia, dependencies = {}) {
  identity(companyId, competencia); const d = { ...defaults, ...dependencies };
- return comDocumentosRbt12(async () => {
+ return comFontesDaRevisaoFs12({ portalClientId: companyId, competencia, autorId: dependencies.autorId }, { db, consulta: true }, () => comDocumentosRbt12(async () => {
   const before = await db.$transaction(tx => previewInTransaction(tx, companyId, competencia, d), { isolationLevel: 'RepeatableRead', timeout: 20000 });
   // Prepara os documentos somente para a base Simples, sem I/O sob a transação.
   // A leitura final usa o mapa desta chamada e relê as fontes no mesmo snapshot RR.
@@ -107,7 +108,7 @@ export async function prepararCalculoOperacoes(db, companyId, competencia, depen
     if (current.revision !== before.revision) throw fail('A base mudou durante a leitura. Atualize a prévia.');
     return current;
   }, { isolationLevel: 'RepeatableRead', timeout: 20000 });
- });
+ }));
 }
 function form(dados, cadastro, aptidaoFiscal, competencia, confirmSemMovimento) {
   const atividades = dados.atividades;
@@ -128,7 +129,8 @@ function form(dados, cadastro, aptidaoFiscal, competencia, confirmSemMovimento) 
     regimeApuracao: 'COMPETENCIA', semMovimento: zeroComprovado && total === 0 };
 }
 export function executarCalculoOperacoes(...args) {
-  return comDocumentosRbt12(() => executarCalculoComDocumentos(...args));
+  const [db, entrada] = args;
+  return comFontesDaRevisaoFs12({ portalClientId: entrada.companyId, competencia: entrada.competencia, autorId: entrada.userId }, { db }, () => comDocumentosRbt12(() => executarCalculoComDocumentos(...args)));
 }
 async function executarCalculoComDocumentos(db, { companyId, competencia, userId, expectedRevision, requestId, confirmCompetencia, confirmSemMovimento = false }, dependencies = {}) {
   identity(companyId, competencia); const d = { ...defaults, ...dependencies, autorId: userId };
