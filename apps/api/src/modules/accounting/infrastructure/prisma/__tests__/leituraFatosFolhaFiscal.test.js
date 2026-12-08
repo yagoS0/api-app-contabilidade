@@ -6,7 +6,7 @@ test('leitura escopa origem e baixas, inclusive provisão anterior com baixa na 
   expect(db.accountingEntry.findMany).toHaveBeenCalledWith(expect.objectContaining({
     where: { portalClientId: 'empresa-a', tipo: 'FOLHA', OR: [{ competencia: { in: ['2026-10'] } },
       { baixas: { some: { portalClientId: 'empresa-a', competencia: { in: ['2026-10'] } } } }] },
-    select: expect.objectContaining({ baixas: expect.objectContaining({ where: { portalClientId: 'empresa-a' }, take: 101 }) }), take: 501 }));
+    select: expect.objectContaining({ historico: true, descricaoImportacao: true, baixas: expect.objectContaining({ where: { portalClientId: 'empresa-a' }, take: 101 }) }), take: 501 }));
 });
 test.each([{ portalClientId: '' }, { meses: [] }, { meses: ['2026-13'] }])('recusa contexto inválido antes da consulta %#', async patch => {
   const db = { accountingEntry: { findMany: jest.fn() } };

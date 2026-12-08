@@ -24,6 +24,9 @@ export function projetarFatosFolhaFiscal({ portalClientId, lancamentos = [], lim
         linhas: (b.lines || []).map(l => ({ lado: l.tipo, tipoLinha: l.tipoLinha, valorCentavos: centavos(l.valor) })) };
     });
     return { empresaId: portalClientId, lancamentoId: e.id, versao: instante(e.updatedAt),
+      // Identificação para apresentação; não participa da classificação fiscal.
+      historico: typeof e.historico === 'string' ? e.historico : null,
+      descricaoImportacao: typeof e.descricaoImportacao === 'string' ? e.descricaoImportacao : null,
       competencia: e.competencia, dataRegistro: instante(e.data)?.slice(0, 10) || null,
       origem: 'CONTABILIDADE', tipo: e.tipo, subtipo: e.subtipo, status: e.status,
       statusPagamento: e.statusPagamento, loteId: e.loteImportacao, openEntryId: e.openEntryId,

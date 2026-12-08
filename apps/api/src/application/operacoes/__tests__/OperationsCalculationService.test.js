@@ -26,6 +26,7 @@ function fixture() {
   regimeHistorico:{findMany:jest.fn(async()=>[{regime:'SIMPLES',vigenciaInicio:'2020-01-01'}])},
   cadastroFiscal:{findUnique:jest.fn(async()=>({regime:'SIMPLES_NACIONAL',regimeApuracao:'COMPETENCIA'}))},
   apuracaoSnapshot:{findUnique:jest.fn(async()=>snapshot)},
+  apuracaoFs12Revisao:{findFirst:jest.fn(async()=>null)},
   portalInvoice:{count:jest.fn(async()=>0)},
   appSetting:{findUnique:jest.fn(async({where})=>settings.has(where.key)?{value:settings.get(where.key)}:null),upsert:jest.fn(async({create,update})=>settings.set(create.key,update.value))},
   $queryRaw:jest.fn(async()=>[])

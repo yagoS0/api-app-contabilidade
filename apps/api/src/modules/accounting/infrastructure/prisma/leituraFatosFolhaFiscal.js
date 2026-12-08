@@ -1,7 +1,7 @@
 import { projetarFatosFolhaFiscal } from '../../domain/fatosFolhaFiscal.js';
 
 const linhas = { orderBy: { id: 'asc' }, select: { id: true, tipo: true, conta: true, valor: true, tipoLinha: true, codigoTributo: true } };
-const campos = { id: true, portalClientId: true, competencia: true, data: true, updatedAt: true,
+const campos = { id: true, portalClientId: true, competencia: true, data: true, updatedAt: true, historico: true, descricaoImportacao: true,
   tipo: true, subtipo: true, status: true, statusPagamento: true, tipoLinha: true,
   sourceGuideId: true, openEntryId: true, estornoDeEntryId: true, loteImportacao: true, lines: linhas };
 

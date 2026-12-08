@@ -141,5 +141,5 @@ export async function salvarOperacao(db, companyId, competencia, userId, input, 
     await tx.appSetting.create({ data: { key: requestKey, value: { hash: requestHash, companyId, competencia, action, userId: String(userId), before, result } } });
     return result;
   };
-  return transaction ? write(transaction) : comDocumentosAutomaticosRbt12(db, [companyId], competencia, () => db.$transaction(write, { isolationLevel: 'Serializable', timeout: 20000 }));
+  return transaction ? write(transaction) : comDocumentosAutomaticosRbt12(db, [companyId], competencia, () => db.$transaction(write, { isolationLevel: 'Serializable', timeout: 20000 }), { autorId: userId });
 }

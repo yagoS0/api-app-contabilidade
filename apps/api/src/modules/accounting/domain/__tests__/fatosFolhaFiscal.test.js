@@ -8,6 +8,13 @@ const entry = { id: 'folha-a', portalClientId: 'empresa-a', competencia: '2026-1
     data: new Date('2026-10-30'), updatedAt: new Date('2026-10-30'), status: 'CONFIRMADO',
     lines: [{ tipo: 'D', valor: '6497.21' }, { tipo: 'C', valor: '6497.21' }] }] };
 const projetar = lancamentos => projetarFatosFolhaFiscal({ portalClientId: 'empresa-a', lancamentos });
+
+test('histórico e descrição identificam a entrada sem inferir natureza ou pagamento', () => {
+  const r = projetar([{ ...entry, historico: 'Pró-labore pago integralmente', descricaoImportacao: 'Registro sintético importado' }]);
+  expect(r.candidatos[0]).toMatchObject({ historico: 'Pró-labore pago integralmente', descricaoImportacao: 'Registro sintético importado',
+    brutoCentavos: null, retidoCentavos: null, liquidoCentavos: null, valorPagoComprovadoCentavos: null, confirmada: false });
+  expect(r.componentes).toEqual([]); expect(r.cobertura).toEqual([]);
+});
 test('preserva linhas e baixa sem inventar composição, declaração ou cobertura', () => {
   const r = projetar([entry]);
   expect(r.componentes).toEqual([]); expect(r.cobertura).toEqual([]);

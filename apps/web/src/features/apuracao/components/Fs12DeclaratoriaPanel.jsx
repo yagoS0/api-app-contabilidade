@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Aviso } from '../../../components/ui/Aviso';
 import { Button } from '../../../components/ui/Button';
 import { PreparacaoBasesSimplesPanel } from './PreparacaoBasesSimplesPanel';
+import { Fs12FontesPanel } from './Fs12FontesPanel';
 import { referenciasFolha, respostaFs12Valida, valorFolhaInformado, serieDoRascunhoFs12, confirmacaoFs12Valida, rascunhoDaConfirmacaoFs12, formatarCentavosFs12 } from '../lib/fs12Formulario';
 
 const dinheiro = centavos => formatarCentavosFs12(centavos) ?? 'Indisponível';
@@ -21,6 +22,8 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
   const [gravando, setGravando] = useState(false);
   const [erro, setErro] = useState('');
   const [motivo, setMotivo] = useState('');
+  const [fontes, setFontes] = useState(null);
+  const [fontesPendentes, setFontesPendentes] = useState(false);
   const ativa = useRef(true);
   const contexto = useRef({ api });
   if (contexto.current.api !== api) contexto.current = { api };
@@ -56,7 +59,7 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
         }
         if (vigente) {
           const c = out.fs12.confirmacao;
-          setRascunho(c ? rascunhoDaConfirmacaoFs12(c) : {});
+          setRascunho(c ? rascunhoDaConfirmacaoFs12(c) : {}); setFontes(null); setFontesPendentes(false);
           setLeitura({ dados: out.fs12 }); setErro(''); setConfirmando(false); comando.current = null;
         }
       } catch {
@@ -74,11 +77,11 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
     const evidencia = mesesDocumentais.find(m => m.mes === mes && m.situacao === 'DISPONIVEL');
     return evidencia ? { ...evidencia.fontes[0], valorCentavos: evidencia.valorCentavos } : null;
   };
-  const inalterada = confirmacao && confirmacao.contextoRevisao === leitura.dados.contextoRevisao
+  const inalterada = confirmacao && leitura.dados.fontesVigentes !== false && confirmacao.contextoRevisao === leitura.dados.contextoRevisao
     && JSON.stringify(serie) === JSON.stringify(confirmacao.serie);
   const estado = inalterada ? 'Confirmada' : confirmacao ? 'Alterada' : completa ? 'Pronta para confirmar'
     : Object.values(rascunho).some(v => v.trim() !== '') ? 'Em preenchimento' : 'Não informada';
-  const podeConfirmar = !disabled && completa && !inalterada && !!leitura.dados?.contextoRevisao && !!api.confirmarFs12Fechamento;
+  const podeConfirmar = !disabled && !fontesPendentes && completa && !inalterada && !!leitura.dados?.contextoRevisao && !!api.confirmarFs12Fechamento;
   async function salvar() {
     if (!podeConfirmar || !conferido || salvando.current || (confirmacao && !motivo.trim())) return;
     const origem = contexto.current;
@@ -86,7 +89,8 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
     salvando.current = true; setGravando(true); setErro('');
     try {
       const payload = { serie, revisaoEsperada: leitura.dados.revisaoVigente,
-        contextoRevisao: leitura.dados.contextoRevisao, motivo: confirmacao ? motivo.trim() : null };
+        contextoRevisao: leitura.dados.contextoRevisao, motivo: confirmacao ? motivo.trim() : null,
+        ...(fontes ? { fontes } : {}) };
       const assinatura = JSON.stringify(payload);
       if (comando.current?.assinatura !== assinatura) comando.current = { assinatura, chave: crypto.randomUUID() };
       const out = await api.confirmarFs12Fechamento(portalClientId, competencia,
@@ -136,9 +140,17 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
       Somente valores confirmados são gravados. O rascunho é descartado ao fechar ou trocar a competência. Confirmar não calcula nem transmite.
       {recuperado && ' O cálculo recuperado e suas ações continuam usando exclusivamente os dados anteriores, sem incorporar este rascunho.'}
     </Aviso>
+      {api.confirmarFs12Fechamento && leitura.dados?.documentosParaConferencia && <Fs12FontesPanel key={`${portalClientId}:${competencia}:${tentativa}`}
+        api={api} portalClientId={portalClientId} competencia={competencia} dados={leitura.dados}
+        disabled={disabled || gravando || confirmando} onPrepared={preparo => {
+          setFontes(preparo.fontes); setFontesPendentes(false); setRascunho(Object.fromEntries(preparo.serie.map(m => [m.mes, (m.valorCentavos / 100).toFixed(2).replace('.', ',')])));
+          setConferido(false);
+        }} onDirty={() => { if (fontes) { setFontesPendentes(true); setConferido(false); } }} />}
+      {fontesPendentes && <p role="status">A seleção das fontes mudou. Prepare novamente os valores antes de confirmar.</p>}
       {meses.some(mes => folhaDocumental(mes)) && <Button type="button" variant="secondary"
         disabled={disabled || gravando || confirmando}
         onClick={() => {
+          setFontes(null); setFontesPendentes(false);
           setRascunho(atual => Object.fromEntries(meses.map(mes => [mes, atual[mes]?.trim() ? atual[mes]
             : folhaDocumental(mes) ? (folhaDocumental(mes).valorCentavos / 100).toFixed(2).replace('.', ',') : ''])));
           setConferido(false);
@@ -197,7 +209,7 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
             <label htmlFor={id}>Folha {mesLegivel(mes)}</label>
             <input id={id} type="text" inputMode="decimal" value={valor} placeholder="Não informado"
               aria-invalid={invalido} aria-describedby={`${id}-estado`}
-              disabled={disabled || gravando || confirmando} onChange={e => { setRascunho(p => ({ ...p, [mes]: e.target.value })); setConferido(false); }} />
+              disabled={disabled || gravando || confirmando} onChange={e => { setRascunho(p => ({ ...p, [mes]: e.target.value })); setFontes(null); setFontesPendentes(false); setConferido(false); }} />
             <span id={`${id}-estado`} className="fs12-situacao">{invalido ? 'Informe valor não negativo com até 2 casas.'
               : informado === null ? 'Ausente · informe a folha do mês.'
                 : inalterada ? 'Valor confirmado pelo contador.' : informado === 0 ? 'Zero explícito · não conferido.' : 'Digitado neste rascunho · não conferido.'}</span>
@@ -235,6 +247,11 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
         <summary>{i ? 'Revisão anterior' : 'Última revisão confirmada'} · {r.revisao}</summary>
         <p>Autor {r.autorNome || r.autorId} · {new Date(r.confirmadoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} (Brasília) · declaração manual.</p>
         {!!r.motivo && <p>Motivo: {r.motivo}</p>}
+        {r.conferenciaFontes && <details><summary>Fontes da conferência humana documental</summary>
+          <p>Referência: {r.conferenciaFontes.selecao?.referencia}</p>
+          <ul>{r.conferenciaFontes.documentos?.map(d => <li key={d.id}>{d.nome || d.id} · versão {d.versao} · meses {d.meses?.join(', ')}</li>)}</ul>
+          <p>Os valores vieram das fontes selecionadas no servidor. A conferência não representa confirmação fiscal externa.</p>
+        </details>}
         {i > 0 && <p>Substituída pela revisão {leitura.dados.historico[i - 1].revisao}.</p>}
         <ul>{r.serie.map(m => <li key={m.mes}>{mesLegivel(m.mes)}: {dinheiro(m.valorCentavos)}</li>)}</ul>
         <p>Total confirmado: {dinheiro(r.totalCentavos)}</p>

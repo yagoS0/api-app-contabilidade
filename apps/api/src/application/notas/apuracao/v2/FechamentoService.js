@@ -1,5 +1,6 @@
 import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../../../../composition/documentosPgdas.js';
 import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
+import { comFontesDaRevisaoFs12 } from '../../../../composition/fontesConferenciaFs12.js';
 import { transacaoCoordenadaFs12, transacaoCoordenadaCommitAutomatico } from '../../../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { executarFiscalFs12, recuperarPedidoFiscalFs12, recuperarFiscalFs12, exigirRuntimeFs12, avaliarAptidaoFiscalOperacoes } from '../../../../composition/execucaoFs12.js';
 import { selecionarSerieDeclaratoriaFs12 } from '../../../../modules/fiscal/domain/selecionarSerieDeclaratoriaFs12.js';
@@ -740,7 +741,7 @@ export function traduzirRecusaDeclaracaoZerada(err, declaracaoZerada) {
  * [Calcular] — simulação oficial SERPRO (não transmite). Verdade do preview.
  * Persiste snapshot estado "calculada" + grava RBT12 da simulação no cache.
  */
-export async function calcularFechamento(params) { return comDocumentosRbt12(() => calcularFechamentoComDocumentos(params)); }
+export async function calcularFechamento(params) { return comFontesDaRevisaoFs12({ ...params, autorId: params.autorId || contextoSerproAtual().userId }, {}, () => comDocumentosRbt12(() => calcularFechamentoComDocumentos(params))); }
 async function calcularFechamentoComDocumentos(params) {
   params = { ...params, autorId: params.autorId || contextoSerproAtual().userId };
   exigirRegimeSuportado(params.regimeApuracao);
@@ -1041,7 +1042,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
 /**
  * [Salvar] — congela a config (estado "fechada") + grava memória pra próxima.
  */
-export async function salvarFechamento(params) { return comDocumentosRbt12(() => salvarFechamentoComDocumentos(params)); }
+export async function salvarFechamento(params) { return comFontesDaRevisaoFs12({ ...params, autorId: params.userId }, {}, () => comDocumentosRbt12(() => salvarFechamentoComDocumentos(params))); }
 async function salvarFechamentoComDocumentos(params) {
   await getRbt12({ portalClientId: params.portalClientId, competencia: params.competencia, persistir: false });
   await getRbt12({ portalClientId: params.portalClientId, competencia: params.competencia, persistir: false });
@@ -1212,7 +1213,7 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
   return out;
 }
 
-export async function transmitirFechamento(params) { return comDocumentosRbt12(() => transmitirFechamentoComDocumentos(params)); }
+export async function transmitirFechamento(params) { return comFontesDaRevisaoFs12({ ...params, autorId: params.userId || params.autorId }, {}, () => comDocumentosRbt12(() => transmitirFechamentoComDocumentos(params))); }
 async function transmitirFechamentoComDocumentos(params) {
   return comReservaOpcao(params, async lease => transmitirFechamentoReservado({ ...params, antesDeTransmitir: async () => {
     lease.assertActive();

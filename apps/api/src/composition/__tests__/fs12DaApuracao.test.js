@@ -4,7 +4,9 @@ jest.mock('../../modules/fiscal/infrastructure/prisma/fs12DaApuracao.js', () => 
 }) }));
 jest.mock('../../modules/fiscal/publicPgdas.js', () => ({ consultarFolhaDocumentalPgdas: jest.fn() }));
 jest.mock('../../modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js', () => ({ lerFontesRbt12: jest.fn() }));
-jest.mock('../../infrastructure/db/prisma.js', () => ({ prisma: { marcador: 'db-sintetico' } }));
+jest.mock('../../infrastructure/db/prisma.js', () => ({ prisma: { marcador: 'db-sintetico',
+  companyDocument: { findMany: jest.fn(async () => []) }, guide: { findMany: jest.fn(async () => []) },
+  entregaObrigacaoArquivo: { findMany: jest.fn(async () => []) } } }));
 jest.mock('../documentosPgdas.js', () => ({ lerDocumentoPgdas: jest.fn() }));
 jest.mock('../../modules/guides/public.js', () => ({ lerRecolhimentosFolhaFiscal: jest.fn() }));
 jest.mock('../../modules/accounting/public.js', () => ({ lerFatosFolhaFiscal: jest.fn() }));
