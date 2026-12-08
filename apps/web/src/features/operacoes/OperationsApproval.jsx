@@ -1,3 +1,4 @@
+import { ConferenciaRegimeCompetencia } from '../apuracao-v2/components/ConferenciaRegimeCompetencia';
 import { OperationsStageContext } from './OperationsStageModal';
 import { OperationsFiscalWorkspace } from './OperationsFiscalWorkspace';
 import { OperationsTablePagination } from './OperationsContextualTable';
@@ -167,7 +168,10 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
     setData(Object.fromEntries(scoped.map(item => [item.companyId, item])));
     return () => { readGeneration.current += 1; };
   }, [grouped, evidence.items, evidence.loading, evidence.error, ids, competencia]);
-  if (!api?.getCompanyOperation || (!suppliedEvidence && !api?.getOperationEvidence)) return <p role="alert">Conferência agrupada indisponível neste ambiente. Abra a apuração da empresa para conferir os dados.</p>;
+  if (!api?.getCompanyOperation || (!suppliedEvidence && !api?.getOperationEvidence)) return <section aria-label="Conferência e programação de Operações">
+    <p role="alert">Conferência agrupada indisponível neste ambiente. Abra a apuração da empresa para conferir os dados.</p>
+    {stage === 'calculado' && <ConferenciaRegimeCompetencia api={api} companies={rows.map(r => r.company)} competencia={competencia} disabled={busy || unavailable} />}
+  </section>;
   const sorted = [...rows].sort((a, b) => (data[a.company.companyId]?.schedule || '9999').localeCompare(data[b.company.companyId]?.schedule || '9999'));
   const row = rows.find(r => r.company.companyId === selected);
   const current = data[selected];
@@ -264,6 +268,7 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
   const stageFooter = <div className="operacoes-stage-footer">
     {modalStage && stageRows.length > 30 && <OperationsTablePagination page={page} total={stageRows.length} onPage={tableContext.setPage} disabled={busy || commandsBlocked}/>}
     <span>{stageChosen.length} selecionadas{outsideSearch > 0 && ` · ${outsideSearch} fora da busca`}</span>
+    {stage === 'calculado' && <ConferenciaRegimeCompetencia api={api} companies={stageRows.map(r => r.company)} competencia={competencia} disabled={busy || unavailable} />}
     {!modalStage && <Button ref={refreshRef} variant="secondary" disabled={busy || reading || unavailable} onClick={refreshEvidence}>Atualizar conferências</Button>}
     {stage === 'calculado' && (!compact || !canConfirmChosen && stageChosen.length > 0) && <Button disabled={busy || commandsBlocked || !stageChosen.some(item => item.regime === 'SIMPLES') || !api.previewOperationsCalculation || !api.executeOperationsCalculation} onClick={() => prepareCommand('calculate')}>Calcular selecionadas</Button>}
     {externalChosen.length > 0 && <Button variant="secondary" disabled={busy || commandsBlocked || externalChosen.length !== stageChosen.length || !api.getOperationsExternal || !api.saveOperationsExternal} onClick={() => prepareCommand('external')}>Registrar conclusão externa</Button>}
