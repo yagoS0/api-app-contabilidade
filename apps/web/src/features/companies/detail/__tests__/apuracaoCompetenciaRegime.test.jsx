@@ -7,11 +7,13 @@ const mockRegime = jest.fn();
 const mockHistorico = jest.fn();
 const mockPdf = jest.fn();
 const mockSync = jest.fn();
+const mockConferencia = jest.fn();
 jest.mock('../../../../api/client', () => ({createApiClient:()=>({
  getOperationsRegime:(...args)=>mockRegime(...args),
  getPgdasHistorico:(...args)=>mockHistorico(...args),
  fetchPgdasPdfBlob:(...args)=>mockPdf(...args),
  syncPgdasCircular:(...args)=>mockSync(...args),
+ getRegimeCompetenciaEvidence:(...args)=>mockConferencia(...args),
 })}));
 jest.mock('../../../apuracao-v2/hooks/useApuracaoV2',()=>({useApuracaoV2:()=>({})}));
 jest.mock('../../../apuracao-v2/pages/renderApuracaoV2Tab',()=>({ApuracaoV2Tab:({competencia})=><p>Simples: {competencia}</p>}));
@@ -37,12 +39,27 @@ test('opção documental usa competência da URL, preserva origem e altera somen
  expect(mockSync).not.toHaveBeenCalled();
 });
 beforeEach(()=>{
+ mockConferencia.mockReset();
  mockRegime.mockReset();mockRegime.mockImplementation(async(companyId,competencia)=>({ok:true,companyId,competencia,regime:'SIMPLES'}));
  mockHistorico.mockReset();mockPdf.mockReset();mockSync.mockReset();
  mockHistorico.mockResolvedValue({ok:true,versoes:[
   {id:'atual',numeroDeclaracao:'RETIFICADORA',atual:true,temDeclaracao:true,temRecibo:true},
   {id:'antiga',numeroDeclaracao:'ORIGINAL',atual:false,temDeclaracao:true,temRecibo:true},
  ]});
+});
+
+test('Apuração bloqueada abre conferência das vigências na empresa e competência da URL', async () => {
+ mockRegime.mockImplementation(async(companyId,competencia)=>({ok:true,companyId,competencia,regime:null}));
+ mockConferencia.mockImplementation(async(companyId,competencia)=>({ok:true,companyId,competencia,somenteLeitura:true,regime:null,vigencias:[],documentos:[],lacunas:['Sem cobertura cadastrada.']}));
+ render(<Tela search="?competencia=2026-11"/>);
+ await screen.findByText('Regime a conferir na competência.');
+ fireEvent.click(screen.getByRole('button',{name:'Conferir vigências'}));
+ expect(mockConferencia).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByLabelText('Sintética'));
+ fireEvent.click(screen.getByRole('button',{name:'Consultar evidências (1)'}));
+ expect(await screen.findByText('Sem cobertura cadastrada.')).toBeVisible();
+ expect(mockConferencia).toHaveBeenCalledWith('a','2026-11');
+ expect(mockSync).not.toHaveBeenCalled();
 });
 
 test('competência selecionada atualiza URL, preserva parâmetros e sobrevive à remontagem',async()=>{
