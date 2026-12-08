@@ -8,6 +8,7 @@ jest.mock('pdf-parse/lib/pdf-parse.js', () => jest.fn());
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import { baixarBuffer } from '../../application/companies/CompanyDocumentsService.js';
 import { consultarFs12DaApuracao } from '../../modules/fiscal/application/consultarFs12DaApuracao.js';
+import { comDocumentosAutomaticosRbt12 } from '../composicaoRbt12.js';
 import { lerFatosFolhaFiscal } from '../../modules/accounting/public.js';
 import { lerRecolhimentosFolhaFiscal } from '../../modules/guides/public.js';
 import { lerFontesRbt12 } from '../../modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js';
@@ -118,8 +119,28 @@ test.each(['estorno', 'remocao', 'desconciliacao'])('revisão documental após %
   const out = await comFontesDaRevisaoFs12(f.entrada, { db: f.db, consulta: true }, consultar);
   expect(out.historico).toEqual([revisao]); expect(out.contextoRevisao).toBe('contexto'); expect(out.fontesVigentes).toBe(false);
   expect(out.preparacao.itens).toEqual(expect.arrayContaining([expect.objectContaining({ codigo: 'FS12_FONTES_ALTERADAS' })]));
+  // A mesma fronteira da listagem prepara cada empresa sem contaminar a prova de B.
+  const entradaB = { ...f.entrada, portalClientId: 'intacta' }, selecaoB = JSON.parse(JSON.stringify(f.selecao));
+  selecaoB.itens = []; selecaoB.cobertura.forEach(v => { v.zeroComprovado = true; });
+  const docB = { ...f.docs[0], portalClientId: 'intacta' };
+  f.db.portalClient.findUnique.mockImplementation(async ({ where }) => ({ id: where.id, cnpj: '11222333000181' }));
+  f.db.companyDocument.findMany.mockImplementation(async ({ where }) => where.portalClientId === 'intacta' ? [docB] : f.docs);
+  lerFatosFolhaFiscal.mockImplementation(async (_, e) => ({ candidatos: e.portalClientId === 'intacta' ? [] : candidatos, limitado: false }));
+  baixarBuffer.mockImplementation(async e => ({ doc: e.portalClientId === 'intacta' ? docB : f.docs[0], buffer: Buffer.from('%PDF-sintetico') }));
+  const provaB = await comFontesFs12(() => prepararFontesFs12(f.db, entradaB, selecaoB, f.meses, { parsePdf: f.parsePdf }));
+  f.db.apuracaoFs12Revisao.findFirst.mockImplementation(async ({ where }) => where.portalClientId === 'intacta' ? { id: 'confirmada-b' } : revisao);
+  f.db.appSetting.findUnique.mockImplementation(async ({ where }) => ({ value: where.key.endsWith('confirmada-b')
+    ? { ...provaB, revisaoFs12Id: 'confirmada-b' } : { ...prova, revisaoFs12Id: revisao.id } }));
+  f.db.apuracaoSnapshot = { findMany: jest.fn(async () => []) };
+  const lista = await comDocumentosAutomaticosRbt12(f.db, [f.entrada.portalClientId, 'intacta'], f.entrada.competencia, async () => {
+    const a = await consultar(), b = await revalidarFontesFs12(f.db, entradaB, selecaoB, f.meses);
+    return [{ empresa: f.entrada.portalClientId, fontesVigentes: a.fontesVigentes }, { empresa: 'intacta', fontesVigentes: b.resultado.completa }];
+  }, { autorId: f.entrada.autorId, consulta: true });
+  expect(lista).toEqual([{ empresa: f.entrada.portalClientId, fontesVigentes: false }, { empresa: 'intacta', fontesVigentes: true }]);
   const executar = jest.fn();
   await expect(comFontesDaRevisaoFs12(f.entrada, { db: f.db }, executar)).rejects.toMatchObject({ code: 'FS12_FONTES_NAO_COMPROVADAS' });
+  await expect(comDocumentosAutomaticosRbt12(f.db, [f.entrada.portalClientId, 'intacta'], f.entrada.competencia, executar,
+    { autorId: f.entrada.autorId })).rejects.toMatchObject({ code: 'FS12_FONTES_NAO_COMPROVADAS' });
   expect(executar).not.toHaveBeenCalled();
   // Nova conferência usa outro registro válido; não altera nem apaga a revisão anterior.
   const nova = JSON.parse(JSON.stringify(f.selecao)); c.lancamentoId = 'folha-corrigida'; c.baixas = []; c.linhas[1].valorCentavos = 710000;
@@ -130,4 +151,6 @@ test.each(['estorno', 'remocao', 'desconciliacao'])('revisão documental após %
   expect(prova.selecao.itens[0].referencias[0].lancamentoId).toBe('folha');
   f.db.user.findUnique.mockResolvedValue(null);
   await expect(comFontesDaRevisaoFs12(f.entrada, { db: f.db, consulta: true }, consultar)).rejects.toMatchObject({ code: 'FS12_ACESSO_NEGADO' });
+  await expect(comDocumentosAutomaticosRbt12(f.db, [f.entrada.portalClientId, 'intacta'], f.entrada.competencia, executar,
+    { autorId: f.entrada.autorId, consulta: true })).rejects.toMatchObject({ code: 'FS12_ACESSO_NEGADO' });
 });

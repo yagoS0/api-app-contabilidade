@@ -85,7 +85,7 @@ export const comFontesDaRevisaoFs12 = (entrada, { db = prisma, tx, consulta = fa
   }
   return run();
 });
-export const comFontesDasRevisoesFs12 = (db, companyIds, competencia, autorId, run) => comFontesFs12(async () => {
-  for (const portalClientId of companyIds) await comFontesDaRevisaoFs12({ portalClientId, competencia, autorId }, { db }, async () => {});
+export const comFontesDasRevisoesFs12 = (db, companyIds, competencia, autorId, run, { consulta = false } = {}) => comFontesFs12(async () => {
+  for (const portalClientId of companyIds) await comFontesDaRevisaoFs12({ portalClientId, competencia, autorId }, { db, consulta }, async () => {});
   return run();
 });

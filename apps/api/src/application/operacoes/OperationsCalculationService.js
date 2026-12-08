@@ -98,7 +98,7 @@ async function previewInTransaction(tx, companyId, competencia, d, includeBase =
 }
 export async function prepararCalculoOperacoes(db, companyId, competencia, dependencies = {}) {
  identity(companyId, competencia); const d = { ...defaults, ...dependencies };
- return comFontesDaRevisaoFs12({ portalClientId: companyId, competencia, autorId: dependencies.autorId }, { db }, () => comDocumentosRbt12(async () => {
+ return comFontesDaRevisaoFs12({ portalClientId: companyId, competencia, autorId: dependencies.autorId }, { db, consulta: true }, () => comDocumentosRbt12(async () => {
   const before = await db.$transaction(tx => previewInTransaction(tx, companyId, competencia, d), { isolationLevel: 'RepeatableRead', timeout: 20000 });
   // Prepara os documentos somente para a base Simples, sem I/O sob a transação.
   // A leitura final usa o mapa desta chamada e relê as fontes no mesmo snapshot RR.

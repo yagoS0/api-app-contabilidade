@@ -1,4 +1,5 @@
 const mockDownloadRbtBoundary = jest.fn();
+import * as fontesComposition from '../../../composition/fontesConferenciaFs12.js';
 const mockParseRbtBoundary = jest.fn();
 jest.mock('../../guides/GuideStorageService.js', () => ({ GuideStorageService: { create: () => ({ downloadBuffer: (...args) => mockDownloadRbtBoundary(...args) }) } }));
 jest.mock('pdf-parse/lib/pdf-parse.js', () => (...args) => mockParseRbtBoundary(...args));
@@ -35,6 +36,19 @@ function fixture() {
  return {db,deps,settings,audit,setSnapshot:v=>snapshot=v};
 }
 async function command(f) {return {companyId:'a',competencia:'2026-10',userId:'user',requestId:'request-123',confirmCompetencia:'2026-10',expectedRevision:(await prepararCalculoOperacoes(f.db,'a','2026-10',f.deps)).revision};}
+
+test('prévia usa preparação consultiva e devolve impedimento fiscal sem permitir cálculo', async () => {
+ const f = fixture(), wrapper = jest.spyOn(fontesComposition, 'comFontesDaRevisaoFs12');
+ f.deps.autorId = 'user';
+ f.deps.fiscal = jest.fn(async () => ({ capacidades: { calcular: false }, impedimentos: [{ code: 'FS12_FONTES_ALTERADAS', mensagem: 'Confira as fontes alteradas da folha.' }], preparacao: { itens: [] } }));
+ try {
+  const result = await prepararCalculoOperacoes(f.db, 'a', '2026-11', f.deps);
+  expect(wrapper).toHaveBeenCalledWith({ portalClientId: 'a', competencia: '2026-11', autorId: 'user' }, { db: f.db, consulta: true }, expect.any(Function));
+  expect(result.canCalculate).toBe(false);
+  expect(result.blockers).toContain('Confira as fontes alteradas da folha.');
+  expect(f.deps.collect).not.toHaveBeenCalled(); expect(f.deps.calculate).not.toHaveBeenCalled();
+ } finally { wrapper.mockRestore(); }
+});
 
 test.each([true, false])('primeiro PA em lote exige coleta completa=%s antes de projetar receita corrente', async complete => {
  const f = fixture();
