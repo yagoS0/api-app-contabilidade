@@ -9,6 +9,13 @@
 .composicao-rbt12 th { font-weight: 500; }
 .composicao-rbt12__fonte { display: block; overflow-wrap: anywhere; }
 .composicao-rbt12 li { margin-bottom: var(--space-2); }
+.composicao-rbt12__conferencia { max-width: 44rem; }
+.composicao-rbt12__conferencia fieldset { display: grid; gap: var(--space-2); min-width: 0; border: 1px solid var(--border); }
+.composicao-rbt12__conferencia label { display: grid; gap: var(--space-2); font-weight: 500; }
+.composicao-rbt12__conferencia .composicao-rbt12__aceite { display: flex; align-items: flex-start; }
+.composicao-rbt12__aceite input { flex-shrink: 0; }
+.composicao-rbt12__conferencia select, .composicao-rbt12__conferencia textarea, .composicao-rbt12__conferencia input:not([type="checkbox"]) { width: 100%; min-width: 0; box-sizing: border-box; }
+.composicao-rbt12__conferencia .btn { justify-self: start; }
 @media (max-width: 600px) {
   .composicao-rbt12 summary { min-height: 44px; display: list-item; }
   .composicao-rbt12 table { min-width: 580px; }

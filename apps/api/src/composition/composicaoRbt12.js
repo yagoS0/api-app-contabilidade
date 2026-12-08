@@ -6,6 +6,9 @@ import { GuideStorageService } from '../application/guides/GuideStorageService.j
 import { criarConsultaComposicaoRbt12 } from '../modules/fiscal/application/consultarComposicaoRbt12.js';
 import { lerFontesRbt12 } from '../modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js';
 import { criarLeituraDocumentoRbt12 } from '../modules/fiscal/infrastructure/documentos/leituraDocumentoRbt12.js';
+import { criarConfirmacaoDecisaoRbt12 } from '../modules/fiscal/application/confirmarDecisaoComposicaoRbt12.js';
+import { transacionarDecisaoRbt12 } from '../modules/fiscal/infrastructure/prisma/decisaoComposicaoRbt12.js';
+import { comReservaOpcao } from './opcaoApuracaoCompetencia.js';
 
 const documentosDaOperacao = new AsyncLocalStorage();
 // O mapa vive somente na chamada assíncrona. Solicitações concorrentes não o compartilham.
@@ -59,3 +62,10 @@ export const consultarComposicaoRbt12 = (entrada, db = prisma) => criarConsultaC
     return resultado;
   },
 })(entrada);
+
+export const confirmarDecisaoComposicaoRbt12 = entrada => comDocumentosRbt12(() => criarConfirmacaoDecisaoRbt12({
+  preparar: e => consultarComposicaoRbt12(e),
+  transacionar: transacionarDecisaoRbt12(prisma, comReservaOpcao, consultarComposicaoRbt12),
+  hash: value => createHash('sha256').update(JSON.stringify(value)).digest('hex'),
+  agora: () => new Date().toISOString(),
+})(entrada));

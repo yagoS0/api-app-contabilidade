@@ -46,3 +46,15 @@ test('manifesto sem PDF é estável em ordem/timestamp e muda com conteúdo, ide
   fontes[0].pgdasDeclaracaoFileId = 'nova-copia.pdf';
   expect((await lerFontesRbt12(db, entrada)).manifesto).not.toBe(original);
 });
+
+test('decisão entra no manifesto consumido sem contaminar manifesto das fontes nem outro período', async () => {
+  const db = banco(), antes = await lerFontesRbt12(db, entrada);
+  const value = { portalClientId: 'p', competencia: '2026-11', mesHistorico: '2026-05', revisao: 1, manifesto: antes.manifestoFontes };
+  db.appSetting.findMany.mockImplementation(async ({ where }) => where.key?.startsWith === 'decisao_rbt12:p:2026-11:'
+    ? [{ key: 'decisao_rbt12:p:2026-11:2026-05', value }, { key: 'decisao_rbt12:p:2026-11:2026-05:revisao:1', value }] : []);
+  const depois = await lerFontesRbt12(db, entrada);
+  expect(depois.manifesto).not.toBe(antes.manifesto); expect(depois.manifestoSemDocumentoPa).not.toBe(antes.manifestoSemDocumentoPa);
+  expect(depois.manifestoFontes).toBe(antes.manifestoFontes);
+  expect(depois.decisoes).toEqual({ atuais: [value], historico: [value] });
+  value.revisao = 2; expect((await lerFontesRbt12(db, entrada)).manifesto).not.toBe(depois.manifesto);
+});
