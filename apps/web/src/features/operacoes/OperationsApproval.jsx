@@ -46,6 +46,8 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
   const [data, setData] = useState({}), [error, setError] = useState(''), [mutationBusy, setBusy] = useState(false);
   const [routineBusy, setRoutineBusy] = useState(false), [routineDetail, setRoutineDetail] = useState(false);
   const [detailBusy, setDetailBusy] = useState(false);
+  const [regimeOpen, setRegimeOpen] = useState(false);
+  const regimeTrigger = useRef(null), regimeCompanies = useRef([]), wasRegimeOpen = useRef(false);
   const [command, setCommand] = useState(null), [commandBusy, setCommandBusy] = useState(false);
   useEffect(() => { if (modalStage && stage === 'calculado') stageContext?.setTitle(command?.kind === 'calculate' ? 'Calcular' : command?.kind === 'workspace' ? 'Preparar cálculo' : 'Confirmar cálculos'); }, [command?.kind, modalStage, stage, stageContext?.setTitle]);
   const busy = mutationBusy || routineBusy || detailBusy || commandBusy;
@@ -89,6 +91,11 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
   const [confirmCompetencia, setConfirmCompetencia] = useState('');
   useEffect(() => { onBusyChange?.(busy); return () => onBusyChange?.(false); }, [busy, onBusyChange]);
   const ids = rows.map(r => r.company.companyId).sort().join('|');
+  useEffect(() => { setRegimeOpen(false); }, [api, competencia, ids]);
+  useEffect(() => {
+    if (!regimeOpen && wasRegimeOpen.current) regimeTrigger.current?.focus();
+    wasRegimeOpen.current = regimeOpen;
+  }, [regimeOpen]);
   const grouped = true;
   const localEvidence = useOperationsEvidence(api, competencia, ids, grouped && !suppliedEvidence);
   const evidence = suppliedEvidence || localEvidence;
@@ -168,10 +175,14 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
     setData(Object.fromEntries(scoped.map(item => [item.companyId, item])));
     return () => { readGeneration.current += 1; };
   }, [grouped, evidence.items, evidence.loading, evidence.error, ids, competencia]);
-  if (!api?.getCompanyOperation || (!suppliedEvidence && !api?.getOperationEvidence)) return <section aria-label="Conferência e programação de Operações">
+  if (regimeOpen && stageContext) return <ConferenciaRegimeCompetencia api={api} companies={regimeCompanies.current} competencia={competencia} embedded open onOpenChange={setRegimeOpen} registerDetailClose={stageContext.registerDetailClose} />;
+  if (!api?.getCompanyOperation || (!suppliedEvidence && !api?.getOperationEvidence)) {
+    regimeCompanies.current = rows.map(r => r.company);
+    return <section aria-label="Conferência e programação de Operações">
     <p role="alert">Conferência agrupada indisponível neste ambiente. Abra a apuração da empresa para conferir os dados.</p>
-    {stage === 'calculado' && <ConferenciaRegimeCompetencia api={api} companies={rows.map(r => r.company)} competencia={competencia} disabled={busy || unavailable} />}
+    {stage === 'calculado' && <ConferenciaRegimeCompetencia api={api} companies={regimeCompanies.current} competencia={competencia} disabled={busy || unavailable} triggerRef={regimeTrigger} {...(stageContext ? { open: regimeOpen, onOpenChange: setRegimeOpen } : {})} />}
   </section>;
+  }
   const sorted = [...rows].sort((a, b) => (data[a.company.companyId]?.schedule || '9999').localeCompare(data[b.company.companyId]?.schedule || '9999'));
   const row = rows.find(r => r.company.companyId === selected);
   const current = data[selected];
@@ -265,10 +276,11 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
     requestAnimationFrame(() => stageTableRef.current?.focus());
   }
   const outsideSearch = stageChosen.filter(d => !stageRows.some(r => r.company.companyId === d.companyId)).length;
+  regimeCompanies.current = stageRows.map(r => r.company);
   const stageFooter = <div className="operacoes-stage-footer">
     {modalStage && stageRows.length > 30 && <OperationsTablePagination page={page} total={stageRows.length} onPage={tableContext.setPage} disabled={busy || commandsBlocked}/>}
     <span>{stageChosen.length} selecionadas{outsideSearch > 0 && ` · ${outsideSearch} fora da busca`}</span>
-    {stage === 'calculado' && <ConferenciaRegimeCompetencia api={api} companies={stageRows.map(r => r.company)} competencia={competencia} disabled={busy || unavailable} />}
+    {stage === 'calculado' && <ConferenciaRegimeCompetencia api={api} companies={regimeCompanies.current} competencia={competencia} disabled={busy || unavailable} triggerRef={regimeTrigger} {...(stageContext ? { open: regimeOpen, onOpenChange: setRegimeOpen } : {})} />}
     {!modalStage && <Button ref={refreshRef} variant="secondary" disabled={busy || reading || unavailable} onClick={refreshEvidence}>Atualizar conferências</Button>}
     {stage === 'calculado' && (!compact || !canConfirmChosen && stageChosen.length > 0) && <Button disabled={busy || commandsBlocked || !stageChosen.some(item => item.regime === 'SIMPLES') || !api.previewOperationsCalculation || !api.executeOperationsCalculation} onClick={() => prepareCommand('calculate')}>Calcular selecionadas</Button>}
     {externalChosen.length > 0 && <Button variant="secondary" disabled={busy || commandsBlocked || externalChosen.length !== stageChosen.length || !api.getOperationsExternal || !api.saveOperationsExternal} onClick={() => prepareCommand('external')}>Registrar conclusão externa</Button>}

@@ -74,12 +74,29 @@ function Conferencia({ api, companies, competencia }) {
   </section>;
 }
 
-export function ConferenciaRegimeCompetencia({ api, companies, competencia, disabled = false }) {
-  const [open, setOpen] = useState(false);
+export function ConferenciaRegimeCompetencia({ api, companies, competencia, disabled = false, embedded = false, open: controlledOpen, onOpenChange, triggerRef, registerDetailClose }) {
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = controlledOpen ?? localOpen;
+  const setOpen = onOpenChange || setLocalOpen;
+  const heading = useRef(null);
   const identity = JSON.stringify([competencia, companies.map(c => c.companyId)]);
-  useEffect(() => setOpen(false), [identity]);
+  const previousIdentity = useRef(identity);
+  useEffect(() => {
+    if (previousIdentity.current !== identity) setOpen(false);
+    previousIdentity.current = identity;
+  }, [identity, setOpen]);
+  useEffect(() => {
+    if (!open || !embedded) return undefined;
+    heading.current?.focus();
+    return registerDetailClose?.(() => setOpen(false));
+  }, [open, embedded, registerDetailClose, setOpen]);
   if (!/^2026-(0[1-9]|1[0-2])$/.test(competencia || '')) return null;
-  return <><Button variant="secondary" disabled={disabled} onClick={() => setOpen(true)}>Conferir vigências</Button>
+  if (open && embedded) return <section aria-label={`Vigências do regime · ${competencia}`}>
+    <h3 ref={heading} tabIndex={-1}>Vigências do regime · {competencia}</h3>
+    <Conferencia key={identity} api={api} companies={companies} competencia={competencia} />
+    <Button variant="secondary" onClick={() => setOpen(false)}>Voltar à conferência de cálculos</Button>
+  </section>;
+  return <><Button ref={triggerRef} variant="secondary" disabled={disabled} onClick={() => setOpen(true)}>Conferir vigências</Button>
     {open && <Modal titulo={`Vigências do regime · ${competencia}`} tamanho="lg" aoFechar={() => setOpen(false)}>
       <Conferencia key={identity} api={api} companies={companies} competencia={competencia} />
     </Modal>}
