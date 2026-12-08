@@ -9,6 +9,15 @@ const canonical = v => Buffer.isBuffer(v) || v instanceof Uint8Array ? { sha256:
   : Array.isArray(v) ? v.map(canonical) : v && typeof v === 'object' && !(v instanceof Date)
   ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canonical(v[k])])) : v;
 export const hashFontesFs12 = v => createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex');
+// O texto identifica a entrada para o contador, mas não modifica o fato fiscal.
+// updatedAt também muda em edição textual: a versão material mantém todos os
+// valores, identidades, estados e vínculos, inclusive entradas novas na cobertura.
+export const registrosMateriaisFs12 = registros => ({ ...registros, contabilidade: {
+  ...registros.contabilidade,
+  candidatos: (registros.contabilidade?.candidatos || []).map(({ historico, descricaoImportacao, versao, ...c }) => ({
+    ...c, baixas: (c.baixas || []).map(({ versao, ...baixa }) => baixa),
+  })),
+} });
 export const chaveFontesFs12 = id => `fs12_fontes_revisao:${id}`;
 export const comFontesFs12 = run => preparados.getStore() ? run() : preparados.run(new Map(), run);
 export const falha = () => erroFs12('FS12_FONTES_ALTERADAS', 'As fontes da folha mudaram ou não puderam ser conferidas. Recarregue e confira novamente.', 409);
@@ -43,7 +52,7 @@ export async function lerRegistrosFontesFs12(db, entrada, selecao, meses) {
 
 export async function revalidarFontesFs12(tx, entrada, selecao, meses) {
   const prova = preparados.getStore()?.get(hashFontesFs12([entrada.portalClientId, entrada.competencia, selecao, meses]));
-  if (!prova || prova.registrosHash !== hashFontesFs12(await lerRegistrosFontesFs12(tx, entrada, selecao, meses))) throw falha();
+  if (!prova || prova.registrosHash !== hashFontesFs12(registrosMateriaisFs12(await lerRegistrosFontesFs12(tx, entrada, selecao, meses)))) throw falha();
   return prova;
 }
 

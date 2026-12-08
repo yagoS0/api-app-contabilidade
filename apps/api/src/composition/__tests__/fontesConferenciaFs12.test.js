@@ -4,6 +4,10 @@ jest.mock('../../modules/accounting/public.js', () => ({ lerFatosFolhaFiscal: je
 jest.mock('../../modules/guides/public.js', () => ({ lerRecolhimentosFolhaFiscal: jest.fn() }));
 jest.mock('../../modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js', () => ({ lerFontesRbt12: jest.fn() }));
 jest.mock('../../modules/fiscal/publicPgdas.js', () => ({ consultarFolhaDocumentalPgdas: jest.fn() }));
+jest.mock('pdf-parse/lib/pdf-parse.js', () => jest.fn());
+import pdfParse from 'pdf-parse/lib/pdf-parse.js';
+import { baixarBuffer } from '../../application/companies/CompanyDocumentsService.js';
+import { consultarFs12DaApuracao } from '../../modules/fiscal/application/consultarFs12DaApuracao.js';
 import { lerFatosFolhaFiscal } from '../../modules/accounting/public.js';
 import { lerRecolhimentosFolhaFiscal } from '../../modules/guides/public.js';
 import { lerFontesRbt12 } from '../../modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js';
@@ -59,4 +63,71 @@ test('revisão manual legada não exige fonte e não abre documentos', async () 
   const f = fixture(), run = jest.fn(async () => 'legado');
   expect(await comFontesDaRevisaoFs12(f.entrada, { db: f.db }, run)).toBe('legado');
   expect(f.baixar).not.toHaveBeenCalled(); expect(f.db.companyDocument.findMany).not.toHaveBeenCalled();
+});
+
+test('texto e timestamp contábeis não invalidam prova; valor, estorno e nova entrada na cobertura invalidam', async () => {
+  const f = fixture(), c = { empresaId: f.entrada.portalClientId, lancamentoId: 'nao-selecionado', competencia: '2026-10',
+    historico: 'Texto original', descricaoImportacao: 'Importação original', versao: 'v1', status: 'CONFIRMADO',
+    linhas: [{ id: 'linha', valorCentavos: 100 }], baixas: [] };
+  const candidatos = [c]; lerFatosFolhaFiscal.mockImplementation(async () => ({ candidatos, limitado: false }));
+  await comFontesFs12(async () => {
+    const p = await prepararFontesFs12(f.db, f.entrada, f.selecao, f.meses, f);
+    Object.assign(c, { historico: 'Descrição corrigida', descricaoImportacao: 'Novo rótulo', versao: 'v2' });
+    expect(await revalidarFontesFs12(f.db, f.entrada, f.selecao, f.meses)).toBe(p);
+    const atualizado = await prepararFontesFs12(f.db, f.entrada, f.selecao, f.meses, f);
+    expect(atualizado.fontesHash).toBe(p.fontesHash);
+    c.linhas[0].valorCentavos++;
+    await expect(revalidarFontesFs12(f.db, f.entrada, f.selecao, f.meses)).rejects.toMatchObject({ code: 'FS12_FONTES_ALTERADAS' });
+    c.linhas[0].valorCentavos--;
+    c.baixas.push({ id: 'estorno', tipo: 'ESTORNO' });
+    await expect(revalidarFontesFs12(f.db, f.entrada, f.selecao, f.meses)).rejects.toMatchObject({ code: 'FS12_FONTES_ALTERADAS' });
+    c.baixas.pop(); candidatos.push({ ...c, lancamentoId: 'novo-fato' });
+    await expect(revalidarFontesFs12(f.db, f.entrada, f.selecao, f.meses)).rejects.toMatchObject({ code: 'FS12_FONTES_ALTERADAS' });
+  });
+});
+
+test.each(['estorno', 'remocao', 'desconciliacao'])('revisão documental após %s permanece consultável e permite nova conferência; execução continua bloqueada', async causa => {
+  const f = fixture(), c = { empresaId: f.entrada.portalClientId, lancamentoId: 'folha', competencia: '2026-10', versao: 'v1', status: 'CONFIRMADO',
+    linhas: [{ id: 'bruto', valorCentavos: 710000 }, { id: 'liquido', valorCentavos: 710000 }], baixas: [] };
+  const candidatos = [c];
+  lerFatosFolhaFiscal.mockImplementation(async () => ({ candidatos, limitado: false }));
+  f.selecao.cobertura.find(c => c.tipo === 'PRO_LABORE').zeroComprovado = false;
+  f.selecao.itens = [{ mes: '2026-10', tipo: 'PRO_LABORE', relacaoConferida: true, declaracaoConferida: true, pagamentoConferido: true,
+    semRetencaoComprovada: true, declaracaoId: 'd', pagamentoId: 'd', dataPagamento: '2026-10-30',
+    referencias: [{ lancamentoId: 'folha', linhaId: 'bruto', papel: 'BRUTO' }, { lancamentoId: 'folha', linhaId: 'liquido', papel: 'LIQUIDO' }] }];
+  const prova = await comFontesFs12(() => prepararFontesFs12(f.db, f.entrada, f.selecao, f.meses, f));
+  c.historico = 'Texto corrigido sem alteração dos fatos'; c.versao = 'v2';
+  const textoAtualizado = await comFontesFs12(() => prepararFontesFs12(f.db, f.entrada, f.selecao, f.meses, f));
+  expect(textoAtualizado.fontesHash).toBe(prova.fontesHash);
+  const revisao = { id: 'confirmada', revisao: 1, serie: prova.resultado.serie };
+  f.db.apuracaoFs12Revisao.findFirst.mockResolvedValue(revisao);
+  f.db.appSetting.findUnique.mockResolvedValue({ value: { ...prova, revisaoFs12Id: revisao.id } });
+  f.db.$transaction.mockImplementation(run => run(f.db));
+  f.db.user = { findUnique: jest.fn(async () => ({ role: 'user', status: 'active', accountType: 'FIRM' })) };
+  f.db.companyFirmAccess = { findUnique: jest.fn(async () => ({ role: 'ACCOUNTANT', status: 'ACTIVE', scopes: [] })) };
+  baixarBuffer.mockImplementation(f.baixar); pdfParse.mockImplementation(f.parsePdf);
+  if (causa === 'estorno') c.baixas.push({ id: 'estorno', tipo: 'ESTORNO' });
+  if (causa === 'remocao') candidatos.splice(0, 1);
+  if (causa === 'desconciliacao') c.linhas[1].valorCentavos--;
+  const consultar = () => consultarFs12DaApuracao(f.entrada, { transacionar: run => run({ autorizar: async () => {},
+    lerContexto: async () => ({ empresaId: 'company', competenciaApuracao: '2026-11', inicioAtividade: '2026-10',
+      regimeDoPeriodo: { empresaId: 'company', competencia: '2026-11', tipo: 'SIMPLES_NACIONAL', referencia: 'r' } }),
+    agora: () => '2026-11-16T12:00:00Z', hash: () => 'contexto', lerHistorico: async () => [revisao],
+    validarFontes: () => revalidarFontesFs12(f.db, f.entrada, prova.selecao, f.meses),
+  }) });
+  const out = await comFontesDaRevisaoFs12(f.entrada, { db: f.db, consulta: true }, consultar);
+  expect(out.historico).toEqual([revisao]); expect(out.contextoRevisao).toBe('contexto'); expect(out.fontesVigentes).toBe(false);
+  expect(out.preparacao.itens).toEqual(expect.arrayContaining([expect.objectContaining({ codigo: 'FS12_FONTES_ALTERADAS' })]));
+  const executar = jest.fn();
+  await expect(comFontesDaRevisaoFs12(f.entrada, { db: f.db }, executar)).rejects.toMatchObject({ code: 'FS12_FONTES_NAO_COMPROVADAS' });
+  expect(executar).not.toHaveBeenCalled();
+  // Nova conferência usa outro registro válido; não altera nem apaga a revisão anterior.
+  const nova = JSON.parse(JSON.stringify(f.selecao)); c.lancamentoId = 'folha-corrigida'; c.baixas = []; c.linhas[1].valorCentavos = 710000;
+  candidatos.splice(0, candidatos.length, c);
+  nova.itens[0].referencias.forEach(r => { r.lancamentoId = c.lancamentoId; });
+  const preparo = await comFontesFs12(() => prepararFontesFs12(f.db, f.entrada, nova, f.meses, f));
+  expect(preparo.resultado).toMatchObject({ completa: true, confirmada: false, serie: [{ mes: '2026-10', valorCentavos: 710000 }] });
+  expect(prova.selecao.itens[0].referencias[0].lancamentoId).toBe('folha');
+  f.db.user.findUnique.mockResolvedValue(null);
+  await expect(comFontesDaRevisaoFs12(f.entrada, { db: f.db, consulta: true }, consultar)).rejects.toMatchObject({ code: 'FS12_ACESSO_NEGADO' });
 });

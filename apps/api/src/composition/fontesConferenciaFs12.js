@@ -1,4 +1,4 @@
-import { preparados, falha, hashFontesFs12, chaveFontesFs12, comFontesFs12, lerRegistrosFontesFs12 } from '../modules/fiscal/infrastructure/prisma/fontesFs12.js';
+import { preparados, falha, hashFontesFs12, registrosMateriaisFs12, chaveFontesFs12, comFontesFs12, lerRegistrosFontesFs12 } from '../modules/fiscal/infrastructure/prisma/fontesFs12.js';
 export { comFontesFs12, revalidarFontesFs12 } from '../modules/fiscal/infrastructure/prisma/fontesFs12.js';
 import { createHash } from 'node:crypto';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
@@ -52,13 +52,13 @@ export async function prepararFontesFs12(db, entrada, selecao, meses, { baixar =
   const fonte = { ...registros, documentos, documental: documental.meses, tributosDeclarados: documental.tributosDeclarados };
   const resultado = conferirFontesFs12({ portalClientId: entrada.portalClientId, meses, selecao, fontes: fonte });
   const prova = { versao: 1, origem: 'CONFERENCIA_HUMANA_DOCUMENTAL', portalClientId: entrada.portalClientId,
-    competencia: entrada.competencia, meses, selecao, registrosHash: hashFontesFs12(registros),
-    documentos, resultado, fontesHash: hashFontesFs12({ registros, documentos }) };
+    competencia: entrada.competencia, meses, selecao, registrosHash: hashFontesFs12(registrosMateriaisFs12(registros)),
+    documentos, resultado, fontesHash: hashFontesFs12({ registros: registrosMateriaisFs12(registros), documentos }) };
   preparados.getStore().set(hashFontesFs12([entrada.portalClientId, entrada.competencia, selecao, meses]), prova);
   return prova;
 }
 
-export const comFontesDaRevisaoFs12 = (entrada, { db = prisma, tx } = {}, run) => comFontesFs12(async () => {
+export const comFontesDaRevisaoFs12 = (entrada, { db = prisma, tx, consulta = false } = {}, run) => comFontesFs12(async () => {
   if (entrada.competencia < '2026-11') return run();
   // A transação recebida jamais abre arquivo. Seu chamador prepara a revisão antes.
   if (!tx && typeof db.$transaction === 'function') {
@@ -69,7 +69,18 @@ export const comFontesDaRevisaoFs12 = (entrada, { db = prisma, tx } = {}, run) =
       const prova = auditoria.value;
       if (prova.revisaoFs12Id !== revisao.id || prova.portalClientId !== entrada.portalClientId || prova.competencia !== entrada.competencia) throw falha();
       const chave = hashFontesFs12([entrada.portalClientId, entrada.competencia, prova.selecao, prova.meses]);
-      if (!preparados.getStore().has(chave)) await prepararFontesFs12(db, entrada, prova.selecao, prova.meses);
+      if (!preparados.getStore().has(chave)) {
+        try { await prepararFontesFs12(db, entrada, prova.selecao, prova.meses); }
+        catch (e) {
+          // Só a consulta pode continuar sem prova preparada. A porta revalida sob
+          // autorização e devolve a pendência, preservando histórico e nova revisão.
+          // Falhas de ACL, banco e erros não classificados continuam propagando.
+          if (!consulta || !['FS12_FONTES_ALTERADAS', 'FS12_FONTES_NAO_COMPROVADAS',
+            'documento_nao_encontrado', 'documento_indisponivel', 'arquivo_grande',
+            'GUIDE_STORAGE_MAX_BYTES_EXCEEDED', 'ENOENT'].includes(e.code)) throw e;
+          preparados.getStore().delete(chave);
+        }
+      }
     }
   }
   return run();

@@ -14,7 +14,7 @@ const publica = r => {
   const { comandoHash, chaveIdempotencia, autor, ...dados } = r;
   return { ...dados, autorNome: autor?.name || r.autorId, origem: 'MANUAL_APURACAO', totalCentavos: r.serie.reduce((total, m) => total + m.valorCentavos, 0) };
 };
-export const consultarSerieFs12DaApuracao = entrada => comFontesDaRevisaoFs12(entrada, {}, () => consultarSeriePreparada(entrada));
+export const consultarSerieFs12DaApuracao = entrada => comFontesDaRevisaoFs12(entrada, { consulta: true }, () => consultarSeriePreparada(entrada));
 async function consultarSeriePreparada(entrada) {
   const out = await consultarFs12DaApuracao(entrada, portas);
   let documental;
