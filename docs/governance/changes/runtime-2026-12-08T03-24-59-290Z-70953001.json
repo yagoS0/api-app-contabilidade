@@ -1,0 +1,67 @@
+{
+  "summary": "Pedido07/12 autorizado: resolver divergências documentais pelo contador preservando fontes,versões,motivo,autoria,histórico,sem sobrescreveroriginal. Entrega independente RBT12, base10e438d,semdependerPR332(vigências) ou89c8c41(FS12parcial). Não incluiroutrosescopos. Casooperacionaljácomprovado CHAYMMaio0noextratoJun vs17640Mai/Jul/Set/Out; implementar regra geral comfixtures sintéticas de outrosvalores/identidades. Não é falha de extração; seleção humana necessária, nunca maioria/latest vence silenciosamente.\nDiagnóstico fechado/contratos a reutilizar: domain/composicaoHistoricaRbt12.js comporHistoricoRbt12 identifica VALORES_DIVERGENTES entre fontesVIGENTE; prepararConsumoRbt12 é único consumidorfiscal. application/consultarComposicaoRbt12.js lêfontes/PDFforaTX; composition/composicaoRbt12.js comDocumentosRbt12 prepara/cacheporidentidade/revisão, revalida dentroTX. infrastructure/prisma/leituraFontesRbt12.js possui manifesto. infrastructure/prisma/opcaoApuracaoCompetencia.js fornece padrão AppSettingatual+revisõesimutáveis,idempotência,ACL/lock/revisão/transação/impedimentoexecuçãopendente; reutilizar padrão semalterar decisão deopção. UIexistenteComposicaoRbt12.jsx deve apresentar fontes+valores reais de cada candidato do mês e ação contextual deconferência, semredesign/regrasfiscaisfrontend.\nPermitir decisão explícita por empresa,competência consumidora,mês histórico,mercadointerno/externo (par integral),fonte válida selecionada,referênciadocumental/motivo,autor autenticado,data,versão e hashmanifesto. Não aceitar valor arbitrário ouseleção deoutraempresa; sóvalores vindosdefonte vigentecomidentidade/PAverificados. VALORES_DIVERGENTES pode ser resolvido por decisão auditada válidacontextual. VIGENCIA_INCONCLUSIVA,origemilegível,janela/inícioregime/opção,coberturaincompleta continuam bloqueadas; não usar decisão para contornar. Alteração de fontes/retificação/contexto invalida decisão e confirmações dependentes pelos contratosde revisãoexistentes, sem recalcularpassado. Preservar original+anteriores e motivo de substituição. Mostrar decisão/histórico e statusobsoleto; consulta continua somenteleitura. Adecisão não é retificaçãoSERPRO/nãotransmite/nãocalculanãoconfirmafiscalmente; escritor novo apenas ação manual explícita noaplicativo, a produção continuarásemusoatéautorização. Preparação de PDFs fora transação, revalidar identidade/versão/contextodentro, não mover extraçãoparaTX. Testar idempotência/concorrência/rollback/ACL/isolamento/versões/revogação e consumidoresOperationsCalculation/Execution/eligibilidade; preservarassertivas. PostgreSQL/regressãocatálogo na CI; Principal focaisantesCI,nenhumbanco/localinfra/deps/worktree. Fixtureslegadas sóse incompatibilidadecomprovada. Semgovernançachange,paidcalls,prodwrite,merge,deploy,cálculoreal/fiscalacts. Proprietáriomerge manual após aprovação. Ler AGENTS/CLAUDE pertinentes; economia, nadaauditoriageral,apenasdelta/consumidores. Se precisar pathsadicionais ao plano listá-los anteseditar. Implementar resoluçãofuncional, não apenas exibirbloqueio. Semimpactonormativo: implementarconferênciajáautorizadacomguardaspreservadas.\r\n\nCandidatafinal2e06f7c,CI47969679426PASS. Validação visual desktop/390x844 do consumidor realApuracaoV2Tab+ComposicaoRbt12 comAPIapenasmemória registrada emtest-evidence/d068/rbt12-final-visual.json e parecerindependente rbt12-final-independent.json. Capturas existentes somenteconversa, nãoalegararquivoimagem. CamposreutilizamPANELdaopção existente; focoapóssavecorrigido,9testescomponentefinalPASS.82API+11webfocaisanteriores válidospara trechosinalterados. CIanterior47963854990PASSemd7af0b8; nãoatribuirciantigaaoCSSnovo. Orçamento4/40antespareceres,2ajustesfocaisinterface, semnovotestelocaldesnecessário.\r\n",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "operationalImpact": "Implementation reviewed against the requested behavior and operational reference; see independent findings and source evidence in run 2026-12-08T03-24-59-290Z-70953001",
+  "tests": [
+    "governance-engine: passed against ff3077c0e640311c762f6c60ced2a679bba29a81842e7982880ea42e238a5dde; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47969679426-1\\.altan-governance\\remote\\governance-engine",
+    "api-regression: passed against ff3077c0e640311c762f6c60ced2a679bba29a81842e7982880ea42e238a5dde; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47969679426-1\\.altan-governance\\remote\\api-regression",
+    "web-regression: passed against ff3077c0e640311c762f6c60ced2a679bba29a81842e7982880ea42e238a5dde; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47969679426-1\\.altan-governance\\remote\\web-regression",
+    "portal-regression: passed against ff3077c0e640311c762f6c60ced2a679bba29a81842e7982880ea42e238a5dde; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47969679426-1\\.altan-governance\\remote\\portal-regression",
+    "web-build: passed against ff3077c0e640311c762f6c60ced2a679bba29a81842e7982880ea42e238a5dde; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47969679426-1\\.altan-governance\\remote\\web-build",
+    "portal-build: passed against ff3077c0e640311c762f6c60ced2a679bba29a81842e7982880ea42e238a5dde; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47969679426-1\\.altan-governance\\remote\\portal-build"
+  ],
+  "rollback": "Revert only the recorded source delta using baseline-sources in run 2026-12-08T03-24-59-290Z-70953001; preserve unrelated preexisting changes.",
+  "humanDecisions": [
+    "Review final integration diff and mandatory CI checks before merge or publication; technical approval does not authorize external actions."
+  ],
+  "sourceFingerprint": "ff3077c0e640311c762f6c60ced2a679bba29a81842e7982880ea42e238a5dde",
+  "sourcePaths": [
+    "apps/api/src/application/notas/apuracao/v2/__tests__/preparacaoAutomaticaSimples.test.js",
+    "apps/api/src/application/operacoes/__tests__/decisaoComposicaoRbt12.test.js",
+    "apps/api/src/composition/composicaoRbt12.js",
+    "apps/api/src/modules/fiscal/application/__tests__/confirmarDecisaoComposicaoRbt12.test.js",
+    "apps/api/src/modules/fiscal/application/confirmarDecisaoComposicaoRbt12.js",
+    "apps/api/src/modules/fiscal/application/consultarComposicaoRbt12.js",
+    "apps/api/src/modules/fiscal/domain/__tests__/decisaoComposicaoRbt12.test.js",
+    "apps/api/src/modules/fiscal/domain/composicaoHistoricaRbt12.js",
+    "apps/api/src/modules/fiscal/domain/decisaoComposicaoRbt12.js",
+    "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/decisaoComposicaoRbt12.postgres.test.js",
+    "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesRbt12.test.js",
+    "apps/api/src/modules/fiscal/infrastructure/prisma/decisaoComposicaoRbt12.js",
+    "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js",
+    "apps/api/src/routes/firm/__tests__/composicaoRbt12.http.test.js",
+    "apps/api/src/routes/firm/apuracaoV2.js",
+    "apps/web/src/api/mock/mockApi.js",
+    "apps/web/src/api/real/realApi.js",
+    "apps/web/src/features/apuracao-v2/components/ComposicaoRbt12.jsx",
+    "apps/web/src/features/apuracao-v2/components/__tests__/ComposicaoRbt12.test.jsx",
+    "apps/web/src/features/apuracao-v2/components/composicaoRbt12.css",
+    "apps/web/src/features/apuracao-v2/pages/renderApuracaoV2Tab.jsx"
+  ],
+  "runId": "2026-12-08T03-24-59-290Z-70953001",
+  "remoteEvidence": {
+    "repository": "yagoS0/api-app-contabilidade",
+    "runId": "47969679426",
+    "attempt": 1,
+    "artifactId": 16128108153,
+    "digest": "sha256:699712a6304270af5e10e808f99f9caecba8cfa58c886b927be3262d3a9c3653",
+    "trustedGovernance": "10e438dfd4b546499cc419d48eae6bece1d2d2f8",
+    "head": "2e06f7c12c5f5291b01fb36114bf66c005f1b312",
+    "tree": "c1c526760d9ddc94393bff5479a04e88e49e329c",
+    "base": "10e438dfd4b546499cc419d48eae6bece1d2d2f8",
+    "prNumber": 333,
+    "workflowSha": "5198c792dfdc63f4dd1f97d4171336b3043fd550"
+  },
+  "recordNotice": "This record was generated after verification. The tested/reviewed commit and tree are remoteEvidence.head/tree; the metadata commit is not claimed as tested."
+}
