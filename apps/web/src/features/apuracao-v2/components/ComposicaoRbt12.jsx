@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
+import { PANEL } from '../../notas/components/notasStyles.shared';
 import './composicaoRbt12.css';
 
 const moeda = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const field = { background: PANEL.field, border: `1px solid ${PANEL.border}`, borderRadius: 6, color: PANEL.text, padding: '8px 12px', width: '100%', boxSizing: 'border-box' };
 const situacoes = { DECLARADA: 'Receita declarada', LACUNA: 'Lacuna', CONFLITO: 'Versões em conflito', ANTERIOR_ABERTURA: 'Anterior à abertura' };
 const motivos = { VIGENCIA_INCONCLUSIVA: 'Vigência a conferir', VALORES_DIVERGENTES: 'Valores declarados divergentes' };
 const versoes = { VIGENTE: 'Vigente', SUBSTITUIDA: 'Substituída', INCONCLUSIVA: 'Vigência a conferir' };
@@ -35,16 +37,16 @@ function ConferenciaMes({ mes, manifesto, salvar, ocupado }) {
       <fieldset disabled={ocupado}>
         <legend>Fonte documental de {mes.pa}</legend>
         <label>Fonte e valores (interno / externo)
-          <select value={fonte} onChange={e => { setFonte(e.target.value); setConfirmado(false); }} required>
+          <select style={field} value={fonte} onChange={e => { setFonte(e.target.value); setConfirmado(false); }} required>
             <option value="">Selecione após conferir</option>
             {mes.candidatos.map((c, i) => <option key={`${c.fonteCompetencia}:${c.fonteId}`} value={i}>
               PA {c.fonteCompetencia} · declaração {c.numeroDeclaracao} · {moeda(c.valorInterno)} / {moeda(c.valorExterno)} · versão {c.fonteId}
             </option>)}
           </select>
         </label>
-        <label>Referência documental<input value={referencia} onChange={e => setReferencia(e.target.value)} required minLength={3} maxLength={500} /></label>
-        <label>Motivo da decisão ou substituição<textarea value={motivo} onChange={e => setMotivo(e.target.value)} required minLength={3} maxLength={500} /></label>
-        <label><input type="checkbox" checked={confirmado} onChange={e => setConfirmado(e.target.checked)} /> Conferi a fonte e os dois valores selecionados.</label>
+        <label>Referência documental<input style={field} value={referencia} onChange={e => setReferencia(e.target.value)} required minLength={3} maxLength={500} /></label>
+        <label>Motivo da decisão ou substituição<textarea style={field} value={motivo} onChange={e => setMotivo(e.target.value)} required minLength={3} maxLength={500} /></label>
+        <label className="composicao-rbt12__aceite"><input type="checkbox" checked={confirmado} onChange={e => setConfirmado(e.target.checked)} /> Conferi a fonte e os dois valores selecionados.</label>
         {erro && <p role="alert">{erro}</p>}
         <Button type="submit" size="sm" disabled={ocupado || fonte === '' || !confirmado || referencia.trim().length < 3 || motivo.trim().length < 3}>
           {ocupado ? 'Registrando decisão…' : 'Registrar decisão documental'}
