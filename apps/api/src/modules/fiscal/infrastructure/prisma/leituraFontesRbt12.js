@@ -3,6 +3,7 @@ import { janelaRbt12 } from '../../domain/composicaoHistoricaRbt12.js';
 import { politicaCalculoSimples } from '../../domain/politicaCalculoSimples.js';
 import { interpretarContextoMensalFs12 } from '../../domain/contextoMensalFs12.js';
 import { lerOpcaoPersistida } from './opcaoApuracaoCompetencia.js';
+import { lerDecisoesRbt12 } from './decisaoComposicaoRbt12.js';
 
 // Somente SELECTs. IDs do histórico e chaves documentais nunca vêm da requisição.
 export async function lerFontesRbt12(db, { portalClientId, competencia }) {
@@ -75,5 +76,13 @@ export async function lerFontesRbt12(db, { portalClientId, competencia }) {
   leitura.fontesDocumentoPa = material.fontes.filter(f => f[1] === competencia);
   leitura.manifesto = digest(material);
   leitura.manifestoSemDocumentoPa = digest({ ...material, fontes: material.fontes.filter(f => f[1] !== competencia) });
+  leitura.manifestoFontes = leitura.manifesto;
+  leitura.decisoes = await lerDecisoesRbt12(db, { portalClientId, competencia });
+  // Sem decisão, manter a identidade das evidências legadas. Com decisão, as
+  // revisões entram na identidade já revalidada pelos consumidores fiscais.
+  if (leitura.decisoes.atuais.length) {
+    leitura.manifesto = digest([leitura.manifesto, leitura.decisoes.atuais]);
+    leitura.manifestoSemDocumentoPa = digest([leitura.manifestoSemDocumentoPa, leitura.decisoes.atuais]);
+  }
   return leitura;
 }

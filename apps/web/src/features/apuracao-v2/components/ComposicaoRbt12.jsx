@@ -10,12 +10,63 @@ const erros = { PDF_AUSENTE: 'PDF ausente', VINCULO_DOCUMENTAL_INVALIDO: 'Víncu
   IDENTIDADE_DOCUMENTAL_NAO_COMPROVADA: 'Empresa, competência ou declaração do documento não comprovada',
   PDF_MUITO_GRANDE: 'Documento excede o limite de leitura', RECEITAS_NAO_LEGIVEIS: 'Receitas não legíveis', PDF_INDISPONIVEL_OU_ILEGIVEL: 'PDF indisponível ou ilegível' };
 
-export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida }) {
+function ConferenciaMes({ mes, manifesto, salvar, ocupado }) {
+  const [fonte, setFonte] = useState('');
+  const [referencia, setReferencia] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [confirmado, setConfirmado] = useState(false);
+  const [erro, setErro] = useState('');
+  const pedido = useRef(null);
+  async function confirmar(event) {
+    event.preventDefault();
+    const candidato = mes.candidatos[Number(fonte)];
+    if (fonte === '' || !candidato || !confirmado) return;
+    const payload = { mesHistorico: mes.pa, fonteId: candidato.fonteId, fonteCompetencia: candidato.fonteCompetencia,
+      referencia, motivo, confirmado, manifesto, revisaoEsperada: mes.decisao?.revisao || 0 };
+    const conteudo = JSON.stringify(payload);
+    if (pedido.current?.conteudo !== conteudo) pedido.current = { conteudo, chave: crypto.randomUUID() };
+    setErro('');
+    try { await salvar({ ...payload, chaveIdempotencia: pedido.current.chave }); }
+    catch (e) { setErro(e.message || 'Não foi possível registrar. Consulte o histórico antes de repetir.'); }
+  }
+  return <details className="composicao-rbt12__conferencia"><summary>Conferir divergência de {mes.pa}</summary>
+    <form onSubmit={confirmar}>
+      <p>A seleção vale para esta competência consumidora. Preserva os documentos originais e exige nova conferência se as fontes mudarem. Não calcula, transmite ou retifica na Receita.</p>
+      <fieldset disabled={ocupado}>
+        <legend>Fonte documental de {mes.pa}</legend>
+        <label>Fonte e valores (interno / externo)
+          <select value={fonte} onChange={e => { setFonte(e.target.value); setConfirmado(false); }} required>
+            <option value="">Selecione após conferir</option>
+            {mes.candidatos.map((c, i) => <option key={`${c.fonteCompetencia}:${c.fonteId}`} value={i}>
+              PA {c.fonteCompetencia} · declaração {c.numeroDeclaracao} · {moeda(c.valorInterno)} / {moeda(c.valorExterno)} · versão {c.fonteId}
+            </option>)}
+          </select>
+        </label>
+        <label>Referência documental<input value={referencia} onChange={e => setReferencia(e.target.value)} required minLength={3} maxLength={500} /></label>
+        <label>Motivo da decisão ou substituição<textarea value={motivo} onChange={e => setMotivo(e.target.value)} required minLength={3} maxLength={500} /></label>
+        <label><input type="checkbox" checked={confirmado} onChange={e => setConfirmado(e.target.checked)} /> Conferi a fonte e os dois valores selecionados.</label>
+        {erro && <p role="alert">{erro}</p>}
+        <Button type="submit" size="sm" disabled={ocupado || fonte === '' || !confirmado || referencia.trim().length < 3 || motivo.trim().length < 3}>
+          {ocupado ? 'Registrando decisão…' : 'Registrar decisão documental'}
+        </Button>
+      </fieldset>
+    </form>
+  </details>;
+}
+
+export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, onChanged }) {
   const contexto = `${companyId}:${competencia}`;
   const atual = useRef(contexto);
   atual.current = contexto;
   const sequencia = useRef(0);
+  const gravando = useRef(false);
+  const avisoRef = useRef(null);
+  const [salvando, setSalvando] = useState(false);
+  const [aviso, setAviso] = useState(null);
   const [estado, setEstado] = useState({ contexto, carregando: false, dados: null, erro: '' });
+  useEffect(() => {
+    if (!salvando && aviso?.contexto === contexto) avisoRef.current?.focus();
+  }, [salvando, aviso, contexto]);
   useEffect(() => () => { sequencia.current += 1; }, [contexto]);
   const visivel = estado.contexto === contexto ? estado : { carregando: false, dados: null, erro: '' };
   async function consultar() {
@@ -31,14 +82,32 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida }) 
     }
   }
   const dados = visivel.dados;
+  async function salvar(payload) {
+    if (gravando.current) throw Error('Aguarde o registro em andamento.');
+    gravando.current = true; setSalvando(true); setAviso(null);
+    try {
+      const r = await api.confirmarDecisaoRbt12(companyId, competencia, payload);
+      if (!r?.ok || r.decisao?.portalClientId !== companyId || r.decisao?.competencia !== competencia
+        || r.decisao?.mesHistorico !== payload.mesHistorico || r.decisao?.revisao !== payload.revisaoEsperada + 1) {
+        throw Error(r?.message || 'Resultado não confirmado. Consulte o histórico antes de repetir.');
+      }
+      if (atual.current !== contexto) return;
+      setAviso({ contexto, texto: 'Decisão registrada. O cálculo salvo permanece no histórico; sua reutilização exige conferir a base atual.' });
+      await consultar();
+      if (atual.current === contexto) {
+        try { await onChanged?.(); } catch { setAviso({ contexto, texto: 'Decisão registrada. Não foi possível atualizar o resumo da apuração; recarregue para conferir.' }); }
+      }
+    } finally { gravando.current = false; setSalvando(false); }
+  }
   return <details className="composicao-rbt12" key={contexto}>
     <summary>Composição histórica do RBT12</summary>
     <div className="composicao-rbt12__conteudo">
-      <Button variant="secondary" size="sm" onClick={consultar} disabled={visivel.carregando}>
+      <Button variant="secondary" size="sm" onClick={consultar} disabled={visivel.carregando || salvando}>
         {visivel.carregando ? 'Lendo fontes locais…' : dados ? 'Atualizar fontes locais' : 'Consultar fontes locais'}
       </Button>
       {visivel.carregando && <p role="status">Recuperando texto e PDFs já armazenados.</p>}
       {visivel.erro && <p role="alert">{visivel.erro}</p>}
+      {aviso?.contexto === contexto && <p role="status" tabIndex={-1} ref={avisoRef}>{aviso.texto}</p>}
       {baseConsumida && <details><summary>Base consumida no cálculo salvo · {moeda(baseConsumida.rbt12)}</summary>
         <p>Foto do cálculo salvo; consultar fontes atuais não altera esses valores.</p>
         <ul>{baseConsumida.detalhePorMes?.map(m => <li key={m.pa}>{m.pa} · interno {moeda(m.valorInterno)} · externo {moeda(m.valorExterno)}</li>)}</ul>
@@ -63,6 +132,21 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida }) 
               </td></tr>;
           })}</tbody></table>
         </div>
+        {dados.meses.filter(m => m.candidatos?.length > 1 || m.decisao).map(m => <section key={m.pa} aria-label={`Conferência de ${m.pa}`}>
+          <details><summary>Fontes e decisões de {m.pa}</summary>
+            <ul>{m.candidatos?.map(c => <li key={`${c.fonteCompetencia}:${c.fonteId}`}>
+              PA {c.fonteCompetencia} · declaração {c.numeroDeclaracao} · interno {moeda(c.valorInterno)} · externo {moeda(c.valorExterno)}
+              <span className="composicao-rbt12__fonte">Versão {c.fonteId}</span>
+            </li>)}</ul>
+            {m.decisao && <p>{m.decisao.situacao === 'VIGENTE' ? 'Decisão vigente' : 'Decisão obsoleta — confira novamente as fontes'} · revisão {m.decisao.revisao}</p>}
+            {m.historicoDecisoes?.length > 0 && <ol>{m.historicoDecisoes.map(d => <li key={d.revisao}>
+              Revisão {d.revisao} · {d.confirmadoEm} · autor {d.autorId} · declaração {d.numeroDeclaracao} · interno {moeda(d.valorInterno)} · externo {moeda(d.valorExterno)}
+              <p>Referência: {d.referencia} · Motivo: {d.motivo}</p>
+            </li>)}</ol>}
+          </details>
+          {m.podeConferir && typeof api.confirmarDecisaoRbt12 === 'function' && <ConferenciaMes
+            key={`${contexto}:${m.pa}:${dados.manifesto}:${m.decisao?.revisao || 0}`} mes={m} manifesto={dados.manifestoFontes} salvar={salvar} ocupado={salvando || visivel.carregando} />}
+        </section>)}
         <details><summary>Fontes e versões consultadas ({dados.fontes.length})</summary>
           {dados.fontes.length === 0 ? <p>Nenhuma declaração vinculada localizada.</p> : <ul>{dados.fontes.map(f => <li key={`${f.competencia}:${f.id}`}>
             PA {f.competencia} · declaração {f.numeroDeclaracao} · {versoes[f.situacao] || f.situacao}

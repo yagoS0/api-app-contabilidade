@@ -453,7 +453,7 @@ export function ApuracaoV2Tab({
             />
           </div>
           {calculoDesatualizado && <p role="status" style={{ margin: 0, fontSize: "0.875rem", color: "var(--state-warn)" }}>{motivoCalculoDesatualizado}</p>}
-          <ComposicaoRbt12 key={`rbt12:${companyId}:${competencia}`} api={api} companyId={companyId} competencia={competencia} baseConsumida={fechDados?.rbt12Consumido} />
+          <ComposicaoRbt12 key={`rbt12:${companyId}:${competencia}`} api={api} companyId={companyId} competencia={competencia} baseConsumida={fechDados?.rbt12Consumido} onChanged={carregarApuracao} />
           </section>
 
           {/* ⚠ ERRO ≠ AUSÊNCIA. Sem esta caixa, uma falha de backend deixava os KPIs em "—" com a

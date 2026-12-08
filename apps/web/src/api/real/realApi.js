@@ -2917,6 +2917,11 @@ export function createRealApi() {
     async getComposicaoRbt12(companyId, competencia) {
       return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/rbt12/composicao`);
     },
+    async confirmarDecisaoRbt12(companyId, competencia, payload) {
+      return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/rbt12/decisoes`, {
+        method: 'POST', body: JSON.stringify(payload),
+      });
+    },
     async getFechamento(companyId, competencia) {
       return request(`/firm/companies/${companyId}/fechamento/${competencia}`);
     },
