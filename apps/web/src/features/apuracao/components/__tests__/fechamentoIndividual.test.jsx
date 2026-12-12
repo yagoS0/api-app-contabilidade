@@ -38,6 +38,38 @@ function montar(etapaInicial = 'revisar', estado = 'calculada', extras = {}, cat
   const props = { api, individual: true, etapaInicial, portalClientId: 'p', competencia: '2026-10', razao: 'Empresa sintética', onClose: jest.fn(), onChanged: jest.fn() };
   return { api, props, ...render(<FechamentoModal {...props} />) };
 }
+
+test('falha do grupo oculta revisão e impede transmissão mesmo com cálculo fechado', async () => {
+  const api = {
+    getFechamento: jest.fn(async () => ({ dados: { estado: 'fechada', calculoRecuperavel: recuperavel } })),
+    getGrupoEstabelecimentosFechamento: jest.fn().mockRejectedValue(new Error('Grupo indisponível')),
+    transmitirFechamento: jest.fn(),
+  };
+  render(<FechamentoModal api={api} individual etapaInicial="transmitir" portalClientId="p" competencia="2026-10" />);
+  await screen.findByText('Apuração confirmada');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Competência para confirmar' }), { target: { value: '2026-10' } });
+  expect(screen.getByRole('button', { name: 'Transmitir apuração' })).toBeDisabled();
+  expect(screen.queryByText('Receita total')).not.toBeInTheDocument();
+  expect(api.transmitirFechamento).not.toHaveBeenCalled();
+});
+
+test('alterar membros do grupo bloqueia cálculo até restaurar seleção confirmada', async () => {
+  const membros = [{ portalClientId: 'p', companyId: 'c', cnpj: '12345678000200', identificacao: 'Matriz sintética' }, { portalClientId: 'f', companyId: 'cf', cnpj: '12345678000100', identificacao: 'Filial sintética' }];
+  const comp = { competencia: '2026-10', matrizPortalClientId: 'p', estabelecimentos: membros, revisao: 1, manifesto: 'm' };
+  const atividade = { idAtividade: 1, descricao: 'Revenda', mercado: 'INTERNO', valorInterno: 200, valorExterno: 0, cnpjEstabelecimento: membros[0].cnpj };
+  const form = { ...formulario, atividades: [atividade], grupoEstabelecimentos: comp, totaisEstabelecimentos: membros.map((e, i) => ({ cnpj: e.cnpj, valorInterno: i ? 0 : 200, valorExterno: 0 })) };
+  const api = { getFechamento: jest.fn(async () => ({ dados: { cadastroCompleto: true, calculoRecuperavel: { ...recuperavel, formulario: form } } })),
+    listAtividadesPgdasd: jest.fn(async () => ({ atividades: [{ ...atividade, tratamentos: { vigente: true, competencia: '2026-10', mercado: 'INTERNO', tributos: [], destino: { codigoOutroMunicipio: 'PROIBIDO' } } }] })),
+    getGrupoEstabelecimentosFechamento: jest.fn(async () => ({ ok: true, grupo: { opcoes: membros, composicao: comp, revisao: 1, manifesto: 'm', exigeConfirmacao: true } })), calcularFechamento: jest.fn() };
+  render(<FechamentoModal api={api} individual portalClientId="p" competencia="2026-10" />);
+  const calcular = await screen.findByRole('button', { name: /Calcular \(simulação\)/ });
+  await waitFor(() => expect(calcular).toBeEnabled());
+  fireEvent.click(screen.getByLabelText(/Filial sintética/));
+  expect(calcular).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Restaurar composição confirmada' }));
+  await waitFor(() => expect(calcular).toBeEnabled());
+  expect(api.calcularFechamento).not.toHaveBeenCalled();
+});
 test('revisão confirma o calculoId recuperado sem transmitir', async () => {
   const { api } = montar();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Confirmar apuração' })).toBeEnabled());

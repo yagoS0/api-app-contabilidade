@@ -5,6 +5,16 @@ import { ResumoIndividual, AnexosIndividual, RevisaoIndividual } from '../Apurac
 const calculo = { calculoId: 'revisao-validada', rbt12: 300000 };
 const das = { label: 'DAS simulado', valor: 0 };
 
+test('revisão conserva suspensão, fundamento e destino do formulário persistido', () => {
+  render(<RevisaoIndividual resultado={{ dasValor: 10 }} dados={{}} formulario={{ atividades: [{ idAtividade: 10, descricao: 'Serviço salvo', valorInterno: 100, valorExterno: 0, codigoOutroMunicipio: '00123', outraUf: 'SP',
+    exigibilidadesSuspensas: [{ codTributo: 1010, numeroProcesso: '12345', uf: 'SP', vara: '2ª Vara', motivo: 1, existeDeposito: false }],
+    referenciasTributarias: [{ codigoTributo: 1010, tipo: 'exigibilidadesSuspensas', referencia: 'Fundamento salvo' }] }] }} />);
+  expect(screen.getByText(/Exigibilidades suspensas:/)).toHaveTextContent('2ª Vara');
+  expect(screen.getByText(/Referências locais:/)).toHaveTextContent('Fundamento salvo');
+  expect(screen.getByText('Município de destino do ISS: 00123')).toBeVisible();
+  expect(screen.getByText('UF de destino: SP')).toBeVisible();
+});
+
 test('revisão mostra grupo efetivamente salvo e transmissão mantém resumo enxuto', () => {
   const formulario = { atividades: [], grupoEstabelecimentos: { competencia: '2026-10', revisao: 4, matrizPortalClientId: 'p', estabelecimentos: [{ portalClientId: 'p', cnpj: '12345678000200' }] },
     totaisEstabelecimentos: [{ cnpj: '12345678000200', valorInterno: 0, valorExterno: 0 }], totaisConsolidados: { valorInterno: 0, valorExterno: 0 } };

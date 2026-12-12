@@ -1,12 +1,33 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { GrupoEstabelecimentosPanel } from '../GrupoEstabelecimentosPanel';
-import { conferirGrupo, conferirDistribuicao, sugerirPorEstabelecimento } from '../grupoEstabelecimentos';
+import { conferirGrupo, conferirDistribuicao, sugerirPorEstabelecimento, selecaoGrupoPendente } from '../grupoEstabelecimentos';
 
 const membros = [{ portalClientId: 'm', companyId: 'cm', cnpj: '12345678000200', identificacao: 'Matriz sintética' }, { portalClientId: 'f', companyId: 'cf', cnpj: '12345678000100', identificacao: 'Filial sintética' }];
 const composicao = { competencia: '2026-10', matrizPortalClientId: 'm', revisao: 1, manifesto: 'a', estabelecimentos: membros };
 const grupo = { opcoes: membros, composicao, revisao: 1, manifesto: 'a', exigeConfirmacao: true };
 const totais = membros.map((e, i) => ({ cnpj: e.cnpj, valorInterno: i ? 20 : 10.01, valorExterno: 0 }));
+
+test('edição de membros ou matriz propaga pendência e restaurar não confirma outra composição', () => {
+  const pendencia = jest.fn(), confirmar = jest.fn();
+  render(<GrupoEstabelecimentosPanel grupo={grupo} composicao={composicao} totais={totais} onPendenciaChange={pendencia} onConfirmar={confirmar} />);
+  expect(pendencia).toHaveBeenLastCalledWith(false);
+  fireEvent.click(screen.getByLabelText(/Filial sintética/));
+  expect(pendencia).toHaveBeenLastCalledWith(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Restaurar composição confirmada' }));
+  expect(pendencia).toHaveBeenLastCalledWith(false);
+  expect(confirmar).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Matriz'), { target: { value: 'f' } });
+  expect(pendencia).toHaveBeenLastCalledWith(true);
+  expect(selecaoGrupoPendente(composicao, 'f', ['m', 'f'])).toBe(true);
+});
+
+test('uma única opção ainda exige confirmação quando o servidor determina', () => {
+  render(<GrupoEstabelecimentosPanel grupo={{ ...grupo, opcoes: [membros[0]], composicao: null }} totais={[]} onConfirmar={jest.fn()} />);
+  expect(screen.getByLabelText('Matriz')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Confirmar estabelecimentos' })).toBeDisabled();
+  expect(conferirGrupo({ ...grupo, opcoes: [membros[0]] }, null, 'm', '2026-10')).not.toBe('');
+});
 
 test('confere identidade, manifesto, competência e matriz sem inferir sufixo', () => {
   expect(conferirGrupo(grupo, composicao, 'm', '2026-10')).toBe('');

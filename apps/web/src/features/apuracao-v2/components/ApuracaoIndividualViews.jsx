@@ -154,12 +154,15 @@ export function RevisaoIndividual({ resultado, formulario, dados, transmitir = f
 }
 
 export function TratamentosDaAtividade({ atividade }) {
-  const rotulos = { qualificacoesTributarias: 'Qualificações', isencoes: 'Isenções', reducoes: 'Reduções' };
+  const rotulos = { qualificacoesTributarias: 'Qualificações', isencoes: 'Isenções', reducoes: 'Reduções', exigibilidadesSuspensas: 'Exigibilidades suspensas', referenciasTributarias: 'Referências locais' };
   const descrever = valor => valor == null ? 'Não informado' : typeof valor === 'object'
     ? Object.entries(valor).map(([campo, conteudo]) => `${campo}: ${descrever(conteudo)}`).join(' · ')
     : String(valor);
   return <>{Object.entries(rotulos).filter(([k]) => Array.isArray(atividade[k]) && atividade[k].length).map(([k, label]) =>
-    <small key={k}>{label}: {atividade[k].map(descrever).join(' ; ')}</small>)}</>;
+    <small key={k}>{label}: {atividade[k].map(descrever).join(' ; ')}</small>)}
+    {atividade.codigoOutroMunicipio !== undefined && <small>Município de destino do ISS: {atividade.codigoOutroMunicipio}</small>}
+    {atividade.outraUf && <small>UF de destino: {atividade.outraUf}</small>}
+  </>;
 }
 
 function SerieSalva({ titulo, linhas, mercados = false }) {

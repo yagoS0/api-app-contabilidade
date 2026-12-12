@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
+import { selecaoGrupoPendente } from './grupoEstabelecimentos';
 
-export function GrupoEstabelecimentosPanel({ grupo, composicao, totais, erro, busy, onConfirmar, onRevalidar, onTotais }) {
+export function GrupoEstabelecimentosPanel({ grupo, composicao, totais, erro, busy, onConfirmar, onRevalidar, onTotais, onPendenciaChange }) {
   const [matriz, setMatriz] = useState('');
   const [ids, setIds] = useState([]);
   const membrosAutorizados = (composicao?.estabelecimentos || []).filter(e => grupo?.opcoes?.some(o => o.portalClientId === e.portalClientId && o.companyId === e.companyId && o.cnpj === e.cnpj));
@@ -9,6 +10,12 @@ export function GrupoEstabelecimentosPanel({ grupo, composicao, totais, erro, bu
     setMatriz(composicao?.matrizPortalClientId || '');
     setIds(composicao?.estabelecimentos?.map(e => e.portalClientId) || []);
   }, [composicao]);
+  const pendente = Boolean(grupo?.exigeConfirmacao && selecaoGrupoPendente(composicao, matriz, ids));
+  useEffect(() => { onPendenciaChange?.(pendente); }, [pendente, onPendenciaChange]);
+  function selecionar(novaMatriz, novosIds) {
+    setMatriz(novaMatriz); setIds(novosIds);
+    onPendenciaChange?.(selecaoGrupoPendente(composicao, novaMatriz, novosIds));
+  }
   if (!grupo?.exigeConfirmacao && !erro && !busy && !composicao) return null;
   return <section className="fechamento-secao ap-ind-grupo" aria-label="Estabelecimentos da competência" aria-busy={busy}>
     <h3>Estabelecimentos da competência</h3>
@@ -16,10 +23,12 @@ export function GrupoEstabelecimentosPanel({ grupo, composicao, totais, erro, bu
     {busy && <p role="status">Conferindo estabelecimentos…</p>}
     {grupo?.exigeConfirmacao && <fieldset disabled={busy}>
       <legend>Confirme a matriz e todos os estabelecimentos vigentes</legend>
-      <label>Matriz<select aria-label="Matriz" value={matriz} onChange={e => { setMatriz(e.target.value); setIds(prev => [...new Set([...prev, e.target.value])]); }}>
+      <label>Matriz<select aria-label="Matriz" value={matriz} onChange={e => selecionar(e.target.value, [...new Set([...ids, e.target.value].filter(Boolean))])}>
         <option value="">Selecione a matriz</option>{grupo.opcoes.map(e => <option key={e.portalClientId} value={e.portalClientId}>{e.identificacao} · {e.cnpj}</option>)}
       </select></label>
-      {grupo.opcoes.map(e => <label key={e.portalClientId}><input type="checkbox" checked={ids.includes(e.portalClientId)} disabled={e.portalClientId === matriz} onChange={event => setIds(prev => event.target.checked ? [...prev, e.portalClientId] : prev.filter(id => id !== e.portalClientId))} />{e.identificacao} · {e.cnpj}</label>)}
+      {grupo.opcoes.map(e => <label key={e.portalClientId}><input type="checkbox" checked={ids.includes(e.portalClientId)} disabled={e.portalClientId === matriz} onChange={event => selecionar(matriz, event.target.checked ? [...ids, e.portalClientId] : ids.filter(id => id !== e.portalClientId))} />{e.identificacao} · {e.cnpj}</label>)}
+      {pendente && <p role="status">Composição pendente. Confirme os estabelecimentos ou restaure a composição confirmada.</p>}
+      {pendente && composicao && <Button variant="secondary" onClick={() => selecionar(composicao.matrizPortalClientId, composicao.estabelecimentos.map(e => e.portalClientId))}>Restaurar composição confirmada</Button>}
       <Button variant="secondary" disabled={!matriz || !ids.includes(matriz)} onClick={() => onConfirmar({ matrizPortalClientId: matriz, estabelecimentos: ids })}>Confirmar estabelecimentos</Button>
     </fieldset>}
     <Button variant="secondary" disabled={busy} onClick={onRevalidar}>Revalidar estabelecimentos</Button>

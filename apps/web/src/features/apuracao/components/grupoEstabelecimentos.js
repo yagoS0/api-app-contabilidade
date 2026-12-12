@@ -1,4 +1,8 @@
 export const cnpjGrupo = value => String(value || '').replace(/\D/g, '');
+export function selecaoGrupoPendente(composicao, matriz, ids) {
+  const confirmados = composicao?.estabelecimentos?.map(e => e.portalClientId) || [];
+  return !composicao || matriz !== composicao.matrizPortalClientId || ids.length !== confirmados.length || ids.some(id => !confirmados.includes(id));
+}
 export function centavosGrupo(value) {
   if (value == null || !/^\d+(\.\d{1,2})?$/.test(String(value).trim())) return null;
   const cents = Math.round(Number(value) * 100);
@@ -9,6 +13,7 @@ export function conferirGrupo(grupo, composicao, portalClientId, competencia) {
   if (!composicao || composicao.competencia !== competencia || composicao.manifesto !== grupo?.manifesto
     || composicao.revisao !== grupo?.revisao) return 'Confirme os estabelecimentos vigentes nesta competência. O cadastro ou a composição pode ter mudado.';
   if (!composicao.estabelecimentos?.length || !composicao.estabelecimentos.every(e => grupo.opcoes?.some(o => o.portalClientId === e.portalClientId && o.companyId === e.companyId && o.cnpj === e.cnpj))) return 'Composição não autorizada. Revalide o acesso aos estabelecimentos.';
+  if (grupo.composicao && selecaoGrupoPendente(grupo.composicao, composicao.matrizPortalClientId, composicao.estabelecimentos.map(e => e.portalClientId))) return 'A composição confirmada mudou. Revalide os estabelecimentos antes de continuar.';
   if (composicao.matrizPortalClientId !== portalClientId) return 'Abra a apuração da matriz confirmada para calcular e fechar este grupo.';
   return '';
 }

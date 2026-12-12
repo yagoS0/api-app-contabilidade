@@ -15,6 +15,8 @@ import { Fs12DeclaratoriaPanel } from './Fs12DeclaratoriaPanel';
 import { RevisaoIndividual, TratamentosDaAtividade, moedaApuracao } from '../../apuracao-v2/components/ApuracaoIndividualViews';
 import { PreenchimentoRbt12 } from '../../apuracao-v2/components/PreenchimentoRbt12';
 import { GrupoEstabelecimentosPanel } from './GrupoEstabelecimentosPanel';
+import { TratamentosTributariosEditor } from './TratamentosTributariosEditor';
+import { possuiTratamentos, validarTratamentosFormulario, atividadeParaFormulario } from '../lib/tratamentosTributariosFormulario';
 import { conferirGrupo, conferirDistribuicao, sugerirPorEstabelecimento } from './grupoEstabelecimentos';
 import "./fechamento-modal.css";
 
@@ -39,7 +41,6 @@ function EditorClassificacao({ individual, atividade, children }) {
   return <details className="ap-ind-editor"><summary>{atividade.descricao || `Atividade ${atividade.idAtividade}`} · Editar classificação</summary>
     {children}
     <TratamentosDaAtividade atividade={atividade} />
-    <p>Tratamentos vinculados à atividade são selecionados pelo catálogo. Isenções, reduções e referências livres não têm editor validado neste fluxo; os dados salvos são preservados.</p>
   </details>;
 }
 // Translate the causal E2 response without turning a declaration number alone
@@ -66,6 +67,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   const [totaisEstabelecimentos, setTotaisEstabelecimentos] = useState([]);
   const [grupoErro, setGrupoErro] = useState('');
   const [grupoBusy, setGrupoBusy] = useState(false);
+  const [grupoPendente, setGrupoPendente] = useState(false);
   const grupoPedido = useRef(0);
   const rascunhosGrupo = useRef(new Map());
   const contextoCarregado = useRef(null);
@@ -92,6 +94,8 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       const out = await api.confirmarGrupoEstabelecimentosFechamento(portalClientId, competencia, { ...selecao, revisaoEsperada: grupo.revisao, manifestoEsperado: grupo.manifesto });
       if (contextoAtual.current !== contexto) return;
       if (out?.ok !== true || !out.grupo?.estabelecimentos?.length) throw Error('Confirmação dos estabelecimentos não comprovada. Revalide.');
+      if (out.grupo.matrizPortalClientId !== selecao.matrizPortalClientId || out.grupo.estabelecimentos.length !== selecao.estabelecimentos.length
+        || out.grupo.estabelecimentos.some(e => !selecao.estabelecimentos.includes(e.portalClientId))) throw Error('A composição retornada difere da seleção confirmada. Revalide os estabelecimentos.');
       const atual = await lerGrupo();
       if (contextoAtual.current !== contexto || !atual) return;
       const erro = conferirGrupo(atual, out.grupo, portalClientId, competencia);
@@ -242,7 +246,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   async function load(restaurarRascunho = false) {
     const pedido = ++pedidoAtual.current;
     contextoCarregado.current = null;
-    setGrupo(null); setGrupoErro(''); setComposicao(null); setTotaisEstabelecimentos([]);
+    setGrupo(null); setGrupoErro(''); setGrupoPendente(false); setComposicao(null); setTotaisEstabelecimentos([]);
     const vigente = () => contextoAtual.current === contexto && pedidoAtual.current === pedido;
     setErroLocal(null); setErroCarga(false);
     setLoading(true); setActing(false); setRelatorioGerando(false); setDados(null); invalidarCalculo(); setShowCadastro(false); setCadastroData(null); setSemMovimento(false);
@@ -329,7 +333,12 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     (s, a) => s + Number(a?.valorInterno || 0) + Number(a?.valorExterno || 0), 0,
   );
   const declaracaoZerada = somaAtividades === 0;
-  const erroGrupo = usarGrupo ? grupoBusy ? 'Conferindo estabelecimentos.' : grupoErro || (!grupo ? 'Revalide os estabelecimentos antes de continuar.' : conferirGrupo(grupo, composicao, portalClientId, competencia)) : '';
+  const erroGrupo = usarGrupo ? grupoBusy ? 'Conferindo estabelecimentos.' : grupoPendente ? 'Confirme ou restaure a composição dos estabelecimentos antes de continuar.' : grupoErro || (!grupo ? 'Revalide os estabelecimentos antes de continuar.' : conferirGrupo(grupo, composicao, portalClientId, competencia)) : '';
+  const erroTratamentos = individual ? atividades.map((a, i) => {
+    const opcoes = atividadeOpcoes.find(o => String(o.idAtividade) === String(a.idAtividade))?.tratamentos;
+    const erro = validarTratamentosFormulario(a, opcoes, competencia);
+    return erro ? `Parcela ${i + 1}: ${erro}` : '';
+  }).find(Boolean) || '' : '';
   const payloadGrupo = composicao ? { grupoEstabelecimentos: composicao, totaisEstabelecimentos: totaisEstabelecimentos.map(t => ({ ...t, valorInterno: Number(t.valorInterno), valorExterno: Number(t.valorExterno) })), totaisConsolidados: { valorInterno: Number(receitas.interno), valorExterno: Number(receitas.externo) } } : {};
   const erroDistribuicaoGrupo = conferirDistribuicao(composicao, totaisEstabelecimentos, receitas, atividades);
   const estabelecimentoIncompativel = individual && !composicao && atividades.some(a => a.cnpjEstabelecimento
@@ -341,7 +350,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   // O backend recusa antes de gastar a chamada; aqui é só antecipação, com o motivo à vista.
   const motivoCalcularBloqueado = individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : disabled ? 'Seu acesso permite somente consulta.' : estabelecimentoIncompativel
     ? 'O cálculo atual aceita somente o CNPJ da empresa. Confira a classificação por estabelecimento antes de calcular; os dados foram preservados.'
-    : erroGrupo || erroDistribuicaoGrupo || erroReceitas || (individual && novaApresentacaoFs12 && !fs12Resumo?.confirmada
+    : erroGrupo || erroDistribuicaoGrupo || erroReceitas || erroTratamentos || (individual && novaApresentacaoFs12 && !fs12Resumo?.confirmada
     ? 'Consulte e confirme a FS12 vigente antes de calcular. O rascunho não alimenta o cálculo.'
     : novaApresentacaoFs12 && aptidao?.capacidades?.calcular !== true
     ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Conferindo aptidão fiscal e folha confirmada.'
@@ -351,7 +360,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       ? "As atividades somam R$ 0,00. Marque \"Declarar SEM MOVIMENTO\" se o mês não teve receita."
       : `A empresa tem faturamento de ${fmtMoney(dados?.faturamento?.total)} na competência — preencha os valores das atividades antes de calcular.`));
 
-  const motivoTransmitirBloqueado = individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : individual && !intencaoIndividual ? 'Confira a intenção e a revisão salva antes de transmitir.' : novaApresentacaoFs12 && aptidao?.capacidades?.transmitir !== true ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Transmissão não autorizada para este cálculo. Recarregue a aptidão.' : '';
+  const motivoTransmitirBloqueado = erroGrupo || erroDistribuicaoGrupo || (individual && !formularioRecuperado ? 'Revisão salva indisponível. Recarregue antes de transmitir.' : individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : individual && !intencaoIndividual ? 'Confira a intenção e a revisão salva antes de transmitir.' : novaApresentacaoFs12 && aptidao?.capacidades?.transmitir !== true ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Transmissão não autorizada para este cálculo. Recarregue a aptidão.' : '');
 
   // Conferência da folha: o backend deriva dos lançamentos contábeis (FolhaDerivadaService).
   // Serve para COMPARAR com o que é digitado — o Fator R decide Anexo III ou V e, até aqui, esse
@@ -403,7 +412,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
 
   // Q19: trocar a atividade de uma linha → o anexo/mercado/Fator-R vêm junto (do catálogo).
   function setAtvAtividade(idx, idAtividade) {
-    if (individual && ['qualificacoesTributarias', 'isencoes', 'reducoes'].some(k => atividades[idx]?.[k]?.length)) {
+    if (individual && possuiTratamentos(atividades[idx])) {
       avisarErro(null, 'Esta classificação tem tratamentos salvos. A troca exige revisão desses tratamentos no domínio; nenhum dado foi descartado.');
       return;
     }
@@ -469,6 +478,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     if (!atividade.executavel || atividades.some(a => a.idAtividade === atividade.idAtividade)) return;
     invalidarCalculo();
     setAtividades(prev => [...prev, {
+      ...atividadeParaFormulario(atividade),
       idAtividade: atividade.idAtividade, descricao: atividade.descricao,
       mercado: atividade.mercado, anexoImplicito: atividade.anexoImplicito,
       sujeitoFatorR: atividade.sujeitoFatorR, valorInterno: null, valorExterno: null,
@@ -549,7 +559,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       const out = await api.calcularFechamento(portalClientId, competencia, {
         ...payloadGrupo,
         ...(novaApresentacaoFs12 ? { chaveIdempotencia: pedidoSimulacao.current.chave } : {}),
-        atividades, folhaMensal12: folhaSerie, regimeApuracao: dados?.regimeApuracao,
+        atividades: individual ? atividades.map(atividadeParaFormulario) : atividades, folhaMensal12: folhaSerie, regimeApuracao: dados?.regimeApuracao,
         ...(rbt12ManifestoEsperado ? { rbt12ManifestoEsperado } : {}),
         ...(novaApresentacaoFs12 ? { fs12RevisaoEsperada: aptidao?.fs12?.revisao, fs12ContextoRevisao: aptidao?.fs12?.contextoRevisao } : {}),
         // Pela SOMA, não pelo comprimento — é o que o payload do PGDAS-D de fato leva.
@@ -625,6 +635,12 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     operacao.current = true;
     setActing(true);
     try {
+      if (usarGrupo) {
+        const atual = await lerGrupo();
+        if (contextoAtual.current !== contexto) return;
+        const erro = conferirGrupo(atual, composicao, portalClientId, competencia);
+        if (!atual || erro) throw Error(erro || 'Revalide os estabelecimentos.');
+      }
       if (individual) {
         // Releitura local antes do comando: uma revisão trocada não pode receber
         // a confirmação digitada para o cálculo que estava na tela.
@@ -703,13 +719,13 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
 
   if (individual && etapa !== 'calcular') {
     const transmitir = etapa === 'transmitir';
-    const bloqueada = dados?.divergenciaVersoes?.divergente === true || disabled || acting || loading || fs12Busy || !resultado?.calculoId
+    const bloqueada = !!erroGrupo || !!erroDistribuicaoGrupo || !formularioRecuperado || dados?.divergenciaVersoes?.divergente === true || disabled || acting || loading || fs12Busy || !resultado?.calculoId
       || ['transmitida', 'transmitindo', 'erro_transmissao'].includes(dados?.estado);
     return <FechamentoContainer embedded={embedded} titulo={`${transmitir ? 'Transmitir' : 'Revisar / Fechar'} · ${razao || 'Empresa'} · ${competencia}`}
       tamanho="lg" className="ap-ind-modal" ocupado={acting || fs12Busy} fecharAoEscape={false} aoFechar={onClose}
       rodape={<>
         <Button variant="secondary" disabled={acting || fs12Busy} onClick={onClose}>Voltar</Button>
-        {!transmitir && <Button variant="secondary" disabled={acting || fs12Busy || bloqueada} onClick={() => setEtapa('calcular')}>Editar dados</Button>}
+        {!transmitir && <Button variant="secondary" disabled={acting || fs12Busy || loading || disabled} onClick={() => setEtapa('calcular')}>Editar dados</Button>}
         {transmitir
           ? <Button disabled={bloqueada || dados?.estado !== 'fechada' || !!motivoTransmitirBloqueado || confirmComp !== competencia} onClick={handleTransmitir}>{acting ? 'Transmitindo…' : intencaoRetificar ? 'Transmitir retificadora' : 'Transmitir apuração'}</Button>
           : <Button disabled={bloqueada || !!erroGrupo || !!erroDistribuicaoGrupo || dados?.estado === 'fechada'} onClick={handleSalvar}>{acting ? 'Confirmando…' : 'Confirmar apuração'}</Button>}
@@ -720,7 +736,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       {!loading && !resultado?.calculoId && <p role="status">Não há cálculo vigente recuperável para esta etapa. Reabra a apuração para conferir o estado antes de continuar.</p>}
       {resultado?.calculoId && <>
         <p>{dados?.estado === 'fechada' ? 'Apuração confirmada' : 'Cálculo salvo — confirmação pendente'}</p>
-        {(!usarGrupo || (!grupoErro && grupo && (formularioRecuperado?.grupoEstabelecimentos?.estabelecimentos || []).every(e => grupo.opcoes.some(o => o.portalClientId === e.portalClientId && o.companyId === e.companyId && o.cnpj === e.cnpj)))) && <RevisaoIndividual resultado={resultado} formulario={formularioRecuperado} dados={dados} transmitir={transmitir} />}
+        {!erroGrupo && formularioRecuperado && <RevisaoIndividual resultado={resultado} formulario={formularioRecuperado} dados={dados} transmitir={transmitir} />}
         {transmitir && <section className="fechamento-secao">
           <p>{intencaoRetificar ? 'A retificadora substitui a declaração anterior.' : 'Esta ação transmite a declaração à Receita Federal.'} Não confirma pagamento nem envio ao cliente.</p>
           <label>Competência para confirmar<input aria-label="Competência para confirmar" value={confirmComp} disabled={acting} onChange={e => setConfirmComp(e.target.value)} placeholder={competencia} style={inputS} /></label>
@@ -796,7 +812,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
               </div>
             )}
 
-            {usarGrupo && <GrupoEstabelecimentosPanel key={contexto} grupo={grupo} composicao={composicao} totais={totaisEstabelecimentos} erro={erroGrupo || erroDistribuicaoGrupo} busy={grupoBusy}
+            {usarGrupo && <GrupoEstabelecimentosPanel key={contexto} grupo={grupo} composicao={composicao} totais={totaisEstabelecimentos} erro={erroGrupo || erroDistribuicaoGrupo} busy={grupoBusy} onPendenciaChange={setGrupoPendente}
               onConfirmar={confirmarGrupo} onRevalidar={() => { void lerGrupo().catch(() => {}); }}
               onTotais={(cnpj, campo, valor) => { invalidarCalculo(); setTotaisEstabelecimentos(prev => prev.map(t => t.cnpj === cnpj ? { ...t, [campo]: valor } : t)); }} />}
             {/* Atividades — Q19: a Atividade é um dropdown; o Anexo segue a seleção.
@@ -878,7 +894,11 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                             </select>
                           ) : (
                             <span>{a.descricao || `#${a.idAtividade}`} <span style={{ color: PANEL.muted }}>({a.idAtividade})</span></span>
-                          )}</EditorClassificacao>
+                          )}
+                          {individual && <TratamentosTributariosEditor atividade={a} parcela={idx + 1} competencia={competencia}
+                            opcoes={atividadeOpcoes.find(o => String(o.idAtividade) === String(a.idAtividade))?.tratamentos}
+                            disabled={!!erroGrupo} onChange={nova => { invalidarCalculo(); setAtividades(prev => prev.map((linha, i) => i === idx ? nova : linha)); }} />}
+                          </EditorClassificacao>
                         </td>
                         {individual && <td data-label="Mercado / estabelecimento" style={{ padding: 4 }}>
                           {atividadeOpcoes.find(o => String(o.idAtividade) === String(a.idAtividade))?.mercado || a.mercado || 'Mercado a conferir'}

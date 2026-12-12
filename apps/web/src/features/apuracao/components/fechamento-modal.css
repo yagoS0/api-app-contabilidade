@@ -42,6 +42,17 @@
 
 .fs12-confirmacao { margin-top: var(--space-4, 16px); display: grid; gap: var(--space-3, 12px); }
 .fs12-confirmacao label { display: block; }
+.ap-ind-tratamentos { min-width: 0; margin: 12px 0; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.ap-ind-tratamentos legend { font-size: .875rem; font-weight: 500; }
+.ap-ind-tratamentos details { border-top: 1px solid var(--border); padding: 8px 0; }
+.ap-ind-tratamentos summary { cursor: pointer; overflow-wrap: anywhere; }
+.ap-ind-tratamentos section { display: grid; gap: 8px; margin-top: 8px; }
+.ap-ind-tratamentos-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 10px; }
+.ap-ind-tratamentos label { display: grid; gap: 4px; min-width: 0; font-size: .875rem; }
+.ap-ind-tratamentos input, .ap-ind-tratamentos select, .ap-ind-tratamentos textarea { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px; color: var(--text); background: var(--bg-subtle); border: 1px solid var(--border); border-radius: var(--radius-sm); font: inherit; }
+.ap-ind-tratamentos :is(input, select, textarea, summary):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.ap-ind-tratamento-referencia { grid-column: 1 / -1; }
+@media (max-width: 600px) { .ap-ind-tratamentos :is(input, select, button, summary) { min-height: 44px; } }
 .fs12-confirmacao textarea { display: block; width: 100%; min-height: 80px; }
 .fs12-acoes { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
 .fs12-historico { margin-top: var(--space-4, 16px); overflow-wrap: anywhere; }
