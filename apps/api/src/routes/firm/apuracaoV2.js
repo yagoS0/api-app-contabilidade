@@ -1,3 +1,4 @@
+import { consultarGrupoEstabelecimentos, confirmarGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { avaliarAptidaoFiscalOperacoes, registrarIntervencaoFiscalFs12 } from '../../composition/execucaoFs12.js';
 // Q14.2.d — Endpoints do sistema de apuração v2.
 // Mount: /firm/companies/:companyId/{cadastro-fiscal,produtos-servicos,pendencias,classificar-v2}
@@ -84,6 +85,14 @@ function mapRegime(company) {
 export function createApuracaoV2Router({ log } = {}) {
   const router = Router({ mergeParams: true });
 
+  for (const method of ['get','post']) router[method]('/fechamento/:competencia/estabelecimentos', requireFirmCompanyAccess({minRole:'ACCOUNTANT'}), async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    try {
+      const entrada={...req.body,portalClientId:String(req.params.companyId),competencia:req.params.competencia,autorId:req.auth?.user?.id};
+      const grupo=method==='get'?await consultarGrupoEstabelecimentos(entrada):await confirmarGrupoEstabelecimentos(entrada);
+      return res.json({ok:true,grupo});
+    } catch(e){const publico=[400,403,404,409].includes(e.status);return res.status(publico?e.status:503).json({ok:false,error:publico?e.code:'GRUPO_INDISPONIVEL',message:publico?e.message:'Não foi possível conferir a composição.'});}
+  });
   router.get('/fechamento/:competencia/rbt12/composicao', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req, res) => {
     res.set('Cache-Control', 'no-store');
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(req.params.competencia)) return res.status(400).json({ ok: false, error: 'COMPETENCIA_INVALIDA' });
@@ -824,14 +833,14 @@ export function createApuracaoV2Router({ log } = {}) {
     backgroundRoute("apuracao-calculo", async (req, res) => {
       const portalClientId = String(req.params.companyId);
       const competencia = String(req.params.competencia);
-      const { atividades, folhaMensal12, regimeApuracao, semMovimento, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, rbt12ManifestoEsperado } = req.body || {};
+      const { atividades, folhaMensal12, regimeApuracao, semMovimento, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, rbt12ManifestoEsperado, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados } = req.body || {};
       try {
         // As chamadas ao SERPRO daqui pra baixo são PAGAS. O contexto leva quem disparou (para o
         // registro) e o `forcar`, que só um ADMIN consegue pedir — é o escape do teto diário
         // quando o fechamento está em cima do prazo. Fica gravado quem forçou.
         const result = await comContextoSerpro(
           { origem: "fechamento:calcular", userId: req.auth?.user?.id, forcar: podeForcarSerpro(req) },
-          () => calcularFechamento({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento: Boolean(semMovimento), autorId:req.auth?.user?.id, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, rbt12ManifestoEsperado }),
+          () => calcularFechamento({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento: Boolean(semMovimento), autorId:req.auth?.user?.id, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, rbt12ManifestoEsperado, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }),
         );
         return res.json({ ok: true, result });
       } catch (err) {
@@ -847,10 +856,10 @@ export function createApuracaoV2Router({ log } = {}) {
     async (req, res) => {
       const portalClientId = String(req.params.companyId);
       const competencia = String(req.params.competencia);
-      const { atividades, folhaMensal12, regimeApuracao, calculoId } = req.body || {};
+      const { atividades, folhaMensal12, regimeApuracao, calculoId, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados } = req.body || {};
       try {
         const result = await salvarFechamento({
-          portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, calculoId,
+          portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, calculoId, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados,
           userId: req.auth?.user?.id,
         });
         return res.json({ ok: true, result });

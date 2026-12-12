@@ -3,8 +3,8 @@ import crypto from 'node:crypto';
 const ordenar = (v) => Array.isArray(v) ? v.map(ordenar) : v && typeof v === 'object'
   ? Object.fromEntries(Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => [k, ordenar(v[k])])) : v;
 export const hashCalculo = (v) => crypto.createHash('sha256').update(JSON.stringify(ordenar(v))).digest('hex');
-export function insumosFormulario({ atividades, folhaMensal12, regimeApuracao = 'COMPETENCIA' }) {
-  return { atividades: atividades || [], folhaMensal12: folhaMensal12 || [], regimeApuracao: regimeApuracao || 'COMPETENCIA' };
+export function insumosFormulario({ atividades, folhaMensal12, regimeApuracao = 'COMPETENCIA', grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }) {
+  return { ...(grupoEstabelecimentos ? {grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados} : {}), atividades: atividades || [], folhaMensal12: folhaMensal12 || [], regimeApuracao: regimeApuracao || 'COMPETENCIA' };
 }
 export function erroCalculoObsoleto() {
   return Object.assign(new Error('Os dados ou a simulação mudaram. Calcule novamente e confira o resultado antes de fechar ou transmitir.'), { code: 'CALCULO_DESATUALIZADO' });
@@ -25,7 +25,7 @@ export function validarCalculoConfirmado(snapshot, { portalClientId, competencia
   const auto = String(calculoId).startsWith('fech:auto:') || v.origemCalculo === 'AUTOMATICO_SIMPLES';
   if (auto && (v.origemCalculo !== 'AUTOMATICO_SIMPLES' || v.preparacaoAutomatica?.versao !== 1 || !v.preparacaoAutomatica.attemptId || !v.preparacaoAutomatica.prova || hashCalculo(v.preparacaoAutomatica.prova) !== v.preparacaoAutomatica.hash)) throw erroCalculoObsoleto();
   exigirRegimeSuportado(v.formulario?.regimeApuracao);
-  const atual = insumosFormulario({ atividades: snapshot.atividadesEscolhidas, folhaMensal12: snapshot.folhaMensal12, regimeApuracao: v.formulario.regimeApuracao });
+  const atual = insumosFormulario({ atividades: snapshot.atividadesEscolhidas, folhaMensal12: snapshot.folhaMensal12, regimeApuracao: v.formulario.regimeApuracao, grupoEstabelecimentos:v.formulario.grupoEstabelecimentos, totaisEstabelecimentos:v.formulario.totaisEstabelecimentos, totaisConsolidados:v.formulario.totaisConsolidados });
   if (hashCalculo(atual) !== hashCalculo(v.formulario) || (formulario && hashCalculo(formulario) !== hashCalculo(v.formulario))) throw erroCalculoObsoleto();
   return v;
 }

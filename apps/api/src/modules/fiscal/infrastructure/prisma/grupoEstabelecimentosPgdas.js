@@ -1,0 +1,33 @@
+import { createHash } from 'node:crypto';
+import { administradorGlobal, avaliarAcessoEmpresaEscritorio } from '../../../identity/public.js';
+import { cnpjGrupo, erroGrupo } from '../../domain/grupoEstabelecimentosPgdas.js';
+export function portasGrupoPgdas(db) {
+  return {
+    hash: v=>createHash('sha256').update(JSON.stringify(v)).digest('hex'),
+    async opcoes({autorId,portalClientId,competencia}) {
+      if (!autorId || !/^\d{4}-(0[1-9]|1[0-2])$/.test(competencia)) throw erroGrupo('GRUPO_IDENTIDADE_INVALIDA','Identidade ou competência inválida.',400);
+      await db.$queryRaw`SELECT id FROM "User" WHERE id = ${autorId} FOR SHARE`;
+      await db.$queryRaw`SELECT id FROM "CompanyFirmAccess" WHERE "userId" = ${autorId} FOR SHARE`;
+      const user=await db.user.findUnique({where:{id:autorId},select:{role:true,status:true,accountType:true}});
+      if (!user || user.status!=='active' || (!administradorGlobal(user) && user.accountType!=='FIRM')) throw erroGrupo('GRUPO_ACESSO_NEGADO','Acesso não autorizado.',403);
+      const links=administradorGlobal(user)?null:await db.companyFirmAccess.findMany({where:{userId:autorId,status:'ACTIVE'}});
+      const ids=links?.filter(link=>!avaliarAcessoEmpresaEscritorio({user,link,minRole:'ACCOUNTANT'}).error).map(l=>l.companyId);
+      if (ids && !ids.includes(portalClientId)) throw erroGrupo('GRUPO_ACESSO_NEGADO','Acesso não autorizado.',403);
+      const portais=await db.portalClient.findMany({where:ids?{id:{in:ids}}:{},select:{id:true,companyId:true,cnpj:true,razao:true}});
+      const origem=portais.find(p=>p.id===portalClientId), cnpj=cnpjGrupo(origem?.cnpj);
+      if (!origem?.companyId || cnpj.length!==14) throw erroGrupo('GRUPO_IDENTIDADE_INVALIDA','Cadastro não identificado.');
+      await db.$queryRaw`SELECT id FROM "PortalClient" WHERE id = ${portalClientId} FOR SHARE`;
+      const candidatos=portais.filter(p=>cnpjGrupo(p.cnpj).length===14 && cnpjGrupo(p.cnpj).slice(0,8)===cnpj.slice(0,8));
+      for (const p of candidatos) {
+        await db.$queryRaw`SELECT id FROM "PortalClient" WHERE id = ${p.id} FOR SHARE`;
+        if (p.companyId) await db.$queryRaw`SELECT id FROM "Company" WHERE id = ${p.companyId} FOR SHARE`;
+      }
+      const companies=await db.company.findMany({where:{id:{in:candidatos.map(p=>p.companyId).filter(Boolean)}},select:{id:true,cnpj:true}});
+      if (candidatos.some(p=>!companies.some(c=>c.id===p.companyId && cnpjGrupo(c.cnpj)===cnpjGrupo(p.cnpj)))) throw erroGrupo('GRUPO_IDENTIDADE_INVALIDA','Vínculo cadastral exige conferência.');
+      return candidatos.map(p=>({portalClientId:p.id,companyId:p.companyId,cnpj:cnpjGrupo(p.cnpj),identificacao:p.razao})).sort((a,b)=>a.cnpj.localeCompare(b.cnpj));
+    },
+    ler:async key=>(await db.appSetting.findUnique({where:{key}}))?.value||null,
+    gravar:(key,value)=>db.appSetting.upsert({where:{key},create:{key,value},update:{value}}),
+    historico:(key,value)=>db.appSetting.create({data:{key,value}}),
+  };
+}

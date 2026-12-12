@@ -1,3 +1,4 @@
+import { exigirGrupoEstabelecimentos } from './grupoEstabelecimentosPgdas.js';
 import { coordenarEscopoFs12, transacaoCoordenadaFs12 } from '../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { clienteLeituraFs12 } from './execucaoFs12.js';
 import { randomUUID } from 'node:crypto';
@@ -140,6 +141,7 @@ export function criarRuntimeFiscalFs12({db,cifraResposta,cifraEnvelope,stageResp
     const congelado=copiar(entrada.provaPreparacao);
     const prepararNoServidor=async (pedido,tx)=>{
       const prep=pedido.preparacaoOriginal || congelado;
+      await exigirGrupoEstabelecimentos({...scope(pedido),autorId:entrada.autorId,grupoEstabelecimentos:prep?.formulario?.grupoEstabelecimentos},tx);
       await exigirOpcaoDaCompetencia(scope(pedido),tx,prep?.parametros?.regimeApuracao);
       if (!prep || hashCalculo(await contextoOrigemCalculo(scope(pedido),tx))!==hashCalculo(prep.contextoOrigem)) fail();
       if (pedido.prova.revisaoFs12!==prep.fs12.revisao || pedido.prova.contextoHash!==prep.fs12.contextoHash

@@ -1,3 +1,4 @@
+import { exigirGrupoEstabelecimentos, montarEstabelecimentosGrupo } from '../../../../composition/grupoEstabelecimentosPgdas.js';
 import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../../../../composition/documentosPgdas.js';
 import { compararVersoesPgdas } from '../../../../modules/fiscal/domain/evidenciaDocumentalPgdas.js';
 import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
@@ -804,7 +805,12 @@ async function calcularFechamentoComDocumentos(params) {
   finally { await lease.release(); }
 }
 
-async function calcularFechamentoReservado({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento = false, expectedAutomaticContextHash, manualOperation, autorId, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, pedidoHash, rbt12ManifestoEsperado }, lease, { automatico = false } = {}) {
+async function calcularFechamentoReservado({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento = false, expectedAutomaticContextHash, manualOperation, autorId, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, pedidoHash, rbt12ManifestoEsperado, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }, lease, { automatico = false } = {}) {
+  grupoEstabelecimentos = await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId,grupoEstabelecimentos});
+  if (grupoEstabelecimentos) {
+    if (automatico) throw new FechamentoError('GRUPO_PREPARO_AUTOMATICO_NAO_COMPROVADO','Calcule o grupo no fluxo manual com distribuição confirmada.');
+    montarEstabelecimentosGrupo({grupoEstabelecimentos,atividades,totaisEstabelecimentos,totaisConsolidados});
+  }
   const preparo = automatico ? preparacaoAutomaticaAtual() : null;
   if (automatico && (!preparo || preparo.prova.portalClientId !== portalClientId || preparo.prova.competencia !== competencia || hashCalculo(preparo.formulario) !== hashCalculo({ atividades, folhaMensal12, regimeApuracao, semMovimento }))) throw erroCalculoObsoleto();
   exigirRegimeSuportado(regimeApuracao);
@@ -897,7 +903,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   if (automatico && expectedAutomaticContextHash && hashCalculo(contextoOrigem) !== expectedAutomaticContextHash) throw erroCalculoObsoleto();
   const recuperacao = recuperarCalculo(anterior, { portalClientId, competencia, cnpj: contribuinteCnpj, regimeApuracao: regimeCadastrado?.regimeApuracao || 'COMPETENCIA', contextoOrigem });
   const salvo = recuperacao.calculoRecuperavel;
-  if (!provaFs12 && salvo && hashCalculo(salvo.formulario) === hashCalculo(insumosFormulario({ atividades, folhaMensal12, regimeApuracao }))) {
+  if (!provaFs12 && salvo && hashCalculo(salvo.formulario) === hashCalculo(insumosFormulario({ atividades, folhaMensal12, regimeApuracao, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }))) {
     return { ok: true, ...salvo, recuperado: true, snapshot: anterior };
   }
 
@@ -932,13 +938,14 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
     await conferirContextoCicloFiscal(undefined, { requireCompany: true, portalClientId });
     if (automatico) await conferirTentativaAutomaticaAntesSimulacao(prisma, { portalClientId });
     await manualOperation?.beforeDispatch?.();
+    await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId,grupoEstabelecimentos});
     return sim.simular(p);
   };
-  const params = { contratanteCnpj, contribuinteCnpj, competencia,
+  const params = { contratanteCnpj, contribuinteCnpj, competencia, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados,
     regimeApuracao: regimeApuracao || "COMPETENCIA", atividades: atividades || [],
     receitasBrutasAnteriores: receitasIniciais, folhasSalario: folhasIniciais, permitirSemMovimento: semMovimento && semAtividades };
   if (provaFs12) {
-    const formulario=insumosFormulario({atividades,folhaMensal12,regimeApuracao});
+    const formulario=insumosFormulario({atividades,folhaMensal12,regimeApuracao,grupoEstabelecimentos,totaisEstabelecimentos,totaisConsolidados});
     const fs12={revisaoId:provaFs12.revisaoFs12Id,revisao:provaFs12.revisaoFs12,
       contextoHash:provaFs12.contextoHash,politicaVersao:provaFs12.politicaVersao};
     const dadosCalculo={portalClientId,competencia,formulario,receitasBrutasAnteriores:receitasIniciais,
@@ -1003,7 +1010,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   await manualOperation?.verify?.();
   // Persiste snapshot (configurando→calculada)
   const vinculo = criarVinculoCalculo({ portalClientId, competencia,
-    formulario: insumosFormulario({ atividades, folhaMensal12, regimeApuracao }),
+    formulario: insumosFormulario({ atividades, folhaMensal12, regimeApuracao, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }),
     receitasBrutasAnteriores: receitasAceitas, folhasSalario: folhasAceitas, contribuinteCnpj, contratanteCnpj, contextoOrigem,
     ...(preparo ? { preparacaoAutomatica: { versao: 1, attemptId: preparo.attemptId, revision: preparo.revision, hash: preparo.hash, prova: preparo.prova } } : {}) });
   const reaberturaReferencia = anterior?.estado === 'aberta' && String(anterior.idempotencyKey).startsWith('reaberta:')
@@ -1100,7 +1107,7 @@ async function salvarFechamentoComDocumentos(params) {
     return salvarFechamentoReservado(params, lease);
   });
 }
-async function salvarFechamentoReservado({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, userId, calculoId }, lease) {
+async function salvarFechamentoReservado({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, userId, calculoId, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }, lease) {
   if (competencia >= '2026-11') {
     if (!['2026-11','2026-12'].includes(competencia)) exigirDespachoPgdasFs12Permitido({competencia});
     return transacaoCoordenadaFs12(prisma,{portalClientId,competencia,autorId:userId},async tx=>{
@@ -1110,7 +1117,8 @@ async function salvarFechamentoReservado({ portalClientId, competencia, atividad
       if(!existing || !['calculada','fechada'].includes(existing.estado)) throw erroCalculoObsoleto();
       // The browser cannot replace the confirmed declaratory series on save.
       const vinculo=validarCalculoConfirmado(existing,{portalClientId,competencia,calculoId,
-        formulario:insumosFormulario({atividades,folhaMensal12:existing.folhaMensal12,regimeApuracao})});
+        formulario:insumosFormulario({atividades,folhaMensal12:existing.folhaMensal12,regimeApuracao,grupoEstabelecimentos,totaisEstabelecimentos,totaisConsolidados})});
+      await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos},tx);
       await validarUsoFs12DoCalculo({portalClientId,competencia,calculoId,autorId:userId},{db:prisma,tx});
       if(hashCalculo(await contextoOrigemCalculo({portalClientId,competencia},tx))!==hashCalculo(vinculo.contextoOrigem)) throw erroCalculoObsoleto();
       if(existing.conferenciaStatus==='divergente') throw new FechamentoError('DIVERGENCIA_CONFERENCIA','Resolva a divergência da conferência antes de fechar.');
@@ -1128,7 +1136,8 @@ async function salvarFechamentoReservado({ portalClientId, competencia, atividad
 
   exigirEstadoLivre(existing);
   await conferirProvaAutomatica(existing, { portalClientId, competencia }, { db: tx, transacaoExistente: true });
-  const vinculo = validarCalculoConfirmado(existing, { portalClientId, competencia, calculoId, formulario: insumosFormulario({ atividades, folhaMensal12, regimeApuracao }) });
+  const vinculo = validarCalculoConfirmado(existing, { portalClientId, competencia, calculoId, formulario: insumosFormulario({ atividades, folhaMensal12, regimeApuracao, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }) });
+  await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos},tx);
   if (!vinculo.contextoOrigem || hashCalculo(vinculo.contextoOrigem) !== hashCalculo(await contextoOrigemCalculo({ portalClientId, competencia }, tx))) throw erroCalculoObsoleto();
   if (!['calculada', 'fechada'].includes(existing.estado)) throw erroCalculoObsoleto();
   if (competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({ competencia });
@@ -1280,6 +1289,7 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
     exigirEstadoLivre(snapshot);
 
     const vinculo=validarCalculoConfirmado(snapshot,{portalClientId,competencia,calculoId});
+    await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos});
     if (snapshot?.estado!=='fechada') throw new FechamentoError('ESTADO_INVALIDO','Confirme a apuração antes de transmitir.');
     const {vinculo:fs12Vinculo}=await validarUsoFs12DoCalculo({portalClientId,competencia,calculoId,autorId:userId});
     exigirRuntimeFs12();
@@ -1395,9 +1405,9 @@ async function transmitirSnapshotConfirmado({ portalClientId, competencia, userI
     // desnecessário" ocorre ANTES de a declaração ser aceita, então re-tentar com a lista corrigida
     // é seguro. O cache já convergido pelo Calcular torna o retry raro.
     const exec = await executarComAjusteDePeriodos(
-      async (p) => { await antesDeTransmitir?.(); iniciarEnvio(); return sim.transmitir(p); },
+      async (p) => { await antesDeTransmitir?.(); await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos}); iniciarEnvio(); return sim.transmitir(p); },
       {
-        contratanteCnpj, contribuinteCnpj, competencia,
+        ...vinculo.formulario, contratanteCnpj, contribuinteCnpj, competencia,
         regimeApuracao: vinculo.formulario.regimeApuracao,
         // Q55: retificadora (2) na retificação explícita; original (1) caso contrário.
         tipoDeclaracao: retificar ? 2 : 1,

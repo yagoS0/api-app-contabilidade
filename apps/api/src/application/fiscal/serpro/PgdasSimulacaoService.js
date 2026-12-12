@@ -1,3 +1,4 @@
+import { montarEstabelecimentosGrupo } from '../../../modules/fiscal/domain/grupoEstabelecimentosPgdas.js';
 // Q15.3 — Simulação e transmissão da declaração PGDAS-D (TRANSDECLARACAO11).
 //
 // Monta o payload `declaracao` conforme o mapa oficial do Integra Contador:
@@ -54,7 +55,7 @@ export class PgdasSimulacaoError extends Error {
 export function buildDeclaracaoPayload({
   contribuinteCnpj, competencia, indicadorTransmissao, regimeApuracao = "COMPETENCIA",
   tipoDeclaracao = 1, atividades = [], receitasBrutasAnteriores = [], folhasSalario = [],
-  valorFixo = {},
+  valorFixo = {}, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados,
 }) {
   const cnpjCompleto = onlyDigits(contribuinteCnpj);
   const pa = paNum(competencia);
@@ -149,7 +150,7 @@ export function buildDeclaracaoPayload({
     ...(folhasSalario.length
       ? { folhasSalario: folhasSalario.map((f) => ({ pa: paNum(f.pa), valor: round2(f.valor) })) }
       : {}),
-    estabelecimentos: [estabelecimento],
+    estabelecimentos: grupoEstabelecimentos ? montarEstabelecimentosGrupo({grupoEstabelecimentos, atividades, totaisEstabelecimentos, totaisConsolidados}) : [estabelecimento],
   };
 
   return {
@@ -217,11 +218,11 @@ export class PgdasSimulacaoService {
    * É a "verdade" do botão [Calcular] do FechamentoModal.
    */
   async simular({ contratanteCnpj, contribuinteCnpj, competencia, regimeApuracao,
-    atividades, receitasBrutasAnteriores, folhasSalario, valorFixo, tipoDeclaracao = 1, permitirSemMovimento = false }) {
+    atividades, receitasBrutasAnteriores, folhasSalario, valorFixo, tipoDeclaracao = 1, permitirSemMovimento = false, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }) {
     return this._executar({
       contratanteCnpj, contribuinteCnpj, competencia, regimeApuracao,
       atividades, receitasBrutasAnteriores, folhasSalario, valorFixo, tipoDeclaracao,
-      permitirSemMovimento,
+      permitirSemMovimento, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados,
       indicadorTransmissao: false,
     });
   }
@@ -230,11 +231,11 @@ export class PgdasSimulacaoService {
    * Transmissão oficial: indicadorTransmissao=true → declara de fato (gera DAS).
    */
   async transmitir({ contratanteCnpj, contribuinteCnpj, competencia, regimeApuracao,
-    atividades, receitasBrutasAnteriores, folhasSalario, valorFixo, tipoDeclaracao = 1, permitirSemMovimento = false }) {
+    atividades, receitasBrutasAnteriores, folhasSalario, valorFixo, tipoDeclaracao = 1, permitirSemMovimento = false, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }) {
     return this._executar({
       contratanteCnpj, contribuinteCnpj, competencia, regimeApuracao,
       atividades, receitasBrutasAnteriores, folhasSalario, valorFixo, tipoDeclaracao,
-      permitirSemMovimento,
+      permitirSemMovimento, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados,
       indicadorTransmissao: true,
     });
   }
@@ -257,7 +258,7 @@ export class PgdasSimulacaoService {
       atividades: opts.atividades,
       receitasBrutasAnteriores: opts.receitasBrutasAnteriores || [],
       folhasSalario: opts.folhasSalario || [],
-      valorFixo: opts.valorFixo || {},
+      valorFixo: opts.valorFixo || {}, grupoEstabelecimentos:opts.grupoEstabelecimentos, totaisEstabelecimentos:opts.totaisEstabelecimentos, totaisConsolidados:opts.totaisConsolidados,
     });
 
     const raw = await this.pgdas.transmitirDeclaracao({
