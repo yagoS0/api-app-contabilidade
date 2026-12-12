@@ -5,6 +5,16 @@ import { ResumoIndividual, AnexosIndividual, RevisaoIndividual } from '../Apurac
 const calculo = { calculoId: 'revisao-validada', rbt12: 300000 };
 const das = { label: 'DAS simulado', valor: 0 };
 
+test('revisão conserva tributo, tratamento e referências especiais por atividade', () => {
+  render(<RevisaoIndividual resultado={{ dasValor: 10 }} formulario={{ atividades: [{
+    idAtividade: 1, descricao: 'Atividade com tratamento', valorInterno: 100, valorExterno: 0,
+    isencoes: [{ tributo: 'ISS', codigo: 'IS-1', referencia: 'Lei sintética 42', fundamento: 'Artigo 3' }],
+  }] }} dados={{}} />);
+  const tabela = within(screen.getByRole('region', { name: 'Classificações salvas' }));
+  expect(tabela.getByText(/tributo: ISS/)).toHaveTextContent('referencia: Lei sintética 42');
+  expect(tabela.getByText(/tributo: ISS/)).toHaveTextContent('fundamento: Artigo 3');
+});
+
 test('declaração anterior não bloqueia retificadora recuperada; transmissão atual continua bloqueada', () => {
   const dados = { estado: 'fechada', calculoRecuperavel: { ...calculo, intencao: 'RETIFICACAO' },
     fluxoPgdas: { transmissao: { confirmada: true, declaracaoAnterior: true } } };

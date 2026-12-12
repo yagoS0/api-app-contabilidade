@@ -8,6 +8,26 @@ function fixture() {
   const salvar = criarSalvamentoComposicaoManualRbt12({ consultar: async () => c, transacionar: async (e, run) => run(portas), hash: JSON.stringify, agora: () => '2026-12-12T12:00:00Z' });
   return { salvar, portas, leitura, c };
 }
+
+test('primeira série vazia mantém revisão zero e manifesto, sem persistir ou invalidar cálculo', async () => {
+  const f = fixture();
+  const antes = JSON.stringify(f.leitura);
+  expect(await f.salvar({ ...entrada, serie: [] })).toMatchObject({ ok: true, semAlteracao: true,
+    manual: { portalClientId: 'p', competencia: '2026-11', revisao: 0, serie: [] } });
+  expect(JSON.stringify(f.leitura)).toBe(antes);
+  expect(f.portas.autorizar).toHaveBeenCalledTimes(1);
+  expect(f.portas.inserir).not.toHaveBeenCalled();
+  expect(f.portas.conferirSemExecucao).not.toHaveBeenCalled();
+});
+
+test('limpar valores manuais anteriores cria revisão e conserva controle de execução', async () => {
+  const f = fixture();
+  f.leitura.manual = { revisao: 1, serie: entrada.serie };
+  expect(await f.salvar({ ...entrada, revisaoEsperada: 1, serie: [] })).toMatchObject({
+    manual: { revisao: 2, revisaoAnterior: 1, serie: [] }, repetido: false });
+  expect(f.portas.inserir).toHaveBeenCalledTimes(1);
+  expect(f.portas.conferirSemExecucao).toHaveBeenCalledTimes(1);
+});
 test('persiste autoria, revisão e valores completos sem documento; replay não escreve', async () => {
   const f = fixture(), r = await f.salvar(entrada);
   expect(r.manual).toMatchObject({ autorId: 'u', companyId: 'c', revisao: 1, origem: 'MANUAL_APURACAO', serie: entrada.serie });

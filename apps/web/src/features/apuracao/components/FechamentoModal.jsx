@@ -12,7 +12,7 @@ import { RelatorioFaturamentoPanel } from "../../apuracao-v2/components/Relatori
 import { PANEL, fmtMoney } from '../../notas/components/notasStyles.shared.js';
 import { EmpresaZeradaPanel } from "./EmpresaZeradaPanel";
 import { Fs12DeclaratoriaPanel } from './Fs12DeclaratoriaPanel';
-import { RevisaoIndividual, moedaApuracao } from '../../apuracao-v2/components/ApuracaoIndividualViews';
+import { RevisaoIndividual, TratamentosDaAtividade, moedaApuracao } from '../../apuracao-v2/components/ApuracaoIndividualViews';
 import { PreenchimentoRbt12 } from '../../apuracao-v2/components/PreenchimentoRbt12';
 import "./fechamento-modal.css";
 
@@ -36,10 +36,8 @@ function EditorClassificacao({ individual, atividade, children }) {
   if (!individual) return children;
   return <details className="ap-ind-editor"><summary>{atividade.descricao || `Atividade ${atividade.idAtividade}`} · Editar classificação</summary>
     {children}
-    {['qualificacoesTributarias', 'isencoes', 'reducoes'].filter(k => atividade[k]?.length).map(k => <div key={k}>
-      <small>{({ qualificacoesTributarias: 'Qualificações', isencoes: 'Isenções', reducoes: 'Reduções' })[k]} do cálculo salvo</small>
-      {atividade[k].map((t, i) => <p key={i}>{typeof t === 'object' ? t.descricao || t.codigo || t.id || 'Referência preservada no cálculo' : String(t)}{t?.fundamento ? ` · ${t.fundamento}` : ''}</p>)}
-    </div>)}
+    <TratamentosDaAtividade atividade={atividade} />
+    <p>Tratamentos vinculados à atividade são selecionados pelo catálogo. Isenções, reduções e referências livres não têm editor validado neste fluxo; os dados salvos são preservados.</p>
   </details>;
 }
 // Translate the causal E2 response without turning a declaration number alone
@@ -144,6 +142,8 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   useEffect(() => { void lerAptidao(); return () => { aptidaoGeneration.current++; }; }, [api, portalClientId, competencia]);
   function folhaConfirmada() { invalidarCalculo(); void lerAptidao(); }
   const [atividades, setAtividades] = useState([]);
+  const [distribuicao, setDistribuicao] = useState(null);
+  const [removerIndice, setRemoverIndice] = useState(null);
   const [atividadeOpcoes, setAtividadeOpcoes] = useState([]); // Q19: catálogo PGDAS-D p/ dropdown
   const [folha, setFolha] = useState({}); // { pa: valor }
   const [resultado, setResultado] = useState(null);
@@ -269,12 +269,16 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     (s, a) => s + Number(a?.valorInterno || 0) + Number(a?.valorExterno || 0), 0,
   );
   const declaracaoZerada = somaAtividades === 0;
+  const estabelecimentoIncompativel = individual && atividades.some(a => a.cnpjEstabelecimento
+    && String(a.cnpjEstabelecimento).replace(/\D/g, '') !== String(dados?.cnpj || '').replace(/\D/g, ''));
   const erroReceitas = individual && (['interno', 'externo'].some(m => centavos(receitas[m]) === null)
     ? 'Informe os dois mercados em reais, com até dois centavos decimais; vazio não equivale a zero.'
     : ['interno', 'externo'].some(m => somaMercado(atividades, m === 'interno' ? 'valorInterno' : 'valorExterno') !== centavos(receitas[m]))
       ? 'Distribua exatamente o faturamento de cada mercado entre as atividades, sem duplicar receitas.' : '');
   // O backend recusa antes de gastar a chamada; aqui é só antecipação, com o motivo à vista.
-  const motivoCalcularBloqueado = disabled ? 'Seu acesso permite somente consulta.' : erroReceitas || (novaApresentacaoFs12 && aptidao?.capacidades?.calcular !== true
+  const motivoCalcularBloqueado = disabled ? 'Seu acesso permite somente consulta.' : estabelecimentoIncompativel
+    ? 'O cálculo atual aceita somente o CNPJ da empresa. Confira a classificação por estabelecimento antes de calcular; os dados foram preservados.'
+    : erroReceitas || (novaApresentacaoFs12 && aptidao?.capacidades?.calcular !== true
     ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Conferindo aptidão fiscal e folha confirmada.'
     : !declaracaoZerada || semMovimento
     ? ""
@@ -322,6 +326,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   // `somaAtividades` quanto `buildDeclaracaoPayload` leem `Number(v || 0)`.
   function invalidarCalculo() {
     revisao.current += 1;
+    setDistribuicao(null); setRemoverIndice(null);
     setFormularioRecuperado(null);
     setResultado(null); setRelatorio(null); setRelatorioErro(null); setShowTransmit(false); setConfirmComp('');
   }
@@ -333,6 +338,10 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
 
   // Q19: trocar a atividade de uma linha → o anexo/mercado/Fator-R vêm junto (do catálogo).
   function setAtvAtividade(idx, idAtividade) {
+    if (individual && ['qualificacoesTributarias', 'isencoes', 'reducoes'].some(k => atividades[idx]?.[k]?.length)) {
+      avisarErro(null, 'Esta classificação tem tratamentos salvos. A troca exige revisão desses tratamentos no domínio; nenhum dado foi descartado.');
+      return;
+    }
     invalidarCalculo();
     const opt = atividadeOpcoes.find((o) => String(o.idAtividade) === String(idAtividade));
     if (!opt) return;
@@ -361,6 +370,27 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   function removeAtividade(idx) {
     invalidarCalculo();
     setAtividades((prev) => prev.filter((_, i) => i !== idx));
+  }
+
+  function sugerirDistribuicao() {
+    const totais = { INTERNO: centavos(receitas.interno), EXTERNO: centavos(receitas.externo) };
+    const cnpj = v => String(v || '').replace(/\D/g, '');
+    const linhas = atividades.map(a => ({ ...a, mercado: atividadeOpcoes.find(o => String(o.idAtividade) === String(a.idAtividade))?.mercado || a.mercado }));
+    if (!linhas.length || Object.values(totais).some(v => v === null) || linhas.some(a =>
+      !['INTERNO', 'EXTERNO'].includes(a.mercado) || (a.cnpjEstabelecimento && cnpj(a.cnpjEstabelecimento) !== cnpj(dados.cnpj)))) {
+      avisarErro(null, 'Confira os mercados no catálogo e o estabelecimento. O cálculo atual aceita somente o CNPJ da empresa; distribuição entre filiais não está disponível.');
+      return;
+    }
+    for (const mercado of ['INTERNO', 'EXTERNO']) {
+      const grupo = linhas.filter(a => a.mercado === mercado);
+      if (!grupo.length && totais[mercado] > 0) { avisarErro(null, `Adicione uma atividade do mercado ${mercado.toLowerCase()} antes de distribuir.`); return; }
+      grupo.forEach((a, i) => {
+        const valor = Math.floor(totais[mercado] / grupo.length) + (i < totais[mercado] % grupo.length ? 1 : 0);
+        a.valorInterno = mercado === 'INTERNO' ? valor / 100 : 0;
+        a.valorExterno = mercado === 'EXTERNO' ? valor / 100 : 0;
+      });
+    }
+    setDistribuicao({ linhas, origem: JSON.stringify({ atividades, receitas }), revisao: revisao.current });
   }
 
   function adicionarSugestao(atividade) {
@@ -668,8 +698,24 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
                 <div style={{ fontSize: "0.9rem", fontWeight: 600 }}>Atividades e receitas</div>
                 <Button variant="secondary" onClick={addAtividade} disabled={atividadeOpcoes.length === 0}>+ atividade</Button>
+                {individual && <Button variant="secondary" onClick={sugerirDistribuicao}>Sugerir distribuição</Button>}
                 {individual && onClassificar && <Button variant="secondary" onClick={onClassificar}>Classificar notas</Button>}
               </div>
+              {individual && distribuicao && <section role="group" aria-label="Sugestão de distribuição">
+                <p>Divisão igual por mercado no estabelecimento {dados.cnpj || 'da empresa'}. Confira os valores antes de substituir a distribuição atual; esta sugestão não determina a classificação fiscal.</p>
+                <ul>{distribuicao.linhas.map((a, i) => <li key={i}>{a.descricao || `Atividade ${a.idAtividade}`} · {a.mercado}: {moedaApuracao(a.valorInterno + a.valorExterno)}</li>)}</ul>
+                <Button variant="secondary" onClick={() => setDistribuicao(null)}>Cancelar distribuição</Button>
+                <Button disabled={distribuicao.origem !== JSON.stringify({ atividades, receitas }) || distribuicao.revisao !== revisao.current} onClick={() => {
+                  if (distribuicao.origem !== JSON.stringify({ atividades, receitas }) || distribuicao.revisao !== revisao.current) return;
+                  const linhas = distribuicao.linhas;
+                  invalidarCalculo(); setAtividades(linhas); setDistribuicao(null);
+                }}>Aplicar distribuição</Button>
+              </section>}
+              {individual && removerIndice !== null && <section role="group" aria-label="Confirmar remoção da classificação">
+                <p>Remover a atividade {removerIndice + 1}, seus valores e tratamentos deste rascunho? O cálculo atual será invalidado.</p>
+                <Button variant="secondary" onClick={() => setRemoverIndice(null)}>Manter classificação</Button>
+                <Button variant="danger" onClick={() => { removeAtividade(removerIndice); setRemoverIndice(null); }}>Remover classificação</Button>
+              </section>}
               {dados.sugestaoAtividades && (
                 <details style={{ marginBottom: 10, fontSize: "0.875rem", overflowWrap: "anywhere" }}>
                   <summary>Atividades da declaração anterior{dados.sugestaoAtividades.fonte ? ` · ${dados.sugestaoAtividades.fonte.competencia}` : ''}</summary>
@@ -691,9 +737,10 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                   Nenhuma atividade. Use “+ atividade” pra adicionar, ou classifique as notas (Apuração V2).
                 </div>
               ) : (
-                <div style={{ overflowX: "auto", maxWidth: "100%" }}><table className="fechamento-atividades">
+                <div className={individual ? 'ap-ind-scroll' : undefined} style={{ overflowX: "auto", maxWidth: "100%" }} tabIndex={individual ? 0 : undefined} role={individual ? 'region' : undefined} aria-label={individual ? 'Classificações da apuração' : undefined}><table className="fechamento-atividades">
                   <thead><tr style={{ color: PANEL.muted, textAlign: "left" }}>
                     <th style={{ padding: 4 }}>Atividade</th>
+                    {individual && <th style={{ padding: 4 }}>Mercado / estabelecimento</th>}
                     <th style={{ padding: 4, width: 90 }}>Anexo</th>
                     <th style={{ padding: 4, textAlign: "right", width: 120 }}>Interno</th>
                     <th style={{ padding: 4, textAlign: "right", width: 120 }}>Externo</th>
@@ -726,6 +773,11 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                             <span>{a.descricao || `#${a.idAtividade}`} <span style={{ color: PANEL.muted }}>({a.idAtividade})</span></span>
                           )}</EditorClassificacao>
                         </td>
+                        {individual && <td data-label="Mercado / estabelecimento" style={{ padding: 4 }}>
+                          {atividadeOpcoes.find(o => String(o.idAtividade) === String(a.idAtividade))?.mercado || a.mercado || 'Mercado a conferir'}
+                          <small style={{ display: 'block' }}>{a.cnpjEstabelecimento || dados.cnpj || 'CNPJ da empresa'}</small>
+                          {a.uf && <small>{a.uf} · {a.codigoMunicipio || ''}</small>}
+                        </td>}
                         <td data-label="Anexo" style={{ padding: 4 }}>{a.anexoImplicito}{a.sujeitoFatorR ? " ★FR" : ""}</td>
                         <td data-label="Receita interna" style={{ padding: 4, textAlign: "right" }}>
                           {/* ⚠ `?? ""`, NUNCA `|| 0`. Com `|| 0` o campo renderiza **0** para
@@ -738,7 +790,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                           <input type="number" step="0.01" aria-label={`Receita externa da atividade ${idx + 1}`} placeholder="—" value={a.valorExterno ?? ""} onChange={(e) => setAtvValor(idx, "valorExterno", e.target.value)} style={{ ...inputS, width: 110, textAlign: "right" }} />
                         </td>
                         <td style={{ padding: 4, textAlign: "center" }}>
-                          <Button variant="secondary" onClick={() => removeAtividade(idx)} aria-label={`Remover atividade ${idx + 1}`} title="Remover atividade">×</Button>
+                          <Button variant="secondary" onClick={() => individual ? setRemoverIndice(idx) : removeAtividade(idx)} aria-label={`Remover atividade ${idx + 1}`} title="Remover atividade">×</Button>
                         </td>
                       </tr>
                     ))}
