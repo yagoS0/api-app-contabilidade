@@ -10619,6 +10619,9 @@ export function createMockApi({ delay = defaultDelay } = {}) {
         meses: Array.from({ length: 12 }, (_, i) => ({ pa: new Date(Date.UTC(ano, mes - 13 + i, 1)).toISOString().slice(0, 7),
           declarada: null, documental: null, quantidadeNotas: 0, situacao: 'LACUNA', fonteId: null, fontes: [], divergencia: false, anteriorAbertura: false })) } };
     },
+    async confirmarDecisaoRbt12() {
+      return { ok: false, message: 'A demonstração não possui fontes documentais verificadas para esta decisão.' };
+    },
     async getFechamento(companyId, competencia) {
       await delay(60);
       const pas = [];
