@@ -985,6 +985,13 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
     formulario: insumosFormulario({ atividades, folhaMensal12, regimeApuracao }),
     receitasBrutasAnteriores: receitasAceitas, folhasSalario: folhasAceitas, contribuinteCnpj, contratanteCnpj, contextoOrigem,
     ...(preparo ? { preparacaoAutomatica: { versao: 1, attemptId: preparo.attemptId, revision: preparo.revision, hash: preparo.hash, prova: preparo.prova } } : {}) });
+  const reaberturaReferencia = anterior?.estado === 'aberta' && String(anterior.idempotencyKey).startsWith('reaberta:')
+    ? anterior.idempotencyKey : anterior?.simulacaoSerpro?._portalCalculo?.reaberturaReferencia;
+  if (reaberturaReferencia) {
+    vinculo.reaberturaReferencia = reaberturaReferencia;
+    const { calculoId: anteriorId, ...dadosVinculo } = vinculo;
+    vinculo.calculoId = `${anteriorId.slice(0, anteriorId.lastIndexOf(':'))}:${hashCalculo(dadosVinculo)}`;
+  }
   const idempotencyKey = vinculo.calculoId;
   const data = {
     rbt12: round2(rbt.rbt12),
@@ -1281,6 +1288,7 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
   const vinculo = validarCalculoConfirmado(snapshot, { portalClientId, competencia, calculoId });
   if (!vinculo.contextoOrigem || hashCalculo(vinculo.contextoOrigem) !== hashCalculo(await contextoOrigemCalculo({ portalClientId, competencia }))) throw erroCalculoObsoleto();
   if (!['calculada', 'fechada'].includes(snapshot.estado)) throw erroCalculoObsoleto();
+  if (vinculo.reaberturaReferencia && !retificar) throw new FechamentoError('FS12_INTENCAO_DIVERGENTE', 'O cálculo salvo corresponde a uma retificação. Confira a intenção antes de transmitir.');
   const reserva = await prisma.apuracaoSnapshot.updateMany({ where: { id: snapshot.id, idempotencyKey: calculoId, estado: snapshot.estado }, data: { estado: 'transmitindo', simulacaoSerpro: { ...snapshot.simulacaoSerpro, _portalTransmissao: { retificar, iniciadaEm: new Date().toISOString() } } } });
   if (reserva.count !== 1) throw erroCalculoObsoleto();
   let envioIniciado = false;

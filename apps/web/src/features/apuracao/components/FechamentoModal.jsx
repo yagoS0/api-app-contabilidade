@@ -150,6 +150,12 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   const [formularioRecuperado, setFormularioRecuperado] = useState(null);
   const [showTransmit, setShowTransmit] = useState(false);
   const [confirmComp, setConfirmComp] = useState("");
+  const intencaoIndividual = resultado?.calculoId
+    && resultado.calculoId === dados?.calculoRecuperavel?.calculoId
+    && resultado.intencao === dados.calculoRecuperavel.intencao
+    && ['ORIGINAL', 'RETIFICACAO'].includes(resultado.intencao) ? resultado.intencao : null;
+  const intencaoRetificar = individual ? intencaoIndividual === 'RETIFICACAO' : resultado?.intencao === 'RETIFICACAO' || retificar;
+  useEffect(() => { setConfirmComp(''); setShowTransmit(false); }, [retificar, resultado?.calculoId, resultado?.intencao]);
   const [semMovimento, setSemMovimento] = useState(false); // declaração zerada (empresa sem receita)
   // Relatório de faturamento — gerado logo depois do Calcular (ver `gerarRelatorio`).
   const [relatorio, setRelatorio] = useState(null);
@@ -288,7 +294,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       ? "As atividades somam R$ 0,00. Marque \"Declarar SEM MOVIMENTO\" se o mês não teve receita."
       : `A empresa tem faturamento de ${fmtMoney(dados?.faturamento?.total)} na competência — preencha os valores das atividades antes de calcular.`));
 
-  const motivoTransmitirBloqueado = novaApresentacaoFs12 && aptidao?.capacidades?.transmitir !== true ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Transmissão não autorizada para este cálculo. Recarregue a aptidão.' : '';
+  const motivoTransmitirBloqueado = individual && !intencaoIndividual ? 'Confira a intenção e a revisão salva antes de transmitir.' : novaApresentacaoFs12 && aptidao?.capacidades?.transmitir !== true ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Transmissão não autorizada para este cálculo. Recarregue a aptidão.' : '';
 
   // Conferência da folha: o backend deriva dos lançamentos contábeis (FolhaDerivadaService).
   // Serve para COMPARAR com o que é digitado — o Fator R decide Anexo III ou V e, até aqui, esse
@@ -538,8 +544,21 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     operacao.current = true;
     setActing(true);
     try {
-      // Q55: em modo retificar, retransmite como RETIFICADORA (tipoDeclaracao:2, fura o guard "já declarado").
-      const intencaoRetificar = resultado?.intencao === 'RETIFICACAO' || retificar;
+      if (individual) {
+        // Releitura local antes do comando: uma revisão trocada não pode receber
+        // a confirmação digitada para o cálculo que estava na tela.
+        const atual = await api.getFechamento(portalClientId, competencia);
+        if (contextoAtual.current !== contexto) return;
+        const d = atual?.dados || atual;
+        if (!atual || atual.ok === false || d.estado !== 'fechada'
+          || d.calculoRecuperavel?.calculoId !== resultado.calculoId
+          || d.calculoRecuperavel?.intencao !== intencaoIndividual
+          || d.fluxoPgdas?.transmissao?.tentativaLocalIncerta === true
+          || (d.fluxoPgdas?.transmissao?.confirmada === true && d.fluxoPgdas.transmissao.declaracaoAnterior !== true)) {
+          setConfirmComp('');
+          throw new Error('A revisão ou intenção da apuração mudou. Reabra a etapa e confira o cálculo vigente.');
+        }
+      }
       const out = intencaoRetificar
         ? await api.retificarFechamento(portalClientId, competencia, confirmComp, resultado.calculoId)
         : await api.transmitirFechamento(portalClientId, competencia, confirmComp, resultado.calculoId);
@@ -610,7 +629,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
         <Button variant="secondary" disabled={acting || fs12Busy} onClick={onClose}>Voltar</Button>
         {!transmitir && <Button variant="secondary" disabled={acting || fs12Busy || bloqueada} onClick={() => setEtapa('calcular')}>Editar dados</Button>}
         {transmitir
-          ? <Button disabled={bloqueada || dados?.estado !== 'fechada' || !!motivoTransmitirBloqueado || confirmComp !== competencia} onClick={handleTransmitir}>{acting ? 'Transmitindo…' : retificar ? 'Transmitir retificadora' : 'Transmitir apuração'}</Button>
+          ? <Button disabled={bloqueada || dados?.estado !== 'fechada' || !!motivoTransmitirBloqueado || confirmComp !== competencia} onClick={handleTransmitir}>{acting ? 'Transmitindo…' : intencaoRetificar ? 'Transmitir retificadora' : 'Transmitir apuração'}</Button>
           : <Button disabled={bloqueada || dados?.estado === 'fechada'} onClick={handleSalvar}>{acting ? 'Confirmando…' : 'Confirmar apuração'}</Button>}
       </>}>
       {loading && <p role="status">Carregando cálculo salvo…</p>}
@@ -620,7 +639,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
         <p>{dados?.estado === 'fechada' ? 'Apuração confirmada' : 'Cálculo salvo — confirmação pendente'}</p>
         <RevisaoIndividual resultado={resultado} formulario={formularioRecuperado} dados={dados} transmitir={transmitir} />
         {transmitir && <section className="fechamento-secao">
-          <p>{retificar ? 'A retificadora substitui a declaração anterior.' : 'Esta ação transmite a declaração à Receita Federal.'} Não confirma pagamento nem envio ao cliente.</p>
+          <p>{intencaoRetificar ? 'A retificadora substitui a declaração anterior.' : 'Esta ação transmite a declaração à Receita Federal.'} Não confirma pagamento nem envio ao cliente.</p>
           <label>Competência para confirmar<input aria-label="Competência para confirmar" value={confirmComp} disabled={acting} onChange={e => setConfirmComp(e.target.value)} placeholder={competencia} style={inputS} /></label>
           {motivoTransmitirBloqueado && <p role="alert">{motivoTransmitirBloqueado}</p>}
         </section>}

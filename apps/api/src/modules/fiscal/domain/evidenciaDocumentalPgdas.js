@@ -98,6 +98,13 @@ export function validarDasDocumentalPgdas(raw, mapped, contexto) {
 export function projetarEstadoDocumentalPgdas({ company, circular, guide, snapshot, entregaExterna, consulta, disponibilidade } = {}) {
   const evidAltan = snapshot?.simulacaoSerpro?._portalTransmissao?.evidencia;
   const calculo = snapshot?.simulacaoSerpro?._portalCalculo;
+  // A revisão reaberta é persistida atomicamente com a auditoria. Não depende
+  // de o usuário ter recalculado ou mantido o modal aberto.
+  const reaberturaPersistida = Boolean(snapshot?.estado === 'aberta'
+    && /^reaberta:.+/.test(snapshot?.idempotencyKey || '')
+    && company?.id && snapshot.portalClientId === company.id
+    && snapshot.competencia && (!circular?.competencia || circular.competencia === snapshot.competencia)
+    && (!consulta?.competencia || consulta.competencia === snapshot.competencia));
   // Número, PDF e índice não demonstram autoria. Correlacionar o resultado
   // ao snapshot/cálculo reservado, empresa, competência e declaração.
   const evidenciaCorrelacionada = Boolean(evidAltan?.origem === 'ALTAN'
@@ -108,10 +115,10 @@ export function projetarEstadoDocumentalPgdas({ company, circular, guide, snapsh
     && snapshot?.competencia && evidAltan.competencia === snapshot.competencia && calculo?.competencia === snapshot.competencia
     && (!circular?.competencia || circular.competencia === snapshot.competencia)
     && (!consulta?.competencia || consulta.competencia === snapshot.competencia)
-    && calculo?.calculoId && calculo.calculoId === snapshot.idempotencyKey
+    && calculo?.calculoId && (calculo.calculoId === snapshot.idempotencyKey || reaberturaPersistida)
     && numero(evidAltan.numeroDeclaracao) && numero(evidAltan.numeroDeclaracao) === numero(snapshot.numeroDeclaracao));
   const numeroDeclaracao = numero(consulta?.numeroDeclaracao) || numero(circular?.pgdasNumeroDeclaracao) || (evidenciaCorrelacionada ? numero(evidAltan.numeroDeclaracao) : null);
-  const numeroHistorico = snapshot?.estado === 'transmitida' ? numero(snapshot.numeroDeclaracao) : null;
+  const numeroHistorico = snapshot?.estado === 'transmitida' || reaberturaPersistida ? numero(snapshot.numeroDeclaracao) : null;
   const causalAltan = evidenciaCorrelacionada && numero(evidAltan.numeroDeclaracao) === numeroDeclaracao;
   const origem = numeroDeclaracao ? (causalAltan ? 'ALTAN' : 'DESCONHECIDA') : null;
   const mesmaDeclaracao = numeroDeclaracao && numero(circular?.pgdasNumeroDeclaracao) === numeroDeclaracao;
@@ -131,7 +138,7 @@ export function projetarEstadoDocumentalPgdas({ company, circular, guide, snapsh
   };
   return { ok: true, numeroDeclaracao, origem, completos: documentos.extrato.ok && documentos.guia.ok,
     partial: !numeroDeclaracao || !documentos.extrato.ok || !documentos.guia.ok,
-    transmissao: { numeroHistorico, revisaoAtualConfirmada: Boolean(causalAltan && snapshot?.estado === 'transmitida'), declaracaoAnterior: Boolean(calculo?.reaberturaReferencia && !causalAltan), declaradaExternaManualmente: Boolean(entregaExterna?.transmitidaEm), confirmada: Boolean(numeroDeclaracao), estado: numeroDeclaracao ? 'CONFIRMADA' : 'VERIFICACAO_PENDENTE', numeroDeclaracao, origem,
+    transmissao: { numeroHistorico, reaberturaReferencia: reaberturaPersistida ? snapshot.idempotencyKey : null, revisaoAtualConfirmada: Boolean(causalAltan && snapshot?.estado === 'transmitida'), declaracaoAnterior: Boolean(reaberturaPersistida || (calculo?.reaberturaReferencia && !causalAltan)), declaradaExternaManualmente: Boolean(entregaExterna?.transmitidaEm), confirmada: Boolean(numeroDeclaracao), estado: numeroDeclaracao ? 'CONFIRMADA' : 'VERIFICACAO_PENDENTE', numeroDeclaracao, origem,
       tentativaLocalIncerta: ['erro_transmissao', 'transmitindo'].includes(snapshot?.estado) },
     documentos, pagamento: { estado: guiaOk && guide?.paymentStatus === 'PAID' ? 'PAGO_REGISTRADO' : 'NAO_CONFIRMADO', origem: guiaOk ? guide?.paymentStatusSource || null : null, confirmadoEm: guiaOk ? guide?.paymentConfirmedAt || guide?.clienteConfirmouEm || null : null } };
 }

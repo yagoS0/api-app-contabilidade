@@ -357,6 +357,15 @@ describe('Vínculo entre simulação e fechamento', () => {
     expect(prisma.$transaction).toHaveBeenCalled();
     expect(prisma.appSetting.create).toHaveBeenCalledWith({ data: expect.objectContaining({ value: expect.objectContaining({ userId: 'contador-1', motivo: 'Receita posterior', revisaoAnterior: 'anterior', numeroDeclaracaoAnterior: 'declaracao-1' }) }) });
   });
+  it('recálculo legado conserva reabertura no vínculo e recusa comando original', async () => {
+    prisma.apuracaoSnapshot.findUnique.mockResolvedValue({ id: 's1', portalClientId: BASE.portalClientId,
+      competencia: BASE.competencia, estado: 'aberta', idempotencyKey: 'reaberta:referencia-persistida' });
+    const { snapshot, calculoId } = await simulacaoSalva();
+    expect(snapshot.simulacaoSerpro._portalCalculo.reaberturaReferencia).toBe('reaberta:referencia-persistida');
+    prisma.apuracaoSnapshot.findUnique.mockResolvedValue(snapshot);
+    await expect(transmitirFechamento({ ...BASE, calculoId })).rejects.toMatchObject({ code: 'FS12_INTENCAO_DIVERGENTE' });
+    expect(mockTransmitir).not.toHaveBeenCalled();
+  });
   it('conflito de revisão impede auditoria e segunda transição', async () => {
     prisma.apuracaoSnapshot.findUnique.mockResolvedValue({ id: 's1', estado: 'transmitida', idempotencyKey: 'anterior' });
     prisma.apuracaoSnapshot.updateMany.mockResolvedValueOnce({ count: 0 });

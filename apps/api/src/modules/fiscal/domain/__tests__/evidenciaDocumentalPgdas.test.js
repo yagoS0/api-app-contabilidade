@@ -96,6 +96,20 @@ describe('F01 — existência não atribui autoria', () => {
   test('prova correlacionada identifica Altan', () => {
     expect(projetarEstadoDocumentalPgdas(causal()).origem).toBe('ALTAN');
   });
+  test('reabertura persistida permite retomar sem perder a declaração anterior', () => {
+    const dados = causal();
+    dados.snapshot.estado = 'aberta';
+    dados.snapshot.idempotencyKey = 'reaberta:revisao-nova';
+    delete dados.circular;
+    const r = projetarEstadoDocumentalPgdas(dados);
+    expect(r.transmissao).toMatchObject({ confirmada: true, origem: 'ALTAN', numeroDeclaracao: '1',
+      numeroHistorico: '1', declaracaoAnterior: true, revisaoAtualConfirmada: false, reaberturaReferencia: 'reaberta:revisao-nova' });
+    expect(dados.snapshot.simulacaoSerpro._portalCalculo.calculoId).toBe('calculo-1');
+    for (const estado of ['transmitida', 'transmitindo', 'erro_transmissao']) {
+      expect(projetarEstadoDocumentalPgdas({ ...dados, snapshot: { ...dados.snapshot, estado } }).transmissao.reaberturaReferencia).toBeNull();
+    }
+    expect(projetarEstadoDocumentalPgdas({ ...dados, company: { ...dados.company, id: 'outra' } }).transmissao.reaberturaReferencia).toBeNull();
+  });
   test.each(['empresa', 'cnpj', 'cnpjCalculo', 'pa', 'calculo', 'numero', 'resultado'])('correlação divergente %s não atribui autoria', campo => {
     const dados = causal();
     if (campo === 'empresa') dados.snapshot.portalClientId = 'outra';

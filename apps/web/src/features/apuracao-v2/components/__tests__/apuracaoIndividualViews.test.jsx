@@ -5,6 +5,31 @@ import { ResumoIndividual, AnexosIndividual, RevisaoIndividual } from '../Apurac
 const calculo = { calculoId: 'revisao-validada', rbt12: 300000 };
 const das = { label: 'DAS simulado', valor: 0 };
 
+test('reabertura relida retoma cálculo sem liberar revisão ou transmissão anterior', () => {
+  const dados = { estado: 'aberta', fluxoPgdas: { transmissao: { confirmada: true, declaracaoAnterior: true, reaberturaReferencia: 'reaberta:1' } } };
+  const tela = render(<ResumoIndividual dados={dados} competencia="2026-11" das={das} />);
+  expect(screen.getByRole('button', { name: 'Calcular' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Revisar / Fechar' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Transmitir' })).toBeDisabled();
+  tela.rerender(<ResumoIndividual dados={{ ...dados, estado: 'erro_transmissao' }} competencia="2026-11" das={das} />);
+  expect(screen.getByRole('button', { name: 'Calcular' })).toBeDisabled();
+});
+
+test.each([0, 123.45])('resumo e revisão usam receita salva %s, sem substituir pelas notas', valor => {
+  const formulario = { atividades: [{ valorInterno: valor, valorExterno: 0 }] };
+  const dados = { estado: 'calculada', faturamento: { interno: 999, externo: 888 }, calculoRecuperavel: { ...calculo, formulario } };
+  const tela = render(<ResumoIndividual dados={dados} competencia="2026-11" das={das} />);
+  const receita = () => screen.getByText('Receita interna').nextElementSibling.textContent;
+  const salvo = receita();
+  expect(salvo).toContain(valor === 0 ? '0,00' : '123,45');
+  expect(screen.queryByText('R$ 999,00')).toBeNull();
+  tela.rerender(<RevisaoIndividual formulario={formulario} dados={dados} resultado={calculo} />);
+  expect(receita()).toBe(salvo);
+  tela.rerender(<ResumoIndividual dados={dados} competencia="2026-11" das={das} desatualizado />);
+  expect(receita()).toBe('A conferir');
+  expect(screen.getByRole('button', { name: 'Revisar / Fechar' })).toBeDisabled();
+});
+
 test('revisão conserva tributo, tratamento e referências especiais por atividade', () => {
   render(<RevisaoIndividual resultado={{ dasValor: 10 }} formulario={{ atividades: [{
     idAtividade: 1, descricao: 'Atividade com tratamento', valorInterno: 100, valorExterno: 0,

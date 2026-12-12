@@ -17,7 +17,9 @@ export function anexosComprovados(atividades = [], referencia) {
 }
 
 export function ResumoIndividual({ dados, competencia, das, loading, erro, desatualizado, onEtapa }) {
-  const calculo = dados?.calculoRecuperavel;
+  const calculo = !desatualizado ? dados?.calculoRecuperavel : null;
+  const receitas = calculo?.calculoId ? receitasDoFormulario(calculo.formulario) : desatualizado
+    ? { interno: null, externo: null } : dados?.faturamento;
   const estado = dados?.estado;
   const incerto = ['transmitindo', 'erro_transmissao'].includes(estado)
     || dados?.fluxoPgdas?.transmissao?.tentativaLocalIncerta === true
@@ -28,9 +30,9 @@ export function ResumoIndividual({ dados, competencia, das, loading, erro, desat
   return <section className="ap-ind-card" aria-label="Resumo e ações da competência" aria-busy={loading}>
     <div className="ap-ind-contexto">Competência <strong>{competencia}</strong>{loading && ' · Carregando…'}</div>
     <dl className="ap-ind-resumo">
-      <div><dt>Receita interna</dt><dd>{moedaApuracao(dados?.faturamento?.interno)}</dd></div>
-      <div><dt>Receita externa</dt><dd>{moedaApuracao(dados?.faturamento?.externo)}</dd></div>
-      <div><dt>Receita acumulada RBT12</dt><dd>{moedaApuracao(calculo?.rbt12 ?? dados?.rbt12)}</dd></div>
+      <div><dt>Receita interna</dt><dd>{moedaApuracao(receitas?.interno)}</dd></div>
+      <div><dt>Receita externa</dt><dd>{moedaApuracao(receitas?.externo)}</dd></div>
+      <div><dt>Receita acumulada RBT12</dt><dd>{moedaApuracao(desatualizado ? null : calculo ? calculo.rbt12 : dados?.rbt12)}</dd></div>
     </dl>
     <div className="ap-ind-etapas">
       {[
@@ -76,12 +78,18 @@ function totalAtividades(atividades, campo) {
     ? atividades.reduce((s, a) => s + Number(a[campo]), 0) : null;
 }
 
+function receitasDoFormulario(formulario) {
+  return {
+    interno: formulario?.semMovimento === true ? 0 : totalAtividades(formulario?.atividades || [], 'valorInterno'),
+    externo: formulario?.semMovimento === true ? 0 : totalAtividades(formulario?.atividades || [], 'valorExterno'),
+  };
+}
+
 export function RevisaoIndividual({ resultado, formulario, dados, transmitir = false }) {
   const [base, setBase] = useState(null);
   const atividades = formulario?.atividades || [];
   const folha = formulario?.folhaMensal12 || [];
-  const interno = formulario?.semMovimento === true ? 0 : totalAtividades(atividades, 'valorInterno');
-  const externo = formulario?.semMovimento === true ? 0 : totalAtividades(atividades, 'valorExterno');
+  const { interno, externo } = receitasDoFormulario(formulario);
   const fs12 = folha.length && folha.every(f => valorConhecido(f.valor)) ? folha.reduce((s, f) => s + Number(f.valor), 0) : null;
   const anexos = anexosComprovados(atividades, dados?.referenciaFatorR);
   return <div className="ap-ind-revisao">

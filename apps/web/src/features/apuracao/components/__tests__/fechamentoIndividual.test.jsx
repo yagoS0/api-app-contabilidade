@@ -1,9 +1,9 @@
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { FechamentoModal } from '../FechamentoModal';
 
 const formulario = { atividades: [{ idAtividade: 1, descricao: 'Comércio', anexoImplicito: 'I', valorInterno: 200, valorExterno: 0 }], folhaMensal12: [], regimeApuracao: 'COMPETENCIA' };
-const recuperavel = { calculoId: 'calculo-vigente', rbt12: 2000, dasValor: 8, formulario };
+const recuperavel = { calculoId: 'calculo-vigente', intencao: 'ORIGINAL', rbt12: 2000, dasValor: 8, formulario };
 function montar(etapaInicial = 'revisar', estado = 'calculada', extras = {}, catalogo = []) {
   const api = {
     getFechamento: jest.fn(async () => ({ dados: { estado, cadastroCompleto: true, calculoRecuperavel: recuperavel, faturamento: { interno: 200, externo: 0 }, ...extras } })),
@@ -27,6 +27,51 @@ test('transmissão requer fechamento e confirmação explícita da competência'
   fireEvent.change(screen.getByRole('textbox', { name: 'Competência para confirmar' }), { target: { value: '2026-10' } });
   expect(screen.getByRole('button', { name: 'Transmitir apuração' })).toBeDisabled();
   expect(api.transmitirFechamento).not.toHaveBeenCalled();
+});
+
+test.each(['ORIGINAL', 'RETIFICACAO'])('texto e comando usam intenção salva %s, mesmo com prop divergente', async intencao => {
+  const tela = montar('transmitir', 'fechada', { calculoRecuperavel: { ...recuperavel, intencao } });
+  tela.api.retificarFechamento = jest.fn().mockRejectedValue(new Error('Transporte sintético bloqueado'));
+  tela.api.transmitirFechamento.mockRejectedValue(new Error('Transporte sintético bloqueado'));
+  tela.rerender(<FechamentoModal {...tela.props} retificar={intencao === 'ORIGINAL'} />);
+  await screen.findByText('Apuração confirmada');
+  const retificadora = intencao === 'RETIFICACAO';
+  const botao = screen.getByRole('button', { name: retificadora ? 'Transmitir retificadora' : 'Transmitir apuração' });
+  expect(screen.getByText(retificadora ? /A retificadora substitui/ : /Esta ação transmite a declaração/)).toBeVisible();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Competência para confirmar' }), { target: { value: '2026-10' } });
+  fireEvent.click(botao);
+  const comando = retificadora ? tela.api.retificarFechamento : tela.api.transmitirFechamento;
+  await waitFor(() => expect(comando).toHaveBeenCalledWith('p', '2026-10', '2026-10', 'calculo-vigente'));
+  expect(retificadora ? tela.api.transmitirFechamento : tela.api.retificarFechamento).not.toHaveBeenCalled();
+});
+
+test.each(['revisao', 'intencao', 'incerto'])('mudança de %s após abrir a confirmação impede ambos os comandos', async mudanca => {
+  const tela = montar('transmitir', 'fechada');
+  tela.api.retificarFechamento = jest.fn();
+  await screen.findByText('Apuração confirmada');
+  tela.api.getFechamento.mockResolvedValue({ dados: { estado: mudanca === 'incerto' ? 'erro_transmissao' : 'fechada',
+    calculoRecuperavel: { ...recuperavel, ...(mudanca === 'revisao' ? { calculoId: 'outra' } : mudanca === 'intencao' ? { intencao: 'RETIFICACAO' } : {}) } } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Competência para confirmar' }), { target: { value: '2026-10' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Transmitir apuração' }));
+  await screen.findByText(/A revisão ou intenção da apuração mudou/);
+  expect(tela.api.transmitirFechamento).not.toHaveBeenCalled();
+  expect(tela.api.retificarFechamento).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Transmitir apuração' })).toBeDisabled();
+});
+
+test('cancelar e reabrir retificadora recupera intenção sem transmitir; prop nova limpa confirmação', async () => {
+  const tela = montar('transmitir', 'fechada', { calculoRecuperavel: { ...recuperavel, intencao: 'RETIFICACAO' } });
+  await screen.findByText('Apuração confirmada');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Competência para confirmar' }), { target: { value: '2026-10' } });
+  tela.rerender(<FechamentoModal {...tela.props} retificar />);
+  expect(screen.getByRole('textbox', { name: 'Competência para confirmar' })).toHaveValue('');
+  fireEvent.click(screen.getByRole('button', { name: 'Voltar' }));
+  expect(tela.props.onClose).toHaveBeenCalled();
+  tela.unmount();
+  render(<FechamentoModal {...tela.props} />);
+  await screen.findByText('Apuração confirmada');
+  expect(screen.getByRole('button', { name: 'Transmitir retificadora' })).toBeDisabled();
+  expect(tela.api.transmitirFechamento).not.toHaveBeenCalled();
 });
 test('resultado desconhecido bloqueia repetição no mesmo modal', async () => {
   const { api } = montar('transmitir', 'fechada');
@@ -186,7 +231,9 @@ test('FS12 individual preserva valores em falha e protege também a nova tentati
   fireEvent.click(screen.getByRole('button', { name: 'Substituir rascunho FS12' }));
   await screen.findByText(/Não foi possível conferir o contexto/);
   expect(campo).toHaveValue('42,50');
-  fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+  const tentar = within(screen.getByRole('region', { name: 'FS12 declaratória' })).getByRole('button', { name: 'Tentar novamente' });
+  await waitFor(() => expect(tentar).toBeEnabled());
+  fireEvent.click(tentar);
   expect(screen.getByRole('group', { name: 'Substituir rascunho FS12' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Substituir rascunho FS12' }));
   await waitFor(() => expect(campo).toHaveValue(''));
@@ -234,6 +281,7 @@ test('recarregar histórico após conflito FS12 também exige preservar ou subst
   fireEvent.click(screen.getByRole('checkbox', { name: 'Conferi os meses e valores desta apuração.' }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar declaração manual' }));
   const recarregar = await screen.findByRole('button', { name: 'Recarregar histórico FS12' });
+  await waitFor(() => expect(recarregar).toBeEnabled());
   const chamadas = api.getFs12Confirmacoes.mock.calls.length;
   fireEvent.click(recarregar);
   fireEvent.click(screen.getByRole('button', { name: 'Manter rascunho FS12' }));
