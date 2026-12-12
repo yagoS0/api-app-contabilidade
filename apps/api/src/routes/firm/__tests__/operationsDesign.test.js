@@ -19,6 +19,8 @@ import { createFirmPortalRouter } from '../index.js';
 import { runGuideEmailWorkerSelected } from '../../../workers/guideEmailWorker.js';
 import { createOperationsGuideEvidence } from '../../../application/operacoes/OperationsGuideEvidence.js';
 import { lerOperacao } from '../../../application/operacoes/OperationsService.js';
+import * as composicaoRbt12 from '../../../composition/composicaoRbt12.js';
+import { listarEvidenciasOperacoes } from '../../../application/operacoes/OperationsConsultas.js';
 
 let app, db, storage, user, records;
 let fixture;
@@ -33,6 +35,25 @@ beforeAll(async () => {
 const versionId = 'a'.repeat(64);
 const selection = { companyId: 'a', competencia: '2026-10', releaseId: 'r', versionId, tipo: 'extrato' };
 const base = '/companies/a/operacoes/2026-10/transmission-documents';
+
+test('GET evidências solicita preparação consultiva e preserva pendência individual sem dispensar ACL', async () => {
+  const wrapper = jest.spyOn(composicaoRbt12, 'comDocumentosAutomaticosRbt12');
+  try {
+    user.role = 'user';
+    accessDb.companyFirmAccess.findMany = jest.fn(async () => [{ companyId: 'a' }, { companyId: 'b' }]);
+    db.apuracaoFs12Revisao = { findFirst: jest.fn(async () => null) };
+    db.apuracaoSnapshot.findMany = jest.fn(async () => []);
+    const items = [{ companyId: 'a', impedimentos: ['FS12_FONTES_ALTERADAS'] }, { companyId: 'b', impedimentos: [] }];
+    listarEvidenciasOperacoes.mockResolvedValue({ items });
+    const out = await request(app).get('/operacoes/evidencias?competencia=2026-11');
+    expect(out.status).toBe(200); expect(out.body.items).toEqual(items);
+    expect(wrapper).toHaveBeenCalledWith(db, ['a', 'b'], '2026-11', expect.any(Function), { autorId: user.id, consulta: true });
+    expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'RepeatableRead', timeout: 20000 });
+    expect(executarOperacao).not.toHaveBeenCalled();
+    listarEvidenciasOperacoes.mockRejectedValueOnce(Object.assign(new Error('Acesso negado'), { status: 403 }));
+    expect((await request(app).get('/operacoes/evidencias?competencia=2026-11')).status).toBe(403);
+  } finally { wrapper.mockRestore(); }
+});
 
 function currentDocumentApp() {
   accessDb.portalClient = { findUnique: jest.fn(async () => ({ id: 'a', cnpj: '12345678000190' })) };
