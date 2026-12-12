@@ -1,5 +1,26 @@
 const digits = value => String(value ?? '').replace(/\D/g, '');
 const numero = value => ['string', 'number'].includes(typeof value) && String(value).trim() ? String(value).trim() : null;
+const valorFiscal = value => value != null && typeof value !== 'boolean' && String(value).trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null;
+
+// Compara fatos já persistidos no mesmo escopo. Identificadores não são uma
+// sequência cronológica: divergência exige conferência, nunca promoção automática.
+export function compararVersoesPgdas({ portalClientId, competencia, snapshot, circular } = {}) {
+  const localValido = Boolean(portalClientId && competencia && snapshot?.portalClientId === portalClientId && snapshot?.competencia === competencia);
+  const oficialValido = Boolean(portalClientId && competencia && circular?.portalClientId === portalClientId && circular?.competencia === competencia);
+  const local = localValido ? numero(snapshot.numeroDeclaracao) : null;
+  const oficial = oficialValido ? numero(circular.pgdasNumeroDeclaracao) : null;
+  const valoresLocais = {
+    receita: local && snapshot.estado === 'transmitida' && valorFiscal(snapshot.receitaInterna) != null && valorFiscal(snapshot.receitaExterna) != null ? Number(snapshot.receitaInterna) + Number(snapshot.receitaExterna) : null,
+    das: local && snapshot.estado === 'transmitida' ? valorFiscal(snapshot.dasRetornadoSerpro) : null,
+  };
+  const valoresOficiais = { receita: oficial ? valorFiscal(circular.receitaBruta) : null, das: oficial ? valorFiscal(circular.dasTotal) : null };
+  const camposDivergentes = local && oficial ? Object.keys(valoresLocais).filter(k => valoresLocais[k] != null && valoresOficiais[k] != null && Math.round(valoresLocais[k] * 100) !== Math.round(valoresOficiais[k] * 100)) : [];
+  const identidadeDivergente = Boolean(local && oficial && local !== oficial);
+  const divergente = identidadeDivergente || camposDivergentes.length > 0;
+  return { portalClientId, competencia, divergente, identidadeDivergente, camposDivergentes,
+    numeroLocal: local, numeroOficial: oficial, valoresLocais, valoresOficiais,
+    ordemComprovada: false, mensagem: divergente ? 'A declaração conhecida na Receita difere da versão local. Confira e sincronize os documentos antes de continuar; o histórico local foi preservado.' : null };
+}
 const falha = (code, message) => Object.assign(new Error(message), { code, status: 409 });
 const dadosDoEnvelope = raw => {
   let dados = raw?.dados ?? raw?.dadosSaida;

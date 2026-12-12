@@ -1,4 +1,4 @@
-import { identificarDeclaracaoNoIndice, validarExtratoDocumentalPgdas, validarDasDocumentalPgdas, projetarEstadoDocumentalPgdas } from '../evidenciaDocumentalPgdas.js';
+import { compararVersoesPgdas, identificarDeclaracaoNoIndice, validarExtratoDocumentalPgdas, validarDasDocumentalPgdas, projetarEstadoDocumentalPgdas } from '../evidenciaDocumentalPgdas.js';
 const disponibilidade = { declaracao: { ok: true }, recibo: { ok: true } };
 const ctx = { competencia: '2026-10', contribuinteCnpj: '12345678000199' };
 const envelope = dados => ({ status: 200, dados: JSON.stringify(dados) });
@@ -132,5 +132,26 @@ describe('F01 — existência não atribui autoria', () => {
   test('transmitindo não perde incerteza quando o índice já localiza declaração', () => {
     expect(projetarEstadoDocumentalPgdas({ consulta: { numeroDeclaracao: '1' }, snapshot: { estado: 'transmitindo' } }).transmissao)
       .toMatchObject({ confirmada: true, origem: 'DESCONHECIDA', tentativaLocalIncerta: true });
+  });
+});
+
+describe('comparação segura de versões persistidas', () => {
+  const contexto = { portalClientId: 'p1', competencia: '2026-10' };
+  const local = { ...contexto, estado: 'transmitida', numeroDeclaracao: '999', receitaInterna: 100, receitaExterna: 0, dasRetornadoSerpro: 6 };
+  const oficial = { ...contexto, pgdasNumeroDeclaracao: '001', receitaBruta: 200, dasTotal: 12 };
+  test('número menor também diverge sem presumir ordem ou modificar histórico', () => {
+    const antes = JSON.stringify(local);
+    expect(compararVersoesPgdas({ ...contexto, snapshot: local, circular: oficial })).toMatchObject({ divergente: true, identidadeDivergente: true, ordemComprovada: false, numeroLocal: '999', numeroOficial: '001', camposDivergentes: ['receita', 'das'] });
+    expect(JSON.stringify(local)).toBe(antes);
+  });
+  test.each([{ portalClientId: 'p2' }, { competencia: '2026-11' }])('outra identidade não compara %j', diferente => {
+    expect(compararVersoesPgdas({ ...contexto, snapshot: local, circular: { ...oficial, ...diferente } }).divergente).toBe(false);
+  });
+  test('mesma declaração com valores diferentes exige conferência; ausente não vira zero', () => {
+    const circular = { ...oficial, pgdasNumeroDeclaracao: '999', receitaBruta: null, dasTotal: 0 };
+    expect(compararVersoesPgdas({ ...contexto, snapshot: local, circular })).toMatchObject({ divergente: true, identidadeDivergente: false, camposDivergentes: ['das'], valoresOficiais: { receita: null, das: 0 } });
+  });
+  test.each(['aberta', 'erro_transmissao', 'transmitindo'])('não compara cálculo atual com valores da declaração anterior em %s', estado => {
+    expect(compararVersoesPgdas({ ...contexto, snapshot: { ...local, estado }, circular: { ...oficial, pgdasNumeroDeclaracao: '999' } }).divergente).toBe(false);
   });
 });

@@ -16,8 +16,14 @@ export function anexosComprovados(atividades = [], referencia) {
     ? referencia?.anexoDecidido : a.anexoImplicito).filter(a => ['I', 'II', 'III', 'IV', 'V'].includes(a)))];
 }
 
+export function versaoLocalDivergente(dados) {
+  const t = dados?.fluxoPgdas?.transmissao;
+  return dados?.divergenciaVersoes?.divergente === true || Boolean(t?.numeroDeclaracao && dados?.snapshot?.numeroDeclaracao && t.numeroDeclaracao !== dados.snapshot.numeroDeclaracao);
+}
+
 export function ResumoIndividual({ dados, competencia, das, loading, erro, desatualizado, onEtapa }) {
-  const calculo = !desatualizado ? dados?.calculoRecuperavel : null;
+  const divergente = versaoLocalDivergente(dados);
+  const calculo = !desatualizado && !divergente ? dados?.calculoRecuperavel : null;
   const estado = dados?.estado;
   const incerto = ['transmitindo', 'erro_transmissao'].includes(estado)
     || dados?.fluxoPgdas?.transmissao?.tentativaLocalIncerta === true
@@ -25,22 +31,22 @@ export function ResumoIndividual({ dados, competencia, das, loading, erro, desat
   const transmitida = dados?.fluxoPgdas?.transmissao?.confirmada === true
     && dados?.fluxoPgdas?.transmissao?.declaracaoAnterior !== true;
   const somenteTransmitida = estado === 'transmitida' || transmitida;
-  const formularioTransmitido = !desatualizado && !loading && !erro && estado === 'transmitida'
+  const formularioTransmitido = !divergente && !desatualizado && !loading && !erro && estado === 'transmitida'
     && dados?.formularioTransmitido?.competencia === competencia
     && dados.formularioTransmitido.portalClientId === dados.portalClientId
     && dados.formularioTransmitido.revisao === dados.snapshot?.idempotencyKey
     && dados.formularioTransmitido.numeroDeclaracao === dados.snapshot?.numeroDeclaracao
     ? dados.formularioTransmitido : null;
-  const receitas = somenteTransmitida ? receitasDoFormulario(formularioTransmitido?.formulario)
+  const receitas = divergente ? { interno: null, externo: null } : somenteTransmitida ? receitasDoFormulario(formularioTransmitido?.formulario)
     : calculo?.calculoId ? receitasDoFormulario(calculo.formulario) : desatualizado
       ? { interno: null, externo: null } : dados?.faturamento;
-  const bloqueado = loading || !!erro || !dados || incerto || estado === 'transmitida' || transmitida;
+  const bloqueado = divergente || loading || !!erro || !dados || incerto || estado === 'transmitida' || transmitida;
   return <section className="ap-ind-card" aria-label="Resumo e ações da competência" aria-busy={loading}>
     <div className="ap-ind-contexto">Competência <strong>{competencia}</strong>{loading && ' · Carregando…'}</div>
     <dl className="ap-ind-resumo">
       <div><dt>Receita interna</dt><dd>{moedaApuracao(receitas?.interno)}</dd></div>
       <div><dt>Receita externa</dt><dd>{moedaApuracao(receitas?.externo)}</dd></div>
-      <div><dt>Receita acumulada RBT12</dt><dd>{moedaApuracao(desatualizado ? null : somenteTransmitida ? formularioTransmitido?.rbt12 : calculo ? calculo.rbt12 : dados?.rbt12)}</dd></div>
+      <div><dt>Receita acumulada RBT12</dt><dd>{moedaApuracao(divergente || desatualizado ? null : somenteTransmitida ? formularioTransmitido?.rbt12 : calculo ? calculo.rbt12 : dados?.rbt12)}</dd></div>
     </dl>
     {somenteTransmitida && !formularioTransmitido && <p role="status">Formulário transmitido indisponível: identidade ou revisão não comprovada.</p>}
     <div className="ap-ind-etapas">
@@ -52,7 +58,7 @@ export function ResumoIndividual({ dados, competencia, das, loading, erro, desat
         <span aria-hidden="true">{i + 1}</span><div><Button variant="secondary" disabled={disabled} onClick={() => onEtapa(id)}>{label}</Button><small>{situacao}</small></div>
       </div>)}
     </div>
-    <div className="ap-ind-das"><span>{desatualizado ? 'DAS salvo · revisar base' : das.label}</span><strong>{moedaApuracao(das.valor)}</strong></div>
+    <div className="ap-ind-das"><span>{divergente ? 'DAS local histórico · conferir versão oficial' : desatualizado ? 'DAS salvo · revisar base' : das.label}</span><strong>{divergente ? '—' : moedaApuracao(das.valor)}</strong></div>
   </section>;
 }
 
@@ -102,6 +108,19 @@ export function RevisaoIndividual({ resultado, formulario, dados, transmitir = f
   const { interno, externo } = receitasDoFormulario(formulario);
   const fs12 = folha.length && folha.every(f => valorConhecido(f.valor)) ? folha.reduce((s, f) => s + Number(f.valor), 0) : null;
   const anexos = anexosComprovados(atividades, dados?.referenciaFatorR);
+  const nominal = atividade => {
+    const anexo = atividade.sujeitoFatorR ? dados?.referenciaFatorR?.anexoDecidido : atividade.anexoImplicito;
+    const prova = dados?.aliquotasNominais;
+    const valor = resultado?.calculoId && prova?.calculoId === resultado.calculoId && prova?.competencia === dados?.competencia ? prova.valores?.[anexo] : null;
+    return valorConhecido(valor) ? percentualApuracao(valor) : '—';
+  };
+  const receitaTotal = interno == null || externo == null ? null : interno + externo;
+  const efetivo = receitaTotal > 0 && valorConhecido(resultado?.dasValor) && Number(resultado.dasValor) >= 0 ? Number(resultado.dasValor) / receitaTotal : null;
+  if (transmitir) return <div className="ap-ind-revisao"><dl className="ap-ind-resumo">
+    <div><dt>Receita total</dt><dd>{moedaApuracao(receitaTotal)}</dd></div>
+    <div><dt>DAS calculado</dt><dd>{moedaApuracao(resultado?.dasValor)}</dd></div>
+    <div><dt>Anexos</dt><dd>{anexos.length ? anexos.join(' · ') : '—'}</dd></div>
+  </dl></div>;
   return <div className="ap-ind-revisao">
     <section><dl className="ap-ind-resumo">
       <div><dt>Receita interna</dt><dd>{moedaApuracao(interno)}</dd></div><div><dt>Receita externa</dt><dd>{moedaApuracao(externo)}</dd></div>
@@ -113,11 +132,12 @@ export function RevisaoIndividual({ resultado, formulario, dados, transmitir = f
       {base === 'rbt12' && <SerieSalva titulo="RBT12 do cálculo salvo" linhas={(resultado?.rbt12Base?.detalhePorMes || dados?.rbt12Consumido?.detalhePorMes || []).map(m => ({ mes: m.pa, interno: m.valorInterno, externo: m.valorExterno }))} mercados />}
       <p>Fator R: {percentualApuracao(dados?.referenciaFatorR?.fatorR)}</p>
     </section>}
-    <section><h3>Classificações e anexos</h3>{transmitir ? <p>{anexos.length ? anexos.map(a => `Anexo ${a}`).join(' · ') : 'Enquadramento a conferir'}</p> : <div className="ap-ind-scroll" tabIndex={0} role="region" aria-label="Classificações salvas"><table className="ap-ind-table"><thead><tr><th>Classificação / tratamentos</th><th>Anexo</th><th>Interno</th><th>Externo</th></tr></thead><tbody>{atividades.map((a, i) => <tr key={i}>
+    <section><h3>Classificações e anexos</h3>{transmitir ? <p>{anexos.length ? anexos.map(a => `Anexo ${a}`).join(' · ') : 'Enquadramento a conferir'}</p> : <div className="ap-ind-scroll" tabIndex={0} role="region" aria-label="Classificações salvas"><table className="ap-ind-table"><thead><tr><th>Classificação / tratamentos</th><th>Anexo</th><th>Alíquota nominal</th><th>Interno</th><th>Externo</th></tr></thead><tbody>{atividades.map((a, i) => <tr key={i}>
       <td>{a.descricao || `Atividade ${a.idAtividade}`}{a.cnpjEstabelecimento && <small>{a.cnpjEstabelecimento}</small>}{a.uf && <small>{a.uf} · {a.codigoMunicipio || ''}</small>}<TratamentosDaAtividade atividade={a} /></td>
-      <td>{a.sujeitoFatorR ? dados?.referenciaFatorR?.anexoDecidido || 'III / V a conferir' : a.anexoImplicito || 'A conferir'}</td><td>{moedaApuracao(a.valorInterno)}</td><td>{moedaApuracao(a.valorExterno)}</td>
+      <td>{a.sujeitoFatorR ? dados?.referenciaFatorR?.anexoDecidido || 'III / V a conferir' : a.anexoImplicito || 'A conferir'}</td><td>{nominal(a)}</td><td>{moedaApuracao(a.valorInterno)}</td><td>{moedaApuracao(a.valorExterno)}</td>
     </tr>)}</tbody></table></div>}</section>
     <section><div className="ap-ind-das"><span>DAS calculado</span><strong>{moedaApuracao(resultado?.dasValor)}</strong></div>
+      <p>Percentual efetivo sobre a receita: {efetivo == null ? '—' : percentualApuracao(efetivo)}</p>
       <h3>Repartição dos tributos</h3>{resultado?.tributos?.length ? <dl className="ap-ind-tributos">{resultado.tributos.map((t, i) => <div key={`${t.codigo}:${i}`}><dt>{t.nome}</dt><dd>{moedaApuracao(t.valor)}</dd></div>)}</dl> : <p role="status">Repartição não fornecida pelo contrato do cálculo recuperado. Consulte o extrato validado; nenhum valor foi estimado.</p>}
     </section>
   </div>;

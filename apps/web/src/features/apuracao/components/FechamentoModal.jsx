@@ -282,7 +282,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     : ['interno', 'externo'].some(m => somaMercado(atividades, m === 'interno' ? 'valorInterno' : 'valorExterno') !== centavos(receitas[m]))
       ? 'Distribua exatamente o faturamento de cada mercado entre as atividades, sem duplicar receitas.' : '');
   // O backend recusa antes de gastar a chamada; aqui é só antecipação, com o motivo à vista.
-  const motivoCalcularBloqueado = disabled ? 'Seu acesso permite somente consulta.' : estabelecimentoIncompativel
+  const motivoCalcularBloqueado = individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : disabled ? 'Seu acesso permite somente consulta.' : estabelecimentoIncompativel
     ? 'O cálculo atual aceita somente o CNPJ da empresa. Confira a classificação por estabelecimento antes de calcular; os dados foram preservados.'
     : erroReceitas || (individual && novaApresentacaoFs12 && !fs12Resumo?.confirmada
     ? 'Consulte e confirme a FS12 vigente antes de calcular. O rascunho não alimenta o cálculo.'
@@ -294,7 +294,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       ? "As atividades somam R$ 0,00. Marque \"Declarar SEM MOVIMENTO\" se o mês não teve receita."
       : `A empresa tem faturamento de ${fmtMoney(dados?.faturamento?.total)} na competência — preencha os valores das atividades antes de calcular.`));
 
-  const motivoTransmitirBloqueado = individual && !intencaoIndividual ? 'Confira a intenção e a revisão salva antes de transmitir.' : novaApresentacaoFs12 && aptidao?.capacidades?.transmitir !== true ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Transmissão não autorizada para este cálculo. Recarregue a aptidão.' : '';
+  const motivoTransmitirBloqueado = individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : individual && !intencaoIndividual ? 'Confira a intenção e a revisão salva antes de transmitir.' : novaApresentacaoFs12 && aptidao?.capacidades?.transmitir !== true ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Transmissão não autorizada para este cálculo. Recarregue a aptidão.' : '';
 
   // Conferência da folha: o backend deriva dos lançamentos contábeis (FolhaDerivadaService).
   // Serve para COMPARAR com o que é digitado — o Fator R decide Anexo III ou V e, até aqui, esse
@@ -512,6 +512,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   }
 
   async function handleSalvar() {
+    if (individual && dados?.divergenciaVersoes?.divergente) return;
     if (individual && (etapa !== 'revisar' || ['transmitida', 'transmitindo', 'erro_transmissao'].includes(dados?.estado))) return;
     if (operacao.current || disabled || fs12Busy || !resultado?.calculoId) return;
     operacao.current = true;
@@ -551,6 +552,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
         if (contextoAtual.current !== contexto) return;
         const d = atual?.dados || atual;
         if (!atual || atual.ok === false || d.estado !== 'fechada'
+          || d.divergenciaVersoes?.divergente === true
           || d.calculoRecuperavel?.calculoId !== resultado.calculoId
           || d.calculoRecuperavel?.intencao !== intencaoIndividual
           || d.fluxoPgdas?.transmissao?.tentativaLocalIncerta === true
@@ -621,7 +623,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
 
   if (individual && etapa !== 'calcular') {
     const transmitir = etapa === 'transmitir';
-    const bloqueada = disabled || acting || loading || fs12Busy || !resultado?.calculoId
+    const bloqueada = dados?.divergenciaVersoes?.divergente === true || disabled || acting || loading || fs12Busy || !resultado?.calculoId
       || ['transmitida', 'transmitindo', 'erro_transmissao'].includes(dados?.estado);
     return <FechamentoContainer embedded={embedded} titulo={`${transmitir ? 'Transmitir' : 'Revisar / Fechar'} · ${razao || 'Empresa'} · ${competencia}`}
       tamanho="lg" className="ap-ind-modal" ocupado={acting || fs12Busy} fecharAoEscape={false} aoFechar={onClose}

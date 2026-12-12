@@ -140,3 +140,28 @@ test('revisão usa formulário salvo; composições são independentes e somente
   expect(screen.getByText('Repartição dos tributos')).toBeVisible();
   expect(screen.getByText(/nenhum valor foi estimado/)).toBeVisible();
 });
+
+test('declaração oficial distinta não exibe formulário e DAS locais como vigentes', () => {
+  render(<ResumoIndividual competencia="2026-11" das={{ label: 'DAS transmitido', valor: 777 }} dados={{ estado: 'transmitida', portalClientId: 'p1', snapshot: { idempotencyKey: 'r1', numeroDeclaracao: 'd1' }, fluxoPgdas: { transmissao: { confirmada: true, numeroDeclaracao: 'd2' } }, formularioTransmitido: { portalClientId: 'p1', competencia: '2026-11', revisao: 'r1', numeroDeclaracao: 'd1', formulario: { atividades: [{ valorInterno: 999, valorExterno: 0 }] } } }} />);
+  expect(screen.queryByText('R$ 999,00')).toBeNull();
+  expect(screen.queryByText('R$ 777,00')).toBeNull();
+  for (const b of screen.getAllByRole('button')) expect(b).toBeDisabled();
+});
+test.each([[200, 12, '6%'], [0, 0, '—'], [null, 12, '—']])('percentual efetivo usa receita conhecida e positiva %s', (receita, dasValor, esperado) => {
+  render(<RevisaoIndividual resultado={{ dasValor }} formulario={{ atividades: [{ valorInterno: receita, valorExterno: 0 }] }} />);
+  expect(screen.getByText(/Percentual efetivo sobre a receita:/)).toHaveTextContent(esperado);
+});
+test('transmissão apresenta apenas total, DAS e anexos sem duplicar revisão', () => {
+  render(<RevisaoIndividual transmitir resultado={{ dasValor: 12 }} formulario={{ atividades: [{ anexoImplicito: 'III', valorInterno: 200, valorExterno: 0 }] }} />);
+  expect(screen.getByText('Receita total')).toBeVisible();
+  expect(screen.queryByText('Repartição dos tributos')).toBeNull();
+  expect(screen.queryByText('Receita interna')).toBeNull();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+test('nominal exige prova do domínio vinculada ao cálculo', () => {
+  const props = { resultado: { calculoId: 'c1', dasValor: 12 }, formulario: { atividades: [{ anexoImplicito: 'III', valorInterno: 200, valorExterno: 0 }] }, dados: { competencia: '2026-10', aliquotasNominais: { competencia: '2026-10', calculoId: 'c1', valores: { III: 0.113 } } } };
+  const tela = render(<RevisaoIndividual {...props} />);
+  expect(screen.getByText('11,3%')).toBeVisible();
+  tela.rerender(<RevisaoIndividual {...props} resultado={{ ...props.resultado, calculoId: 'c2' }} />);
+  expect(screen.queryByText('11,3%')).toBeNull();
+});

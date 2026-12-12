@@ -27,7 +27,7 @@ import { ResolverPendenciaModal } from "../components/ResolverPendenciaModal";
 import { SugestaoAnexoTabela } from "../components/SugestaoAnexoPanel";
 import { SugestaoModal } from "../components/SugestaoModal";
 import { baseTabelaAnexo } from "../lib/baseTabelaAnexo";
-import { ResumoIndividual, AnexosIndividual } from "../components/ApuracaoIndividualViews";
+import { ResumoIndividual, AnexosIndividual, versaoLocalDivergente } from "../components/ApuracaoIndividualViews";
 
 import { FechamentoModal } from "../../apuracao/components/FechamentoModal";
 import { FluxoPgdasPanel, rotuloDocumentoPgdas } from "../../apuracao/components/FluxoPgdasPanel";
@@ -334,6 +334,7 @@ export function ApuracaoV2Tab({
   // O estado "procedência ambígua" continua existindo — para os snapshots gravados ANTES da
   // separação, cuja procedência não pôde ser provada pela própria linha.
   const das = kpiDasApurado(snap);
+  const divergencia = versaoLocalDivergente(fechDados);
   const classificacaoAlterada = String(snap?.idempotencyKey || '').startsWith('reclassificada:');
   const calculoDesatualizado = classificacaoAlterada || Boolean(fechDados?.calculoSalvo && !fechDados?.calculoRecuperavel && fechDados?.calculoRecuperacaoMotivo);
   const motivoCalculoDesatualizado = classificacaoAlterada
@@ -346,6 +347,10 @@ export function ApuracaoV2Tab({
       <ResumoIndividual dados={fechDados} competencia={competencia} das={das}
         loading={fechLoading || aguardandoReleitura} erro={fechErro}
         desatualizado={calculoDesatualizado} onEtapa={etapa => setFechando({ retificar: fechDados?.calculoRecuperavel?.intencao === 'RETIFICACAO', etapa })} />
+      {divergencia && <Aviso tom="atencao" titulo="Declaração oficial diferente da versão local">
+        <p>{fechDados?.divergenciaVersoes?.mensagem || 'Confira a versão conhecida na Receita. Os valores locais anteriores permanecem no histórico.'}</p>
+        <Button variant="secondary" disabled={extratoLoading || fechLoading} onClick={() => setConfirmarDocumentos(contexto)}>Conferir e sincronizar documentos</Button>
+      </Aviso>}
       {calculoDesatualizado && <p role="status" style={{ color: 'var(--state-warn)' }}>{motivoCalculoDesatualizado}</p>}
       {fechErro && !fechLoading && <Aviso tom="erro" titulo="Apuração indisponível">
         <p role="alert">{fechErro} Os valores não representam receita zero.</p>
@@ -371,11 +376,11 @@ export function ApuracaoV2Tab({
           <details><summary>Conferir documentos e histórico</summary>
             <Button variant="secondary" onClick={() => setConfirmarDocumentos(contexto)} disabled={extratoLoading || fechLoading}>Recuperar documentos</Button>
             <Button variant="secondary" onClick={() => setHistoricoAberto(true)} disabled={extratoLoading}>Consultar histórico</Button>
-            {estado === 'transmitida' && <Button variant="secondary" onClick={() => { setMotivoRetificacao(''); setConfirmarRetificacao(true); }} disabled={reabrindo || fechLoading || aguardandoReleitura}>Retificar</Button>}
+            {estado === 'transmitida' && <Button variant="secondary" onClick={() => { setMotivoRetificacao(''); setConfirmarRetificacao(true); }} disabled={divergencia || reabrindo || fechLoading || aguardandoReleitura}>Retificar</Button>}
           </details>
         </section>
-        <AnexosIndividual key={`anexos:${companyId}:${competencia}`} {...baseTabelaAnexo(fechDados, snap)}
-          referencia={fechDados?.referenciaFatorR} competencia={competencia} />
+        <AnexosIndividual key={`anexos:${companyId}:${competencia}`} {...(divergencia ? {} : baseTabelaAnexo(fechDados, snap))}
+          referencia={divergencia ? null : fechDados?.referenciaFatorR} competencia={competencia} />
       </div>
       {historicoAberto && <HistoricoPgdas key={`${companyId}:${competencia}`} api={api} companyId={companyId} competencia={competencia} onClose={() => setHistoricoAberto(false)} onAtualizado={async value => { setExtrato(value); await carregarApuracao(); }} bloqueado={extratoLoading || ['transmitindo', 'erro_transmissao'].includes(estado)} />}
       {relatorioAberto && <Modal titulo={`Relatório de faturamento · ${competencia}`} tamanho="lg" aoFechar={() => setRelatorioAberto(false)}>

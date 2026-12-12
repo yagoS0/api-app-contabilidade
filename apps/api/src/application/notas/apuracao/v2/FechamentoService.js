@@ -1,4 +1,5 @@
 import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../../../../composition/documentosPgdas.js';
+import { compararVersoesPgdas } from '../../../../modules/fiscal/domain/evidenciaDocumentalPgdas.js';
 import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
 import { sugestaoAtividadesPgdas } from '../../../../composition/sugestaoAtividadesPgdas.js';
 import { transacaoCoordenadaFs12, transacaoCoordenadaCommitAutomatico } from '../../../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
@@ -32,6 +33,7 @@ import { PgdasSimulacaoService, parseRetornoSimulacao } from "../../../fiscal/se
 import { montarAtividadesDefault, carregarAtividades } from "./AtividadeResolver.js";
 import { getRbt12, lerPeriodosAceitos, gravarPeriodosAceitos, comprovarReceitaAtual } from "./RbtExtratoService.js";
 import { referenciaFatorRDaBase } from './FatorRService.js';
+import { resolverAliquota } from './AliquotaResolver.js';
 import { lerConfigMemory, salvarConfigMemory, normalizarFormaAtividades } from "./ApuracaoConfigMemoryService.js";
 import { detectarDisparidades } from "./DisparidadeService.js";
 
@@ -424,6 +426,7 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db
   const circularDoMes = await db.companyMonthlyCircular.findUnique({
     where: { portalClientId_competencia: { portalClientId, competencia } },
     select: {
+      portalClientId: true, competencia: true,
       semFaturamento: true, semFaturamentoEm: true, semFaturamentoConferencia: true,
       pgdasNumeroDeclaracao: true, pgdasDeclaracaoFileId: true, pgdasReciboFileId: true,
       receitaBruta: true, dasTotal: true, metadata: true,
@@ -518,6 +521,7 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db
   }
   const opcaoApuracao = await resolverOpcaoDaCompetencia({ portalClientId, competencia }, db);
   const recuperacao = recuperarCalculo(snapshot, { portalClientId, competencia, cnpj: portal.cnpj, regimeApuracao: opcaoApuracao.comprovada ? opcaoApuracao.valor : cadastro?.regimeApuracao || "COMPETENCIA", contextoOrigem: contextoAtual, preparacaoAtual });
+  const divergenciaVersoes = compararVersoesPgdas({ portalClientId, competencia, snapshot, circular: circularDoMes });
   const baseRecuperada = snapshot?.simulacaoSerpro?._rbt12Base || snapshot?.simulacaoSerpro?._portalCalculo?.rbt12Base;
   const baseVigente = recuperacao.calculoRecuperavel ? baseRecuperada : rbt;
   // A base proporcional e a janela pertencem ao domínio; a tela não anualiza receitas.
@@ -528,8 +532,25 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db
       origem: baseVigente.origem, mercados: 'INTERNO_E_EXTERNO', fundamento: baseVigente.politica.fundamento } : null;
   const referenciaFatorR = referenciaFatorRDaBase({ competencia, base: recuperacao.calculoRecuperavel ? baseRecuperada : rbt,
     folhaMensal12: recuperacao.calculoRecuperavel?.formulario?.folhaMensal12 || memory?.folhaMensal12 });
+  const aliquotasNominais = {};
+  if (!preparacaoAutomatica && !divergenciaVersoes.divergente && recuperacao.calculoRecuperavel && baseEnquadramento && competencia.startsWith('2026-')) {
+    const anexos = [...new Set((recuperacao.calculoRecuperavel.formulario?.atividades || [])
+      .map(a => a.sujeitoFatorR ? referenciaFatorR?.anexoDecidido : a.anexoImplicito).filter(a => ['I', 'II', 'III', 'IV', 'V'].includes(a)))];
+    for (const anexo of anexos) {
+      try {
+        const faixa = await resolverAliquota({ anexo, rbt12: baseEnquadramento.valor, dataReferencia: rangeMes(competencia).gte });
+        if (faixa.anexo === anexo && Number.isFinite(faixa.aliquotaNominal)) aliquotasNominais[anexo] = faixa.aliquotaNominal;
+      } catch { /* Ausência de faixa comprovada permanece desconhecida; não estimar. */ }
+    }
+  }
   return {
     ...recuperacao,
+    divergenciaVersoes,
+    aliquotasNominais: { calculoId: recuperacao.calculoRecuperavel?.calculoId || null, competencia, valores: aliquotasNominais },
+    ...(divergenciaVersoes.divergente ? {
+      formularioTransmitidoHistorico: recuperacao.formularioTransmitido || null,
+      formularioTransmitido: null,
+    } : {}),
     baseEnquadramento,
     referenciaFatorR,
     portalClientId, competencia,
@@ -1448,6 +1469,9 @@ export async function reabrirFechamento({ portalClientId, competencia, userId, m
   if (snapshot.estado !== "transmitida") {
     throw new FechamentoError("ESTADO_INVALIDO", `Só uma apuração 'transmitida' pode ser reaberta para retificar (estado atual: ${snapshot.estado}).`);
   }
+  const circular = await tx.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } });
+  const divergencia = compararVersoesPgdas({ portalClientId, competencia, snapshot, circular });
+  if (divergencia.divergente) throw new FechamentoError('PGDAS_VERSAO_DIVERGENTE', divergencia.mensagem);
   const novaRevisao = `reaberta:${randomUUID()}`;
   const updated = await tx.apuracaoSnapshot.updateMany({
     where: { id: snapshot.id, idempotencyKey: snapshot.idempotencyKey, estado: "transmitida" },

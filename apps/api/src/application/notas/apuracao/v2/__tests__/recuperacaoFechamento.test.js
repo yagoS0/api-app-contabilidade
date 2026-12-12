@@ -82,7 +82,7 @@ jest.mock("../../../../guides/GuideLockService.js", () => ({ acquireGuideLease: 
 jest.mock("../RecuperacaoCalculo.js", () => ({ ...jest.requireActual("../RecuperacaoCalculo.js"), contextoOrigemCalculo: jest.fn() }));
 jest.mock("../PeriodosRecusadosService.js", () => ({ ...jest.requireActual("../PeriodosRecusadosService.js"), executarComRetomada: jest.fn((run, params, { ajustarPeriodos }) => ajustarPeriodos(run, params)) }));
 import { prisma } from "../../../../../infrastructure/db/prisma.js";
-import { calcularFechamento, salvarFechamento, transmitirFechamento, getDadosFechamento } from "../FechamentoService.js";
+import { calcularFechamento, salvarFechamento, transmitirFechamento, getDadosFechamento, reabrirFechamento } from "../FechamentoService.js";
 import { criarVinculoCalculo } from "../CalculoConfirmado.js";
 import { contextoOrigemCalculo } from "../RecuperacaoCalculo.js";
 import { acquireGuideLease } from "../../../../guides/GuideLockService.js";
@@ -425,4 +425,30 @@ test.each(['sucesso', 'antes', 'depois'])('atalho manual revalida junto ao trans
  if(scenario==='sucesso'){await expect(call).resolves.toMatchObject({ok:true});expect(steps).toEqual(['antes','transporte','depois']);expect(prisma.apuracaoSnapshot.updateMany).toHaveBeenCalledTimes(1);}
  else {await expect(call).rejects.toThrow('base mudou');expect(prisma.apuracaoSnapshot.updateMany).not.toHaveBeenCalled();expect(prisma.apuracaoSnapshot.create).not.toHaveBeenCalled();expect(mockSimular).toHaveBeenCalledTimes(scenario==='antes'?0:1);}
  expect(mockTransmitir).not.toHaveBeenCalled();
+});
+
+test('GET separa formulário histórico quando declaração oficial difere, sem efeito externo', async () => {
+  const s = snapshot();
+  Object.assign(s, args, { estado: 'transmitida', numeroDeclaracao: 'declaracao-local' });
+  s.simulacaoSerpro._portalTransmissao = { resultado: 'TRANSMITIDA', evidencia: {
+    origem: 'ALTAN', contribuinteCnpj: origem.contribuinteCnpj, competencia: args.competencia, numeroDeclaracao: 'declaracao-local',
+  } };
+  prisma.apuracaoSnapshot.findUnique.mockResolvedValue(s);
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ portalClientId: args.portalClientId, competencia: args.competencia, pgdasNumeroDeclaracao: 'declaracao-oficial', receitaBruta: 200, dasTotal: 12 });
+  const r = await getDadosFechamento(args);
+  expect(r.divergenciaVersoes).toMatchObject({ divergente: true, numeroLocal: 'declaracao-local', numeroOficial: 'declaracao-oficial' });
+  expect(r.formularioTransmitido).toBeNull();
+  expect(r.formularioTransmitidoHistorico).toMatchObject({ numeroDeclaracao: 'declaracao-local', formulario: form });
+  expect(r.snapshot.numeroDeclaracao).toBe('declaracao-local');
+  expect(mockSimular).not.toHaveBeenCalled(); expect(mockIndice).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled();
+});
+
+test('reabertura recusa versão oficial divergente sem alterar intenção ou histórico', async () => {
+  const s = { ...snapshot(), ...args, estado: 'transmitida', numeroDeclaracao: 'local' };
+  prisma.apuracaoSnapshot.findUnique.mockResolvedValue(s);
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ portalClientId: args.portalClientId, competencia: args.competencia, pgdasNumeroDeclaracao: 'oficial' });
+  await expect(reabrirFechamento({ ...args, motivo: 'Corrigir valores' })).rejects.toMatchObject({ code: 'PGDAS_VERSAO_DIVERGENTE' });
+  expect(prisma.apuracaoSnapshot.updateMany).not.toHaveBeenCalled();
+  expect(s.estado).toBe('transmitida');
+  expect(mockTransmitir).not.toHaveBeenCalled();
 });
