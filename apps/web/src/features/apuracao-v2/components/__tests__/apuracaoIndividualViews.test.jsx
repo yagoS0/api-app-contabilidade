@@ -5,6 +5,36 @@ import { ResumoIndividual, AnexosIndividual, RevisaoIndividual } from '../Apurac
 const calculo = { calculoId: 'revisao-validada', rbt12: 300000 };
 const das = { label: 'DAS simulado', valor: 0 };
 
+test.each([0, 123.45])('transmitida mostra formulário comprovado %s sem habilitar ações', valor => {
+  const dados = { estado: 'transmitida', faturamento: { interno: 999, externo: 888 }, rbt12: 999,
+    portalClientId: 'p1', snapshot: { idempotencyKey: 'r1', numeroDeclaracao: 'd1' },
+    formularioTransmitido: { portalClientId: 'p1', competencia: '2026-11', revisao: 'r1', numeroDeclaracao: 'd1',
+      formulario: { atividades: [{ valorInterno: valor, valorExterno: 0 }] }, rbt12: 300 } };
+  const tela = render(<ResumoIndividual dados={dados} competencia="2026-11" das={das} />);
+  expect(screen.getByText('Receita interna').nextElementSibling).toHaveTextContent(valor === 0 ? '0,00' : '123,45');
+  expect(screen.getByText('Receita acumulada RBT12').nextElementSibling).toHaveTextContent('300,00');
+  expect(screen.queryByText('R$ 999,00')).toBeNull();
+  for (const b of screen.getAllByRole('button')) expect(b).toBeDisabled();
+  tela.rerender(<ResumoIndividual dados={dados} competencia="2026-12" das={das} />);
+  expect(screen.getByText('Receita interna').nextElementSibling).toHaveTextContent('A conferir');
+  expect(screen.getByRole('status')).toHaveTextContent('Formulário transmitido indisponível');
+  tela.rerender(<ResumoIndividual dados={dados} competencia="2026-11" das={das} desatualizado />);
+  expect(screen.getByText('Receita interna').nextElementSibling).toHaveTextContent('A conferir');
+  for (const alteracao of [{ portalClientId: 'p2' }, { snapshot: { idempotencyKey: 'r2', numeroDeclaracao: 'd1' } },
+    { snapshot: { idempotencyKey: 'r1', numeroDeclaracao: 'd2' } }]) {
+    tela.rerender(<ResumoIndividual dados={{ ...dados, ...alteracao }} competencia="2026-11" das={das} />);
+    expect(screen.getByText('Receita interna').nextElementSibling).toHaveTextContent('A conferir');
+  }
+});
+
+test('transmitida sem prova não sugere faturamento das notas ou cálculo antigo', () => {
+  render(<ResumoIndividual dados={{ estado: 'transmitida', faturamento: { interno: 999, externo: 888 }, rbt12: 999,
+    calculoRecuperavel: { ...calculo, formulario: { atividades: [{ valorInterno: 777, valorExterno: 0 }] } } }} competencia="2026-11" das={das} />);
+  expect(screen.getAllByText('A conferir')).toHaveLength(3);
+  expect(screen.getByRole('status')).toHaveTextContent('Formulário transmitido indisponível');
+  for (const b of screen.getAllByRole('button')) expect(b).toBeDisabled();
+});
+
 test('reabertura relida retoma cálculo sem liberar revisão ou transmissão anterior', () => {
   const dados = { estado: 'aberta', fluxoPgdas: { transmissao: { confirmada: true, declaracaoAnterior: true, reaberturaReferencia: 'reaberta:1' } } };
   const tela = render(<ResumoIndividual dados={dados} competencia="2026-11" das={das} />);

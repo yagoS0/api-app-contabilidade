@@ -107,7 +107,7 @@ export function projetarEstadoDocumentalPgdas({ company, circular, guide, snapsh
     && (!consulta?.competencia || consulta.competencia === snapshot.competencia));
   // Número, PDF e índice não demonstram autoria. Correlacionar o resultado
   // ao snapshot/cálculo reservado, empresa, competência e declaração.
-  const evidenciaCorrelacionada = Boolean(evidAltan?.origem === 'ALTAN'
+  const evidenciaHistoricaCorrelacionada = Boolean(evidAltan?.origem === 'ALTAN'
     && snapshot?.simulacaoSerpro?._portalTransmissao?.resultado === 'TRANSMITIDA'
     && company?.id && snapshot?.portalClientId === company.id && calculo?.portalClientId === company.id
     && digits(company.cnpj).length === 14 && digits(evidAltan.contribuinteCnpj) === digits(company.cnpj)
@@ -117,7 +117,9 @@ export function projetarEstadoDocumentalPgdas({ company, circular, guide, snapsh
     && (!consulta?.competencia || consulta.competencia === snapshot.competencia)
     && calculo?.calculoId && (calculo.calculoId === snapshot.idempotencyKey || reaberturaPersistida)
     && numero(evidAltan.numeroDeclaracao) && numero(evidAltan.numeroDeclaracao) === numero(snapshot.numeroDeclaracao));
-  const numeroDeclaracao = numero(consulta?.numeroDeclaracao) || numero(circular?.pgdasNumeroDeclaracao) || (evidenciaCorrelacionada ? numero(evidAltan.numeroDeclaracao) : null);
+  const evidenciaCorrelacionada = evidenciaHistoricaCorrelacionada && calculo.calculoId === snapshot.idempotencyKey;
+  const origemAnterior = reaberturaPersistida && evidenciaHistoricaCorrelacionada ? 'ALTAN' : null;
+  const numeroDeclaracao = numero(consulta?.numeroDeclaracao) || numero(circular?.pgdasNumeroDeclaracao) || (evidenciaHistoricaCorrelacionada ? numero(evidAltan.numeroDeclaracao) : null);
   const numeroHistorico = snapshot?.estado === 'transmitida' || reaberturaPersistida ? numero(snapshot.numeroDeclaracao) : null;
   const causalAltan = evidenciaCorrelacionada && numero(evidAltan.numeroDeclaracao) === numeroDeclaracao;
   const origem = numeroDeclaracao ? (causalAltan ? 'ALTAN' : 'DESCONHECIDA') : null;
@@ -138,7 +140,7 @@ export function projetarEstadoDocumentalPgdas({ company, circular, guide, snapsh
   };
   return { ok: true, numeroDeclaracao, origem, completos: documentos.extrato.ok && documentos.guia.ok,
     partial: !numeroDeclaracao || !documentos.extrato.ok || !documentos.guia.ok,
-    transmissao: { numeroHistorico, reaberturaReferencia: reaberturaPersistida ? snapshot.idempotencyKey : null, revisaoAtualConfirmada: Boolean(causalAltan && snapshot?.estado === 'transmitida'), declaracaoAnterior: Boolean(reaberturaPersistida || (calculo?.reaberturaReferencia && !causalAltan)), declaradaExternaManualmente: Boolean(entregaExterna?.transmitidaEm), confirmada: Boolean(numeroDeclaracao), estado: numeroDeclaracao ? 'CONFIRMADA' : 'VERIFICACAO_PENDENTE', numeroDeclaracao, origem,
+    transmissao: { numeroHistorico, origemAnterior, reaberturaReferencia: reaberturaPersistida ? snapshot.idempotencyKey : null, revisaoAtualConfirmada: Boolean(causalAltan && snapshot?.estado === 'transmitida'), declaracaoAnterior: Boolean(reaberturaPersistida || (calculo?.reaberturaReferencia && !causalAltan)), declaradaExternaManualmente: Boolean(entregaExterna?.transmitidaEm), confirmada: Boolean(numeroDeclaracao), estado: numeroDeclaracao ? 'CONFIRMADA' : 'VERIFICACAO_PENDENTE', numeroDeclaracao, origem,
       tentativaLocalIncerta: ['erro_transmissao', 'transmitindo'].includes(snapshot?.estado) },
     documentos, pagamento: { estado: guiaOk && guide?.paymentStatus === 'PAID' ? 'PAGO_REGISTRADO' : 'NAO_CONFIRMADO', origem: guiaOk ? guide?.paymentStatusSource || null : null, confirmadoEm: guiaOk ? guide?.paymentConfirmedAt || guide?.clienteConfirmouEm || null : null } };
 }

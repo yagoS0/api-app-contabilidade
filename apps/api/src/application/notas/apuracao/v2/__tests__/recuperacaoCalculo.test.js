@@ -18,6 +18,37 @@ function fixture(comOrigem = true) {
   return { estado: "calculada", idempotencyKey: vinculo.calculoId, atividadesEscolhidas: formulario.atividades, folhaMensal12: formulario.folhaMensal12, dasSimuladoSerpro: "6.00", rbt12: "100.00", simulacaoSerpro: { _portalCalculo: vinculo } };
 }
 const atuais = { portalClientId: "p1", competencia: "2026-10", cnpj: contexto.contribuinteCnpj, regimeApuracao: "COMPETENCIA", contextoOrigem: contexto };
+function transmitida(valor = 100) {
+  const form = { ...formulario, atividades: [{ idAtividade: 1, valorInterno: valor, valorExterno: 0 }] };
+  const vinculo = criarVinculoCalculo({ ...atuais, contribuinteCnpj: atuais.cnpj, formulario: form });
+  return { ...fixture(), portalClientId: 'p1', competencia: '2026-10', estado: 'transmitida',
+    numeroDeclaracao: 'declaracao-1', idempotencyKey: vinculo.calculoId, atividadesEscolhidas: form.atividades,
+    simulacaoSerpro: { _portalCalculo: vinculo, _portalTransmissao: { resultado: 'TRANSMITIDA',
+      evidencia: { origem: 'ALTAN', contribuinteCnpj: atuais.cnpj, competencia: atuais.competencia, numeroDeclaracao: 'declaracao-1' } } } };
+}
+test.each([0, 123.45])('formulário transmitido %s é somente leitura da revisão comprovada', valor => {
+  const s = transmitida(valor);
+  const r = recuperarCalculo(s, { ...atuais, contextoOrigem: { ...contexto, hash: 'b'.repeat(64) } });
+  expect(r.calculoRecuperavel).toBeNull();
+  expect(r.formularioTransmitido).toMatchObject({ portalClientId: 'p1', competencia: '2026-10',
+    revisao: s.idempotencyKey, numeroDeclaracao: 'declaracao-1', formulario: { atividades: [{ valorInterno: valor, valorExterno: 0 }] } });
+  expect(r.formularioTransmitido).not.toHaveProperty('calculoId');
+  r.formularioTransmitido.formulario.atividades[0].valorInterno = 999;
+  expect(s.atividadesEscolhidas[0].valorInterno).toBe(valor);
+});
+test.each(['empresa', 'pa', 'calculo', 'formulario', 'numero', 'cnpj', 'resultado', 'evidencia'])('não projeta formulário transmitido divergente: %s', campo => {
+  const s = transmitida();
+  if (campo === 'empresa') s.portalClientId = 'p2';
+  if (campo === 'pa') s.competencia = '2026-09';
+  if (campo === 'calculo') s.idempotencyKey = 'outra-revisao';
+  if (campo === 'formulario') s.atividadesEscolhidas = [{ valorInterno: 999 }];
+  if (campo === 'numero') s.numeroDeclaracao = 'outra';
+  if (campo === 'cnpj') s.simulacaoSerpro._portalTransmissao.evidencia.contribuinteCnpj = '99999999000199';
+  if (campo === 'resultado') s.simulacaoSerpro._portalTransmissao.resultado = 'RESULTADO_INCERTO';
+  if (campo === 'evidencia') delete s.simulacaoSerpro._portalTransmissao.evidencia;
+  expect(recuperarCalculo(s, atuais)).toMatchObject({ calculoRecuperavel: null, formularioTransmitido: null,
+    calculoRecuperacaoMotivo: expect.stringMatching(/indisponível/) });
+});
 test("recupera resultado e formulário confirmado sem substituir pela sugestão atual", () => {
   const snapshot = fixture();
   const r = recuperarCalculo(snapshot, { ...atuais, atividades: [{ idAtividade: 999 }] });

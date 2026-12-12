@@ -192,6 +192,19 @@ test("GET mantém legado readonly e valor salvo", async () => {
   expect(r.calculoSalvo).not.toHaveProperty("calculoId");
   expect(mockSimular).not.toHaveBeenCalled();
 });
+
+test('GET expõe formulário transmitido comprovado somente para leitura, sem consultar provedor', async () => {
+  const s = snapshot();
+  Object.assign(s, args, { estado: 'transmitida', numeroDeclaracao: 'declaracao-1' });
+  s.simulacaoSerpro._portalTransmissao = { resultado: 'TRANSMITIDA', evidencia: {
+    origem: 'ALTAN', contribuinteCnpj: origem.contribuinteCnpj, competencia: args.competencia, numeroDeclaracao: 'declaracao-1',
+  } };
+  prisma.apuracaoSnapshot.findUnique.mockResolvedValue(s);
+  const r = await getDadosFechamento(args);
+  expect(r.calculoRecuperavel).toBeNull();
+  expect(r.formularioTransmitido).toMatchObject({ formulario: form, revisao: s.idempotencyKey, numeroDeclaracao: 'declaracao-1' });
+  expect(mockSimular).not.toHaveBeenCalled(); expect(mockIndice).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled();
+});
 test("Calcular novamente com mesmos insumos reaproveita resultado sem simular", async () => {
   const r = await calcularFechamento({ ...args, ...form });
   expect(r).toMatchObject({ recuperado: true, dasValor: 6 });

@@ -12,6 +12,7 @@ const numeroValido = value => value !== null && value !== undefined && value !==
 // Não refaz a simulação nem troca o formulário confirmado por sugestões atuais.
 export function recuperarCalculo(snapshot, dadosAtuais = {}) {
   if (!snapshot) return indisponivel(null);
+  if (snapshot.estado === 'transmitida') return projetarFormularioTransmitido(snapshot, dadosAtuais);
   if (!["calculada", "fechada"].includes(snapshot.estado)) return indisponivel("O estado atual da apuração não permite recuperar um cálculo para fechamento ou transmissão.");
   if (!numeroValido(snapshot.dasSimuladoSerpro)) return indisponivel("O resultado salvo não possui um valor válido de DAS simulado.");
   let vinculo;
@@ -45,6 +46,33 @@ export function recuperarCalculo(snapshot, dadosAtuais = {}) {
     intencao: vinculo.reaberturaReferencia ? 'RETIFICACAO' : 'ORIGINAL',
     tributos: tributosValidos ? retorno.tributos : null,
     formulario: salvo.formulario, estado: salvo.estado }, calculoRecuperacaoMotivo: null };
+}
+
+// Consulta histórica da revisão efetivamente transmitida, nunca um token para agir.
+// Mudanças posteriores nas notas não substituem o formulário dessa declaração.
+function projetarFormularioTransmitido(snapshot, dadosAtuais) {
+  const motivo = 'Formulário transmitido indisponível: identidade ou revisão não comprovada.';
+  const recusado = () => ({ ...indisponivel(motivo), formularioTransmitido: null });
+  try {
+    const vinculo = validarCalculoConfirmado(snapshot, {
+      portalClientId: dadosAtuais.portalClientId, competencia: dadosAtuais.competencia,
+      calculoId: snapshot.idempotencyKey,
+    });
+    const transmissao = snapshot.simulacaoSerpro?._portalTransmissao;
+    const evidencia = transmissao?.evidencia;
+    const cnpj = documento(dadosAtuais.cnpj);
+    if (snapshot.portalClientId !== dadosAtuais.portalClientId || snapshot.competencia !== dadosAtuais.competencia
+      || cnpj.length !== 14 || documento(vinculo.contribuinteCnpj) !== cnpj
+      || transmissao?.resultado !== 'TRANSMITIDA' || evidencia?.origem !== 'ALTAN'
+      || documento(evidencia.contribuinteCnpj) !== cnpj || evidencia.competencia !== snapshot.competencia
+      || !String(snapshot.numeroDeclaracao || '').trim()
+      || evidencia.numeroDeclaracao !== snapshot.numeroDeclaracao) return recusado();
+    return { ...indisponivel(null), formularioTransmitido: {
+      portalClientId: snapshot.portalClientId, competencia: snapshot.competencia,
+      revisao: vinculo.calculoId, numeroDeclaracao: snapshot.numeroDeclaracao,
+      formulario: copia(vinculo.formulario), rbt12: numeroValido(snapshot.rbt12) ? Number(snapshot.rbt12) : null,
+    } };
+  } catch { return recusado(); }
 }
 
 // Fingerprint exclusivamente local; não consulta SERPRO, não atualiza caches e não usa memória

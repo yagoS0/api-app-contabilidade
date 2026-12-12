@@ -102,7 +102,7 @@ describe('F01 — existência não atribui autoria', () => {
     dados.snapshot.idempotencyKey = 'reaberta:revisao-nova';
     delete dados.circular;
     const r = projetarEstadoDocumentalPgdas(dados);
-    expect(r.transmissao).toMatchObject({ confirmada: true, origem: 'ALTAN', numeroDeclaracao: '1',
+    expect(r.transmissao).toMatchObject({ confirmada: true, origem: 'DESCONHECIDA', origemAnterior: 'ALTAN', numeroDeclaracao: '1',
       numeroHistorico: '1', declaracaoAnterior: true, revisaoAtualConfirmada: false, reaberturaReferencia: 'reaberta:revisao-nova' });
     expect(dados.snapshot.simulacaoSerpro._portalCalculo.calculoId).toBe('calculo-1');
     for (const estado of ['transmitida', 'transmitindo', 'erro_transmissao']) {

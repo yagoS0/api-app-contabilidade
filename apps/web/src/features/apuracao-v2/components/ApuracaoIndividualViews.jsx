@@ -18,22 +18,31 @@ export function anexosComprovados(atividades = [], referencia) {
 
 export function ResumoIndividual({ dados, competencia, das, loading, erro, desatualizado, onEtapa }) {
   const calculo = !desatualizado ? dados?.calculoRecuperavel : null;
-  const receitas = calculo?.calculoId ? receitasDoFormulario(calculo.formulario) : desatualizado
-    ? { interno: null, externo: null } : dados?.faturamento;
   const estado = dados?.estado;
   const incerto = ['transmitindo', 'erro_transmissao'].includes(estado)
     || dados?.fluxoPgdas?.transmissao?.tentativaLocalIncerta === true
     || ['RESULTADO_INCERTO', 'INCERTA', 'EM_PROCESSAMENTO'].includes(dados?.fluxoPgdas?.transmissao?.estado);
   const transmitida = dados?.fluxoPgdas?.transmissao?.confirmada === true
     && dados?.fluxoPgdas?.transmissao?.declaracaoAnterior !== true;
+  const somenteTransmitida = estado === 'transmitida' || transmitida;
+  const formularioTransmitido = !desatualizado && !loading && !erro && estado === 'transmitida'
+    && dados?.formularioTransmitido?.competencia === competencia
+    && dados.formularioTransmitido.portalClientId === dados.portalClientId
+    && dados.formularioTransmitido.revisao === dados.snapshot?.idempotencyKey
+    && dados.formularioTransmitido.numeroDeclaracao === dados.snapshot?.numeroDeclaracao
+    ? dados.formularioTransmitido : null;
+  const receitas = somenteTransmitida ? receitasDoFormulario(formularioTransmitido?.formulario)
+    : calculo?.calculoId ? receitasDoFormulario(calculo.formulario) : desatualizado
+      ? { interno: null, externo: null } : dados?.faturamento;
   const bloqueado = loading || !!erro || !dados || incerto || estado === 'transmitida' || transmitida;
   return <section className="ap-ind-card" aria-label="Resumo e ações da competência" aria-busy={loading}>
     <div className="ap-ind-contexto">Competência <strong>{competencia}</strong>{loading && ' · Carregando…'}</div>
     <dl className="ap-ind-resumo">
       <div><dt>Receita interna</dt><dd>{moedaApuracao(receitas?.interno)}</dd></div>
       <div><dt>Receita externa</dt><dd>{moedaApuracao(receitas?.externo)}</dd></div>
-      <div><dt>Receita acumulada RBT12</dt><dd>{moedaApuracao(desatualizado ? null : calculo ? calculo.rbt12 : dados?.rbt12)}</dd></div>
+      <div><dt>Receita acumulada RBT12</dt><dd>{moedaApuracao(desatualizado ? null : somenteTransmitida ? formularioTransmitido?.rbt12 : calculo ? calculo.rbt12 : dados?.rbt12)}</dd></div>
     </dl>
+    {somenteTransmitida && !formularioTransmitido && <p role="status">Formulário transmitido indisponível: identidade ou revisão não comprovada.</p>}
     <div className="ap-ind-etapas">
       {[
         ['calcular', 'Calcular', bloqueado, calculo ? 'Cálculo salvo' : 'Preparar dados'],
@@ -79,6 +88,7 @@ function totalAtividades(atividades, campo) {
 }
 
 function receitasDoFormulario(formulario) {
+  if (!formulario) return { interno: null, externo: null };
   return {
     interno: formulario?.semMovimento === true ? 0 : totalAtividades(formulario?.atividades || [], 'valorInterno'),
     externo: formulario?.semMovimento === true ? 0 : totalAtividades(formulario?.atividades || [], 'valorExterno'),
