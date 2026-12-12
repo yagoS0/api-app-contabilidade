@@ -10645,6 +10645,9 @@ export function createMockApi({ delay = defaultDelay } = {}) {
       rbt12Manuais.set(chave, manual); pedidosRbt12.set(pedidoKey, { assinatura, manual });
       return { ok: true, manual: copiar(manual) };
     },
+    async confirmarDecisaoRbt12() {
+      return { ok: false, message: 'A demonstração não possui fontes documentais verificadas para esta decisão.' };
+    },
     async getFechamento(companyId, competencia) {
       await delay(60);
       const pas = [];

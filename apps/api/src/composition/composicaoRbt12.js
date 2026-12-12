@@ -9,6 +9,9 @@ import { criarLeituraDocumentoRbt12 } from '../modules/fiscal/infrastructure/doc
 import { criarSalvamentoComposicaoManualRbt12 } from '../modules/fiscal/application/salvarComposicaoManualRbt12.js';
 import { transacionarComposicaoManualRbt12 } from '../modules/fiscal/infrastructure/prisma/composicaoManualRbt12.js';
 import { acquireGuideLease } from '../application/guides/GuideLockService.js';
+import { criarConfirmacaoDecisaoRbt12 } from '../modules/fiscal/application/confirmarDecisaoComposicaoRbt12.js';
+import { transacionarDecisaoRbt12 } from '../modules/fiscal/infrastructure/prisma/decisaoComposicaoRbt12.js';
+import { comReservaOpcao } from './opcaoApuracaoCompetencia.js';
 
 const documentosDaOperacao = new AsyncLocalStorage();
 // O mapa vive somente na chamada assíncrona. Solicitações concorrentes não o compartilham.
@@ -73,3 +76,9 @@ export const salvarComposicaoManualRbt12 = criarSalvamentoComposicaoManualRbt12(
   hash: value => createHash('sha256').update(JSON.stringify(value)).digest('hex'),
   agora: () => new Date().toISOString(),
 });
+export const confirmarDecisaoComposicaoRbt12 = entrada => comDocumentosRbt12(() => criarConfirmacaoDecisaoRbt12({
+  preparar: e => consultarComposicaoRbt12(e),
+  transacionar: transacionarDecisaoRbt12(prisma, comReservaOpcao, consultarComposicaoRbt12),
+  hash: value => createHash('sha256').update(JSON.stringify(value)).digest('hex'),
+  agora: () => new Date().toISOString(),
+})(entrada));

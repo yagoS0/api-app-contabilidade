@@ -1,4 +1,5 @@
 import { HistoricoPgdas } from "../components/HistoricoPgdas";
+import { ComposicaoRbt12 } from "../components/ComposicaoRbt12";
 // Grupo "Fiscal" da empresa → aba "Apuração". É onde a empresa é FECHADA para apuração,
 // transmitida e retificada — tudo por dentro da própria empresa.
 //
@@ -370,6 +371,8 @@ export function ApuracaoV2Tab({
       <div className="ap-ind-bottom">
         <section className="ap-ind-card ap-ind-quadro" aria-label="Documentos fiscais">
           <h3>Documentos fiscais</h3>
+          <ComposicaoRbt12 key={`rbt12:${companyId}:${competencia}`} api={api} companyId={companyId}
+            competencia={competencia} baseConsumida={fechDados?.rbt12Consumido} onChanged={carregarApuracao} />
           {fechDados && <FluxoPgdasPanel individual key={`fluxo:${companyId}:${competencia}`} api={api} dados={fechDados}
             companyId={companyId} competencia={competencia} razao={razao} onChanged={carregarApuracao}
             ocupado={fechLoading || extratoLoading} onAbrirExtrato={abrirExtratoPdf} />}

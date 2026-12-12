@@ -37,6 +37,37 @@ function fixture() {
 }
 beforeEach(() => jest.clearAllMocks());
 
+test('decisão documental resolve o preparo; nova revisão invalida a prova automática sem reescrever snapshot', async () => {
+  const { db, tx } = fixture();
+  const originais = await tx.companyMonthlyCircular.findMany();
+  const outra = { ...originais[0], id: 'outra-declaracao', competencia: '2026-08', pgdasNumeroDeclaracao: '11222333000181202608001',
+    metadata: { parsedPgdas: { rawText: originais[0].metadata.parsedPgdas.rawText
+      .replaceAll('11222333000181202609001', '11222333000181202608001').replace('Período de Apuração: 09/2026', 'Período de Apuração: 08/2026')
+      .replace('05/2026 10,00', '05/2026 93,17') } } };
+  tx.companyMonthlyCircular.findMany.mockResolvedValue([...originais, outra]);
+  const consulta = await consultarComposicaoRbt12(args, db);
+  expect(consulta.meses.find(m => m.pa === '2026-05').motivos).toContain('VALORES_DIVERGENTES');
+  const decisao = { ...args, versao: 1, mesHistorico: '2026-05', fonteId: outra.id, fonteCompetencia: outra.competencia,
+    numeroDeclaracao: outra.pgdasNumeroDeclaracao, valorInterno: 93.17, valorExterno: 0, manifesto: consulta.manifestoFontes,
+    revisao: 1, autorId: 'contador-sintetico', confirmadoEm: '2026-12-07T12:00:00Z', motivo: 'Conferência sintética', referencia: 'Extrato sintético' };
+  tx.appSetting.findMany.mockImplementation(async ({ where }) => where.key?.startsWith?.startsWith('decisao_rbt12:')
+    ? [{ key: `decisao_rbt12:${args.portalClientId}:${args.competencia}:2026-05`, value: decisao }] : []);
+  const preparado = await prepararSimplesConsistente(args, { db });
+  expect(preparado.dados.rbt12).toBe(203.17);
+  const provaOriginal = JSON.parse(JSON.stringify(preparado.prova));
+  const snapshot = { idempotencyKey: 'calc-sintetico', simulacaoSerpro: { _portalCalculo: { origemCalculo: 'AUTOMATICO_SIMPLES',
+    preparacaoAutomatica: { versao: 1, attemptId: 'tentativa-sintetica', revision: 1, hash: preparado.hash, prova: preparado.prova } } } };
+  db.appSetting = { findUnique: async () => ({ value: { token: 'tentativa-sintetica', revision: 1, calculo: { calculoId: snapshot.idempotencyKey } } }) };
+  expect((await conferirProvaAutomatica(snapshot, args, { db })).hash).toBe(preparado.hash);
+  decisao.revisao = 2; decisao.motivo = 'Nova conferência';
+  await expect(conferirProvaAutomatica(snapshot, args, { db })).rejects.toMatchObject({ code: 'CALCULO_DESATUALIZADO' });
+  expect(preparado.prova).toEqual(provaOriginal);
+  outra.metadata.parsedPgdas.rawText = outra.metadata.parsedPgdas.rawText.replace('05/2026 93,17', '05/2026 94,17');
+  const obsoleta = await consultarComposicaoRbt12(args, db);
+  expect(obsoleta.meses.find(m => m.pa === '2026-05').decisao.situacao).toBe('OBSOLETA');
+  expect(obsoleta.coberturaCompleta).toBe(false);
+});
+
 test('captura real propaga tx a todos os helpers, sem prisma global, escrita ou diagnóstico de folha', async () => {
   const { db, tx } = fixture();
   const result = await prepararSimplesConsistente(args, { db });

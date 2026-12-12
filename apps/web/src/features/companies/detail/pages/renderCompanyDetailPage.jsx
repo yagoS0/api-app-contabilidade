@@ -1,5 +1,6 @@
 import { AcessoPortalCliente } from "../../credentials/components/AcessoPortalCliente";
 import { ChecklistImplantacao } from '../../../implantacao/ChecklistImplantacao';
+import { ConferenciaRegimeCompetencia } from '../../../apuracao-v2/components/ConferenciaRegimeCompetencia';
 import { mostraApuracaoDoSimples } from "../../../apuracao-lp/lib/regimeDaAba";
 import { ConfiguracoesLayout } from "../../../configuracoes/Configuracoes";
 import { ProtecaoEdicao } from '../../../configuracoes/ProtecaoEdicao';
@@ -1046,6 +1047,7 @@ function CompanyDetailContent({
         </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
           {regimeAtual && <Button variant="secondary" onClick={() => setRegimeRetry(value => value + 1)}>Conferir regime novamente</Button>}
+          {!invalidApuracaoPeriod && companyId && <ConferenciaRegimeCompetencia api={apuracaoV2Api} companies={[{ ...selectedCompany, companyId }]} competencia={apuracaoPeriod} />}
           {!invalidApuracaoPeriod && companyId && <DocumentosPgdasSalvos
             key={`${companyId}:${apuracaoPeriod}`} api={apuracaoV2Api} companyId={companyId} competencia={apuracaoPeriod} />}
         </div>

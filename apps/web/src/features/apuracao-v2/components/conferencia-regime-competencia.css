@@ -1,0 +1,9 @@
+.conferencia-regime { min-width: 0; overflow-wrap: anywhere; }
+.conferencia-regime-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-block: var(--space-3); }
+.conferencia-regime-empresa { padding-block: var(--space-3); border-bottom: 1px solid var(--border); }
+.conferencia-regime-empresa label { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; font-weight: 600; }
+.conferencia-regime-empresa summary { cursor: pointer; padding-block: var(--space-2); }
+.conferencia-regime-empresa details > div { margin-block: var(--space-3); padding-inline-start: var(--space-3); border-left: 1px solid var(--border); }
+.conferencia-regime-empresa strong { font-weight: 600; }
+.conferencia-regime-empresa a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent-purple); text-underline-offset: 3px; }
+@media (max-width: 600px) { .conferencia-regime-acoes { align-items: stretch; flex-direction: column; } }

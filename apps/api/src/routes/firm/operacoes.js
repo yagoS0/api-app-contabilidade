@@ -1,3 +1,4 @@
+import { comporConferenciaRegimeCompetencia } from '../../composition/conferenciaRegimeCompetencia.js';
 import { comDocumentosAutomaticosRbt12 } from '../../composition/composicaoRbt12.js';
 import { lerRegimeDaCompetencia } from '../../application/operacoes/OperationsEligibility.js';
 import { criarHandlerPendenciasDas446 } from './pendenciasDas446Http.js';
@@ -38,6 +39,16 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
   router.post('/operacoes/lotes/aceitar', run(async req => ({ batch: await batches().accept({ userId: req.auth.user.id, previewId: req.body?.previewId, requestId: req.body?.requestId, confirmCompetencia: req.body?.confirmCompetencia }) })));
   router.get('/operacoes/lotes/:batchId', run(async req => ({ batch: await batches().get({ userId: req.auth.user.id, batchId: req.params.batchId }) })));
   const base = '/companies/:companyId/operacoes/:competencia';
+  const conferenciaRegime = comporConferenciaRegimeCompetencia(prisma);
+  router.get(`${base}/regime/conferencia`, requireFirmCompanyAccess(), run(async req => {
+    const resultado = await conferenciaRegime(req.params);
+    const autorizado = await new Promise((resolve, reject) => {
+      const response = { status() { return this; }, json() { resolve(false); } };
+      Promise.resolve(requireFirmCompanyAccess()(req, response, () => resolve(true))).catch(reject);
+    });
+    if (!autorizado) throw Object.assign(new Error('Seu acesso à empresa mudou.'), { status: 403 });
+    return resultado;
+  }));
   router.get(`${base}/regime`, requireFirmCompanyAccess(), run(req => prisma.$transaction(
     tx => lerRegimeDaCompetencia(tx, req.params.companyId, req.params.competencia),
     { isolationLevel: 'RepeatableRead', timeout: 20000 },

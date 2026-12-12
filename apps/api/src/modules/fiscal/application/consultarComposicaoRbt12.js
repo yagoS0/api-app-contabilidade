@@ -15,8 +15,9 @@ export function criarConsultaComposicaoRbt12({ lerFontes, lerDocumento }) {
       const resultado = await lerDocumento(fonte, { periodos, reservarArquivo: () => arquivos < 12 && ++arquivos });
       fontes.push({ ...fonte, ...resultado });
     }
-    const composicao = comporHistoricoRbt12({ ...leitura, competencia, fontes });
-    return { ...composicao, manifesto: leitura.manifesto, manual: leitura.manual || null, revisaoManual: leitura.manual?.revisao || 0,
+    const composicao = comporHistoricoRbt12({ ...leitura, portalClientId, competencia, fontes });
+    return { ...composicao, manifesto: leitura.manifesto, manifestoFontes: leitura.manifestoFontes || leitura.manifesto,
+      manual: leitura.manual || null, revisaoManual: leitura.manual?.revisao || 0,
       portalClientId, abertura: leitura.abertura, contextoTributario: leitura.contextoTributario,
       limitado: leitura.limitado || leitura.notasLimitadas,
       fontes: fontes.map(({ id, competencia: pa, numeroDeclaracao, situacao, meio, erro }) =>

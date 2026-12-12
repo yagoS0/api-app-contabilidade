@@ -5,7 +5,7 @@ import { avaliarAptidaoFiscalOperacoes, registrarIntervencaoFiscalFs12 } from '.
 // Mount: /firm/companies/:companyId/{cadastro-fiscal,produtos-servicos,pendencias,classificar-v2}
 
 import { Router } from "express";
-import { consultarComposicaoRbt12, salvarComposicaoManualRbt12 } from '../../composition/composicaoRbt12.js';
+import { consultarComposicaoRbt12, salvarComposicaoManualRbt12, confirmarDecisaoComposicaoRbt12 } from '../../composition/composicaoRbt12.js';
 import { consultarOpcaoDaCompetencia, confirmarOpcaoDaCompetencia } from '../../composition/opcaoApuracaoCompetencia.js';
 import { recuperarDocumentosDaApuracao, consultarDocumentosDaApuracao } from '../../composition/fluxoPgdas.js';
 import { consultarSerieFs12DaApuracao, confirmarSerieFs12DaApuracao } from '../../composition/fs12DaApuracao.js';
@@ -94,6 +94,19 @@ export function createApuracaoV2Router({ log } = {}) {
       return res.json({ok:true,grupo});
     } catch(e){const publico=[400,403,404,409].includes(e.status);return res.status(publico?e.status:503).json({ok:false,error:publico?e.code:'GRUPO_INDISPONIVEL',message:publico?e.message:'Não foi possível conferir a composição.'});}
   });
+  router.post('/fechamento/:competencia/rbt12/decisoes', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const decisao = await confirmarDecisaoComposicaoRbt12({ ...req.body, portalClientId: String(req.params.companyId),
+        competencia: req.params.competencia, autorId: req.auth?.user?.id });
+      return res.json({ ok: true, decisao });
+    } catch (error) {
+      const publico = [400, 403, 404, 409].includes(error?.status);
+      return res.status(publico ? error.status : 503).json({ ok: false, error: publico ? error.code : 'DECISAO_RBT12_INDISPONIVEL',
+        message: publico ? error.message : 'Não foi possível registrar a decisão. Consulte o histórico antes de repetir.' });
+    }
+  });
+
   router.get('/fechamento/:competencia/rbt12/composicao', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req, res) => {
     res.set('Cache-Control', 'no-store');
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(req.params.competencia)) return res.status(400).json({ ok: false, error: 'COMPETENCIA_INVALIDA' });
