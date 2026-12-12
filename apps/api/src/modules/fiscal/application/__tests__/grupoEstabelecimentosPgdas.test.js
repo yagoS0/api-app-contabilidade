@@ -11,8 +11,14 @@ test('empresa única mantém execução interna sem identidade adicional',async(
   await expect(exigirGrupo({portalClientId:'m',competencia:'2026-10'},p)).resolves.toBeNull();
   expect(p.opcoes).not.toHaveBeenCalled();
 });
-test('omissão não elimina grupo persistido nem candidatos sem acesso',async()=>{
+test('omissão não elimina necessidade de composição informada pela porta',async()=>{
   await expect(exigirGrupo(entrada,portas(null,[membros[0]]))).rejects.toMatchObject({code:'GRUPO_CONFIRMACAO_NECESSARIA'});
+});
+
+test('seleção de novo membro sem acesso é recusada antes de gravar',async()=>{
+  const p=portas(null,[membros[0]]);
+  await expect(confirmarGrupo({...entrada,revisaoEsperada:0,manifestoEsperado:hash([membros[0]]),matrizPortalClientId:'m',estabelecimentos:['m','f']},p)).rejects.toMatchObject({status:403});
+  expect(p.gravar).not.toHaveBeenCalled();expect(p.historico).not.toHaveBeenCalled();
 });
 test('perda de acesso ao conjunto anterior bloqueia leitura e substituição',async()=>{
   const p=portas({revisao:3,estabelecimentos:membros},[membros[0]]);

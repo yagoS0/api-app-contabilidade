@@ -3,6 +3,8 @@ import { lerOperacao, salvarOperacao } from '../OperationsService.js';
 import { contextoOrigemCalculo } from '../../notas/apuracao/v2/RecuperacaoCalculo.js';
 import { criarVinculoCalculo } from '../../notas/apuracao/v2/CalculoConfirmado.js';
 import { conferirContextoCicloFiscal, conferirTentativaAutomaticaDespacho } from '../../fiscal/automacaoCicloFiscalContext.js';
+import { consultarGrupo, confirmarGrupo } from '../../../modules/fiscal/application/grupoEstabelecimentosPgdas.js';
+import { portasGrupoPgdas } from '../../../modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js';
 
 const pa = '2026-10', userId = 'operator';
 async function fixture() {
@@ -57,8 +59,43 @@ async function fixture() {
   const service = createOperationsBatchService({ db, tasks, credentials: async () => ({ certificate: { document: '11111111000191' } }), executionDeps: { transmit } });
   const preview = () => service.preview({ userId, competencia: pa });
   const accept = p => service.accept({ userId, previewId: p.id, requestId: 'unique-request-123456', confirmCompetencia: pa });
-  return { db, settings, snapshots, user, access, queue, tasks, service, preview, accept, confirm, transport, auth, transmit };
+  return { db, settings, snapshots, portals, user, access, queue, tasks, service, preview, accept, confirm, transport, auth, transmit };
 }
+
+test.each([false, true])('prévia usa prova manual do snapshot e recusa distribuição ausente=%s', async ausente => {
+  const f=await fixture();
+  f.portals[1].cnpj='12345678000290';f.portals[2].cnpj='99999999000190';
+  f.db.company.findMany=async()=>f.portals.map(p=>({id:p.companyId,cnpj:p.cnpj}));
+  const entrada={portalClientId:'a',competencia:pa,autorId:userId}, portas=portasGrupoPgdas(f.db);
+  const atual=await consultarGrupo(entrada,portas);
+  // Esta fixture não simula reserva: confirma apenas a composição pela aplicação.
+  const { conferirDisponibilidade, ...semReserva }=portas;
+  const grupo=await confirmarGrupo({...entrada,matrizPortalClientId:'a',estabelecimentos:['a','b'],revisaoEsperada:0,manifestoEsperado:atual.manifesto},semReserva);
+  const anterior=f.snapshots.get('a').simulacaoSerpro._portalCalculo;
+  const formulario={...anterior.formulario,grupoEstabelecimentos:grupo,
+    ...(ausente?{}:{totaisEstabelecimentos:grupo.estabelecimentos.map(e=>({cnpj:e.cnpj,valorInterno:0,valorExterno:0})),totaisConsolidados:{valorInterno:0,valorExterno:0}})};
+  const prova=criarVinculoCalculo({...anterior,formulario});
+  f.snapshots.set('a',{...f.snapshots.get('a'),idempotencyKey:prova.calculoId,simulacaoSerpro:{_portalCalculo:prova}});
+  const operation=jest.fn(async(_db,id)=>({status:id==='a'?'CONFIRMED':'PENDING',revision:'manual',calculation:{calculoId:prova.calculoId}}));
+  const service=createOperationsBatchService({db:f.db,tasks:f.tasks,operation,credentials:async()=>({certificate:{document:'11111111000191'}})});
+  const previa=await service.preview({userId,competencia:pa});
+  expect(previa.items.map(i=>i.companyId)).toEqual(ausente?[]:['a']);
+  if(ausente) {
+    expect(previa.blocked.find(i=>i.companyId==='a').reason).toMatch(/totais/);
+    expect(operation.mock.calls.some(([,id])=>id==='a')).toBe(false);
+  }
+  else {
+    const salvo=f.settings.get(`operations_batch_preview:${previa.id}`);
+    expect(salvo.items[0].calculationProof).toEqual(prova);
+    expect(operation).toHaveBeenCalledWith(f.db,'a',pa,expect.objectContaining({autorId:userId}));
+    f.access.get('b').status='REVOKED';
+    f.db.apuracaoSnapshot.findMany.mockClear();
+    await expect(service.accept({userId,previewId:previa.id,requestId:'grupo-revogado-12345',confirmCompetencia:pa})).rejects.toMatchObject({status:403});
+    expect(f.db.apuracaoSnapshot.findMany).not.toHaveBeenCalled();
+  }
+  expect(f.tasks.start).not.toHaveBeenCalled();expect(f.transport).not.toHaveBeenCalled();
+  expect(f.snapshots.get('a').simulacaoSerpro._portalCalculo).toEqual(prova);
+});
 
 test('prévia e aceite reais incluem universo autorizado; confirmação posterior fica fora; replay não agenda duas vezes', async () => {
   const f = await fixture(), p = await f.preview();

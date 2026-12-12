@@ -95,7 +95,7 @@ test('Presumido rollback após escrita de tarefa preserva histórico anterior in
 
 
 async function seedRealBase({id,companyId,cnpj}) {
- const activityId=randomUUID(), numericId=900000+Math.floor(Math.random()*900000);
+ const activityId=randomUUID(), numericId=14;
  await pg.company.update({where:{id:companyId},data:{codigosServicoNacional:['010101'],dataAbertura:new Date('2020-01-01T00:00:00Z')}});
  await pg.atividadePgdasd.create({data:{id:activityId,idAtividade:numericId,descricao:'SINTÉTICO sem validade fiscal',anexoImplicito:'III',mercado:'INTERNO',sujeitoFatorR:false,tipoReceita:'SERVICO_ANEXO_III',vigenciaInicio:new Date('2026-10-01')}});
  const months=Array.from({length:12},(_,i)=>new Date(Date.UTC(2025,9+i,1)).toISOString().slice(0,7));

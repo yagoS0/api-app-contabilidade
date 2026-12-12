@@ -8,6 +8,7 @@ export function validarComposicaoGrupo(opcoes, matrizPortalClientId, ids) {
   return membros.sort((a,b) => a.cnpj.localeCompare(b.cnpj));
 }
 const cents = v => {
+  if (!['number','string'].includes(typeof v) || (typeof v === 'string' && !v.trim())) throw erroGrupo('GRUPO_VALOR_INVALIDO', 'Informe valores completos em centavos.', 400);
   const n = Number(v), c = Math.round(n * 100);
   if (v === null || v === undefined || v === '' || !Number.isFinite(n) || n < 0 || !Number.isSafeInteger(c) || Math.abs(n * 100 - c) > 0.000001) throw erroGrupo('GRUPO_VALOR_INVALIDO', 'Informe valores completos em centavos.', 400);
   return c;

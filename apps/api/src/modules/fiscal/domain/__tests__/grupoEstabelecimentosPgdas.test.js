@@ -4,13 +4,19 @@ const membros = [{portalClientId:'matriz',companyId:'a',cnpj:'12345678000200'}, 
 const entrada = () => ({
   grupoEstabelecimentos:{estabelecimentos:membros},
   atividades:[
-    {cnpjEstabelecimento:membros[0].cnpj,idAtividade:1,valorInterno:10.01,valorExterno:0},
-    {cnpjEstabelecimento:membros[0].cnpj,idAtividade:1,valorInterno:2.02,valorExterno:0,codigoOutroMunicipio:'0123456',outraUf:'SP'},
+    {cnpjEstabelecimento:membros[0].cnpj,idAtividade:13,valorInterno:10.01,valorExterno:0,codigoOutroMunicipio:'0765432'},
+    {cnpjEstabelecimento:membros[0].cnpj,idAtividade:13,valorInterno:2.02,valorExterno:0,codigoOutroMunicipio:'0123456',outraUf:'SP'},
   ],
   totaisEstabelecimentos:[{cnpj:membros[0].cnpj,valorInterno:12.03,valorExterno:0},{cnpj:membros[1].cnpj,valorInterno:0,valorExterno:0}],
   totaisConsolidados:{valorInterno:12.03,valorExterno:0},
 });
 describe('composição PGDAS',()=>{
+  test.each([false, [], '   ', null, undefined])('valor %j não é convertido implicitamente em zero', valor => {
+    const p=entrada();p.totaisEstabelecimentos[1].valorInterno=valor;
+    expect(()=>montarEstabelecimentosGrupo(p)).toThrow('Informe valores completos');
+    const q=entrada();q.atividades[0].valorExterno=valor;
+    expect(()=>montarEstabelecimentosGrupo(q)).toThrow('Informe valores completos');
+  });
   test('agregação de parcelas soma também a base monetária do benefício', () => {
     const p = entrada();
     p.atividades = [10.01, 2.02].map(valorInterno => ({ cnpjEstabelecimento: membros[0].cnpj,
@@ -26,7 +32,7 @@ describe('composição PGDAS',()=>{
   test('um ID por estabelecimento, parcelas distintas e estabelecimento zerado preservado',()=>{
     const payload=montarEstabelecimentosGrupo(entrada());
     expect(payload[0].atividades).toHaveLength(1);
-    expect(payload[0].atividades[0]).toEqual({idAtividade:1,valorAtividade:12.03,receitasAtividade:[{valor:10.01},{valor:2.02,codigoOutroMunicipio:'0123456',outraUf:'SP'}]});
+    expect(payload[0].atividades[0]).toEqual({idAtividade:13,valorAtividade:12.03,receitasAtividade:[{valor:10.01,codigoOutroMunicipio:'0765432'},{valor:2.02,codigoOutroMunicipio:'0123456',outraUf:'SP'}]});
     expect(payload[1]).toEqual({cnpjCompleto:membros[1].cnpj});
   });
   test('alocação desconhecida, ausência e divergência não viram zero',()=>{

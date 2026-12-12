@@ -24,11 +24,22 @@ suite('grupo PGDAS: PostgreSQL sintético, sem schema novo',()=>{
     try {
       for(const suffix of ['000100','000200']) {
         const company=await db.company.create({data:{clientId:client.id,razaoSocial:'SYNTHETIC GROUP',cnpj:root+suffix,atividades:[]}});companies.push(company.id);
-        const portal=await db.portalClient.create({data:{companyId:company.id,razao:'SYNTHETIC GROUP',cnpj:root+suffix}});portais.push(portal.id);
+        const portal=await db.portalClient.create({data:{companyId:company.id,razao:'SYNTHETIC GROUP',cnpj:` ${root.slice(0,2)}.${root.slice(2,5)}.${root.slice(5)}/${suffix.slice(0,4)}-${suffix.slice(4)} `}});portais.push(portal.id);
         await db.companyFirmAccess.create({data:{companyId:portal.id,userId:user.id,role:'ACCOUNTANT',status:'ACTIVE'}});
       }
       const e={portalClientId:portais[0],competencia,autorId:user.id};
+      expect(await run(db,p=>p.necessario(e))).toBe(true);
+      // Filial nunca confirmada e sem acesso não bloqueia nem é revelada.
+      await db.companyFirmAccess.update({where:{companyId_userId:{companyId:portais[1],userId:user.id}},data:{status:'REMOVED'}});
+      expect(await run(db,p=>p.necessario(e))).toBe(false);
+      const individual=await run(db,p=>consultarGrupo(e,p));
+      expect(individual.exigeConfirmacao).toBe(false);
+      expect(individual.opcoes.map(o=>o.portalClientId)).toEqual([portais[0]]);
+      expect(await run(db,p=>exigirGrupo(e,p))).toBeNull();
+      await db.companyFirmAccess.update({where:{companyId_userId:{companyId:portais[1],userId:user.id}},data:{status:'ACTIVE'}});
       const atual=await run(db,p=>consultarGrupo(e,p));
+      expect(atual.exigeConfirmacao).toBe(true);
+      expect(atual.opcoes.map(o=>o.cnpj)).toEqual([root+'000100',root+'000200']);
       const pedido={...e,matrizPortalClientId:portais[0],estabelecimentos:portais,revisaoEsperada:0,manifestoEsperado:atual.manifesto};
       const results=await Promise.allSettled([run(db,p=>confirmarGrupo(pedido,p)),run(other,p=>confirmarGrupo(pedido,p))]);
       expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);

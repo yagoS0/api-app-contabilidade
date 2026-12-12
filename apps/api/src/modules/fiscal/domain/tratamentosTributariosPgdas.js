@@ -45,7 +45,10 @@ export function validarTratamentosPgdas(a, { competencia = '2026-12', catalogo }
   if (!a || typeof a !== 'object' || Array.isArray(a)) falha('Atividade inválida.');
   const opcoes = opcoesTratamentosPgdas(a.idAtividade, competencia);
   if (catalogo && !catalogo.some(c => c.idAtividade === a.idAtividade)) falha('Atividade não vigente no catálogo da competência.');
-  const interno = Number(a.valorInterno ?? 0), externo = Number(a.valorExterno ?? 0);
+  for (const valor of [a.valorInterno, a.valorExterno]) {
+    if (!['number', 'string'].includes(typeof valor) || (typeof valor === 'string' && !valor.trim())) falha('Informe valores de receita completos; ausência não significa zero.');
+  }
+  const interno = Number(a.valorInterno), externo = Number(a.valorExterno);
   dinheiro(interno); dinheiro(externo);
   if ((opcoes.mercado === 'EXTERNO' && interno > 0) || (opcoes.mercado === 'INTERNO' && externo > 0)) falha('Receita incompatível com o mercado da atividade.');
   const usados = new Map(), saida = {};

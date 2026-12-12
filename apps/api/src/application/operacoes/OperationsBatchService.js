@@ -10,7 +10,8 @@ import { aplicarRegimeRotinas } from '../fiscal/serpro/CompanyRoutineApplicabili
 import { comAutomacaoCicloFiscal, comAutomacaoEmpresa } from '../fiscal/automacaoCicloFiscalContext.js';
 import { contextoOrigemCalculo } from '../notas/apuracao/v2/RecuperacaoCalculo.js';
 import { prepararSimplesConsistente } from '../notas/apuracao/v2/PreparacaoAutomaticaSimples.js';
-import { autorizarLeituraGrupo, exigirGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
+import { autorizarLeituraGrupo, exigirGrupoEstabelecimentos, montarEstabelecimentosGrupo } from '../../composition/grupoEstabelecimentosPgdas.js';
+import { validarCalculoConfirmado } from '../notas/apuracao/v2/CalculoConfirmado.js';
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' && !(value instanceof Date)
@@ -82,13 +83,22 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
     await conferirAutomacaoCicloFiscal({ db: database });
     await conferirPoliticaAutomacao(database, companyId);
     const selectionHash = await selection(database, companyId, competencia);
+    const snapshot = await database.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } });
+    const calculationProof = snapshot?.simulacaoSerpro?._portalCalculo;
+    if (!calculationProof) throw fail('Cálculo alterado ou sem prova persistida. Confira novamente.');
+    try {
+      validarCalculoConfirmado(snapshot, { portalClientId: companyId, competencia, calculoId: snapshot.idempotencyKey });
+      if (calculationProof.formulario.grupoEstabelecimentos) montarEstabelecimentosGrupo({ ...calculationProof.formulario, competencia });
+    } catch (error) { throw fail(error.message); }
+    await exigirGrupoEstabelecimentos({portalClientId:companyId,competencia,autorId:userId,grupoEstabelecimentos:calculationProof.formulario.grupoEstabelecimentos},database);
     const current = await operation(database, companyId, competencia, { rootDb: db, fiscalDb: database, autorId: userId });
     if (current.status !== status || current.blocked || current.execution) throw fail(current.blocked || 'Apuração ainda não confirmada, alterada ou já tentada.');
+    if (snapshot.idempotencyKey !== current.calculation?.calculoId) throw fail('Cálculo alterado ou sem prova persistida. Confira novamente.');
     const context = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, database);
-    await conferirExecucao(database, { companyId, competencia, userId, isAdmin: actor.role === 'admin', contextHash: context.hash }, (await credentials()).certificate.document);
-    const snapshot = await database.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } });
+    await conferirExecucao(database, { companyId, competencia, userId, isAdmin: actor.role === 'admin', contextHash: context.hash,
+      calculoId: snapshot.idempotencyKey, calculationProof }, (await credentials()).certificate.document);
     return { companyId, revision: current.revision, calculoId: current.calculation.calculoId, selectionHash,
-      contextHash: context.hash, calculationProof: snapshot.simulacaoSerpro._portalCalculo };
+      contextHash: context.hash, calculationProof };
   }
   async function preview({ userId, competencia, batchId = null }) {
     validarCompetencia(competencia);
@@ -143,7 +153,10 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
     if (!reciboAtual) {
       const previa = await read(db, `operations_batch_preview:${previewId}`);
       if (!previa || previa.userId !== String(userId) || previa.competencia !== confirmCompetencia || now().getTime() - Date.parse(previa.createdAt) > PREVIEW_MS) throw fail('Prévia ausente, expirada ou de outra competência. Atualize antes de liberar.');
-      for (const item of previa.items) await conferirAtorOperacoes(db, userId, item.companyId);
+      for (const item of previa.items) {
+        await conferirAtorOperacoes(db, userId, item.companyId);
+        await autorizarLeituraGrupo({portalClientId:item.companyId,competencia:confirmCompetencia,autorId:userId},db);
+      }
       prepararIds = previa.items.map(item => item.companyId);
     }
     const accepted = await comDocumentosAutomaticosRbt12(db, prepararIds, confirmCompetencia, () => transact(async tx => {
