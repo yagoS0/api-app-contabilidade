@@ -303,6 +303,48 @@ describe('Referência de retificação recuperada do servidor', () => {
     await expect(conferirReferenciaRetificacao({ ...contexto, indice: { dados: [{ numeroDeclaracao: 'original' }] } }, db)).rejects.toMatchObject({ code: 'PGDAS_VERSAO_DIVERGENTE' });
   });
 });
+describe('Retificações sucessivas com consulta histórica', () => {
+  function fixture() {
+    const contexto = { portalClientId: 'sintetica', competencia: '2026-10', retificar: true,
+      snapshot: { id: 'snapshot', numeroDeclaracao: 'B' },
+      vinculo: { reaberturaReferencia: 'reaberta:B', contribuinteCnpj: '12345678000199' } };
+    const anterior = { id: 'snapshot', portalClientId: 'sintetica', competencia: '2026-10', estado: 'transmitida',
+      numeroDeclaracao: 'B', idempotencyKey: 'calculo-B', transmitidoEm: '2026-11-12T12:00:00Z',
+      simulacaoSerpro: { _portalCalculo: { calculoId: 'calculo-B', portalClientId: 'sintetica', competencia: '2026-10', contribuinteCnpj: '12345678000199' },
+        _portalTransmissao: { resultado: 'TRANSMITIDA', evidencia: { origem: 'ALTAN', numeroDeclaracao: 'B', competencia: '2026-10', contribuinteCnpj: '12345678000199' } } } };
+    const prova = { evento: 'APURACAO_REABERTA', userId: 'contador', portalClientId: 'sintetica', competencia: '2026-10', snapshotId: 'snapshot', novaRevisao: 'reaberta:B', revisaoAnterior: 'calculo-B', estadoAnterior: 'transmitida', numeroDeclaracaoAnterior: 'B', snapshotAnterior: anterior };
+    const consulta = { versao: 1, portalClientId: 'sintetica', competencia: '2026-10', cnpj: '12345678000199', servico: 'CONSDECLARACAO13', atorId: 'contador', numeroDeclaracao: 'A', consultadoEm: '2026-11-11T12:00:00Z' };
+    const db = { appSetting: { findMany: jest.fn(async ({ where }) => [{ value: where.key.startsWith === 'apuracao_reabertura:' ? prova : consulta }]) },
+      companyMonthlyCircular: { findUnique: jest.fn(async () => ({ pgdasNumeroDeclaracao: 'B' })) } };
+    return { contexto, anterior, prova, consulta, db };
+  }
+  it('permite B para C após A para B comprovada, sem ordenar números', async () => {
+    const f = fixture(); f.consulta.numeroDeclaracao = '9999';
+    await expect(conferirReferenciaRetificacao(f.contexto, f.db)).resolves.toBeUndefined();
+  });
+  it.each(['tempo ausente', 'tempo igual', 'consulta posterior', 'autoria', 'calculo', 'empresa', 'pa', 'cnpj', 'resultado', 'numero', 'revisao'])('mantém bloqueio com %s', async caso => {
+    const f = fixture();
+    if (caso === 'tempo ausente') { delete f.anterior.transmitidoEm; f.anterior.updatedAt = '2026-11-20T12:00:00Z'; }
+    if (caso === 'tempo igual') f.consulta.consultadoEm = f.anterior.transmitidoEm;
+    if (caso === 'consulta posterior') { f.consulta.numeroDeclaracao = 'C'; f.consulta.consultadoEm = '2026-11-13T12:00:00Z'; }
+    if (caso === 'autoria') delete f.prova.userId;
+    if (caso === 'calculo') f.anterior.simulacaoSerpro._portalCalculo.calculoId = 'outro';
+    if (caso === 'empresa') f.anterior.portalClientId = 'outra';
+    if (caso === 'pa') f.anterior.simulacaoSerpro._portalTransmissao.evidencia.competencia = '2026-09';
+    if (caso === 'cnpj') f.anterior.simulacaoSerpro._portalTransmissao.evidencia.contribuinteCnpj = '00000000000100';
+    if (caso === 'resultado') f.anterior.simulacaoSerpro._portalTransmissao.resultado = 'RESULTADO_INCERTO';
+    if (caso === 'numero') f.anterior.simulacaoSerpro._portalTransmissao.evidencia.numeroDeclaracao = 'A';
+    if (caso === 'revisao') f.prova.revisaoAnterior = 'outra';
+    await expect(conferirReferenciaRetificacao(f.contexto, f.db)).rejects.toMatchObject({ code: 'PGDAS_VERSAO_DIVERGENTE' });
+  });
+  it.each(['circular', 'indice'])('consulta antiga superada não dispensa %s atual', async fonte => {
+    const f = fixture();
+    if (fonte === 'circular') f.db.companyMonthlyCircular.findUnique.mockResolvedValue({ pgdasNumeroDeclaracao: 'C' });
+    else f.contexto.indice = { dados: [{ numeroDeclaracao: 'C' }] };
+    await expect(conferirReferenciaRetificacao(f.contexto, f.db)).rejects.toMatchObject({ code: 'PGDAS_VERSAO_DIVERGENTE' });
+  });
+});
+
 describe('Vínculo entre simulação e fechamento', () => {
   it('transmissão interativa recusa cálculo ainda não confirmado antes de consultar', async () => {
     const { calculoId } = await simulacaoSalva();

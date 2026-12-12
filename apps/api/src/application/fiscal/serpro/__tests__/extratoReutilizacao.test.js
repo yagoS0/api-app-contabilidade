@@ -9,6 +9,19 @@ import { getResolvedSerproCredentials } from '../SerproRuntimeSettings.js';
 jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: { $transaction: jest.fn(), portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn() }, companyMonthlyCircular: { findUnique: jest.fn(), upsert: jest.fn(), update: jest.fn() } } }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn(async () => { throw new Error('PARADA_ANTES_HTTP'); }) }));
 const input = { portalClientId: 'c1', competencia: '2026-08' };
+test('revalidação documental explícita não reutiliza extrato completo de mesmo número', async () => {
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ id: 'circ', serproSyncStatus: 'SUCCESS', pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: 'f1', pgdasReciboFileId: 'r', dasTotal: 101 });
+  const autorizar = jest.fn(async () => {});
+  await expect(syncPgdasByCompetencia({ ...input, atualizar: true, somenteDocumentos: true,
+    indiceExistente: { dados: [{ numeroDeclaracao: '123' }] }, validacaoDocumental: { numeroDeclaracao: '123', autorizar } })).rejects.toThrow('PARADA_ANTES_HTTP');
+  expect(autorizar).toHaveBeenCalled(); expect(getResolvedSerproCredentials).toHaveBeenCalledTimes(1);
+});
+test('adaptador revalida acesso antes de atualizar extrato completo', async () => {
+  const autorizar = jest.fn(async () => { throw Object.assign(Error('revogado'), { status: 403 }); });
+  await expect(syncPgdasByCompetencia({ ...input, atualizar: true, somenteDocumentos: true,
+    validacaoDocumental: { numeroDeclaracao: '123', autorizar } })).rejects.toMatchObject({ status: 403 });
+  expect(getResolvedSerproCredentials).not.toHaveBeenCalled(); expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled();
+});
 beforeEach(() => { jest.clearAllMocks(); prisma.$transaction.mockImplementation(callback => callback(prisma)); prisma.portalClient.findUnique.mockResolvedValue({ id: 'c1', cnpj: '12345678000199' }); prisma.guide.findFirst.mockResolvedValue({ id: 'g1', pdfBytes: Buffer.from('pdf') }); prisma.companyMonthlyCircular.upsert.mockResolvedValue({ id: 'circ' }); });
 test('extrato completo reutiliza estado antes do upsert RUNNING', async () => {
   prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ id: 'circ', serproSyncStatus: 'SUCCESS', pgdasDeclaracaoFileId: 'f1', pgdasNumeroDeclaracao: '123', pgdasReciboFileId: 'recibo', dasNumeroDocumento: '123' });

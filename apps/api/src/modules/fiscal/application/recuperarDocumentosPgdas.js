@@ -1,4 +1,4 @@
-import { identificarDeclaracaoNoIndice, projetarEstadoDocumentalPgdas } from '../domain/evidenciaDocumentalPgdas.js';
+import { compararVersoesPgdas, identificarDeclaracaoNoIndice, projetarEstadoDocumentalPgdas } from '../domain/evidenciaDocumentalPgdas.js';
 
 function validarEntrada({ portalClientId, competencia }) {
   if (!portalClientId || !/^\d{4}-(0[1-9]|1[0-2])$/.test(competencia || '')) throw Object.assign(new Error('Informe a empresa e competência para a consulta documental.'), { code: 'PGDAS_CONSULTA_NAO_CONFIRMADA', status: 400 });
@@ -16,14 +16,25 @@ export async function recuperarDocumentosPgdas(entrada, portas) {
   await portas.autorizar();
   const anterior = await portas.ler(entrada);
   const local = projetarEstadoDocumentalPgdas(anterior);
+  const divergenciaAnterior = compararVersoesPgdas({ ...anterior, portalClientId: entrada.portalClientId, competencia: entrada.competencia });
+  const revalidarValores = entrada.reconciliarVersao === true && divergenciaAnterior.camposDivergentes.length > 0;
   if (local.completos && entrada.reconciliarVersao !== true) return local;
   const indice = await portas.consultarIndice({ ...entrada, contribuinteCnpj: anterior.company.cnpj });
   const consulta = identificarDeclaracaoNoIndice(indice, { competencia: entrada.competencia, contribuinteCnpj: anterior.company.cnpj });
   if (!consulta) return { ...local, partial: true, consultaOficial: 'DECLARACAO_NAO_ENCONTRADA' };
   await portas.autorizar();
   await portas.registrarConsulta({ portalClientId: entrada.portalClientId, competencia: entrada.competencia, cnpj: anterior.company.cnpj, numeroDeclaracao: consulta.numeroDeclaracao });
-  const contexto = { ...entrada, indiceExistente: indice, numeroDeclaracao: consulta.numeroDeclaracao };
+  const contexto = { ...entrada, indiceExistente: indice, numeroDeclaracao: consulta.numeroDeclaracao,
+    ...(revalidarValores ? { atualizar: true } : {}) };
   const pendencias = [];
+  const conferirValores = estado => {
+    if (!revalidarValores) return;
+    const comparacao = compararVersoesPgdas({ ...estado, portalClientId: entrada.portalClientId, competencia: entrada.competencia });
+    if ((comparacao.camposDivergentes.length || divergenciaAnterior.camposDivergentes.some(campo => comparacao.valoresOficiais[campo] == null || comparacao.valoresLocais[campo] == null))
+      && !pendencias.some(p => p.code === 'PGDAS_VALORES_DIVERGENTES')) {
+      pendencias.push({ documento: 'extrato', code: 'PGDAS_VALORES_DIVERGENTES', mensagem: 'Os valores oficiais continuam divergentes. O histórico local foi preservado; confira a divergência antes de continuar.' });
+    }
+  };
   const executar = async (tipo, capacidade) => {
     try { await portas.autorizar(); await capacidade(contexto); }
     catch (error) {
@@ -32,12 +43,16 @@ export async function recuperarDocumentosPgdas(entrada, portas) {
     }
   };
   // O índice oficial não associa uma declaração externa ao cálculo local.
-  if (!local.documentos.extrato.ok || local.numeroDeclaracao !== consulta.numeroDeclaracao) await executar('extrato', portas.recuperarExtrato);
+  if (revalidarValores || !local.documentos.extrato.ok || local.numeroDeclaracao !== consulta.numeroDeclaracao) await executar('extrato', portas.recuperarExtrato);
   await portas.autorizar();
-  const aposExtrato = projetarEstadoDocumentalPgdas({ ...await portas.ler(entrada), consulta });
+  const estadoAposExtrato = await portas.ler(entrada);
+  const aposExtrato = projetarEstadoDocumentalPgdas({ ...estadoAposExtrato, consulta });
+  conferirValores(estadoAposExtrato);
   // Falhas de identidade, autorização ou guarda não autorizam outro despacho.
   if (!pendencias.length && !aposExtrato.documentos.guia.ok) await executar('guia', portas.recuperarGuia);
   await portas.autorizar();
-  const resultado = projetarEstadoDocumentalPgdas({ ...await portas.ler(entrada), consulta });
-  return { ...resultado, partial: resultado.partial || pendencias.length > 0, pendencias };
+  const estadoFinal = await portas.ler(entrada);
+  conferirValores(estadoFinal);
+  const resultado = projetarEstadoDocumentalPgdas({ ...estadoFinal, consulta });
+  return { ...resultado, completos: resultado.completos && pendencias.length === 0, partial: resultado.partial || pendencias.length > 0, pendencias };
 }

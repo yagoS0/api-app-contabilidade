@@ -1297,8 +1297,28 @@ export async function conferirReferenciaRetificacao({ portalClientId, competenci
   const circular = await db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } });
   const consultas = await db.appSetting.findMany({ where: { key: { startsWith: `pgdas_indice_documental:${encodeURIComponent(portalClientId)}:${competencia}:` } }, orderBy: [{ createdAt: 'desc' }, { key: 'desc' }] });
   const consulta = consultas.map(r => r.value).find(v => v?.versao === 1 && v.portalClientId === portalClientId && v.competencia === competencia && v.cnpj === onlyDigits(vinculo.contribuinteCnpj) && v.servico === 'CONSDECLARACAO13' && v.atorId && v.numeroDeclaracao);
+  // Uma consulta de A não invalida B comprovadamente transmitida depois dela.
+  // A prova vem do snapshot imutável da reabertura, nunca do cálculo novo,
+  // da numeração das declarações, de updatedAt ou do instante de reabertura.
+  const anterior = prova.snapshotAnterior;
+  const calculoAnterior = anterior?.simulacaoSerpro?._portalCalculo;
+  const transmissaoAnterior = anterior?.simulacaoSerpro?._portalTransmissao;
+  const evidencia = transmissaoAnterior?.evidencia;
+  const instante = valor => typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(valor) ? Date.parse(valor) : NaN;
+  const consultaEm = instante(consulta?.consultadoEm);
+  const transmitidaEm = instante(anterior?.transmitidoEm);
+  const consultaSuperada = Boolean(consulta && prova.userId
+    && anterior.id === snapshot.id && anterior.portalClientId === portalClientId && anterior.competencia === competencia
+    && anterior.estado === 'transmitida' && anterior.idempotencyKey && anterior.idempotencyKey === prova.revisaoAnterior
+    && calculoAnterior?.calculoId === anterior.idempotencyKey && calculoAnterior.portalClientId === portalClientId
+    && calculoAnterior.competencia === competencia && onlyDigits(vinculo.contribuinteCnpj).length === 14
+    && onlyDigits(calculoAnterior.contribuinteCnpj) === onlyDigits(vinculo.contribuinteCnpj)
+    && transmissaoAnterior?.resultado === 'TRANSMITIDA' && evidencia?.origem === 'ALTAN'
+    && evidencia.competencia === competencia && onlyDigits(evidencia.contribuinteCnpj) === onlyDigits(vinculo.contribuinteCnpj)
+    && String(evidencia.numeroDeclaracao) === String(referencia)
+    && Number.isFinite(consultaEm) && Number.isFinite(transmitidaEm) && transmitidaEm > consultaEm);
   const oficial = indice === undefined ? null : identificarDeclaracaoNoIndice(indice, { competencia, contribuinteCnpj: vinculo.contribuinteCnpj });
-  if ((indice !== undefined && !oficial) || [circular?.pgdasNumeroDeclaracao, consulta?.numeroDeclaracao, oficial?.numeroDeclaracao].some(n => n && String(n) !== String(referencia))) throw new FechamentoError('PGDAS_VERSAO_DIVERGENTE', 'A declaração conhecida difere da declaração reaberta. Concilie os documentos antes de retificar; nenhum novo envio foi iniciado.');
+  if ((indice !== undefined && !oficial) || [circular?.pgdasNumeroDeclaracao, consultaSuperada ? null : consulta?.numeroDeclaracao, oficial?.numeroDeclaracao].some(n => n && String(n) !== String(referencia))) throw new FechamentoError('PGDAS_VERSAO_DIVERGENTE', 'A declaração conhecida difere da declaração reaberta. Concilie os documentos antes de retificar; nenhum novo envio foi iniciado.');
 }
 
 async function transmitirFechamentoReservado({ portalClientId, competencia, userId, retificar = false, calculoId, antesDeTransmitir, somenteDocumentosFaltantes = false, chaveIdempotencia, transmissaoInterativa = false }) {
