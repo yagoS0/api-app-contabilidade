@@ -6,6 +6,7 @@ const ICMS = new Set([1, 2, 4, 5, 34, 35, 36, 37]);
 const IPI = new Set([4, 5, 40, 41, 42]);
 const ISS = new Set([...Array.from({ length: 18 }, (_, i) => i + 10), 40, 41, 42]);
 const RETIDO = new Set([12, 15, 18, 21, 24, 27, 42]);
+const ISS_OUTRO_MUNICIPIO = new Set([10, 13, 16, 19, 22, 25, 40]);
 const SEM_CPP = new Set([16, 17, 18, 22, 23, 24, 31, 33]);
 const UF = new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
 export const TRIBUTOS_PGDAS = Object.freeze({ 1001: 'IRPJ', 1002: 'CSLL', 1004: 'COFINS', 1005: 'PIS', 1006: 'CPP', 1007: 'ICMS', 1008: 'IPI', 1010: 'ISS' });
@@ -27,6 +28,7 @@ export function opcoesTratamentosPgdas(idAtividade, competencia = '2026-12') {
   const vigente = /^\d{4}-(0[1-9]|1[0-2])$/.test(competencia) && competencia >= '2018-01' && competencia <= '2026-12';
   const codigos = [1001, 1002, ...(!EXTERIOR.has(idAtividade) ? [1004, 1005] : []), ...(!SEM_CPP.has(idAtividade) ? [1006] : []), ...(ICMS.has(idAtividade) ? [1007] : []), ...(IPI.has(idAtividade) ? [1008] : []), ...(ISS.has(idAtividade) ? [1010] : [])];
   return { versao: 1, vigente, competencia, mercado: EXTERIOR.has(idAtividade) ? 'EXTERNO' : 'INTERNO', exigeQualificacao: [2, 5].includes(idAtividade),
+    destino: { codigoOutroMunicipio: ISS_OUTRO_MUNICIPIO.has(idAtividade) ? 'OBRIGATORIO' : 'PROIBIDO', outraUf: 'OPCIONAL' },
     tributos: codigos.map(codigoTributo => ({ codigoTributo, nome: TRIBUTOS_PGDAS[codigoTributo],
       qualificacoes: !vigente ? [] : [3, ...([1007, 1008, 1010].includes(codigoTributo) ? [1] : []),
         ...(([2, 5].includes(idAtividade) && [1004, 1005, 1007].includes(codigoTributo)) || ([35, 37].includes(idAtividade) && codigoTributo === 1007) ? [8] : []),
@@ -46,11 +48,13 @@ export function validarTratamentosPgdas(a, { competencia = '2026-12', catalogo }
   const interno = Number(a.valorInterno ?? 0), externo = Number(a.valorExterno ?? 0);
   dinheiro(interno); dinheiro(externo);
   if ((opcoes.mercado === 'EXTERNO' && interno > 0) || (opcoes.mercado === 'INTERNO' && externo > 0)) falha('Receita incompatível com o mercado da atividade.');
-  const usados = new Set(), saida = {};
-  const usar = codigo => {
+  const usados = new Map(), saida = {};
+  const usar = (codigo, campo) => {
     const t = opcoes.tributos.find(t => t.codigoTributo === codigo);
-    if (!opcoes.vigente || !t || usados.has(codigo)) falha('Tributo incompatível, repetido ou com tratamentos conflitantes nesta parcela.');
-    usados.add(codigo); return t;
+    const anterior = usados.get(codigo);
+    // MSG_ISN_065: isenção e redução admitem bases distintas no mesmo tributo.
+    if (!opcoes.vigente || !t || (anterior && !(anterior === 'isencoes' && campo === 'reducoes'))) falha('Tributo incompatível, repetido ou com tratamentos conflitantes nesta parcela.');
+    usados.set(codigo, campo); return t;
   };
   for (const campo of ['qualificacoesTributarias', 'isencoes', 'reducoes', 'exigibilidadesSuspensas']) {
     const itens = lista(a, campo).map(v => {
@@ -68,6 +72,8 @@ export function validarTratamentosPgdas(a, { competencia = '2026-12', catalogo }
         if (valor > interno + externo) falha('Base do benefício supera a receita da parcela.');
         const beneficio = { codTributo: v.codTributo, valor, identificador: v.identificador };
         if (campo === 'reducoes') {
+          const isencao = saida.isencoes?.find(i => i.codTributo === v.codTributo);
+          if (isencao && (isencao.identificador !== v.identificador || Math.round(isencao.valor * 100) + Math.round(valor * 100) > Math.round((interno + externo) * 100))) falha('Isenção e redução exigem identificador compatível e bases distintas dentro da receita.');
           if (typeof v.percentualReducao !== 'number' || !Number.isFinite(v.percentualReducao) || v.percentualReducao <= 0 || v.percentualReducao > 100) falha('Percentual de redução inválido.');
           beneficio.percentualReducao = v.percentualReducao;
         }
@@ -77,7 +83,7 @@ export function validarTratamentosPgdas(a, { competencia = '2026-12', catalogo }
       const t = usar(v.codTributo, campo);
       const processo = String(v.numeroProcesso ?? '');
       if (!/^\d+$/.test(processo) || !Number.isSafeInteger(Number(processo)) || Number(processo) <= 0 || String(Number(processo)) !== processo) falha('Número de processo não representável sem perda no contrato numérico SERPRO.');
-      if (!UF.has(v.uf) || !Number.isInteger(v.vara) || v.vara < 0 || typeof v.existeDeposito !== 'boolean' || !t.motivosSuspensao.includes(v.motivo)) falha('Dados da suspensão inválidos.');
+      if (!UF.has(v.uf) || typeof v.vara !== 'string' || !v.vara.trim() || typeof v.existeDeposito !== 'boolean' || !t.motivosSuspensao.includes(v.motivo)) falha('Dados da suspensão inválidos.');
       if (v.codMunicipio !== undefined && (typeof v.codMunicipio !== 'string' || !/^\d+$/.test(v.codMunicipio))) falha('Município da suspensão deve ser textual.');
       return { codTributo: v.codTributo, numeroProcesso: Number(processo), uf: v.uf, vara: v.vara, existeDeposito: v.existeDeposito, motivo: v.motivo, ...(v.codMunicipio !== undefined ? { codMunicipio: v.codMunicipio } : {}) };
     });
@@ -89,9 +95,11 @@ export function validarTratamentosPgdas(a, { competencia = '2026-12', catalogo }
     if (!usados.has(r.codigoTributo) || !['qualificacoesTributarias', 'isencoes', 'reducoes', 'exigibilidadesSuspensas'].includes(r.tipo) || !saida[r.tipo]?.some(t => (t.codigoTributo ?? t.codTributo) === r.codigoTributo) || typeof r.referencia !== 'string' || !r.referencia.trim() || r.referencia.length > 2000) falha('Referência local sem tratamento correspondente.');
   }
   if (a.codigoOutroMunicipio !== undefined) {
+    if (opcoes.destino.codigoOutroMunicipio === 'PROIBIDO') falha('Atividade não admite ISS destinado a outro município.');
     if (typeof a.codigoOutroMunicipio !== 'string' || !/^\d+$/.test(a.codigoOutroMunicipio)) falha('Código municipal deve ser textual.');
     saida.codigoOutroMunicipio = a.codigoOutroMunicipio;
   }
+  if (opcoes.destino.codigoOutroMunicipio === 'OBRIGATORIO' && a.codigoOutroMunicipio === undefined) falha('Informe o município de destino do ISS desta atividade.');
   if (a.outraUf !== undefined) {
     if (!UF.has(a.outraUf)) falha('UF de destino inválida.');
     saida.outraUf = a.outraUf;

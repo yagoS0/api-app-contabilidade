@@ -82,7 +82,7 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
     await conferirAutomacaoCicloFiscal({ db: database });
     await conferirPoliticaAutomacao(database, companyId);
     const selectionHash = await selection(database, companyId, competencia);
-    const current = await operation(database, companyId, competencia, { rootDb: db });
+    const current = await operation(database, companyId, competencia, { rootDb: db, fiscalDb: database, autorId: userId });
     if (current.status !== status || current.blocked || current.execution) throw fail(current.blocked || 'Apuração ainda não confirmada, alterada ou já tentada.');
     const context = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, database);
     await conferirExecucao(database, { companyId, competencia, userId, isAdmin: actor.role === 'admin', contextHash: context.hash }, (await credentials()).certificate.document);

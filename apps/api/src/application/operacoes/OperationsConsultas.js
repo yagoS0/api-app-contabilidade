@@ -69,7 +69,7 @@ export async function listarEvidenciasOperacoes(db, companyIds, competencia, { r
       portalInvoice: many(notas.filter(n => n.clientId === companyId)), accountingEntry: many(folha.filter(e => e.portalClientId === companyId)),
       pendenciaPosFechamento: many(pendencias.filter(p => p.portalClientId === companyId)),
     };
-    const evidence = await lerOperacao(adapter, companyId, competencia, { rootDb, autorId });
+    const evidence = await lerOperacao(adapter, companyId, competencia, { rootDb, fiscalDb: db, autorId });
     const snapshot = snapshots.find(row => row.portalClientId === companyId && row.competencia === competencia);
     // Presentation only, from the same snapshot used by the revision verifier.
     // This compact projection is deliberately not a substitute for the audit,

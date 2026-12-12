@@ -13,7 +13,7 @@ export function portasGrupoPgdas(db) {
       if(await db.appSetting.findUnique({where:{key:`pgdas_grupo:${cnpj.slice(0,8)}:${competencia}`}})) return true;
       const raiz=cnpj.slice(0,8), formatada=`${raiz.slice(0,2)}.${raiz.slice(2,5)}.${raiz.slice(5)}`;
       const candidatos=await db.portalClient.findMany({where:{OR:[{cnpj:{startsWith:raiz}},{cnpj:{startsWith:formatada}}]},select:{id:true,cnpj:true}});
-      return candidatos.filter(p=>cnpjGrupo(p.cnpj).slice(0,8)===cnpj.slice(0,8)).length>1;
+      return new Set(candidatos.map(p=>cnpjGrupo(p.cnpj)).filter(c=>c.length===14 && c.slice(0,8)===cnpj.slice(0,8))).size>1;
     },
     async conferirDisponibilidade({competencia}, membros) {
       for(const membro of membros) {
@@ -38,6 +38,9 @@ export function portasGrupoPgdas(db) {
       if (!origem?.companyId || cnpj.length!==14) throw erroGrupo('GRUPO_IDENTIDADE_INVALIDA','Cadastro não identificado.');
       await db.$queryRaw`SELECT id FROM "PortalClient" WHERE id = ${portalClientId} FOR SHARE`;
       const candidatos=portais.filter(p=>cnpjGrupo(p.cnpj).length===14 && cnpjGrupo(p.cnpj).slice(0,8)===cnpj.slice(0,8));
+      const raiz=cnpj.slice(0,8), formatada=`${raiz.slice(0,2)}.${raiz.slice(2,5)}.${raiz.slice(5)}`;
+      const universo=await db.portalClient.findMany({where:{OR:[{cnpj:{startsWith:raiz}},{cnpj:{startsWith:formatada}}]},select:{id:true,cnpj:true}});
+      if (universo.some(p=>cnpjGrupo(p.cnpj).length===14 && cnpjGrupo(p.cnpj).slice(0,8)===raiz && !candidatos.some(c=>c.id===p.id))) throw erroGrupo('GRUPO_ACESSO_NEGADO','Composição não autorizada.',403);
       for (const p of candidatos) {
         await db.$queryRaw`SELECT id FROM "PortalClient" WHERE id = ${p.id} FOR SHARE`;
         if (p.companyId) await db.$queryRaw`SELECT id FROM "Company" WHERE id = ${p.companyId} FOR SHARE`;

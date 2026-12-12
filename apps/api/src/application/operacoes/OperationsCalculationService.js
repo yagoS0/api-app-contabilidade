@@ -78,7 +78,7 @@ async function previewInTransaction(tx, companyId, competencia, d, includeBase =
     // RBT nor contacts providers; a saved simulation remains a separate fact.
     let baseAtual = null;
     if (includeBase && i.regime === 'SIMPLES') {
-      const dados = await d.getDados({ portalClientId: companyId, competencia, db: tx, preparacaoAutomatica: true });
+      const dados = await d.getDados({ portalClientId: companyId, competencia, db: tx, autorId: d.autorId, preparacaoAutomatica: true });
       baseAtual = { origem: 'BASE_LOCAL_DA_COMPETENCIA', receita: finite(dados.faturamento?.total) ? Number(dados.faturamento.total) : null,
         semMovimentoDisponivel: dados.semMovimentoDisponivel === true,
         rbt12: finite(dados.rbt12) ? Number(dados.rbt12) : null, rbt12Origem: dados.rbt12Origem || null,
@@ -102,7 +102,7 @@ export async function prepararCalculoOperacoes(db, companyId, competencia, depen
   const before = await db.$transaction(tx => previewInTransaction(tx, companyId, competencia, d), { isolationLevel: 'RepeatableRead', timeout: 20000 });
   // Prepara os documentos somente para a base Simples, sem I/O sob a transação.
   // A leitura final usa o mapa desta chamada e relê as fontes no mesmo snapshot RR.
-  if (before.regime === 'SIMPLES') await d.getDados({ portalClientId: companyId, competencia, db, preparacaoAutomatica: true });
+  if (before.regime === 'SIMPLES') await d.getDados({ portalClientId: companyId, competencia, db, autorId: d.autorId, preparacaoAutomatica: true });
   return db.$transaction(async tx => {
     const current = await previewInTransaction(tx, companyId, competencia, d, true);
     if (current.revision !== before.revision) throw fail('A base mudou durante a leitura. Atualize a prévia.');
@@ -183,7 +183,7 @@ async function executarCalculoComDocumentos(db, { companyId, competencia, userId
       const primeiroPeriodo = rbtPreparado?.politica?.fase === 'PRIMEIRO_PERIODO';
       if (primeiroPeriodo && (state.collection?.complete !== true || current.auditSummary.status !== 'COMPLETE' || current.outside
         || !current.config?.fontes?.length || current.config.fontes.some(f => f !== 'NFSE'))) throw fail('A receita corrente exige coleta completa e conferência de todas as fontes antes do primeiro cálculo.');
-      const dados = await d.getDados({ portalClientId: companyId, competencia, db: tx, preparacaoAutomatica: true,
+      const dados = await d.getDados({ portalClientId: companyId, competencia, db: tx, autorId: userId, preparacaoAutomatica: true,
         ...(primeiroPeriodo ? { provaReceitaAtual: { coleta: state.collection, contexto: context, semMovimento: confirmSemMovimento === true } } : {}) });
       const formulario = form(dados, current.cadastro, current.aptidaoFiscal, competencia, confirmSemMovimento);
       return { current, context, dados, formulario, hash: hash([current.inputHash, context, current.audit, formulario]) };

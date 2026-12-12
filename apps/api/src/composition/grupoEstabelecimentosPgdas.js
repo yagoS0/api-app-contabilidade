@@ -9,12 +9,31 @@ const transacao=async(db,fn)=>{
 };
 export const consultarGrupoEstabelecimentos=(entrada,db=prisma)=>transacao(db,async p=>{const {key,...out}=await consultarGrupo(entrada,p);return out;});
 export const confirmarGrupoEstabelecimentos=(entrada,db=prisma)=>transacao(db,p=>confirmarGrupo(entrada,p));
-export const exigirGrupoEstabelecimentos=(entrada,db=prisma)=>exigirGrupo(entrada,portasGrupoPgdas(db));
+// A porta de grupo Prisma é completa. Adaptadores individuais legados não são
+// clientes Prisma e não podem representar uma composição consolidada.
+function portasDoContexto(db) {
+  const p=portasGrupoPgdas(db);
+  if (typeof db.portalClient?.findMany === 'function' && typeof db.appSetting?.findUnique === 'function') return p;
+  const negar=()=>{throw erroGrupo('GRUPO_ACESSO_NEGADO','Porta de composição indisponível.',403);};
+  return {...p, opcoes:negar, necessario:async ({portalClientId,competencia})=>{
+    const snapshot=await db.apuracaoSnapshot?.findUnique?.({where:{portalClientId_competencia:{portalClientId,competencia}}});
+    if(snapshot?.simulacaoSerpro?._portalCalculo?.formulario?.grupoEstabelecimentos) negar();
+    const portal=await db.portalClient?.findUnique?.({where:{id:portalClientId},select:{cnpj:true}});
+    const cnpj=String(portal?.cnpj||'').replace(/\D/g,'');
+    if(cnpj.length===14 && await db.appSetting?.findUnique?.({where:{key:`pgdas_grupo:${cnpj.slice(0,8)}:${competencia}`}})) negar();
+    return false;
+  }};
+}
+export const exigirGrupoEstabelecimentos=(entrada,db=prisma)=>exigirGrupo(entrada,portasDoContexto(db));
 // Leitura autoriza todos os membros antes de devolver qualquer valor consolidado.
 export async function autorizarLeituraGrupo(entrada,db=prisma) {
-  const p=portasGrupoPgdas(db);
+  const p=portasDoContexto(db);
   const snapshot=await db.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:entrada.portalClientId,competencia:entrada.competencia}}});
   const historico=snapshot?.simulacaoSerpro?._portalCalculo?.formulario?.grupoEstabelecimentos;
+  // Fora do Simples, não impor composição PGDAS a uma leitura individual.
+  // Um snapshot consolidado continua protegido mesmo após mudança de regime.
+  const cadastro=await db.cadastroFiscal?.findUnique?.({where:{portalClientId:entrada.portalClientId}});
+  if (!historico && cadastro?.regime && cadastro.regime!=='SIMPLES_NACIONAL') return;
   if(historico || await p.necessario(entrada)) {
     const atual=await consultarGrupo(entrada,p);
     if(historico && (!Array.isArray(historico.estabelecimentos) || !historico.estabelecimentos.every(e=>atual.opcoes.some(o=>o.portalClientId===e.portalClientId && o.companyId===e.companyId && o.cnpj===e.cnpj)))) throw erroGrupo('GRUPO_ACESSO_NEGADO','Composição não autorizada.',403);

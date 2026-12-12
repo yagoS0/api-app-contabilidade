@@ -842,7 +842,8 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   // Normaliza pra [] — o restante usa atividades.reduce/JSON.stringify.
   atividades = Array.isArray(atividades) ? atividades : [];
   const catalogoTratamentos = await carregarAtividades(new Date(competencia + '-01T00:00:00Z'));
-  validarAtividadesTributariasPgdas(atividades, { competencia, catalogo: catalogoTratamentos.linhas });
+  if (catalogoTratamentos !== undefined && !Array.isArray(catalogoTratamentos?.linhas)) throw new FechamentoError('CATALOGO_INVALIDO', 'Catálogo de atividades indisponível.');
+  validarAtividadesTributariasPgdas(atividades, { competencia, catalogo: catalogoTratamentos?.linhas });
 
   // ⚠ A DECLARAÇÃO É ZERADA QUANDO AS ATIVIDADES **SOMAM** ZERO — não quando a lista está vazia.
   //

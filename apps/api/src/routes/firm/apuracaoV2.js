@@ -754,7 +754,7 @@ export function createApuracaoV2Router({ log } = {}) {
           if (!porId.has(a.idAtividade)) {
             porId.set(a.idAtividade, {
               idAtividade: a.idAtividade,
-              descricao: a.descricao,
+              descricao: a.idAtividade >= 19 && a.idAtividade <= 24 ? a.descricao.replace('/16.1', '') : a.descricao,
               anexoImplicito: a.anexoImplicito,
               mercado: a.mercado,
               sujeitoFatorR: a.sujeitoFatorR,

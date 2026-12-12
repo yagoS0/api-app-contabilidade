@@ -112,8 +112,8 @@ export function atividadesDoExtratoPgdas(text, catalogo = []) {
       mercado: identificada ? a.mercado : null,
       anexoImplicito: identificada ? a.anexoImplicito : null,
       sujeitoFatorR: identificada ? a.sujeitoFatorR : null,
-      executavel: Boolean(identificada),
-      motivo: identificada ? null : 'SEGREGACAO_NAO_IDENTIFICADA',
+      executavel: Boolean(identificada) && ![2, 5].includes(a.idAtividade),
+      motivo: !identificada ? 'SEGREGACAO_NAO_IDENTIFICADA' : [2, 5].includes(a.idAtividade) ? 'QUALIFICACAO_TRIBUTARIA_NECESSARIA' : null,
       valorInterno: null, valorExterno: null,
     };
   });
