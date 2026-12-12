@@ -1,0 +1,39 @@
+import { consultarSugestaoAtividadesPgdas } from '../consultarSugestaoAtividadesPgdas.js';
+const entrada = { portalClientId: 'empresa-sintetica', competencia: '2026-11' };
+const descricao = 'Locação de bens móveis para o exterior';
+function portas(extra = {}) {
+  const leitura = { revisao: 'v1', contextoCompativel: true,
+    fonte: { ...entrada, competencia: '2026-10', numeroDeclaracao: 'sintetica', id: 'versao-documental' },
+    catalogo: [{ idAtividade: 8, descricao, mercado: 'EXTERNO' }], ...extra };
+  return { lerFontes: jest.fn(async () => leitura), lerDocumento: jest.fn(async () => ({
+    rawText: `Valor do Débito por Tributo para a Atividade (R$):\n${descricao}\nReceita Bruta Informada: R$ 50.000,00`, erro: null,
+  })) };
+}
+test('retorna sugestão identificada sem confirmar, copiar valores ou expor documento bruto', async () => {
+  const p = portas(); const r = await consultarSugestaoAtividadesPgdas(entrada, p);
+  expect(r).toMatchObject({ situacao: 'SUGESTAO', confirmada: false, fonte: { competencia: '2026-10' } });
+  expect(r.atividades[0]).toMatchObject({ executavel: true, valorInterno: null, valorExterno: null });
+  expect(JSON.stringify(r)).not.toMatch(/rawText|storageKey|50.000/);
+  expect(p.lerFontes).toHaveBeenCalledTimes(2);
+});
+test.each(['REVISAO_DOCUMENTAL_INCONCLUSIVA', 'DECLARACAO_ANTERIOR_AUSENTE'])('não abre documento sem prova: %s', async motivo => {
+  const p = portas({ motivo }); const r = await consultarSugestaoAtividadesPgdas(entrada, p);
+  expect(r.atividades).toEqual([]); expect(p.lerDocumento).not.toHaveBeenCalled();
+});
+test('mudança concorrente descarta a sugestão antiga', async () => {
+  const p = portas(); p.lerFontes.mockResolvedValueOnce(await p.lerFontes()).mockResolvedValueOnce({ revisao: 'v2' });
+  expect(await consultarSugestaoAtividadesPgdas(entrada, p)).toMatchObject({ motivo: 'FONTE_ALTERADA', atividades: [] });
+});
+test('contexto não comprovado mantém texto, sem código aplicável automaticamente', async () => {
+  const r = await consultarSugestaoAtividadesPgdas(entrada, portas({ contextoCompativel: false }));
+  expect(r.motivo).toBe('CONTEXTO_NAO_COMPROVADO'); expect(r.atividades[0].executavel).toBe(false);
+});
+test('identidade divergente, PDF ausente e erro não viram lista vazia bem sucedida', async () => {
+  const p = portas({ fonte: { portalClientId: 'outra', competencia: '2026-10' } });
+  expect((await consultarSugestaoAtividadesPgdas(entrada, p)).situacao).toBe('PENDENTE');
+  expect(p.lerDocumento).not.toHaveBeenCalled();
+  const q = portas(); q.lerDocumento.mockResolvedValue({ erro: 'PDF_AUSENTE' });
+  expect((await consultarSugestaoAtividadesPgdas(entrada, q)).motivo).toBe('PDF_AUSENTE');
+  q.lerFontes.mockRejectedValue(new Error('falha'));
+  expect((await consultarSugestaoAtividadesPgdas(entrada, q)).motivo).toBe('LEITURA_INDISPONIVEL');
+});

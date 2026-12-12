@@ -1,5 +1,6 @@
 import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../../../../composition/documentosPgdas.js';
 import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
+import { sugestaoAtividadesPgdas } from '../../../../composition/sugestaoAtividadesPgdas.js';
 import { transacaoCoordenadaFs12, transacaoCoordenadaCommitAutomatico } from '../../../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { executarFiscalFs12, recuperarPedidoFiscalFs12, recuperarFiscalFs12, exigirRuntimeFs12, avaliarAptidaoFiscalOperacoes } from '../../../../composition/execucaoFs12.js';
 import { selecionarSerieDeclaratoriaFs12 } from '../../../../modules/fiscal/domain/selecionarSerieDeclaratoriaFs12.js';
@@ -390,7 +391,15 @@ export async function registrarEntregaExternaPgdas({
 /**
  * Dados pro modal de fechamento. Pré-preenche atividades/folha da memória de config.
  */
-export async function getDadosFechamento(args) { return comDocumentosRbt12(() => getDadosFechamentoComDocumentos(args)); }
+export async function getDadosFechamento(args) {
+  const dados = await comDocumentosRbt12(() => getDadosFechamentoComDocumentos(args));
+  // Sugestão somente para conferência humana. Lotes/rotinas não a consomem como
+  // formulário confirmado, nem extraem PDF sob a transação de preparação.
+  if (!args.preparacaoAutomatica) {
+    dados.sugestaoAtividades = await sugestaoAtividadesPgdas({ portalClientId: args.portalClientId, competencia: args.competencia }, args.db || prisma);
+  }
+  return dados;
+}
 async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db = prisma, preparacaoAutomatica = false, provaReceitaAtual = null }) {
   const portal = await db.portalClient.findUnique({
     where: { id: portalClientId },

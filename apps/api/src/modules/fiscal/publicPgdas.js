@@ -6,3 +6,5 @@ export { identificarDeclaracaoNoIndice, validarExtratoDocumentalPgdas, validarDa
 export { documentosPgdas } from './domain/disponibilidadeDocumentosPgdas.js';
 export { competenciaDoDocumentoPgdas, identidadeDocumentoPgdasConfere } from './domain/identidadeDocumentoPgdas.js';
 export { consultarFolhaDocumentalPgdas } from './application/consultarFolhaDocumentalPgdas.js';
+export { parseAtividadesPgdas, atividadesDoExtratoPgdas } from './domain/atividadesDoExtratoPgdas.js';
+export { consultarSugestaoAtividadesPgdas } from './application/consultarSugestaoAtividadesPgdas.js';

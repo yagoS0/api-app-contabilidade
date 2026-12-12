@@ -303,6 +303,18 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     setAtividades((prev) => prev.filter((_, i) => i !== idx));
   }
 
+  function adicionarSugestao(atividade) {
+    if (!atividade.executavel || atividades.some(a => a.idAtividade === atividade.idAtividade)) return;
+    invalidarCalculo();
+    setAtividades(prev => [...prev, {
+      idAtividade: atividade.idAtividade, descricao: atividade.descricao,
+      mercado: atividade.mercado, anexoImplicito: atividade.anexoImplicito,
+      sujeitoFatorR: atividade.sujeitoFatorR, valorInterno: null, valorExterno: null,
+    }]);
+    setDados(prev => ({ ...prev, prefillValor: { ...prev.prefillValor, indefinido: true,
+      origem: 'sugestao_documental', motivo: 'Confira a receita, o mercado e as retenções desta competência para a atividade adicionada.' } }));
+  }
+
   // Rótulo da opção no dropdown: descrição + anexo (+ ★FR).
   function optLabel(o) {
     return `${o.descricao || `#${o.idAtividade}`} — Anexo ${o.anexoImplicito}${o.sujeitoFatorR ? " ★FR" : ""}`;
@@ -534,6 +546,22 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                 <div style={{ fontSize: "0.9rem", fontWeight: 600 }}>Atividades e receitas</div>
                 <Button variant="secondary" onClick={addAtividade} disabled={atividadeOpcoes.length === 0}>+ atividade</Button>
               </div>
+              {dados.sugestaoAtividades && (
+                <details style={{ marginBottom: 10, fontSize: "0.875rem", overflowWrap: "anywhere" }}>
+                  <summary>Atividades da declaração anterior{dados.sugestaoAtividades.fonte ? ` · ${dados.sugestaoAtividades.fonte.competencia}` : ''}</summary>
+                  <p>{dados.sugestaoAtividades.mensagem}</p>
+                  {dados.sugestaoAtividades.fonte && <p>Declaração {dados.sugestaoAtividades.fonte.numeroDeclaracao} · sugestão para conferência</p>}
+                  {(dados.sugestaoAtividades.atividades || []).map((a, i) => (
+                    <div key={i} style={{ marginBottom: 8 }}>
+                      <span>{a.descricao}</span>{' '}
+                      {a.executavel ? <Button variant="secondary" onClick={() => adicionarSugestao(a)}
+                        disabled={atividades.some(atual => atual.idAtividade === a.idAtividade)}>
+                        {atividades.some(atual => atual.idAtividade === a.idAtividade) ? 'Já incluída' : 'Adicionar sugestão'}
+                      </Button> : <span>— confira a segregação e o contexto antes de selecionar.</span>}
+                    </div>
+                  ))}
+                </details>
+              )}
               {atividades.length === 0 ? (
                 <div style={{ color: PANEL.muted, fontSize: "0.875rem", padding: 10, background: PANEL.field, borderRadius: 6 }}>
                   Nenhuma atividade. Use “+ atividade” pra adicionar, ou classifique as notas (Apuração V2).
