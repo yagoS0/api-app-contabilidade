@@ -3,8 +3,8 @@ import { Button } from '../../../components/ui/Button';
 import './composicaoRbt12.css';
 
 const moeda = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const situacoes = { DECLARADA: 'Receita declarada', LACUNA: 'Lacuna', CONFLITO: 'Versões em conflito', ANTERIOR_ABERTURA: 'Anterior à abertura' };
-const motivos = { VIGENCIA_INCONCLUSIVA: 'Vigência a conferir', VALORES_DIVERGENTES: 'Valores declarados divergentes' };
+const situacoes = { MANUAL: 'Informada manualmente', DECLARADA: 'Receita declarada', LACUNA: 'Lacuna', CONFLITO: 'Versões em conflito', ANTERIOR_ABERTURA: 'Anterior à abertura' };
+const motivos = { MANUAL_DIVERGE_DOCUMENTO: 'Preenchimento manual diverge do documento', VIGENCIA_INCONCLUSIVA: 'Vigência a conferir', VALORES_DIVERGENTES: 'Valores declarados divergentes' };
 const versoes = { VIGENTE: 'Vigente', SUBSTITUIDA: 'Substituída', INCONCLUSIVA: 'Vigência a conferir' };
 const erros = { PDF_AUSENTE: 'PDF ausente', VINCULO_DOCUMENTAL_INVALIDO: 'Vínculo documental a conferir', LIMITE_ARQUIVOS: 'Limite de arquivos atingido',
   IDENTIDADE_DOCUMENTAL_NAO_COMPROVADA: 'Empresa, competência ou declaração do documento não comprovada',
@@ -59,6 +59,7 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, ex
               <td>{moeda(m.documental)} · {m.quantidadeNotas} nota(s)</td>
               <td>{m.motivos?.length ? m.motivos.map(c => motivos[c] || c).join(' · ') : situacoes[m.situacao] || m.situacao}{m.divergencia && ' · Divergência com notas'}
                 {m.anteriorAbertura && m.situacao !== 'ANTERIOR_ABERTURA' && ' · Anterior à abertura cadastrada'}
+                {m.manual && <span className="composicao-rbt12__fonte">Manual · revisão {m.manual.revisao} · {m.manual.autorId} · {m.manual.registradoEm}</span>}
                 {fonte && <span className="composicao-rbt12__fonte">Declaração {fonte.numeroDeclaracao} · PA {fonte.competencia}</span>}
               </td></tr>;
           })}</tbody></table>

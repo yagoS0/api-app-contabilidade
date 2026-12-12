@@ -3896,6 +3896,7 @@ export function createMockApi({ delay = defaultDelay } = {}) {
   const perfisSalvos = new Map();
   const pendenciasConferidas = new Set();
   const fechamentosSalvos = new Map();
+  const rbt12Manuais = new Map(), pedidosRbt12 = new Map();
   let sequenciaCalculo = 0;
   const copiar = v => JSON.parse(JSON.stringify(v));
   const chaveFechamento = (empresa, mes) => `${empresa}|${mes}`;
@@ -10613,11 +10614,36 @@ export function createMockApi({ delay = defaultDelay } = {}) {
     async getComposicaoRbt12(companyId, competencia) {
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(competencia)) return { ok: false, error: 'COMPETENCIA_INVALIDA' };
       const [ano, mes] = competencia.split('-').map(Number);
-      return { ok: true, composicao: { portalClientId: companyId, competencia, mesesDeclarados: 0,
-        totalDeclarado: null, coberturaCompleta: false, autorizaCalculo: false, fontes: [], abertura: null, limitado: false,
-        limite: 'Demonstração sem fontes históricas vinculadas. Não altera cálculo ou confirmações.',
-        meses: Array.from({ length: 12 }, (_, i) => ({ pa: new Date(Date.UTC(ano, mes - 13 + i, 1)).toISOString().slice(0, 7),
-          declarada: null, documental: null, quantidadeNotas: 0, situacao: 'LACUNA', fonteId: null, fontes: [], divergencia: false, anteriorAbertura: false })) } };
+      const manual = rbt12Manuais.get(chaveFechamento(companyId, competencia)) || null;
+      const meses = Array.from({ length: 12 }, (_, i) => {
+        const pa = new Date(Date.UTC(ano, mes - 13 + i, 1)).toISOString().slice(0, 7);
+        const m = manual?.serie.find(m => m.pa === pa);
+        return { pa, declarada: m ? { valorInterno: m.valorInternoCentavos / 100, valorExterno: m.valorExternoCentavos / 100, total: (m.valorInternoCentavos + m.valorExternoCentavos) / 100 } : null,
+          origem: m ? 'MANUAL_APURACAO' : null, manual: m ? { ...m, revisao: manual.revisao, autorId: manual.autorId, registradoEm: manual.registradoEm } : null,
+          documental: null, quantidadeNotas: 0, situacao: m ? 'MANUAL' : 'LACUNA', fonteId: null, fontes: [], motivos: [], divergencia: false, anteriorAbertura: false };
+      });
+      const completo = meses.every(m => m.declarada);
+      return { ok: true, composicao: { portalClientId: companyId, competencia, meses, manual: copiar(manual), revisaoManual: manual?.revisao || 0,
+        manifesto: 'mock:' + companyId + ':' + competencia + ':' + (manual?.revisao || 0), mesesDeclarados: meses.filter(m => m.declarada).length, mesesExigidos: 12,
+        totalDeclarado: completo ? meses.reduce((s, m) => s + Math.round(m.declarada.total * 100), 0) / 100 : null,
+        coberturaCompleta: completo, autorizaCalculo: false, fontes: [], abertura: null, limitado: false,
+        limite: 'Demonstração de empresa estabelecida, sem fontes históricas oficiais. Nenhum efeito fiscal.' } };
+    },
+    async salvarComposicaoRbt12(companyId, competencia, payload) {
+      const chave = chaveFechamento(companyId, competencia), atual = rbt12Manuais.get(chave);
+      const pedidoKey = chave + ':' + payload.chaveIdempotencia, assinatura = JSON.stringify(payload), anterior = pedidosRbt12.get(pedidoKey);
+      if (anterior) return anterior.assinatura === assinatura && anterior.manual.revisao === atual?.revisao
+        ? { ok: true, manual: copiar(atual), repetido: true } : obsoleto();
+      const c = (await this.getComposicaoRbt12(companyId, competencia)).composicao;
+      if (!c || !payload.chaveIdempotencia || payload.revisaoEsperada !== c.revisaoManual || payload.manifestoEsperado !== c.manifesto) return obsoleto();
+      if (['transmitida', 'transmitindo', 'erro_transmissao'].includes(fechamentosSalvos.get(chave)?.estado)) return obsoleto();
+      if (!Array.isArray(payload.serie) || new Set(payload.serie.map(m => m.pa)).size !== payload.serie.length
+        || payload.serie.some(m => !c.meses.some(x => x.pa === m.pa) || !Number.isSafeInteger(m.valorInternoCentavos) || m.valorInternoCentavos < 0 || !Number.isSafeInteger(m.valorExternoCentavos) || m.valorExternoCentavos < 0))
+        return { ok: false, error: 'RBT12_SERIE_INVALIDA' };
+      const manual = { portalClientId: companyId, competencia, origem: 'MANUAL_APURACAO', revisao: c.revisaoManual + 1,
+        autorId: 'contador-demonstracao', registradoEm: new Date().toISOString(), serie: copiar(payload.serie) };
+      rbt12Manuais.set(chave, manual); pedidosRbt12.set(pedidoKey, { assinatura, manual });
+      return { ok: true, manual: copiar(manual) };
     },
     async getFechamento(companyId, competencia) {
       await delay(60);
@@ -10727,9 +10753,9 @@ export function createMockApi({ delay = defaultDelay } = {}) {
           folhaMensal12: pas.map((pa) => ({ pa, valor: 5000 })),
           ...(fechamentosSalvos.has(chaveFechamento(companyId, competencia)) ? (() => {
             const salvo = fechamentosSalvos.get(chaveFechamento(companyId, competencia));
-            const calculoRecuperavel = ['calculada', 'fechada'].includes(salvo.estado) && salvo.calculoId
+            const calculoRecuperavel = (salvo.rbt12Revisao || 0) === (rbt12Manuais.get(chaveFechamento(companyId, competencia))?.revisao || 0) && ['calculada', 'fechada'].includes(salvo.estado) && salvo.calculoId
               ? { ...copiar(salvo.resultado), calculoId: salvo.calculoId, formulario: copiar(salvo.formulario) } : null;
-            return { ...copiar(salvo.formulario), estado: salvo.estado, calculoId: salvo.calculoId, calculoRecuperavel, snapshot: copiar(salvo), simulacaoSerpro: copiar(salvo.resultado), numeroDeclaracao: salvo.numeroDeclaracao || null };
+            return { ...copiar(salvo.formulario), estado: salvo.estado, calculoId: salvo.calculoId, calculoRecuperavel, rbt12Consumido: copiar(salvo.resultado?.rbt12Base || null), snapshot: copiar(salvo), simulacaoSerpro: copiar(salvo.resultado), numeroDeclaracao: salvo.numeroDeclaracao || null };
           })() : {}),
           folhaDerivada: {
             disponivel: true,
@@ -10755,9 +10781,16 @@ export function createMockApi({ delay = defaultDelay } = {}) {
       if ((payload.regimeApuracao || 'COMPETENCIA') !== 'COMPETENCIA') return { ok: false, error: 'REGIME_APURACAO_NAO_SUPORTADO', message: 'Regime de caixa indisponível neste fluxo.' };
       const chave = chaveFechamento(companyId, competencia);
       if (['transmitindo', 'transmitida'].includes(fechamentosSalvos.get(chave)?.estado)) return { ok: false, error: 'FECHAMENTO_BLOQUEADO', message: 'Reabra a competência antes de calcular novamente.' };
+      const composicaoRbt12 = (await this.getComposicaoRbt12(companyId, competencia)).composicao;
+      if (payload.rbt12ManifestoEsperado !== undefined && payload.rbt12ManifestoEsperado !== composicaoRbt12?.manifesto) return obsoleto();
       const concluir = resultado => {
+        if (composicaoRbt12.manual) {
+          if (!composicaoRbt12.coberturaCompleta) return { ok: false, error: 'RBT12_NAO_COMPROVADO' };
+          resultado = { ...resultado, rbt12: composicaoRbt12.totalDeclarado, rbt12Base: { rbt12: composicaoRbt12.totalDeclarado, origem: 'COMPOSICAO_MANUAL', manifesto: composicaoRbt12.manifesto,
+            detalhePorMes: composicaoRbt12.meses.map(m => ({ pa: m.pa, valorInterno: m.declarada.valorInterno, valorExterno: m.declarada.valorExterno })) } };
+        }
         const calculoId = 'mock-calculo-' + (++sequenciaCalculo);
-        const snapshot = { estado: 'calculada', idempotencyKey: calculoId, calculoId, formulario: copiar(formularioCalculo(payload)), resultado: copiar(resultado) };
+        const snapshot = { rbt12Revisao: composicaoRbt12.revisaoManual, estado: 'calculada', idempotencyKey: calculoId, calculoId, formulario: copiar(formularioCalculo(payload)), resultado: copiar(resultado) };
         fechamentosSalvos.set(chave, snapshot);
         return { ok: true, result: { ...resultado, calculoId, snapshot: copiar(snapshot) } };
       };
@@ -10827,7 +10860,7 @@ export function createMockApi({ delay = defaultDelay } = {}) {
     async salvarFechamento(companyId, competencia, payload = {}) {
       await delay(80);
       const salvo = fechamentosSalvos.get(chaveFechamento(companyId, competencia));
-      if (!salvo || !['calculada', 'fechada'].includes(salvo.estado) || payload.calculoId !== salvo.calculoId || JSON.stringify(formularioCalculo(payload)) !== JSON.stringify(salvo.formulario)) return obsoleto();
+      if (!salvo || (salvo.rbt12Revisao || 0) !== (rbt12Manuais.get(chaveFechamento(companyId, competencia))?.revisao || 0) || !['calculada', 'fechada'].includes(salvo.estado) || payload.calculoId !== salvo.calculoId || JSON.stringify(formularioCalculo(payload)) !== JSON.stringify(salvo.formulario)) return obsoleto();
       salvo.estado = 'fechada';
       return { ok: true, result: { snapshot: copiar(salvo) } };
     },

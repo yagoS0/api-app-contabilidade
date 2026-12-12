@@ -1,7 +1,7 @@
 import express from 'express';
 import request from 'supertest';
-const mockConsulta = jest.fn(), mockAccess = jest.fn();
-jest.mock('../../../composition/composicaoRbt12.js', () => ({ consultarComposicaoRbt12: (...args) => mockConsulta(...args) }));
+const mockConsulta = jest.fn(), mockAccess = jest.fn(), mockSalvar = jest.fn();
+jest.mock('../../../composition/composicaoRbt12.js', () => ({ consultarComposicaoRbt12: (...args) => mockConsulta(...args), salvarComposicaoManualRbt12: (...args) => mockSalvar(...args) }));
 jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: { companyFirmAccess: { findUnique: (...args) => mockAccess(...args) } } }));
 jest.mock('../../../application/fiscal/serpro/SerproHttpClient.js', () => ({ SerproHttpClient: jest.fn(() => { throw Error('TRANSPORTE_PROIBIDO'); }) }));
 import { createApuracaoV2Router } from '../apuracaoV2.js';
@@ -24,9 +24,26 @@ test('sessão, vínculo e papel impedem leitura antes do caso de uso', async () 
   mockAccess.mockResolvedValue({ role: 'VIEWER', status: 'ACTIVE' }); expect((await request(app()).get(url)).status).toBe(403);
   expect(mockConsulta).not.toHaveBeenCalled();
 });
-test('competência inválida e falha interna sanitizada; nenhum POST', async () => {
+test('competência inválida e falha interna sanitizada', async () => {
   expect((await request(app()).get(url.replace('2026-11', '2026-13'))).status).toBe(400); expect(mockConsulta).not.toHaveBeenCalled();
   mockConsulta.mockRejectedValue(Error('private SQL'));
   const r = await request(app()).get(url); expect(r.status).toBe(503); expect(JSON.stringify(r.body)).not.toContain('private');
-  expect((await request(app()).post(url).send({})).status).toBe(404);
+  mockSalvar.mockRejectedValue(Error('private SQL'));
+  const post = await request(app()).post(url).send({});
+  expect(post.status).toBe(503); expect(JSON.stringify(post.body)).not.toContain('private');
+});
+
+test('POST exige ACCOUNTANT, atribui autoria da sessão e conserva erros de revisão', async () => {
+  mockSalvar.mockResolvedValue({ ok: true, manual: { revisao: 1 } });
+  const payload = { serie: [], revisaoEsperada: 0, manifestoEsperado: 'a'.repeat(64), chaveIdempotencia: 'pedido-123' };
+  expect((await request(app()).post(url).send({ ...payload, autorId: 'forjado', portalClientId: 'other', competencia: '2025-01' })).status).toBe(200);
+  expect(mockSalvar).toHaveBeenCalledWith({ ...payload, autorId: 'u', portalClientId: 'p', competencia: '2026-11' });
+  mockSalvar.mockClear();
+  expect((await request(app(null)).post(url).send(payload)).status).toBe(401);
+  mockAccess.mockResolvedValue({ role: 'VIEWER', status: 'ACTIVE' });
+  expect((await request(app()).post(url).send(payload)).status).toBe(403); expect(mockSalvar).not.toHaveBeenCalled();
+  mockAccess.mockResolvedValue({ role: 'ACCOUNTANT', status: 'ACTIVE' });
+  mockSalvar.mockRejectedValue(Object.assign(Error('Revisão antiga'), { code: 'RBT12_REVISAO_OBSOLETA', status: 409 }));
+  expect((await request(app()).post(url).send(payload)).status).toBe(409);
+  expect(SerproHttpClient).not.toHaveBeenCalled();
 });

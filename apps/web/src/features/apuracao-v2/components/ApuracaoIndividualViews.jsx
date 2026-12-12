@@ -87,7 +87,7 @@ export function RevisaoIndividual({ resultado, formulario, dados, transmitir = f
     {!transmitir && <section>
       <div className="ap-ind-bases">{[['rbt12', 'RBT12', resultado?.rbt12], ['fs12', 'FS12', fs12]].map(([id, label, total]) => <Button key={id} variant="secondary" aria-expanded={base === id} onClick={() => setBase(base === id ? null : id)}>{label} · {moedaApuracao(total)}</Button>)}</div>
       {base === 'fs12' && <SerieSalva titulo="FS12 do cálculo salvo" linhas={folha.map(f => ({ mes: f.pa, valor: f.valor }))} />}
-      {base === 'rbt12' && <SerieSalva titulo="RBT12 do cálculo salvo" linhas={(dados?.rbt12Consumido?.detalhePorMes || []).map(m => ({ mes: m.pa, interno: m.valorInterno, externo: m.valorExterno }))} mercados />}
+      {base === 'rbt12' && <SerieSalva titulo="RBT12 do cálculo salvo" linhas={(resultado?.rbt12Base?.detalhePorMes || dados?.rbt12Consumido?.detalhePorMes || []).map(m => ({ mes: m.pa, interno: m.valorInterno, externo: m.valorExterno }))} mercados />}
       <p>Fator R: {percentualApuracao(dados?.referenciaFatorR?.fatorR)}</p>
     </section>}
     <section><h3>Classificações e anexos</h3>{transmitir ? <p>{anexos.length ? anexos.map(a => `Anexo ${a}`).join(' · ') : 'Enquadramento a conferir'}</p> : <div className="ap-ind-scroll" tabIndex={0} role="region" aria-label="Classificações salvas"><table className="ap-ind-table"><thead><tr><th>Classificação / tratamentos</th><th>Anexo</th><th>Interno</th><th>Externo</th></tr></thead><tbody>{atividades.map((a, i) => <tr key={i}>

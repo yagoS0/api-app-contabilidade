@@ -753,12 +753,16 @@ export async function calcularFechamento(params) { return comDocumentosRbt12(() 
 async function calcularFechamentoComDocumentos(params) {
   params = { ...params, autorId: params.autorId || contextoSerproAtual().userId };
   exigirRegimeSuportado(params.regimeApuracao);
+  if (params.rbt12ManifestoEsperado !== undefined) {
+    const base = await getRbt12({ portalClientId: params.portalClientId, competencia: params.competencia, persistir: false });
+    if (!/^[a-f0-9]{64}$/.test(params.rbt12ManifestoEsperado) || base.manifesto !== params.rbt12ManifestoEsperado) throw erroCalculoObsoleto();
+  }
   // Calendar policy precedes runtime availability and replay lookup.
   if (params.competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({competencia:params.competencia});
   if(params.competencia>='2026-11') {
     params={...params,autorId:params.autorId||contextoSerproAtual().userId};
     params.pedidoHash=hashCalculo({intencao:'SIMULAR',atividades:params.atividades||[],regimeApuracao:params.regimeApuracao||'COMPETENCIA',
-      semMovimento:Boolean(params.semMovimento),revisao:params.fs12RevisaoEsperada,contexto:params.fs12ContextoRevisao,operationsRequestId:params.manualOperation?.requestId||null});
+      semMovimento:Boolean(params.semMovimento),revisao:params.fs12RevisaoEsperada,contexto:params.fs12ContextoRevisao,operationsRequestId:params.manualOperation?.requestId||null,...(params.rbt12ManifestoEsperado ? {rbt12ManifestoEsperado:params.rbt12ManifestoEsperado} : {})});
     const replay=params.chaveIdempotencia ? await recuperarPedidoFiscalFs12({...params,intencao:'SIMULAR'}) : null;
     if(replay) return replay;
   }
@@ -771,7 +775,7 @@ async function calcularFechamentoComDocumentos(params) {
   finally { await lease.release(); }
 }
 
-async function calcularFechamentoReservado({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento = false, expectedAutomaticContextHash, manualOperation, autorId, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, pedidoHash }, lease, { automatico = false } = {}) {
+async function calcularFechamentoReservado({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento = false, expectedAutomaticContextHash, manualOperation, autorId, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, pedidoHash, rbt12ManifestoEsperado }, lease, { automatico = false } = {}) {
   const preparo = automatico ? preparacaoAutomaticaAtual() : null;
   if (automatico && (!preparo || preparo.prova.portalClientId !== portalClientId || preparo.prova.competencia !== competencia || hashCalculo(preparo.formulario) !== hashCalculo({ atividades, folhaMensal12, regimeApuracao, semMovimento }))) throw erroCalculoObsoleto();
   exigirRegimeSuportado(regimeApuracao);
@@ -857,10 +861,10 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   const contextoOrigem = preparo ? preparo.contexto : await contextoOrigemCalculo({ portalClientId, competencia });
   const rbt = preparo ? preparo.rbt : await getRbt12({ portalClientId, competencia,
     receitaAtual: comprovarReceitaAtual({ portalClientId, competencia, formulario: { atividades, folhaMensal12, regimeApuracao, semMovimento }, contexto: contextoOrigem }) });
-  if (rbt.rbt12 == null || !['EXTRATO_PGDAS', 'RECEITA_CORRENTE_COMPROVADA'].includes(rbt.origem) || rbt.elegivelCalculo !== true) throw new FechamentoError(
+  if (rbt.rbt12 == null || !['EXTRATO_PGDAS', 'COMPOSICAO_MANUAL', 'RECEITA_CORRENTE_COMPROVADA'].includes(rbt.origem) || rbt.elegivelCalculo !== true) throw new FechamentoError(
     'RBT12_NAO_COMPROVADO', 'Confira a composição histórica do RBT12 antes de calcular.', { impedimentos: rbt.impedimentos || [] });
 
-  if (rbt.manifesto !== contextoOrigem.manifestoRbt12) throw erroCalculoObsoleto();
+  if (rbt.manifesto !== contextoOrigem.manifestoRbt12 || (rbt12ManifestoEsperado !== undefined && rbt.manifesto !== rbt12ManifestoEsperado)) throw erroCalculoObsoleto();
   if (automatico && expectedAutomaticContextHash && hashCalculo(contextoOrigem) !== expectedAutomaticContextHash) throw erroCalculoObsoleto();
   const recuperacao = recuperarCalculo(anterior, { portalClientId, competencia, cnpj: contribuinteCnpj, regimeApuracao: regimeCadastrado?.regimeApuracao || 'COMPETENCIA', contextoOrigem });
   const salvo = recuperacao.calculoRecuperavel;

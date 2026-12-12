@@ -3,7 +3,7 @@ import { avaliarAptidaoFiscalOperacoes, registrarIntervencaoFiscalFs12 } from '.
 // Mount: /firm/companies/:companyId/{cadastro-fiscal,produtos-servicos,pendencias,classificar-v2}
 
 import { Router } from "express";
-import { consultarComposicaoRbt12 } from '../../composition/composicaoRbt12.js';
+import { consultarComposicaoRbt12, salvarComposicaoManualRbt12 } from '../../composition/composicaoRbt12.js';
 import { consultarOpcaoDaCompetencia, confirmarOpcaoDaCompetencia } from '../../composition/opcaoApuracaoCompetencia.js';
 import { recuperarDocumentosDaApuracao, consultarDocumentosDaApuracao } from '../../composition/fluxoPgdas.js';
 import { consultarSerieFs12DaApuracao, confirmarSerieFs12DaApuracao } from '../../composition/fs12DaApuracao.js';
@@ -91,10 +91,23 @@ export function createApuracaoV2Router({ log } = {}) {
       const composicao = await consultarComposicaoRbt12({ portalClientId: String(req.params.companyId), competencia: req.params.competencia });
       return res.json({ ok: true, composicao });
     } catch (error) {
-      const conhecido = [400, 404].includes(error?.status);
+      const conhecido = [400, 404, 409, 422].includes(error?.status);
       return res.status(conhecido ? error.status : 503).json({ ok: false,
         error: conhecido ? error.code : 'COMPOSICAO_RBT12_INDISPONIVEL',
         message: conhecido ? error.message : 'Não foi possível ler as fontes históricas. Nenhum dado foi alterado.' });
+    }
+  });
+
+  router.post('/fechamento/:competencia/rbt12/composicao', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const { serie, revisaoEsperada, manifestoEsperado, chaveIdempotencia } = req.body || {};
+      return res.json(await salvarComposicaoManualRbt12({ portalClientId: String(req.params.companyId), competencia: req.params.competencia,
+        autorId: req.auth?.user?.id, serie, revisaoEsperada, manifestoEsperado, chaveIdempotencia }));
+    } catch (error) {
+      const conhecido = Number.isInteger(error?.status) && error.status >= 400 && error.status < 500;
+      return res.status(conhecido ? error.status : 503).json({ ok: false, error: conhecido ? error.code : 'RBT12_GRAVACAO_INDISPONIVEL',
+        message: conhecido ? error.message : 'Não foi possível confirmar a gravação. Consulte a composição antes de repetir.' });
     }
   });
 
@@ -811,14 +824,14 @@ export function createApuracaoV2Router({ log } = {}) {
     backgroundRoute("apuracao-calculo", async (req, res) => {
       const portalClientId = String(req.params.companyId);
       const competencia = String(req.params.competencia);
-      const { atividades, folhaMensal12, regimeApuracao, semMovimento, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia } = req.body || {};
+      const { atividades, folhaMensal12, regimeApuracao, semMovimento, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, rbt12ManifestoEsperado } = req.body || {};
       try {
         // As chamadas ao SERPRO daqui pra baixo são PAGAS. O contexto leva quem disparou (para o
         // registro) e o `forcar`, que só um ADMIN consegue pedir — é o escape do teto diário
         // quando o fechamento está em cima do prazo. Fica gravado quem forçou.
         const result = await comContextoSerpro(
           { origem: "fechamento:calcular", userId: req.auth?.user?.id, forcar: podeForcarSerpro(req) },
-          () => calcularFechamento({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento: Boolean(semMovimento), autorId:req.auth?.user?.id, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia }),
+          () => calcularFechamento({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento: Boolean(semMovimento), autorId:req.auth?.user?.id, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, rbt12ManifestoEsperado }),
         );
         return res.json({ ok: true, result });
       } catch (err) {

@@ -13,7 +13,7 @@ import { PANEL, fmtMoney } from '../../notas/components/notasStyles.shared.js';
 import { EmpresaZeradaPanel } from "./EmpresaZeradaPanel";
 import { Fs12DeclaratoriaPanel } from './Fs12DeclaratoriaPanel';
 import { RevisaoIndividual, moedaApuracao } from '../../apuracao-v2/components/ApuracaoIndividualViews';
-import { ComposicaoRbt12 } from '../../apuracao-v2/components/ComposicaoRbt12';
+import { PreenchimentoRbt12 } from '../../apuracao-v2/components/PreenchimentoRbt12';
 import "./fechamento-modal.css";
 
 function pasAnteriores(competencia, n = 12) {
@@ -54,6 +54,8 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   const [baseAberta, setBaseAberta] = useState(null);
   const [confirmarCalculo, setConfirmarCalculo] = useState(false);
   const [fs12Resumo, setFs12Resumo] = useState(null);
+  const [rbt12Resumo, setRbt12Resumo] = useState(null);
+  const preenchimentoRbt12 = useRef(null);
   const contexto = portalClientId + ':' + competencia;
   const contextoAtual = useRef(contexto); contextoAtual.current = contexto;
   const revisao = useRef(0);
@@ -385,11 +387,14 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     setActing(true);
     let calculou = false;
     try {
-      const assinatura = JSON.stringify({contexto,atividades,folhaSerie,semMovimento,regime:dados?.regimeApuracao,fs12:aptidao?.fs12});
+      const rbt12ManifestoEsperado = individual ? await preenchimentoRbt12.current?.salvar() : undefined;
+      if (!vigente()) return;
+      const assinatura = JSON.stringify({contexto,atividades,folhaSerie,semMovimento,regime:dados?.regimeApuracao,fs12:aptidao?.fs12,rbt12ManifestoEsperado});
       if (novaApresentacaoFs12 && pedidoSimulacao.current?.assinatura !== assinatura) pedidoSimulacao.current = { assinatura, chave: crypto.randomUUID() };
       const out = await api.calcularFechamento(portalClientId, competencia, {
         ...(novaApresentacaoFs12 ? { chaveIdempotencia: pedidoSimulacao.current.chave } : {}),
         atividades, folhaMensal12: folhaSerie, regimeApuracao: dados?.regimeApuracao,
+        ...(rbt12ManifestoEsperado ? { rbt12ManifestoEsperado } : {}),
         ...(novaApresentacaoFs12 ? { fs12RevisaoEsperada: aptidao?.fs12?.revisao, fs12ContextoRevisao: aptidao?.fs12?.contextoRevisao } : {}),
         // Pela SOMA, não pelo comprimento — é o que o payload do PGDAS-D de fato leva.
         semMovimento: semMovimento && declaracaoZerada,
@@ -584,10 +589,10 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
             </dl>
 
             {individual && <div className="ap-ind-base-grid">
-              <div className="ap-ind-base-card"><span>RBT12</span><strong>{moedaApuracao(dados.rbt12)}</strong>
+              <div className="ap-ind-base-card"><span>RBT12</span><strong>{moedaApuracao(rbt12Resumo?.editada ? null : dados.rbt12)}</strong>
                 <details open={baseAberta === 'rbt12'}><summary onClick={e => { e.preventDefault(); setBaseAberta(baseAberta === 'rbt12' ? null : 'rbt12'); }}>{baseAberta === 'rbt12' ? 'Fechar preenchimento RBT12' : 'Abrir preenchimento RBT12'}</summary>
-                  <p>Base documental em leitura. O domínio não oferece edição mensal manual neste fluxo.</p>
-                  <ComposicaoRbt12 api={api} companyId={portalClientId} competencia={competencia} baseConsumida={dados.rbt12Consumido} expandida />
+                  <PreenchimentoRbt12 key={contexto} ref={preenchimentoRbt12} api={api} companyId={portalClientId} competencia={competencia}
+                    disabled={disabled || acting || fs12Busy} onEdit={invalidarCalculo} onResumo={setRbt12Resumo} onInvalid={() => setBaseAberta('rbt12')} />
                 </details>
               </div>
               <div className="ap-ind-base-card"><span>FS12</span><strong>{moedaApuracao(fs12Resumo ? fs12Resumo.total : dados.referenciaFatorR?.folha12m)}</strong>

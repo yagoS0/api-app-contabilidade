@@ -31,7 +31,7 @@ async function conferirSerieDocumental(snapshot, circular, portal, competencia) 
   const base = snapshot?.simulacaoSerpro?._rbt12Base || snapshot?.simulacaoSerpro?._portalCalculo?.rbt12Base || snapshot?.simulacaoSerpro?._portalCalculo?.preparacaoAutomatica?.prova?.rbt;
   const periodos = janelaRbt12(competencia, base?.evidencia?.contextoTributario?.inicioAtividade);
   const corrente = base?.origem === 'RECEITA_CORRENTE_COMPROVADA';
-  if ((!corrente && base?.origem !== 'EXTRATO_PGDAS') || base.elegivelCalculo !== true || !base.manifesto || !Array.isArray(base.detalhePorMes)) throw documentalFail();
+  if ((!corrente && !['EXTRATO_PGDAS', 'COMPOSICAO_MANUAL'].includes(base?.origem)) || base.elegivelCalculo !== true || !base.manifesto || !Array.isArray(base.detalhePorMes)) throw documentalFail();
   const serie = rows => periodos.map(pa => {
     const values = rows.filter(row => row.pa === pa).map(row => [row.valorInterno, row.valorExterno]);
     if (!values.length || values.some(v => v.some(n => typeof n !== 'number' || !Number.isFinite(n) || n < 0))

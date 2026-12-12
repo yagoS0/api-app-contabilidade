@@ -72,7 +72,7 @@ async function currentInputs(db, portalClientId, competencia) {
 }
 function validateCalculation(dados, cadastro, revision) {
   if (!(dados.estado === 'aberta' || revision > 1 && dados.estado === 'calculada') || dados.entregaPgdas?.numeroDeclaracaoRfb || dados.entregaPgdas?.declaradaForaEm) throw fail('CICLO_APURACAO_EXISTENTE', 'Já há cálculo, fechamento ou entrega a conferir nesta competência.');
-  if (!['EXTRATO_PGDAS'].includes(dados.rbt12Origem) || !Number.isFinite(Number(dados.rbt12))) throw fail('CICLO_RECEITAS_ANTERIORES', 'As receitas anteriores não têm base completa comprovada. Confira o RBT12 antes do cálculo.');
+  if (!['EXTRATO_PGDAS', 'COMPOSICAO_MANUAL'].includes(dados.rbt12Origem) || !Number.isFinite(Number(dados.rbt12))) throw fail('CICLO_RECEITAS_ANTERIORES', 'As receitas anteriores não têm base completa comprovada. Confira o RBT12 antes do cálculo.');
   if (dados.origemAtividades === 'cnae' || !dados.origemAtividades || dados.prefillValor?.indefinido || Number(dados.semClassificacao) !== 0 || dados.disparidades?.length || dados.atividades?._semMapeamento?.length) throw fail('CICLO_CLASSIFICACAO_PENDENTE', 'Confira a classificação, as atividades e a distribuição das receitas.');
   const atividades = dados.atividades;
   const validNumber = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0;

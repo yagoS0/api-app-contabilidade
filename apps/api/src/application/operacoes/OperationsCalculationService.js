@@ -116,7 +116,7 @@ function form(dados, cadastro, aptidaoFiscal, competencia, confirmSemMovimento) 
   if (!Array.isArray(atividades) || (!atividades.length && !zeroComprovado) || dados.prefillValor?.indefinido || dados.disparidades?.length || dados.semClassificacao > 0 || atividades._semMapeamento?.length || atividades.some(a => !a.idAtividade || !finite(a.valorInterno) || !finite(a.valorExterno))) throw fail('Confira atividades, classificação e distribuição das receitas na Apuração.');
   const total = atividades.reduce((n, a) => n + Number(a.valorInterno) + Number(a.valorExterno), 0);
   if (!(total > 0 || total === 0 && zeroComprovado) || !finite(dados.faturamento?.total) || Math.abs(total - Number(dados.faturamento.total)) > 0.005) throw fail('Receita incompleta ou sem movimento. Confira explicitamente a base na Apuração.');
-  if (!['EXTRATO_PGDAS','RECEITA_CORRENTE_COMPROVADA'].includes(dados.rbt12Origem) || !finite(dados.rbt12)) throw fail('Confira a base completa de receitas anteriores (RBT12).');
+  if (!['EXTRATO_PGDAS','COMPOSICAO_MANUAL','RECEITA_CORRENTE_COMPROVADA'].includes(dados.rbt12Origem) || !finite(dados.rbt12)) throw fail('Confira a base completa de receitas anteriores (RBT12).');
   const fatorR = cadastro.usaFatorR || atividades.some(a => a.sujeitoFatorR !== false);
   // A memória de outra competência não comprova folha atual. O formulário individual
   // permite sua conferência explícita, inclusive zero, sem criar uma dispensa fiscal.

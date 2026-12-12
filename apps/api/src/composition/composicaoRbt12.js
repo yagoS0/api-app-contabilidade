@@ -6,6 +6,9 @@ import { GuideStorageService } from '../application/guides/GuideStorageService.j
 import { criarConsultaComposicaoRbt12 } from '../modules/fiscal/application/consultarComposicaoRbt12.js';
 import { lerFontesRbt12 } from '../modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js';
 import { criarLeituraDocumentoRbt12 } from '../modules/fiscal/infrastructure/documentos/leituraDocumentoRbt12.js';
+import { criarSalvamentoComposicaoManualRbt12 } from '../modules/fiscal/application/salvarComposicaoManualRbt12.js';
+import { transacionarComposicaoManualRbt12 } from '../modules/fiscal/infrastructure/prisma/composicaoManualRbt12.js';
+import { acquireGuideLease } from '../application/guides/GuideLockService.js';
 
 const documentosDaOperacao = new AsyncLocalStorage();
 // O mapa vive somente na chamada assíncrona. Solicitações concorrentes não o compartilham.
@@ -59,3 +62,14 @@ export const consultarComposicaoRbt12 = (entrada, db = prisma) => criarConsultaC
     return resultado;
   },
 })(entrada);
+
+export const salvarComposicaoManualRbt12 = criarSalvamentoComposicaoManualRbt12({
+  consultar: entrada => comDocumentosRbt12(() => consultarComposicaoRbt12(entrada)),
+  transacionar: transacionarComposicaoManualRbt12(prisma, async (entrada, executar) => {
+    const lease = await acquireGuideLease(`apuracao-calculo:${entrada.portalClientId}:${entrada.competencia}`);
+    if (!lease) throw Object.assign(new Error('Há uma operação em andamento. Aguarde antes de alterar o RBT12.'), { code: 'RBT12_EXECUCAO_PENDENTE', status: 409 });
+    try { return await executar(lease); } finally { await lease.release(); }
+  }),
+  hash: value => createHash('sha256').update(JSON.stringify(value)).digest('hex'),
+  agora: () => new Date().toISOString(),
+});

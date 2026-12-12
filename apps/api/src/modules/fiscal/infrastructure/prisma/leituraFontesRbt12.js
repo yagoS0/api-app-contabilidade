@@ -3,6 +3,7 @@ import { janelaRbt12 } from '../../domain/composicaoHistoricaRbt12.js';
 import { politicaCalculoSimples } from '../../domain/politicaCalculoSimples.js';
 import { interpretarContextoMensalFs12 } from '../../domain/contextoMensalFs12.js';
 import { lerOpcaoPersistida } from './opcaoApuracaoCompetencia.js';
+import { chaveManualRbt12, manualRbt12DoEscopo } from '../../domain/composicaoManualRbt12.js';
 
 // Somente SELECTs. IDs do histórico e chaves documentais nunca vêm da requisição.
 export async function lerFontesRbt12(db, { portalClientId, competencia }) {
@@ -13,6 +14,8 @@ export async function lerFontesRbt12(db, { portalClientId, competencia }) {
     regimeHistorico: { select: { id: true, companyId: true, regime: true, vigenciaInicio: true, vigenciaFim: true, updatedAt: true } } } }) : null;
   const contexto = company && company.id === portal.companyId ? interpretarContextoMensalFs12(company, competencia) : null;
   const opcao = await lerOpcaoPersistida(db, { portalClientId, competencia });
+  const manual = manualRbt12DoEscopo((await db.appSetting.findUnique({ where: { key: chaveManualRbt12({ portalClientId, competencia }) } }))?.value,
+    { portalClientId, competencia, companyId: portal.companyId });
   const periodo = { gte: janela[0], lte: competencia };
   const [circulares, snapshots, historico, notas] = await Promise.all([
     db.companyMonthlyCircular.findMany({ where: { portalClientId, competencia: periodo }, orderBy: { competencia: 'desc' },
@@ -55,7 +58,7 @@ export async function lerFontesRbt12(db, { portalClientId, competencia }) {
   }
   const abertura = company && company.id === portal.companyId && company.dataAbertura && !Number.isNaN(new Date(company.dataAbertura).getTime())
     ? new Date(company.dataAbertura).toISOString().slice(0, 10) : null;
-  const leitura = { fontes, abertura, contextoTributario: { empresaId: contexto?.empresaId || null,
+  const leitura = { fontes, abertura, manual, contextoTributario: { empresaId: contexto?.empresaId || null,
     inicioAtividade: contexto?.inicioAtividade || null, regimeDoPeriodo: contexto?.regimeDoPeriodo?.tipo || null,
     opcao: opcao.comprovada ? opcao.valor : null, opcaoRevisao: opcao.comprovada ? opcao.revisao : null },
     limitado: historico.length > 500, notasLimitadas: notas.length > 10000,
@@ -63,6 +66,8 @@ export async function lerFontesRbt12(db, { portalClientId, competencia }) {
   const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   // O produtor PGDAS usa nova key por conteúdo; não é garantia contra adulteração externa do storage.
   const material = { versao: 1, portalClientId, competencia, cnpj: String(portal.cnpj || '').replace(/\D/g, ''),
+    ...(manual ? { manual: [manual.revisao, manual.companyId, manual.autorId, manual.registradoEm,
+      manual.serie.map(m => [m.pa, m.valorInternoCentavos, m.valorExternoCentavos]).sort((a, b) => a[0].localeCompare(b[0]))] } : {}),
     abertura, contextoTributario: leitura.contextoTributario, limitado: leitura.limitado, notasLimitadas: leitura.notasLimitadas,
     vigencias: (company?.regimeHistorico || []).map(h => [h.id, h.companyId, h.regime, h.vigenciaInicio, h.vigenciaFim]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
     fontes: fontes.map(f => [f.id, f.competencia, f.numeroDeclaracao, f.situacao, f.storageKey || null, digest(f.rawText || '')].concat(f.metadata?.dados || f.metadata?.rawPayload ? [digest([f.metadata?.dados, f.metadata?.rawPayload])] : []))
