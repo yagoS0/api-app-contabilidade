@@ -12,7 +12,7 @@ const nomeComponente = tipo => ({ REMUNERACOES: 'Remunerações', PRO_LABORE: 'P
 export function Fs12DeclaratoriaPanel(props) {
   return <PainelFs12 key={`${props.portalClientId}:${props.competencia}`} {...props} />;
 }
-function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, recuperado, razao, onConfirmed, onBusyChange, disabled = false, calculoDisponivel = false }) {
+function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, recuperado, razao, onConfirmed, onBusyChange, onResumo, disabled = false, calculoDisponivel = false }) {
   const [leitura, setLeitura] = useState({ carregando: true });
   const [tentativa, setTentativa] = useState(0);
   const [rascunho, setRascunho] = useState({});
@@ -78,6 +78,7 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
     && JSON.stringify(serie) === JSON.stringify(confirmacao.serie);
   const estado = inalterada ? 'Confirmada' : confirmacao ? 'Alterada' : completa ? 'Pronta para confirmar'
     : Object.values(rascunho).some(v => v.trim() !== '') ? 'Em preenchimento' : 'Não informada';
+  useEffect(() => { onResumo?.({ total: completa ? totalCentavos / 100 : null, estado }); }, [onResumo, completa, totalCentavos, estado]);
   const podeConfirmar = !disabled && completa && !inalterada && !!leitura.dados?.contextoRevisao && !!api.confirmarFs12Fechamento;
   async function salvar() {
     if (!podeConfirmar || !conferido || salvando.current || (confirmacao && !motivo.trim())) return;

@@ -12,7 +12,7 @@ export function rotuloDocumentoPgdas(documento) {
 }
 
 // Somente apresenta fatos do servidor. A afirmação manual não é evidência oficial.
-export function FluxoPgdasPanel({ api, dados, companyId, competencia, razao, onChanged, ocupado = false }) {
+export function FluxoPgdasPanel({ api, dados, companyId, competencia, razao, onChanged, ocupado = false, individual = false, onAbrirExtrato }) {
   const [confirmando, setConfirmando] = useState(false);
   const [observacao, setObservacao] = useState('');
   const [salvando, setSalvando] = useState(false);
@@ -80,10 +80,12 @@ export function FluxoPgdasPanel({ api, dados, companyId, competencia, razao, onC
     </div>}
     {erro && <p role="alert" style={{ color: 'var(--state-danger)', margin: 0 }}>{erro}</p>}
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-      {guia?.estado === 'DISPONIVEL' && guia.guideId && <Button variant="secondary" onClick={abrirDas} disabled={salvando || ocupado}>DAS (PDF)</Button>}
-      {!entrega.provada && !dados?.entregaPgdas?.declaradaForaEm && <Button variant="secondary" disabled={ocupado || salvando || incerto || !api?.registrarEntregaPgdasExterna} onClick={() => { setErro(null); setConfirmando(true); }}>Registrar apuração realizada fora da Altan</Button>}
+      {individual && extrato?.estado === 'DISPONIVEL' && extrato.declaracaoFileId && <Button variant="secondary" disabled={salvando || ocupado || !onAbrirExtrato} onClick={() => onAbrirExtrato('declaracao')}>Extrato</Button>}
+      {individual && extrato?.estado === 'DISPONIVEL' && extrato.reciboFileId && <Button variant="secondary" disabled={salvando || ocupado || !onAbrirExtrato} onClick={() => onAbrirExtrato('recibo')}>Recibo</Button>}
+      {guia?.estado === 'DISPONIVEL' && guia.guideId && <Button variant="secondary" onClick={abrirDas} disabled={salvando || ocupado}>{individual ? 'Guia' : 'DAS (PDF)'}</Button>}
+      {!entrega.provada && !dados?.entregaPgdas?.declaradaForaEm && <Button variant="secondary" disabled={ocupado || salvando || incerto || !api?.registrarEntregaPgdasExterna} onClick={() => { setErro(null); setConfirmando(true); }}>{individual ? 'Apuração já realizada' : 'Registrar apuração realizada fora da Altan'}</Button>}
     </div>
-    {confirmando && <Modal titulo="Registrar apuração externa" tamanho="sm" ocupado={salvando} aoFechar={() => setConfirmando(false)} rodape={<><Button variant="secondary" disabled={salvando} onClick={() => setConfirmando(false)}>Cancelar</Button><Button disabled={salvando || ocupado || incerto} onClick={registrar}>{salvando ? 'Registrando…' : 'Confirmar registro externo'}</Button></>}>
+    {confirmando && <Modal titulo={individual ? 'Apuração já realizada' : 'Registrar apuração externa'} tamanho="sm" ocupado={salvando} aoFechar={() => setConfirmando(false)} rodape={<><Button variant="secondary" disabled={salvando} onClick={() => setConfirmando(false)}>Cancelar</Button><Button disabled={salvando || ocupado || incerto} onClick={registrar}>{salvando ? 'Registrando…' : 'Confirmar registro externo'}</Button></>}>
       <p><strong>{razao || 'Empresa'}</strong> · {competencia}</p>
       <p>Você informa que esta apuração foi realizada fora da Altan. O registro não comprova a entrega, não transmite, não modifica os valores calculados e não confirma pagamento.</p>
       <p>Depois, consulte a Receita explicitamente para obter a comprovação e os documentos.</p>

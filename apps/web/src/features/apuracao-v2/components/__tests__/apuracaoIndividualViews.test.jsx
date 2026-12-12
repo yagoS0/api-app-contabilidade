@@ -1,0 +1,51 @@
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { ResumoIndividual, AnexosIndividual, RevisaoIndividual } from '../ApuracaoIndividualViews';
+
+const calculo = { calculoId: 'revisao-validada', rbt12: 300000 };
+const das = { label: 'DAS simulado', valor: 0 };
+test('separa cálculo, confirmação e transmissão; zero permanece explícito', () => {
+  const onEtapa = jest.fn();
+  const { rerender } = render(<ResumoIndividual dados={{ estado: 'calculada', calculoRecuperavel: calculo }} competencia="2026-11" das={das} onEtapa={onEtapa} />);
+  expect(screen.getByRole('button', { name: 'Transmitir' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Revisar / Fechar' }));
+  expect(onEtapa).toHaveBeenCalledWith('revisar');
+  expect(screen.getByText('R$ 0,00')).toBeVisible();
+  expect(screen.getAllByText('A conferir')).toHaveLength(2);
+  rerender(<ResumoIndividual dados={{ estado: 'fechada', calculoRecuperavel: calculo }} competencia="2026-11" das={das} onEtapa={onEtapa} />);
+  expect(screen.getByRole('button', { name: 'Transmitir' })).toBeEnabled();
+});
+test.each([
+  { estado: 'erro_transmissao' }, { estado: 'transmitindo' },
+  { estado: 'fechada', fluxoPgdas: { transmissao: { tentativaLocalIncerta: true } } },
+  { estado: 'calculada', fluxoPgdas: { transmissao: { confirmada: true } } },
+])('incerteza ou confirmação fiscal não autoriza novo cálculo/entrega: %j', dados => {
+  render(<ResumoIndividual dados={{ calculoRecuperavel: calculo, ...dados }} competencia="2026-11" das={das} />);
+  for (const b of screen.getAllByRole('button')) expect(b).toBeDisabled();
+});
+test('não transforma III/V indefinido em dois anexos utilizados', () => {
+  render(<AnexosIndividual atividades={[{ sujeitoFatorR: true, anexoImplicito: 'III' }]} competencia="2026-11" />);
+  expect(screen.queryByRole('button', { name: 'Anexo III' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Anexo V' })).toBeNull();
+  expect(screen.getByText(/Anexo III \/ V a conferir/)).toBeVisible();
+});
+test('cada anexo abre referência, sem fabricar faixa atual', () => {
+  render(<AnexosIndividual atividades={[{ anexoImplicito: 'I' }, { sujeitoFatorR: true }]} referencia={{ fatorR: 0.3, anexoDecidido: 'III' }} folha12m={90000} competencia="2026-11" />);
+  expect(screen.getByText('30%')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Anexo I' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getAllByRole('row')).toHaveLength(7);
+  expect(dialog.getByText(/nenhuma linha foi presumida/)).toBeVisible();
+});
+test('revisão usa formulário salvo; composições são independentes e somente leitura', () => {
+  render(<RevisaoIndividual resultado={{ dasValor: 12, rbt12: 300 }} formulario={{ atividades: [{ descricao: 'Serviço', anexoImplicito: 'III', valorInterno: 200, valorExterno: 0 }], folhaMensal12: [{ pa: '2026-10', valor: 0 }] }} dados={{ faturamento: { interno: 999 }, rbt12Consumido: { detalhePorMes: [{ pa: '2026-10', valorInterno: 300, valorExterno: 0 }] } }} />);
+  expect(screen.queryByText('R$ 999,00')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /^FS12/ }));
+  expect(screen.getByRole('region', { name: 'FS12 do cálculo salvo' })).toHaveTextContent('R$ 0,00');
+  fireEvent.click(screen.getByRole('button', { name: /^RBT12/ }));
+  expect(screen.queryByRole('region', { name: 'FS12 do cálculo salvo' })).toBeNull();
+  expect(screen.getByRole('region', { name: 'RBT12 do cálculo salvo' })).toHaveTextContent('R$ 300,00');
+  expect(screen.queryByRole('spinbutton')).toBeNull();
+  expect(screen.getByText('Repartição dos tributos')).toBeVisible();
+  expect(screen.getByText(/nenhum valor foi estimado/)).toBeVisible();
+});

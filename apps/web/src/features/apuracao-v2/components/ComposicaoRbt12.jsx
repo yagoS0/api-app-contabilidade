@@ -10,7 +10,7 @@ const erros = { PDF_AUSENTE: 'PDF ausente', VINCULO_DOCUMENTAL_INVALIDO: 'Víncu
   IDENTIDADE_DOCUMENTAL_NAO_COMPROVADA: 'Empresa, competência ou declaração do documento não comprovada',
   PDF_MUITO_GRANDE: 'Documento excede o limite de leitura', RECEITAS_NAO_LEGIVEIS: 'Receitas não legíveis', PDF_INDISPONIVEL_OU_ILEGIVEL: 'PDF indisponível ou ilegível' };
 
-export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida }) {
+export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, expandida = false }) {
   const contexto = `${companyId}:${competencia}`;
   const atual = useRef(contexto);
   atual.current = contexto;
@@ -31,7 +31,7 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida }) 
     }
   }
   const dados = visivel.dados;
-  return <details className="composicao-rbt12" key={contexto}>
+  return <details className="composicao-rbt12" key={contexto} open={expandida || undefined}>
     <summary>Composição histórica do RBT12</summary>
     <div className="composicao-rbt12__conteudo">
       <Button variant="secondary" size="sm" onClick={consultar} disabled={visivel.carregando}>

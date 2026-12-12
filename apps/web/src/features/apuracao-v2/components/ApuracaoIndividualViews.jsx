@@ -1,0 +1,105 @@
+import { useState } from 'react';
+import { Button } from '../../../components/ui/Button';
+import { Modal } from '../../../components/ui/Modal';
+import { tabelaDoAnexo } from '../lib/anexoDaEmpresa';
+import { VIGENCIA_ATUAL } from '../../planejamento/lib/tabelasFiscais';
+import './apuracao-individual.css';
+
+export const valorConhecido = v => (typeof v === 'number' || typeof v === 'string') && String(v).trim() !== '' && Number.isFinite(Number(v));
+export const moedaApuracao = v => valorConhecido(v) ? Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : 'A conferir';
+export const percentualApuracao = v => valorConhecido(v) ? `${(Number(v) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : 'A conferir';
+
+// Only the domain's contextual Fator R decision resolves III/V. No ratio or tax
+// bracket is calculated in this view, including for newly incorporated companies.
+export function anexosComprovados(atividades = [], referencia) {
+  return [...new Set(atividades.map(a => a.sujeitoFatorR
+    ? referencia?.anexoDecidido : a.anexoImplicito).filter(a => ['I', 'II', 'III', 'IV', 'V'].includes(a)))];
+}
+
+export function ResumoIndividual({ dados, competencia, das, loading, erro, desatualizado, onEtapa }) {
+  const calculo = dados?.calculoRecuperavel;
+  const estado = dados?.estado;
+  const incerto = ['transmitindo', 'erro_transmissao'].includes(estado)
+    || dados?.fluxoPgdas?.transmissao?.tentativaLocalIncerta === true
+    || ['RESULTADO_INCERTO', 'INCERTA', 'EM_PROCESSAMENTO'].includes(dados?.fluxoPgdas?.transmissao?.estado);
+  const transmitida = dados?.fluxoPgdas?.transmissao?.confirmada === true;
+  const bloqueado = loading || !!erro || !dados || incerto || estado === 'transmitida' || transmitida;
+  return <section className="ap-ind-card" aria-label="Resumo e ações da competência" aria-busy={loading}>
+    <div className="ap-ind-contexto">Competência <strong>{competencia}</strong>{loading && ' · Carregando…'}</div>
+    <dl className="ap-ind-resumo">
+      <div><dt>Receita interna</dt><dd>{moedaApuracao(dados?.faturamento?.interno)}</dd></div>
+      <div><dt>Receita externa</dt><dd>{moedaApuracao(dados?.faturamento?.externo)}</dd></div>
+      <div><dt>Receita acumulada RBT12</dt><dd>{moedaApuracao(calculo?.rbt12 ?? dados?.rbt12)}</dd></div>
+    </dl>
+    <div className="ap-ind-etapas">
+      {[
+        ['calcular', 'Calcular', bloqueado, calculo ? 'Cálculo salvo' : 'Preparar dados'],
+        ['revisar', 'Revisar / Fechar', bloqueado || !calculo?.calculoId || desatualizado, estado === 'fechada' ? 'Apuração confirmada' : 'Conferir cálculo'],
+        ['transmitir', 'Transmitir', bloqueado || !calculo?.calculoId || estado !== 'fechada' || desatualizado, incerto ? 'Resultado a conferir' : transmitida ? 'Transmitida' : 'Entrega à Receita'],
+      ].map(([id, label, disabled, situacao], i) => <div className="ap-ind-etapa" key={id}>
+        <span aria-hidden="true">{i + 1}</span><div><Button variant="secondary" disabled={disabled} onClick={() => onEtapa(id)}>{label}</Button><small>{situacao}</small></div>
+      </div>)}
+    </div>
+    <div className="ap-ind-das"><span>{desatualizado ? 'DAS salvo · revisar base' : das.label}</span><strong>{moedaApuracao(das.valor)}</strong></div>
+  </section>;
+}
+
+export function AnexosIndividual({ atividades = [], referencia, folha12m, competencia }) {
+  const [aberto, setAberto] = useState(null);
+  const anexos = anexosComprovados(atividades, referencia);
+  const tabela = aberto ? tabelaDoAnexo(aberto, null) : null;
+  return <section className="ap-ind-card ap-ind-quadro" aria-label="Anexos e Fator R">
+    <h3>Anexos e Fator R</h3>
+    <div className="ap-ind-anexos">{anexos.map(a => <Button variant="secondary" key={a} onClick={() => setAberto(a)}>Anexo {a}</Button>)}</div>
+    {atividades.some(a => a.sujeitoFatorR) && !referencia?.anexoDecidido && <p role="status">Anexo III / V a conferir — Fator R não comprovado.</p>}
+    {!anexos.length && !atividades.some(a => a.sujeitoFatorR) && <p>Anexo a conferir.</p>}
+    <div className="ap-ind-fator"><div><span>Fator R</span><strong>{percentualApuracao(referencia?.fatorR)}</strong></div><div><span>FS12</span><strong>{moedaApuracao(folha12m)}</strong></div></div>
+    {tabela && <Modal titulo={`Anexo ${aberto} · ${competencia}`} tamanho="lg" className="ap-ind-modal" aoFechar={() => setAberto(null)}>
+      <p>Tabela de referência {VIGENCIA_ATUAL}. Faixa aplicável não fornecida pelo domínio; nenhuma linha foi presumida.</p>
+      <div className="ap-ind-scroll" tabIndex={0} role="region" aria-label={`Tabela do Anexo ${aberto}`}><table className="ap-ind-table"><thead><tr><th>Faixa</th><th>Receita bruta em 12 meses</th><th>Alíquota nominal</th><th>Parcela a deduzir</th></tr></thead><tbody>
+        {tabela.faixas.map(f => <tr key={f.faixa}><td>{f.faixa}ª</td><td>{moedaApuracao(f.de)} a {moedaApuracao(f.ate)}</td><td>{percentualApuracao(f.aliquota)}</td><td>{moedaApuracao(f.pd)}</td></tr>)}
+      </tbody></table></div>
+      {competencia.slice(0, 4) !== '2026' && <p role="status">Esta referência não comprova a regra aplicável à competência selecionada.</p>}
+      {tabela.cppForaDoDas && <p>A CPP deste anexo é recolhida fora do DAS.</p>}
+      {!!tabela.foraDoDasNaSextaFaixa.length && <p>Na 6ª faixa: {tabela.foraDoDasNaSextaFaixa.join(' e ').toUpperCase()} fora do DAS.</p>}
+    </Modal>}
+  </section>;
+}
+
+function totalAtividades(atividades, campo) {
+  return atividades.length && atividades.every(a => valorConhecido(a[campo]))
+    ? atividades.reduce((s, a) => s + Number(a[campo]), 0) : null;
+}
+
+export function RevisaoIndividual({ resultado, formulario, dados, transmitir = false }) {
+  const [base, setBase] = useState(null);
+  const atividades = formulario?.atividades || [];
+  const folha = formulario?.folhaMensal12 || [];
+  const interno = formulario?.semMovimento === true ? 0 : totalAtividades(atividades, 'valorInterno');
+  const externo = formulario?.semMovimento === true ? 0 : totalAtividades(atividades, 'valorExterno');
+  const fs12 = folha.length && folha.every(f => valorConhecido(f.valor)) ? folha.reduce((s, f) => s + Number(f.valor), 0) : null;
+  const anexos = anexosComprovados(atividades, dados?.referenciaFatorR);
+  return <div className="ap-ind-revisao">
+    <section><dl className="ap-ind-resumo">
+      <div><dt>Receita interna</dt><dd>{moedaApuracao(interno)}</dd></div><div><dt>Receita externa</dt><dd>{moedaApuracao(externo)}</dd></div>
+      <div><dt>Receita total</dt><dd>{moedaApuracao(interno == null || externo == null ? null : interno + externo)}</dd></div>
+    </dl></section>
+    {!transmitir && <section>
+      <div className="ap-ind-bases">{[['rbt12', 'RBT12', resultado?.rbt12], ['fs12', 'FS12', fs12]].map(([id, label, total]) => <Button key={id} variant="secondary" aria-expanded={base === id} onClick={() => setBase(base === id ? null : id)}>{label} · {moedaApuracao(total)}</Button>)}</div>
+      {base === 'fs12' && <SerieSalva titulo="FS12 do cálculo salvo" linhas={folha.map(f => ({ mes: f.pa, valor: f.valor }))} />}
+      {base === 'rbt12' && <SerieSalva titulo="RBT12 do cálculo salvo" linhas={(dados?.rbt12Consumido?.detalhePorMes || []).map(m => ({ mes: m.pa, interno: m.valorInterno, externo: m.valorExterno }))} mercados />}
+      <p>Fator R: {percentualApuracao(dados?.referenciaFatorR?.fatorR)}</p>
+    </section>}
+    <section><h3>Classificações e anexos</h3>{transmitir ? <p>{anexos.length ? anexos.map(a => `Anexo ${a}`).join(' · ') : 'Enquadramento a conferir'}</p> : <div className="ap-ind-scroll" tabIndex={0} role="region" aria-label="Classificações salvas"><table className="ap-ind-table"><thead><tr><th>Classificação / tratamentos</th><th>Anexo</th><th>Interno</th><th>Externo</th></tr></thead><tbody>{atividades.map((a, i) => <tr key={i}>
+      <td>{a.descricao || `Atividade ${a.idAtividade}`}{a.cnpjEstabelecimento && <small>{a.cnpjEstabelecimento}</small>}{a.uf && <small>{a.uf} · {a.codigoMunicipio || ''}</small>}</td>
+      <td>{a.sujeitoFatorR ? dados?.referenciaFatorR?.anexoDecidido || 'III / V a conferir' : a.anexoImplicito || 'A conferir'}</td><td>{moedaApuracao(a.valorInterno)}</td><td>{moedaApuracao(a.valorExterno)}</td>
+    </tr>)}</tbody></table></div>}</section>
+    <section><div className="ap-ind-das"><span>DAS calculado</span><strong>{moedaApuracao(resultado?.dasValor)}</strong></div>
+      {!transmitir && <><h3>Repartição dos tributos</h3><p role="status">Repartição não fornecida pelo contrato do cálculo recuperado. Consulte o extrato validado; nenhum valor foi estimado.</p></>}
+    </section>
+  </div>;
+}
+
+function SerieSalva({ titulo, linhas, mercados = false }) {
+  return <div className="ap-ind-scroll" tabIndex={0} role="region" aria-label={titulo}>{!linhas.length ? <p>Composição mensal não disponível no cálculo salvo.</p> : <table className="ap-ind-table"><caption>{titulo}</caption><thead><tr><th>Competência</th>{mercados ? <><th>Interno</th><th>Externo</th></> : <th>Valor</th>}</tr></thead><tbody>{linhas.map((m, i) => <tr key={`${m.mes}:${i}`}><th>{m.mes}</th>{mercados ? <><td>{moedaApuracao(m.interno)}</td><td>{moedaApuracao(m.externo)}</td></> : <td>{moedaApuracao(m.valor)}</td>}</tr>)}</tbody></table>}</div>;
+}

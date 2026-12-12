@@ -27,7 +27,8 @@ it('reabertura lê prova e pendências persistidas sem atos externos', async () 
 it('recuperação é explícita, preserva confirmação fiscal e mostra falha documental parcial', async () => {
   const { api, props } = montar();
   await screen.findByText('DAS: obtenção pendente');
-  fireEvent.click(screen.getByRole('button', { name: 'Recuperar DAS e extrato' }));
+  fireEvent.click(screen.getByText('Conferir documentos e histórico'));
+  fireEvent.click(screen.getByRole('button', { name: 'Recuperar documentos' }));
   expect(api.recuperarDocumentosPgdas).not.toHaveBeenCalled();
   expect(screen.getByRole('dialog')).toHaveTextContent('não retransmite');
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar consulta' }));
@@ -41,11 +42,12 @@ it('recuperação tardia da empresa anterior não aparece na nova empresa', asyn
   let resolver;
   const { api, props, rerender } = montar({ recuperarDocumentosPgdas: jest.fn(() => new Promise(r => { resolver = r; })) });
   await screen.findByText('DAS: obtenção pendente');
-  fireEvent.click(screen.getByRole('button', { name: 'Recuperar DAS e extrato' }));
+  fireEvent.click(screen.getByText('Conferir documentos e histórico'));
+  fireEvent.click(screen.getByRole('button', { name: 'Recuperar documentos' }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar consulta' }));
   api.getFechamento.mockResolvedValue({ dados: {} });
   rerender(<ApuracaoV2Tab {...props} companyId="empresa-B" />);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Recuperar DAS e extrato' })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Recuperar documentos' })).toBeEnabled());
   await act(async () => resolver({ ok: false, documentos: fluxo.documentos, pendencias: [{ documento: 'guia', mensagem: 'Erro da empresa A' }] }));
   expect(screen.queryByText(/Erro da empresa A/)).toBeNull();
 });
@@ -55,9 +57,10 @@ it('projeção vigente pendente não reexpõe PDFs antigos da circular como atua
     fluxoPgdas: { ...fluxo, documentos: { guia: { estado: 'PENDENTE' }, extrato: { estado: 'PENDENTE', declaracaoFileId: null, reciboFileId: null } } },
   } })) });
   await screen.findByText('Extrato: obtenção pendente');
-  expect(screen.queryByRole('button', { name: 'Declaração (PDF)' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Recibo (PDF)' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Histórico PGDAS-D' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Extrato' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Recibo' })).toBeNull();
+  fireEvent.click(screen.getByText('Conferir documentos e histórico'));
+  expect(screen.getByRole('button', { name: 'Consultar histórico' })).toBeEnabled();
 });
 it('PDF da página desmontada não abre outra janela quando chega depois', async () => {
   let resolver;
@@ -68,7 +71,7 @@ it('PDF da página desmontada não abre outra janela quando chega depois', async
     getFechamento: jest.fn(async () => ({ dados: { fluxoPgdas: { ...fluxo, documentos: { ...fluxo.documentos, extrato: { estado: 'DISPONIVEL', declaracaoFileId: 'declaracao' } } } } })),
     fetchPgdasPdfBlob: jest.fn(() => new Promise(r => { resolver = r; })),
   });
-  fireEvent.click(await screen.findByRole('button', { name: 'Declaração (PDF)' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Extrato' }));
   unmount();
   await act(async () => resolver(new Blob(['PDF sintético'])));
   expect(abrir).not.toHaveBeenCalled();
@@ -85,10 +88,10 @@ it('trocar empresa no pai desmonta o painel e descarta seu PDF atrasado', async 
     getFechamento: jest.fn(async () => ({ dados: { fluxoPgdas: { ...fluxo, documentos: { ...fluxo.documentos, guia: { estado: 'DISPONIVEL', guideId: 'guia-A' } } } } })),
     fetchGuidePdfBlob: jest.fn(() => new Promise(r => { resolver = r; })),
   });
-  fireEvent.click(await screen.findByRole('button', { name: 'DAS (PDF)' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Guia' }));
   api.getFechamento.mockResolvedValue({ dados: {} });
   rerender(<ApuracaoV2Tab {...props} companyId="empresa-B" />);
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'DAS (PDF)' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Guia' })).toBeNull());
   await act(async () => resolver(new Blob(['PDF da empresa A'])));
   expect(URL.createObjectURL).not.toHaveBeenCalled();
   expect(abrir).not.toHaveBeenCalled();

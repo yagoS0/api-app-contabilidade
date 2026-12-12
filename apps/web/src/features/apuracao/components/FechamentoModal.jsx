@@ -12,6 +12,8 @@ import { RelatorioFaturamentoPanel } from "../../apuracao-v2/components/Relatori
 import { PANEL, fmtMoney } from '../../notas/components/notasStyles.shared.js';
 import { EmpresaZeradaPanel } from "./EmpresaZeradaPanel";
 import { Fs12DeclaratoriaPanel } from './Fs12DeclaratoriaPanel';
+import { RevisaoIndividual, moedaApuracao } from '../../apuracao-v2/components/ApuracaoIndividualViews';
+import { ComposicaoRbt12 } from '../../apuracao-v2/components/ComposicaoRbt12';
 import "./fechamento-modal.css";
 
 function pasAnteriores(competencia, n = 12) {
@@ -26,6 +28,9 @@ function pasAnteriores(competencia, n = 12) {
 
 function FechamentoContainer({ embedded, titulo, children, ...props }) {
   return embedded ? <section className="fechamento-modal" aria-label={titulo}>{children}</section> : <Modal titulo={titulo} {...props}>{children}</Modal>;
+}
+function ComposicaoFolha({ individual, aberta, children }) {
+  return individual ? <details open={aberta} className="ap-ind-folha"><summary hidden>Composição FS12</summary>{children}</details> : <>{children}</>;
 }
 // Translate the causal E2 response without turning a declaration number alone
 // into confirmation. Legacy flat responses retain their explicit confirmation.
@@ -44,7 +49,11 @@ export function transmissaoConfirmadaDoResultado(result, {portalClientId,compete
     || result.snapshot.estado !== 'transmitida' || result.snapshot.numeroDeclaracao !== numero)) return null;
   return {...t,numeroDeclaracao:numero,origem:t.evidencia?.origem || t.origem};
 }
-export function FechamentoModal({ api, feedback, portalClientId, competencia, razao, retificar = false, onClose, onChanged, embedded = false, onBusyChange, disabled = false, calculationOnly = false }) {
+export function FechamentoModal({ api, feedback, portalClientId, competencia, razao, retificar = false, onClose, onChanged, embedded = false, onBusyChange, disabled = false, calculationOnly = false, individual = false, etapaInicial = 'calcular', onClassificar, onAbrirRelatorio }) {
+  const [etapa, setEtapa] = useState(etapaInicial);
+  const [baseAberta, setBaseAberta] = useState(null);
+  const [confirmarCalculo, setConfirmarCalculo] = useState(false);
+  const [fs12Resumo, setFs12Resumo] = useState(null);
   const contexto = portalClientId + ':' + competencia;
   const contextoAtual = useRef(contexto); contextoAtual.current = contexto;
   const revisao = useRef(0);
@@ -155,6 +164,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
         api.listAtividadesPgdasd?.(portalClientId, `${competencia}-01`).catch(() => null),
       ]);
       if (!vigente()) return;
+      if (!out || out.ok === false) throw new Error(out?.message || 'Leitura da apuração indisponível.');
       const d = out?.dados || out;
       // Somente o envelope validado pelo servidor pode recuperar um cálculo. Snapshot cru não habilita ações.
       const candidato = d?.calculoRecuperavel;
@@ -192,6 +202,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     carregarContexto.current();
     return () => { pedidos.current += 1; revisoes.current += 1; };
   }, [portalClientId, competencia]);
+  useEffect(() => { setEtapa(etapaInicial); setBaseAberta(null); setConfirmarCalculo(false); setFs12Resumo(null); }, [portalClientId, competencia, etapaInicial]);
 
   const temFatorR = atividades.some((a) => a.sujeitoFatorR);
   // Corte de apresentação; janela e exigência são consultadas na política B1.
@@ -401,10 +412,17 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
 
     // ⚠ FORA do try/finally do cálculo: o resultado já está na tela e os botões já foram
     // liberados antes desta chamada começar. Ver o comentário de `gerarRelatorio`.
-    if (calculou && vigente()) { await gerarRelatorio(); if (vigente()) onChanged?.({ relatorioGerado: true }); }
+    if (calculou && vigente()) {
+      await gerarRelatorio();
+      if (vigente()) {
+        onChanged?.({ relatorioGerado: true });
+        if (individual) { await load(); if (contextoAtual.current === contexto) setEtapa('revisar'); }
+      }
+    }
   }
 
   async function handleSalvar() {
+    if (individual && (etapa !== 'revisar' || ['transmitida', 'transmitindo', 'erro_transmissao'].includes(dados?.estado))) return;
     if (operacao.current || disabled || fs12Busy || !resultado?.calculoId) return;
     operacao.current = true;
     setErroLocal(null);
@@ -419,13 +437,17 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       if (!out?.ok) throw new Error(out?.message || out?.error || "Falha");
       feedback?.notifySuccess?.("Apuração fechada (pronta pra apurar em lote).");
       onChanged?.();
-      onClose?.();
+      if (individual) {
+        await load();
+        if (contextoAtual.current === contexto) setEtapa('transmitir');
+      } else onClose?.();
     } catch (err) {
       if (contextoAtual.current === contexto) avisarErro(err, "Erro ao salvar");
     } finally { operacao.current = false; if (contextoAtual.current === contexto) setActing(false); }
   }
 
   async function handleTransmitir() {
+    if (individual && (etapa !== 'transmitir' || dados?.estado !== 'fechada')) return;
     if (calculationOnly || motivoTransmitirBloqueado) return;
     if (operacao.current || disabled || fs12Busy || !resultado?.calculoId) return;
     if (confirmComp !== competencia) { feedback?.notifyError?.("Digite a competência exata."); return; }
@@ -471,7 +493,10 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       onChanged?.();
       onClose?.();
     } catch (err) {
-      if (contextoAtual.current === contexto) avisarErro(err, "Erro na transmissão");
+      if (contextoAtual.current === contexto) {
+        if (individual) { setResultado(null); onChanged?.(); }
+        avisarErro(err, "Erro na transmissão");
+      }
     } finally { operacao.current = false; if (contextoAtual.current === contexto) setActing(false); }
   }
 
@@ -482,16 +507,44 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   // instante em que a tecla errada custa mais caro, e recuar é o que o Esc significa ali.
   useEffect(() => {
     function onKey(e) {
-      if (e.key !== "Escape" || operacao.current) return;
+      if (e.key !== "Escape" || operacao.current || fs12Busy) return;
       if (showTransmit) { setShowTransmit(false); setConfirmComp(""); return; }
       onClose?.();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showTransmit, onClose]);
+  }, [showTransmit, onClose, fs12Busy]);
+
+  if (individual && etapa !== 'calcular') {
+    const transmitir = etapa === 'transmitir';
+    const bloqueada = disabled || acting || loading || fs12Busy || !resultado?.calculoId
+      || ['transmitida', 'transmitindo', 'erro_transmissao'].includes(dados?.estado);
+    return <FechamentoContainer embedded={embedded} titulo={`${transmitir ? 'Transmitir' : 'Revisar / Fechar'} · ${razao || 'Empresa'} · ${competencia}`}
+      tamanho="lg" className="ap-ind-modal" ocupado={acting || fs12Busy} fecharAoEscape={false} aoFechar={onClose}
+      rodape={<>
+        <Button variant="secondary" disabled={acting || fs12Busy} onClick={onClose}>Voltar</Button>
+        {!transmitir && <Button variant="secondary" disabled={acting || fs12Busy || bloqueada} onClick={() => setEtapa('calcular')}>Editar dados</Button>}
+        {transmitir
+          ? <Button disabled={bloqueada || dados?.estado !== 'fechada' || !!motivoTransmitirBloqueado || confirmComp !== competencia} onClick={handleTransmitir}>{acting ? 'Transmitindo…' : retificar ? 'Transmitir retificadora' : 'Transmitir apuração'}</Button>
+          : <Button disabled={bloqueada || dados?.estado === 'fechada'} onClick={handleSalvar}>{acting ? 'Confirmando…' : 'Confirmar apuração'}</Button>}
+      </>}>
+      {loading && <p role="status">Carregando cálculo salvo…</p>}
+      {erroLocal && <p role="alert">{erroLocal}</p>}
+      {!loading && !resultado?.calculoId && <p role="status">Não há cálculo vigente recuperável para esta etapa. Reabra a apuração para conferir o estado antes de continuar.</p>}
+      {resultado?.calculoId && <>
+        <p>{dados?.estado === 'fechada' ? 'Apuração confirmada' : 'Cálculo salvo — confirmação pendente'}</p>
+        <RevisaoIndividual resultado={resultado} formulario={formularioRecuperado} dados={dados} transmitir={transmitir} />
+        {transmitir && <section className="fechamento-secao">
+          <p>{retificar ? 'A retificadora substitui a declaração anterior.' : 'Esta ação transmite a declaração à Receita Federal.'} Não confirma pagamento nem envio ao cliente.</p>
+          <label>Competência para confirmar<input aria-label="Competência para confirmar" value={confirmComp} disabled={acting} onChange={e => setConfirmComp(e.target.value)} placeholder={competencia} style={inputS} /></label>
+          {motivoTransmitirBloqueado && <p role="alert">{motivoTransmitirBloqueado}</p>}
+        </section>}
+      </>}
+    </FechamentoContainer>;
+  }
 
   return (
-    <FechamentoContainer embedded={embedded} titulo={`Fechamento — ${razao} · ${competencia}`} aoFechar={() => { if (!operacao.current) onClose?.(); }} ocupado={acting || fs12Busy} fecharAoEscape={false} tamanho="lg" className="fechamento-modal">
+    <FechamentoContainer embedded={embedded} titulo={`${individual ? 'Calcular' : 'Fechamento'} — ${razao} · ${competencia}`} aoFechar={() => { if (!operacao.current) onClose?.(); }} ocupado={acting || fs12Busy} fecharAoEscape={false} tamanho="lg" className={`fechamento-modal${individual ? ' ap-ind-modal' : ''}`}>
       <div className="fechamento-conteudo">
         <PendenciasPeriodoBanner api={api} companyId={portalClientId} competencia={competencia} ocupado={acting} />
         {erroLocal && <Aviso tom="erro" titulo="Não foi possível concluir"><div role="alert">{erroLocal}</div>{erroCarga && <Button onClick={load} disabled={loading}>Recarregar dados</Button>}</Aviso>}
@@ -530,6 +583,19 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
               <div><dt>Regime de apuração</dt><dd>{dados.regimeApuracao === "COMPETENCIA" ? "Competência" : dados.regimeApuracao === "CAIXA" ? "Caixa" : dados.regimeApuracao || "Não informado"}</dd></div>
             </dl>
 
+            {individual && <div className="ap-ind-base-grid">
+              <div className="ap-ind-base-card"><span>RBT12</span><strong>{moedaApuracao(dados.rbt12)}</strong>
+                <details open={baseAberta === 'rbt12'}><summary onClick={e => { e.preventDefault(); setBaseAberta(baseAberta === 'rbt12' ? null : 'rbt12'); }}>{baseAberta === 'rbt12' ? 'Fechar preenchimento RBT12' : 'Abrir preenchimento RBT12'}</summary>
+                  <p>Base documental em leitura. O domínio não oferece edição mensal manual neste fluxo.</p>
+                  <ComposicaoRbt12 api={api} companyId={portalClientId} competencia={competencia} baseConsumida={dados.rbt12Consumido} expandida />
+                </details>
+              </div>
+              <div className="ap-ind-base-card"><span>FS12</span><strong>{moedaApuracao(fs12Resumo ? fs12Resumo.total : dados.referenciaFatorR?.folha12m)}</strong>
+                {fs12Resumo && <small>{fs12Resumo.estado}</small>}
+                <Button variant="secondary" aria-expanded={baseAberta === 'fs12'} onClick={() => setBaseAberta(baseAberta === 'fs12' ? null : 'fs12')}>{baseAberta === 'fs12' ? 'Fechar preenchimento FS12' : 'Abrir preenchimento FS12'}</Button>
+              </div>
+            </div>}
+
             {/* Disparidades */}
             {Array.isArray(dados.disparidades) && dados.disparidades.length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -545,6 +611,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
                 <div style={{ fontSize: "0.9rem", fontWeight: 600 }}>Atividades e receitas</div>
                 <Button variant="secondary" onClick={addAtividade} disabled={atividadeOpcoes.length === 0}>+ atividade</Button>
+                {individual && onClassificar && <Button variant="secondary" onClick={onClassificar}>Classificar notas</Button>}
               </div>
               {dados.sugestaoAtividades && (
                 <details style={{ marginBottom: 10, fontSize: "0.875rem", overflowWrap: "anywhere" }}>
@@ -691,7 +758,8 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
             </section>
 
             {/* Folha 12m (Fator-R) — só se houver atividade sujeita */}
-            {novaApresentacaoFs12 && <Fs12DeclaratoriaPanel onConfirmed={folhaConfirmada} onBusyChange={setFs12Busy} calculoDisponivel={aptidao?.capacidades?.calcular === true} disabled={disabled || acting || fs12Busy} key={contexto} razao={razao} api={api} portalClientId={portalClientId}
+            <ComposicaoFolha individual={individual} aberta={baseAberta === 'fs12'}>
+            {novaApresentacaoFs12 && <Fs12DeclaratoriaPanel onResumo={individual ? setFs12Resumo : undefined} onConfirmed={folhaConfirmada} onBusyChange={setFs12Busy} calculoDisponivel={aptidao?.capacidades?.calcular === true} disabled={disabled || acting || fs12Busy} key={contexto} razao={razao} api={api} portalClientId={portalClientId}
               competencia={competencia} temFatorR={temFatorR ? true : undefined}
               referencia={formularioRecuperado?.folhaMensal12 ?? dados?.folhaMensal12}
               recuperado={Boolean(formularioRecuperado)} />}
@@ -779,6 +847,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
               </section>
             )}
 
+            </ComposicaoFolha>
             {/* Resultado.
                 ⚠ `dasValor` é `null` quando a RFB responde 200 SEM `valoresDevidos` — e isso
                 acontece: o retorno traz só `mensagens` explicando o que ela recusou. Antes a caixa
@@ -825,7 +894,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                 o que mostrar, e um painel vazio no topo do modal roubaria a atenção do que a tela
                 existe para fazer. O `compacto` tira o quadro-resumo, que é o rodapé do impresso e
                 cabe melhor na aba; aqui o que importa é o detalhe por tipo de operação. */}
-            {(resultado || relatorio || relatorioGerando || relatorioErro) && (
+            {!individual && (resultado || relatorio || relatorioGerando || relatorioErro) && (
               <RelatorioFaturamentoPanel
                 apuracaoAtual={{ dasSimuladoSerpro: resultado?.dasValor }}
                 extratoSalvo={dados?.entregaPgdas?.extratoSalvo}
@@ -855,6 +924,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
             {motivoTransmitirBloqueado && <Aviso compacto tom="atencao" titulo="Antes de transmitir">{motivoTransmitirBloqueado}</Aviso>}
             {motivoCalcularBloqueado && <Aviso compacto tom="atencao" titulo="Antes de calcular">{motivoCalcularBloqueado}</Aviso>}
             <div className="fechamento-acoes">
+              {individual && onAbrirRelatorio && <Button variant="secondary" onClick={onAbrirRelatorio}>Relatório de faturamento</Button>}
               {/* ⚠ Saída no RODAPÉ, não só no ✕ do topo. O modal rola por dentro
                   (`maxHeight: 94vh` + `overflowY: auto`) e o cabeçalho rola junto: quem desceu até
                   os botões não tem o ✕ na tela, e a única saída visível vira o clique no fundo —
@@ -871,16 +941,21 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                   virava chamada PAGA ao SERPRO para levar 400 da RFB ("O valor da atividade deve
                   ser maior que zero") — e, quando ficava desabilitado, ficava sem nenhum título
                   dizendo por quê. */}
-              <Button onClick={handleCalcular} disabled={disabled || acting || fs12Busy || Boolean(motivoCalcularBloqueado)}
+              <Button onClick={individual ? () => setConfirmarCalculo(true) : handleCalcular} disabled={disabled || acting || fs12Busy || Boolean(motivoCalcularBloqueado)}
                 title={motivoCalcularBloqueado}
                 variant={resultado ? "secondary" : "primary"}>{acting ? "…" : (declaracaoZerada && semMovimento ? "🧮 Calcular sem movimento" : "🧮 Calcular (simulação)")}</Button>
-              <Button onClick={handleSalvar} disabled={disabled || acting || fs12Busy || !resultado?.calculoId}
-                variant="secondary" title={!resultado ? "Calcule antes de salvar" : ""}>💾 Salvar (fechar)</Button>
-              {!calculationOnly && <Button onClick={() => setShowTransmit(true)} disabled={disabled || acting || fs12Busy || !resultado?.calculoId || Boolean(motivoTransmitirBloqueado)}
+              {!individual && <Button onClick={handleSalvar} disabled={disabled || acting || fs12Busy || !resultado?.calculoId}
+                variant="secondary" title={!resultado ? "Calcule antes de salvar" : ""}>💾 Salvar (fechar)</Button>}
+              {!individual && !calculationOnly && <Button onClick={() => setShowTransmit(true)} disabled={disabled || acting || fs12Busy || !resultado?.calculoId || Boolean(motivoTransmitirBloqueado)}
                 variant={resultado ? "primary" : "secondary"} title={!resultado ? "Calcule antes de transmitir" : ""}>
                 {retificar ? "🔄 Retransmitir (retificadora)" : "📤 Apurar/Transmitir"}
               </Button>}
             </div>
+            {individual && confirmarCalculo && <section className="fechamento-secao" aria-label="Confirmar cálculo">
+              <p>Calcular {razao || 'esta empresa'} · {competencia} consulta o SERPRO, com o custo aplicável. Não confirma a apuração nem transmite.</p>
+              <Button variant="secondary" disabled={acting} onClick={() => setConfirmarCalculo(false)}>Cancelar cálculo</Button>
+              <Button disabled={acting || !!motivoCalcularBloqueado} onClick={() => { setConfirmarCalculo(false); handleCalcular(); }}>Confirmar cálculo</Button>
+            </section>}
 
             {/* Confirmação de transmissão individual.
                 ⚠ A cor era `var(--danger)`, que NÃO é `--state-danger` (`#FF5757`) — dois vermelhos

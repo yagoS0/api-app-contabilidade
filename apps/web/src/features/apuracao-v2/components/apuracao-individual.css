@@ -1,0 +1,57 @@
+.ap-individual { display:grid; gap:16px; width:var(--content-wide); margin-inline:auto; color:var(--text); font-size:.875rem; }
+.ap-ind-card { background:var(--bg-subtle); border:1px solid var(--border); border-radius:8px; min-width:0; }
+.ap-ind-contexto { padding:16px 22px 0; color:var(--text-muted); font-size:.8125rem; }
+.ap-ind-contexto strong { color:var(--text); margin-left:8px; }
+.ap-ind-resumo { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; padding:20px 22px; margin:0; }
+.ap-ind-resumo dt { color:var(--text-muted); font-size:.8125rem; }
+.ap-ind-resumo dd { margin:5px 0 0; font-size:1.1875rem; font-weight:600; font-variant-numeric:tabular-nums; }
+.ap-ind-etapas { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-block:1px solid var(--border); }
+.ap-ind-etapa { padding:18px 22px; display:flex; align-items:center; gap:12px; }
+.ap-ind-etapa + .ap-ind-etapa { border-left:1px solid var(--border); }
+.ap-ind-etapa > span { border:1px solid var(--border); border-radius:50%; min-width:28px; height:28px; display:grid; place-items:center; color:var(--text-muted); }
+.ap-ind-etapa > div { display:grid; gap:4px; }
+.ap-ind-etapa .btn { border:0; background:transparent; padding:0; text-align:left; justify-content:flex-start; }
+.ap-ind-etapa small { color:var(--text-muted); }
+.ap-ind-das { display:flex; justify-content:space-between; align-items:center; gap:15px; padding:18px 22px; }
+.ap-ind-das strong { font-size:1.5rem; font-weight:600; font-variant-numeric:tabular-nums; }
+.ap-ind-bottom { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+.ap-ind-quadro { padding:18px 22px; }
+.ap-ind-quadro h3,.ap-ind-revisao h3 { margin:0 0 14px; font-size:.875rem; font-weight:600; }
+.ap-ind-anexos,.ap-ind-bases { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+.ap-ind-fator { display:flex; gap:24px; justify-content:space-between; flex-wrap:wrap; }
+.ap-ind-fator > div { display:flex; align-items:baseline; gap:8px; }
+.ap-ind-fator span { font-size:.875rem; font-weight:500; }
+.ap-ind-fator strong { font-size:1.25rem; font-weight:600; font-variant-numeric:tabular-nums; }
+.ap-ind-scroll { overflow-x:auto; max-width:100%; }
+.ap-ind-table { width:100%; border-collapse:collapse; font-size:.8125rem; }
+.ap-ind-table th,.ap-ind-table td { padding:10px 8px; border-bottom:1px solid var(--border); text-align:left; }
+.ap-ind-table th { font-weight:500; color:var(--text-muted); }
+.ap-ind-table td:nth-last-child(-n+2) { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.ap-ind-table small { display:block; color:var(--text-muted); }
+.ap-ind-modal .fechamento-conteudo { gap:14px; }
+.ap-ind-modal .fechamento-secao,.ap-ind-revisao > section,.ap-ind-base-card { border:1px solid var(--border); border-radius:8px; padding:14px 16px; background:var(--bg-subtle); }
+.ap-ind-revisao { display:grid; gap:12px; }
+.ap-ind-revisao .ap-ind-resumo,.ap-ind-revisao .ap-ind-das { padding:0; }
+.ap-ind-modal .fechamento-resumo { padding:14px 16px; }
+.ap-ind-modal .modal-topo { align-items:center; }
+.ap-ind-base-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.ap-ind-base-card { display:grid; gap:8px; }
+.ap-ind-base-card > strong { font-size:1.0625rem; font-weight:600; font-variant-numeric:tabular-nums; }
+.ap-ind-base-card > span { color:var(--text-muted); font-size:.8125rem; }
+.ap-ind-modal [hidden] { display:none !important; }
+.ap-ind-folha:not([open]) { display:none; }
+.ap-individual :focus-visible,.ap-ind-modal :focus-visible { outline:2px solid var(--border-focus); outline-offset:3px; }
+@media(max-width:700px) {
+ .ap-ind-bottom { grid-template-columns:1fr; }
+ .ap-ind-resumo { grid-template-columns:1fr 1fr; padding:16px; gap:14px; }
+ .ap-ind-resumo dd { font-size:1rem; }
+ .ap-ind-etapas { grid-template-columns:1fr; }
+ .ap-ind-etapa { padding:12px 16px; }
+ .ap-ind-etapa + .ap-ind-etapa { border-left:0; border-top:1px solid var(--border); }
+ .ap-ind-quadro { padding:16px; }
+ .ap-ind-fator strong { font-size:1.125rem; }
+ .ap-ind-table { min-width:520px; }
+ .ap-ind-base-grid { gap:8px; }
+ .ap-ind-base-card { padding:10px; }
+ .ap-ind-base-card .btn { white-space:normal; }
+}

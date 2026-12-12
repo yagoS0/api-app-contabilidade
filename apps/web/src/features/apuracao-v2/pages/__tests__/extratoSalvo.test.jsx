@@ -7,10 +7,13 @@ const panel = { pendencias: [] };
 const feedback = {};
 function cliente() {
   return {
-    getFechamento: jest.fn(async () => ({ dados: { entregaPgdas: { extratoSalvo: salvo } } })),
+    getFechamento: jest.fn(async () => ({ dados: { entregaPgdas: { extratoSalvo: salvo }, fluxoPgdas: {
+      documentos: { extrato: { estado: 'DISPONIVEL', declaracaoFileId: 'pdf-1' } },
+    } } })),
     getApuracaoSnapshot: jest.fn(async () => ({ snapshot: null })),
     getRelatorioFaturamento: jest.fn(async () => ({ relatorio: null })),
     syncPgdasCircular: jest.fn(async () => ({ ok: true, result: salvo })),
+    recuperarDocumentosPgdas: jest.fn(async () => ({ ok: true, documentos: { extrato: { estado: 'DISPONIVEL' } } })),
   };
 }
 const tela = (api, competencia = "2026-08") => <ApuracaoV2Tab api={api} companyId="empresa-1" competencia={competencia} panel={panel} feedback={feedback} />;
@@ -18,25 +21,32 @@ const tela = (api, competencia = "2026-08") => <ApuracaoV2Tab api={api} companyI
 it("abre extrato salvo sem consultar a Receita e atualiza apenas por ação explícita", async () => {
   const api = cliente();
   render(tela(api));
-  expect(await screen.findByText(/Extrato salvo/)).toBeInTheDocument();
+  expect(await screen.findByText('Extrato: disponível')).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Buscar extrato" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Declaração (PDF)" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Extrato" })).toBeEnabled();
   expect(api.syncPgdasCircular).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Atualizar na Receita" }));
-  await waitFor(() => expect(api.syncPgdasCircular).toHaveBeenCalledWith("empresa-1", "2026-08", { atualizar: true }));
+  expect(screen.queryByRole('button', { name: 'Atualizar na Receita' })).toBeNull();
+  fireEvent.click(screen.getByText('Conferir documentos e histórico'));
+  fireEvent.click(screen.getByRole('button', { name: 'Recuperar documentos' }));
+  expect(api.recuperarDocumentosPgdas).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar consulta' }));
+  await waitFor(() => expect(api.recuperarDocumentosPgdas).toHaveBeenCalledWith('empresa-1', '2026-08'));
+  expect(api.syncPgdasCircular).not.toHaveBeenCalled();
 });
 
 it("resposta de outra competência não repõe extrato nem prende o carregamento", async () => {
   let resolver;
   const api = cliente();
-  api.syncPgdasCircular.mockImplementation(() => new Promise(r => { resolver = r; }));
+  api.recuperarDocumentosPgdas.mockImplementation(() => new Promise(r => { resolver = r; }));
   const { rerender } = render(tela(api));
-  await screen.findByText(/Extrato salvo/);
-  fireEvent.click(screen.getByRole("button", { name: "Atualizar na Receita" }));
+  await screen.findByText('Extrato: disponível');
+  fireEvent.click(screen.getByText('Conferir documentos e histórico'));
+  fireEvent.click(screen.getByRole('button', { name: 'Recuperar documentos' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar consulta' }));
   api.getFechamento.mockResolvedValue({ dados: {} });
   rerender(tela(api, "2026-09"));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Buscar extrato" })).toBeEnabled());
-  await act(async () => resolver({ ok: true, result: salvo }));
-  expect(screen.queryByText(/Extrato salvo/)).toBeNull();
-  expect(screen.getByRole("button", { name: "Atualizar na Receita" })).toBeEnabled();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Recuperar documentos' })).toBeEnabled());
+  await act(async () => resolver({ ok: true, documentos: { extrato: { estado: 'DISPONIVEL' } } }));
+  expect(screen.queryByRole('button', { name: 'Extrato' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Recuperar documentos' })).toBeEnabled();
 });

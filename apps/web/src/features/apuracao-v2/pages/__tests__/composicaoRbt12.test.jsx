@@ -10,7 +10,9 @@ test.each([12, 3])('consulta fica na Apuração, preserva competência e janela 
     getRelatorioFaturamento: jest.fn(async () => ({ relatorio: null })), syncPgdasCircular: jest.fn(),
     getComposicaoRbt12: jest.fn(async () => ({ ok: true, composicao: { portalClientId: 'p', competencia: '2026-11', meses, mesesExigidos, fontes: [], mesesDeclarados: 0, totalDeclarado: null } })) };
   render(<ApuracaoV2Tab api={api} companyId="p" competencia="2026-11" panel={{ pendencias: [] }} feedback={{}} />);
-  fireEvent.click(await screen.findByText('Composição histórica do RBT12'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Calcular' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Calcular' }));
+  fireEvent.click(await screen.findByText('Abrir preenchimento RBT12'));
   fireEvent.click(screen.getByRole('button', { name: 'Consultar fontes locais' }));
   await waitFor(() => expect(api.getComposicaoRbt12).toHaveBeenCalledWith('p', '2026-11'));
   expect(await screen.findByText(new RegExp(`0/${mesesExigidos} meses`))).toBeInTheDocument();
