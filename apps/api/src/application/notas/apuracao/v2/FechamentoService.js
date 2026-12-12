@@ -1,3 +1,4 @@
+import { validarAtividadesTributariasPgdas } from '../../../../modules/fiscal/publicPgdas.js';
 import { exigirGrupoEstabelecimentos, montarEstabelecimentosGrupo } from '../../../../composition/grupoEstabelecimentosPgdas.js';
 import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../../../../composition/documentosPgdas.js';
 import { compararVersoesPgdas } from '../../../../modules/fiscal/domain/evidenciaDocumentalPgdas.js';
@@ -809,7 +810,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   grupoEstabelecimentos = await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId,grupoEstabelecimentos});
   if (grupoEstabelecimentos) {
     if (automatico) throw new FechamentoError('GRUPO_PREPARO_AUTOMATICO_NAO_COMPROVADO','Calcule o grupo no fluxo manual com distribuição confirmada.');
-    montarEstabelecimentosGrupo({grupoEstabelecimentos,atividades,totaisEstabelecimentos,totaisConsolidados});
+    montarEstabelecimentosGrupo({grupoEstabelecimentos,atividades,totaisEstabelecimentos,totaisConsolidados,competencia});
   }
   const preparo = automatico ? preparacaoAutomaticaAtual() : null;
   if (automatico && (!preparo || preparo.prova.portalClientId !== portalClientId || preparo.prova.competencia !== competencia || hashCalculo(preparo.formulario) !== hashCalculo({ atividades, folhaMensal12, regimeApuracao, semMovimento }))) throw erroCalculoObsoleto();
@@ -838,6 +839,8 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   }
   // Normaliza pra [] — o restante usa atividades.reduce/JSON.stringify.
   atividades = Array.isArray(atividades) ? atividades : [];
+  const catalogoTratamentos = await carregarAtividades(new Date(competencia + '-01T00:00:00Z'));
+  validarAtividadesTributariasPgdas(atividades, { competencia, catalogo: catalogoTratamentos.linhas });
 
   // ⚠ A DECLARAÇÃO É ZERADA QUANDO AS ATIVIDADES **SOMAM** ZERO — não quando a lista está vazia.
   //

@@ -1,4 +1,4 @@
-import { montarEstabelecimentosGrupo } from '../../../modules/fiscal/domain/grupoEstabelecimentosPgdas.js';
+import { montarEstabelecimentosGrupo, validarAtividadesTributariasPgdas } from '../../../modules/fiscal/publicPgdas.js';
 // Q15.3 — Simulação e transmissão da declaração PGDAS-D (TRANSDECLARACAO11).
 //
 // Monta o payload `declaracao` conforme o mapa oficial do Integra Contador:
@@ -67,26 +67,15 @@ export function buildDeclaracaoPayload({
   const receitaExterna = round2(atividades.reduce((s, a) => s + Number(a.valorExterno || 0), 0));
   const isCaixa = String(regimeApuracao).toUpperCase() === "CAIXA";
 
-  // Cada atividade já é mercado-específica (via idAtividade). valorAtividade = o que houver.
-  const linhasAtividade = atividades
-    .map((a) => {
-      const valor = round2(Number(a.valorInterno || 0) + Number(a.valorExterno || 0));
-      if (valor <= 0) return null;
-      return {
-        idAtividade: a.idAtividade,
-        valorAtividade: valor,
-        receitasAtividade: [{
-          valor,
-          // qualificações tributárias (ST, monofásico, etc) entram aqui quando houver
-          ...(Array.isArray(a.qualificacoesTributarias) && a.qualificacoesTributarias.length
-            ? { qualificacoesTributarias: a.qualificacoesTributarias } : {}),
-          ...(Array.isArray(a.isencoes) && a.isencoes.length ? { isencoes: a.isencoes } : {}),
-          ...(Array.isArray(a.reducoes) && a.reducoes.length ? { reducoes: a.reducoes } : {}),
-        }],
-      };
-    })
-    .filter(Boolean);
-
+  validarAtividadesTributariasPgdas(atividades, { competencia });
+  const estabelecimentos = montarEstabelecimentosGrupo({
+    competencia,
+    grupoEstabelecimentos: grupoEstabelecimentos || { estabelecimentos: [{ cnpj: cnpjCompleto }] },
+    atividades: grupoEstabelecimentos ? atividades : atividades.map(a => ({ ...a, cnpjEstabelecimento: cnpjCompleto,
+      valorInterno: a.valorInterno ?? 0, valorExterno: a.valorExterno ?? 0 })),
+    totaisEstabelecimentos: grupoEstabelecimentos ? totaisEstabelecimentos : [{ cnpj: cnpjCompleto, valorInterno: receitaInterna, valorExterno: receitaExterna }],
+    totaisConsolidados: grupoEstabelecimentos ? totaisConsolidados : { valorInterno: receitaInterna, valorExterno: receitaExterna },
+  });
   // ⚠ SEM ATIVIDADE, A CHAVE NÃO VAI — é a declaração ZERADA, e a diferença é `[]` vs ausente.
   //
   // Era o ÚNICO defeito do PGDAS-D sem movimento. A empresa sem faturamento montava
@@ -119,11 +108,6 @@ export function buildDeclaracaoPayload({
   // deverão ser preenchidos com valor igual a zero" — e o §6.5 se chama "ATIVIDADES ECONÔMICAS COM
   // RECEITA NO PERÍODO DE APURAÇÃO". Sem receita não há atividade a indicar. Não existe flag de
   // "sem movimento" no PGDAS-D; a inatividade é ANUAL e mora na DEFIS (LC 123/2006 art. 25 §3º).
-  const estabelecimento = {
-    cnpjCompleto,
-    ...(linhasAtividade.length ? { atividades: linhasAtividade } : {}),
-  };
-
   const declaracao = {
     tipoDeclaracao,
     receitaPaCompetenciaInterno: receitaInterna,
@@ -145,12 +129,12 @@ export function buildDeclaracaoPayload({
           })),
         }
       : {}),
-    // Lista vazia → OMITE o campo: a RFB trata folhasSalario presente como "lista informada" e
-    // rejeita quando nenhuma atividade exige Fator-R ("SN-Entregar: Foi informada a lista de Folha…").
+    // A seleção da série pertence à política FS12 da competência. Novembro/dezembro
+    // conservam a série confirmada inclusive quando a atividade não usa Fator R.
     ...(folhasSalario.length
       ? { folhasSalario: folhasSalario.map((f) => ({ pa: paNum(f.pa), valor: round2(f.valor) })) }
       : {}),
-    estabelecimentos: grupoEstabelecimentos ? montarEstabelecimentosGrupo({grupoEstabelecimentos, atividades, totaisEstabelecimentos, totaisConsolidados}) : [estabelecimento],
+    estabelecimentos,
   };
 
   return {

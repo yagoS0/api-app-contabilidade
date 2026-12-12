@@ -8,3 +8,5 @@ export { competenciaDoDocumentoPgdas, identidadeDocumentoPgdasConfere } from './
 export { consultarFolhaDocumentalPgdas } from './application/consultarFolhaDocumentalPgdas.js';
 export { parseAtividadesPgdas, atividadesDoExtratoPgdas } from './domain/atividadesDoExtratoPgdas.js';
 export { consultarSugestaoAtividadesPgdas } from './application/consultarSugestaoAtividadesPgdas.js';
+export { opcoesTratamentosPgdas, validarTratamentosPgdas, validarAtividadesTributariasPgdas } from './domain/tratamentosTributariosPgdas.js';
+export { montarEstabelecimentosGrupo } from './domain/grupoEstabelecimentosPgdas.js';

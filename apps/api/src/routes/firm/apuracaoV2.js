@@ -1,3 +1,4 @@
+import { opcoesTratamentosPgdas } from '../../modules/fiscal/publicPgdas.js';
 import { consultarGrupoEstabelecimentos, confirmarGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { avaliarAptidaoFiscalOperacoes, registrarIntervencaoFiscalFs12 } from '../../composition/execucaoFs12.js';
 // Q14.2.d — Endpoints do sistema de apuração v2.
@@ -758,6 +759,7 @@ export function createApuracaoV2Router({ log } = {}) {
               mercado: a.mercado,
               sujeitoFatorR: a.sujeitoFatorR,
               tipoReceita: a.tipoReceita,
+              tratamentos: opcoesTratamentosPgdas(a.idAtividade, (Number.isNaN(dataReferencia.getTime()) ? new Date() : dataReferencia).toISOString().slice(0, 7)),
             });
           }
         }

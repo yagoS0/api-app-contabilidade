@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { interpretarContextoMensalFs12 } from '../../domain/contextoMensalFs12.js';
 import { lerOpcaoPersistida } from './opcaoApuracaoCompetencia.js';
 import { identificarDeclaracaoNoIndice } from '../../domain/evidenciaDocumentalPgdas.js';
+import { validarCalculoConfirmado } from '../../../../application/notas/apuracao/v2/CalculoConfirmado.js';
 
 // Leitura interna chamada somente depois da autorização do fechamento. Não faz
 // sync, recuperação com escrita, consulta fiscal ou promoção de histórico órfão.
@@ -19,10 +20,11 @@ export async function lerFontesSugestaoAtividadesPgdas(db, { portalClientId, com
     || circular.competencia >= competencia) return { motivo: 'IDENTIDADE_DOCUMENTAL_NAO_COMPROVADA' };
   const pa = circular.competencia;
   const [company, snapshots, historico, atual, anterior, catalogo, consulta] = await Promise.all([
-    portal.companyId ? db.company.findUnique({ where: { id: portal.companyId }, select: { id: true, dataAbertura: true,
+    portal.companyId ? db.company.findUnique({ where: { id: portal.companyId }, select: { id: true, dataAbertura: true, updatedAt: true,
       regimeHistorico: { select: { id: true, companyId: true, regime: true, vigenciaInicio: true, vigenciaFim: true, updatedAt: true } } } }) : null,
     db.apuracaoSnapshot.findMany({ where: { portalClientId, competencia: { gte: pa, lt: competencia } },
-      select: { portalClientId: true, competencia: true, estado: true, numeroDeclaracao: true } }),
+      select: { portalClientId: true, competencia: true, estado: true, numeroDeclaracao: true,
+        idempotencyKey: true, simulacaoSerpro: true, atividadesEscolhidas: true, folhaMensal12: true, createdAt: true } }),
     db.appSetting.findMany({ where: { key: { startsWith: `pgdas_historico:${portalClientId}:${pa}:` } },
       orderBy: { key: 'asc' }, take: 101, select: { key: true, value: true } }),
     lerOpcaoPersistida(db, { portalClientId, competencia }),
@@ -63,7 +65,26 @@ export async function lerFontesSugestaoAtividadesPgdas(db, { portalClientId, com
   const fonte = { portalClientId, cnpj: portal.cnpj, competencia: pa, numeroDeclaracao: numero,
     id: id || circular.id, metadata: circular.metadata,
     storageKey: circular.pgdasDeclaracaoFileId || vigente?.value.declaracaoFileId || null };
-  return { fonte, catalogo, contextoCompativel,
+  let formularioTransmitido = null;
+  // A versão oficial selecionada prevalece: formulário local de outra declaração
+  // nunca é usado como referência da versão corrente; nesse caso resta o extrato.
+  const snapshot = snapshots.find(s => s.competencia === pa && s.estado === 'transmitida' && String(s.numeroDeclaracao) === numero);
+  const cadastro = snapshot && db.cadastroFiscal?.findUnique ? await db.cadastroFiscal.findUnique({ where: { portalClientId }, select: { updatedAt: true } }) : null;
+  try {
+    if (snapshot && contextoCompativel && !conflito && company?.updatedAt && cadastro?.updatedAt
+      && new Date(company.updatedAt) <= new Date(snapshot.createdAt) && new Date(cadastro.updatedAt) <= new Date(snapshot.createdAt)) {
+      const vinculo = validarCalculoConfirmado(snapshot, { portalClientId, competencia: pa, calculoId: snapshot.idempotencyKey });
+      const entrega = snapshot.simulacaoSerpro?._portalTransmissao;
+      const provaEntrega = entrega?.evidencia;
+      const cnpj = String(portal.cnpj || '').replace(/\D/g, '');
+      if (entrega?.resultado === 'TRANSMITIDA' && provaEntrega?.origem === 'ALTAN'
+        && provaEntrega.numeroDeclaracao === numero && provaEntrega.competencia === pa
+        && String(provaEntrega.contribuinteCnpj || '').replace(/\D/g, '') === cnpj
+        && String(vinculo.contribuinteCnpj || '').replace(/\D/g, '') === cnpj
+        && !vinculo.formulario.grupoEstabelecimentos) formularioTransmitido = vinculo.formulario;
+    }
+  } catch { /* Legado sem vínculo íntegro conserva fallback documental. */ }
+  return { fonte, catalogo, contextoCompativel, formularioTransmitido,
     motivo: conflito ? 'REVISAO_DOCUMENTAL_INCONCLUSIVA' : null,
-    revisao: createHash('sha256').update(JSON.stringify({ portal, circular, company, snapshots, historico, atual, anterior, catalogo, consulta })).digest('hex') };
+    revisao: createHash('sha256').update(JSON.stringify({ portal, circular, company, cadastro, snapshots, historico, atual, anterior, catalogo, consulta })).digest('hex') };
 }

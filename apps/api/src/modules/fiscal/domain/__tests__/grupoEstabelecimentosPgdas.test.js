@@ -11,6 +11,14 @@ const entrada = () => ({
   totaisConsolidados:{valorInterno:12.03,valorExterno:0},
 });
 describe('composição PGDAS',()=>{
+  test('agregação de parcelas soma também a base monetária do benefício', () => {
+    const p = entrada();
+    p.atividades = [10.01, 2.02].map(valorInterno => ({ cnpjEstabelecimento: membros[0].cnpj,
+      idAtividade: 1, valorInterno, valorExterno: 0,
+      isencoes: [{ codTributo: 1007, identificador: 1, valor: 1 }] }));
+    const r = montarEstabelecimentosGrupo(p);
+    expect(r[0].atividades[0].receitasAtividade).toEqual([{ valor: 12.03, isencoes: [{ codTributo: 1007, identificador: 1, valor: 2 }] }]);
+  });
   test('matriz explícita não depende do sufixo 0001',()=>{
     expect(validarComposicaoGrupo(membros,'matriz',['matriz','filial'])).toHaveLength(2);
     expect(()=>validarComposicaoGrupo(membros,'oculta',['matriz','oculta'])).toThrow();

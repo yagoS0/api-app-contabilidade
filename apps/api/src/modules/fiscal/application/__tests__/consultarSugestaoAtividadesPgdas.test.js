@@ -1,6 +1,24 @@
 import { consultarSugestaoAtividadesPgdas } from '../consultarSugestaoAtividadesPgdas.js';
 const entrada = { portalClientId: 'empresa-sintetica', competencia: '2026-11' };
 const descricao = 'Locação de bens móveis para o exterior';
+
+test('formulário comprovado sugere referências sem receita ou valores de benefício', async () => {
+  const p = portas({ catalogo: [{ idAtividade: 1, descricao: 'Revenda', mercado: 'INTERNO' }],
+    formularioTransmitido: { atividades: [{ idAtividade: 1, valorInterno: 100, valorExterno: 0,
+      reducoes: [{ codTributo: 1007, identificador: 1, valor: 50, percentualReducao: 20 }],
+      referenciasTributarias: [{ codigoTributo: 1007, tipo: 'reducoes', referencia: 'Fundamento local' }] }] } });
+  const r = await consultarSugestaoAtividadesPgdas(entrada, p);
+  expect(r).toMatchObject({ origem: 'FORMULARIO_TRANSMITIDO', confirmada: false });
+  expect(r.atividades[0]).toMatchObject({ valorInterno: null, valorExterno: null, requerRevisao: true,
+    reducoes: [{ valor: null, percentualReducao: null }] });
+  expect(p.lerDocumento).not.toHaveBeenCalled();
+});
+test('formulário incompatível conserva fallback por extrato', async () => {
+  const p = portas({ formularioTransmitido: { atividades: [{ idAtividade: 1, valorInterno: 100 }] } });
+  const r = await consultarSugestaoAtividadesPgdas(entrada, p);
+  expect(r.origem).toBe('DECLARACAO_ANTERIOR');
+  expect(p.lerDocumento).toHaveBeenCalledTimes(1);
+});
 function portas(extra = {}) {
   const leitura = { revisao: 'v1', contextoCompativel: true,
     fonte: { ...entrada, competencia: '2026-10', numeroDeclaracao: 'sintetica', id: 'versao-documental' },

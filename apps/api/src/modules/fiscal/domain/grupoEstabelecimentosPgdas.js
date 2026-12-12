@@ -1,3 +1,4 @@
+import { validarTratamentosPgdas } from './tratamentosTributariosPgdas.js';
 export const cnpjGrupo = v => String(v || '').replace(/\D/g, '');
 export const erroGrupo = (code, message, status = 409) => Object.assign(new Error(message), { code, status });
 export function validarComposicaoGrupo(opcoes, matrizPortalClientId, ids) {
@@ -11,7 +12,7 @@ const cents = v => {
   if (v === null || v === undefined || v === '' || !Number.isFinite(n) || n < 0 || !Number.isSafeInteger(c) || Math.abs(n * 100 - c) > 0.000001) throw erroGrupo('GRUPO_VALOR_INVALIDO', 'Informe valores completos em centavos.', 400);
   return c;
 };
-export function montarEstabelecimentosGrupo({ grupoEstabelecimentos, atividades, totaisEstabelecimentos, totaisConsolidados }) {
+export function montarEstabelecimentosGrupo({ grupoEstabelecimentos, atividades, totaisEstabelecimentos, totaisConsolidados, competencia }) {
   const membros = grupoEstabelecimentos?.estabelecimentos;
   if (!Array.isArray(membros) || !membros.length) throw erroGrupo('GRUPO_INVALIDO', 'Confirme a composição.');
   const mapa = new Map(membros.map(m => [m.cnpj, { cnpjCompleto:m.cnpj, interno:0, externo:0, linhas:new Map() }]));
@@ -23,8 +24,7 @@ export function montarEstabelecimentosGrupo({ grupoEstabelecimentos, atividades,
     if (!Number.isInteger(a.idAtividade) || a.idAtividade <= 0 || (i && x)) throw erroGrupo('GRUPO_ATIVIDADE_INVALIDA', 'Confira atividade e mercado.');
     e.interno+=i; e.externo+=x;
     if (!i && !x) continue;
-    const destino={};
-    for (const k of ['qualificacoesTributarias','isencoes','reducoes']) if (Array.isArray(a[k]) && a[k].length) destino[k]=a[k];
+    const destino=validarTratamentosPgdas(a, { competencia });
     if (a.codigoOutroMunicipio !== undefined) {
       if (typeof a.codigoOutroMunicipio !== 'string' || !/^\d+$/.test(a.codigoOutroMunicipio)) throw erroGrupo('GRUPO_DESTINO_INVALIDO','Código municipal deve ser textual.',400);
       destino.codigoOutroMunicipio=a.codigoOutroMunicipio;
@@ -34,7 +34,13 @@ export function montarEstabelecimentosGrupo({ grupoEstabelecimentos, atividades,
       destino.outraUf=a.outraUf;
     }
     const linha=e.linhas.get(a.idAtividade)||{idAtividade:a.idAtividade,total:0,parcelas:new Map()};
-    const key=JSON.stringify(destino), p=linha.parcelas.get(key)||{destino,total:0};
+    const chaveDestino = { ...destino };
+    for (const campo of ['isencoes', 'reducoes']) if (destino[campo]) chaveDestino[campo] = destino[campo].map(({ valor, ...tratamento }) => tratamento);
+    const key=JSON.stringify(chaveDestino), existente=linha.parcelas.get(key);
+    const p=existente||{destino,total:0};
+    if (existente) for (const campo of ['isencoes', 'reducoes']) if (destino[campo]) {
+      p.destino[campo] = p.destino[campo].map((item, indice) => ({ ...item, valor: (cents(item.valor) + cents(destino[campo][indice].valor)) / 100 }));
+    }
     p.total+=i+x; linha.total+=i+x; linha.parcelas.set(key,p); e.linhas.set(a.idAtividade,linha);
   }
   if (!Array.isArray(totaisEstabelecimentos) || totaisEstabelecimentos.length!==membros.length || new Set(totaisEstabelecimentos.map(t=>cnpjGrupo(t.cnpj))).size!==membros.length) throw erroGrupo('GRUPO_TOTAIS_INVALIDOS','Informe totais de todos os estabelecimentos.');
