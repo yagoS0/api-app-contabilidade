@@ -277,8 +277,14 @@ export function ApuracaoV2Tab({
   // gravada no banco é `file:///…` quando o storage é LOCAL.
   async function abrirExtratoPdf(tipo) {
     try {
-      const blob = await api.fetchPgdasPdfBlob?.(companyId, competencia, tipo);
+      const documento = fechDados?.fluxoPgdas?.documentos?.extrato?.disponibilidade?.[tipo];
+      if (documento?.ok !== true || !/^[a-f0-9]{64}$/.test(documento.versao || '')) throw new Error('Consulte novamente a disponibilidade desta versão do documento.');
+      const blob = await api.fetchPgdasPdfBlob?.(companyId, competencia, tipo, documento.versao);
       if (!blob || contextoAtual.current !== contexto) return;
+      if (!documento.hash || !globalThis.crypto?.subtle) throw new Error('Não foi possível conferir o conteúdo desta versão do documento.');
+      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())), b => b.toString(16).padStart(2, '0')).join('');
+      if (hash !== documento.hash) throw new Error('O conteúdo do documento mudou. Consulte novamente antes de abrir.');
+      if (contextoAtual.current !== contexto) return;
       const url = URL.createObjectURL(blob);
       window.open(url, "_blank", "noopener");
       setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -339,7 +345,7 @@ export function ApuracaoV2Tab({
     <div className="ap-individual">
       <ResumoIndividual dados={fechDados} competencia={competencia} das={das}
         loading={fechLoading || aguardandoReleitura} erro={fechErro}
-        desatualizado={calculoDesatualizado} onEtapa={etapa => setFechando({ retificar: false, etapa })} />
+        desatualizado={calculoDesatualizado} onEtapa={etapa => setFechando({ retificar: fechDados?.calculoRecuperavel?.intencao === 'RETIFICACAO', etapa })} />
       {calculoDesatualizado && <p role="status" style={{ color: 'var(--state-warn)' }}>{motivoCalculoDesatualizado}</p>}
       {fechErro && !fechLoading && <Aviso tom="erro" titulo="Apuração indisponível">
         <p role="alert">{fechErro} Os valores não representam receita zero.</p>

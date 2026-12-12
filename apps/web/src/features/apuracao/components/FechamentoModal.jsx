@@ -460,7 +460,8 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     setActing(true);
     try {
       // Q55: em modo retificar, retransmite como RETIFICADORA (tipoDeclaracao:2, fura o guard "já declarado").
-      const out = retificar
+      const intencaoRetificar = resultado?.intencao === 'RETIFICACAO' || retificar;
+      const out = intencaoRetificar
         ? await api.retificarFechamento(portalClientId, competencia, confirmComp, resultado.calculoId)
         : await api.transmitirFechamento(portalClientId, competencia, confirmComp, resultado.calculoId);
       if (contextoAtual.current !== contexto) return;
@@ -470,12 +471,12 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       if (!transmissao) {
         setResultado(null);
         setShowTransmit(false);
-        onChanged?.();
+        if (!individual) onChanged?.();
         throw new Error(r.jaDeclarado
           ? 'PA já declarado — não retransmitido. Consulte a situação fiscal e os documentos na apuração da empresa para conferir a comprovação.'
           : 'Resultado fiscal não confirmado. Confira o envio na apuração da empresa antes de qualquer nova tentativa.');
       }
-      const base = retificar
+      const base = intencaoRetificar
         ? `Retificadora confirmada pela Receita. Declaração ${transmissao.numeroDeclaracao}`
         : (transmissao.origem === 'EXTERNA'
           ? `Apuração realizada fora da Altan — confirmada na Receita. Declaração ${transmissao.numeroDeclaracao}. Não retransmitida.`

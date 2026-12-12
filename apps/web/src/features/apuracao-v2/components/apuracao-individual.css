@@ -31,6 +31,10 @@
 .ap-ind-modal .fechamento-conteudo { gap:14px; }
 .ap-ind-modal .fechamento-secao,.ap-ind-revisao > section,.ap-ind-base-card { border:1px solid var(--border); border-radius:8px; padding:14px 16px; background:var(--bg-subtle); }
 .ap-ind-revisao { display:grid; gap:12px; }
+.ap-ind-tributos { display:flex; gap:24px; overflow-x:auto; margin:12px 0 0; padding-bottom:8px; }
+.ap-ind-tributos > div { flex:0 0 auto; min-width:80px; }
+.ap-ind-tributos dt { color:var(--text-muted); font-size:.8125rem; font-weight:500; }
+.ap-ind-tributos dd { margin:6px 0 0; font-weight:600; font-variant-numeric:tabular-nums; }
 .ap-ind-revisao .ap-ind-resumo,.ap-ind-revisao .ap-ind-das { padding:0; }
 .ap-ind-modal .fechamento-resumo { padding:14px 16px; }
 .ap-ind-modal .modal-topo { align-items:center; }

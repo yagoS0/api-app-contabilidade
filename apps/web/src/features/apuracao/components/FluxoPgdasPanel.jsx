@@ -80,8 +80,8 @@ export function FluxoPgdasPanel({ api, dados, companyId, competencia, razao, onC
     </div>}
     {erro && <p role="alert" style={{ color: 'var(--state-danger)', margin: 0 }}>{erro}</p>}
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-      {individual && extrato?.estado === 'DISPONIVEL' && extrato.declaracaoFileId && <Button variant="secondary" disabled={salvando || ocupado || !onAbrirExtrato} onClick={() => onAbrirExtrato('declaracao')}>Extrato</Button>}
-      {individual && extrato?.estado === 'DISPONIVEL' && extrato.reciboFileId && <Button variant="secondary" disabled={salvando || ocupado || !onAbrirExtrato} onClick={() => onAbrirExtrato('recibo')}>Recibo</Button>}
+      {individual && extrato?.disponibilidade?.declaracao?.ok === true && <Button variant="secondary" disabled={salvando || ocupado || !onAbrirExtrato} onClick={() => onAbrirExtrato('declaracao')}>Extrato</Button>}
+      {individual && extrato?.disponibilidade?.recibo?.ok === true && <Button variant="secondary" disabled={salvando || ocupado || !onAbrirExtrato} onClick={() => onAbrirExtrato('recibo')}>Recibo</Button>}
       {guia?.estado === 'DISPONIVEL' && guia.guideId && <Button variant="secondary" onClick={abrirDas} disabled={salvando || ocupado}>{individual ? 'Guia' : 'DAS (PDF)'}</Button>}
       {!entrega.provada && !dados?.entregaPgdas?.declaradaForaEm && <Button variant="secondary" disabled={ocupado || salvando || incerto || !api?.registrarEntregaPgdasExterna} onClick={() => { setErro(null); setConfirmando(true); }}>{individual ? 'Apuração já realizada' : 'Registrar apuração realizada fora da Altan'}</Button>}
     </div>

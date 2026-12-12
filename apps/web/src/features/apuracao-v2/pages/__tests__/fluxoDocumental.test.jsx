@@ -68,7 +68,7 @@ it('PDF da página desmontada não abre outra janela quando chega depois', async
   URL.createObjectURL = jest.fn(() => 'blob:sintetico');
   const abrir = jest.spyOn(window, 'open').mockImplementation(() => null);
   const { unmount } = montar({
-    getFechamento: jest.fn(async () => ({ dados: { fluxoPgdas: { ...fluxo, documentos: { ...fluxo.documentos, extrato: { estado: 'DISPONIVEL', declaracaoFileId: 'declaracao' } } } } })),
+    getFechamento: jest.fn(async () => ({ dados: { fluxoPgdas: { ...fluxo, documentos: { ...fluxo.documentos, extrato: { estado: 'DISPONIVEL', declaracaoFileId: 'declaracao', disponibilidade: { declaracao: { ok: true, versao: 'a'.repeat(64), hash: 'b'.repeat(64) }, recibo: { ok: false } } } } } } })),
     fetchPgdasPdfBlob: jest.fn(() => new Promise(r => { resolver = r; })),
   });
   fireEvent.click(await screen.findByRole('button', { name: 'Extrato' }));

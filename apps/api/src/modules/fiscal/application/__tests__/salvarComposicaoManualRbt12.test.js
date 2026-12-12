@@ -30,3 +30,14 @@ test('sem autenticação, janela inválida e falha na auditoria não anunciam su
   f.portas.inserir.mockRejectedValue(Error('auditoria'));
   await expect(f.salvar(entrada)).rejects.toThrow('auditoria');
 });
+
+test('restaurar série salva mantém revisão e não invalida cálculo', async () => {
+  const f = fixture();
+  f.leitura.manual = { portalClientId: 'p', competencia: '2026-11', revisao: 1, serie: entrada.serie };
+  const r = await f.salvar({ ...entrada, revisaoEsperada: 1,
+    serie: entrada.serie.map(m => ({ valorExternoCentavos: m.valorExternoCentavos, pa: m.pa, valorInternoCentavos: m.valorInternoCentavos })) });
+  expect(r).toMatchObject({ ok: true, semAlteracao: true, manual: { revisao: 1 } });
+  expect(f.portas.autorizar).toHaveBeenCalledTimes(1);
+  expect(f.portas.inserir).not.toHaveBeenCalled();
+  expect(f.portas.conferirSemExecucao).not.toHaveBeenCalled();
+});

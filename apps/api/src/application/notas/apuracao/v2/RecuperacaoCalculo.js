@@ -2,6 +2,7 @@ import { lerFontesRbt12 } from '../../../../modules/fiscal/infrastructure/prisma
 import { prisma } from "../../../../infrastructure/db/prisma.js";
 import { resolverOpcaoDaCompetencia } from '../../../../composition/opcaoApuracaoCompetencia.js';
 import { hashCalculo, validarCalculoConfirmado } from "./CalculoConfirmado.js";
+import { parseRetornoSimulacao } from '../../../fiscal/serpro/PgdasSimulacaoService.js';
 
 const documento = value => String(value || "").replace(/\D/g, "");
 const copia = value => JSON.parse(JSON.stringify(value));
@@ -37,7 +38,12 @@ export function recuperarCalculo(snapshot, dadosAtuais = {}) {
     || hashCalculo(atual) !== hashCalculo(vinculo.contextoOrigem)) {
     return apenasLeitura("Resultado salvo disponível para consulta. Os dados fiscais mudaram desde a simulação; confira e calcule novamente antes de fechar ou transmitir.");
   }
+  const retorno = parseRetornoSimulacao({ dados: snapshot.simulacaoSerpro?.raw });
+  const tributosValidos = retorno.tributos.length > 0 && retorno.tributos.every(t => t.codigo != null && numeroValido(t.valor))
+    && Math.round(retorno.dasValor * 100) === Math.round(salvo.dasValor * 100);
   return { calculoRecuperavel: { calculoId: vinculo.calculoId, dasValor: salvo.dasValor, rbt12: salvo.rbt12,
+    intencao: vinculo.reaberturaReferencia ? 'RETIFICACAO' : 'ORIGINAL',
+    tributos: tributosValidos ? retorno.tributos : null,
     formulario: salvo.formulario, estado: salvo.estado }, calculoRecuperacaoMotivo: null };
 }
 

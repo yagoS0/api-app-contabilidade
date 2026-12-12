@@ -22,7 +22,8 @@ export function ResumoIndividual({ dados, competencia, das, loading, erro, desat
   const incerto = ['transmitindo', 'erro_transmissao'].includes(estado)
     || dados?.fluxoPgdas?.transmissao?.tentativaLocalIncerta === true
     || ['RESULTADO_INCERTO', 'INCERTA', 'EM_PROCESSAMENTO'].includes(dados?.fluxoPgdas?.transmissao?.estado);
-  const transmitida = dados?.fluxoPgdas?.transmissao?.confirmada === true;
+  const transmitida = dados?.fluxoPgdas?.transmissao?.confirmada === true
+    && dados?.fluxoPgdas?.transmissao?.declaracaoAnterior !== true;
   const bloqueado = loading || !!erro || !dados || incerto || estado === 'transmitida' || transmitida;
   return <section className="ap-ind-card" aria-label="Resumo e ações da competência" aria-busy={loading}>
     <div className="ap-ind-contexto">Competência <strong>{competencia}</strong>{loading && ' · Carregando…'}</div>
@@ -91,11 +92,11 @@ export function RevisaoIndividual({ resultado, formulario, dados, transmitir = f
       <p>Fator R: {percentualApuracao(dados?.referenciaFatorR?.fatorR)}</p>
     </section>}
     <section><h3>Classificações e anexos</h3>{transmitir ? <p>{anexos.length ? anexos.map(a => `Anexo ${a}`).join(' · ') : 'Enquadramento a conferir'}</p> : <div className="ap-ind-scroll" tabIndex={0} role="region" aria-label="Classificações salvas"><table className="ap-ind-table"><thead><tr><th>Classificação / tratamentos</th><th>Anexo</th><th>Interno</th><th>Externo</th></tr></thead><tbody>{atividades.map((a, i) => <tr key={i}>
-      <td>{a.descricao || `Atividade ${a.idAtividade}`}{a.cnpjEstabelecimento && <small>{a.cnpjEstabelecimento}</small>}{a.uf && <small>{a.uf} · {a.codigoMunicipio || ''}</small>}</td>
+      <td>{a.descricao || `Atividade ${a.idAtividade}`}{a.cnpjEstabelecimento && <small>{a.cnpjEstabelecimento}</small>}{a.uf && <small>{a.uf} · {a.codigoMunicipio || ''}</small>}{['qualificacoesTributarias', 'isencoes', 'reducoes'].filter(k => Array.isArray(a[k]) && a[k].length).map(k => <small key={k}>{({ qualificacoesTributarias: 'Qualificações', isencoes: 'Isenções', reducoes: 'Reduções' })[k]}: {a[k].map(t => typeof t === 'object' ? t.descricao || t.codigo || t.id || 'Referência no cálculo salvo' : String(t)).join(' · ')}</small>)}</td>
       <td>{a.sujeitoFatorR ? dados?.referenciaFatorR?.anexoDecidido || 'III / V a conferir' : a.anexoImplicito || 'A conferir'}</td><td>{moedaApuracao(a.valorInterno)}</td><td>{moedaApuracao(a.valorExterno)}</td>
     </tr>)}</tbody></table></div>}</section>
     <section><div className="ap-ind-das"><span>DAS calculado</span><strong>{moedaApuracao(resultado?.dasValor)}</strong></div>
-      {!transmitir && <><h3>Repartição dos tributos</h3><p role="status">Repartição não fornecida pelo contrato do cálculo recuperado. Consulte o extrato validado; nenhum valor foi estimado.</p></>}
+      <h3>Repartição dos tributos</h3>{resultado?.tributos?.length ? <dl className="ap-ind-tributos">{resultado.tributos.map((t, i) => <div key={`${t.codigo}:${i}`}><dt>{t.nome}</dt><dd>{moedaApuracao(t.valor)}</dd></div>)}</dl> : <p role="status">Repartição não fornecida pelo contrato do cálculo recuperado. Consulte o extrato validado; nenhum valor foi estimado.</p>}
     </section>
   </div>;
 }

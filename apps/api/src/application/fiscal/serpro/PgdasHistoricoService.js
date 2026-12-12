@@ -1,26 +1,11 @@
 import { createHash } from "node:crypto";
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import { contextoSerproAtual } from "./serproCallContext.js";
-import { conferirDisponibilidadePgdas, fonteDocumentoPgdas, lerDownloadDocumentoPgdas } from '../../../composition/documentosPgdas.js';
+import { conferirDisponibilidadePgdas, fonteDocumentoPgdas, lerDownloadDocumentoPgdas, versaoPgdas } from '../../../composition/documentosPgdas.js';
 
 const prefixo = (companyId, competencia) => `pgdas_historico:${companyId}:${competencia}:`;
 const hash = value => createHash("sha256").update(value).digest("hex");
-const dinheiro = value => value == null || !Number.isFinite(Number(value)) ? null : Number(value);
-export function versaoPgdas(circular, companyId, competencia, hashes = null) {
-  if (!circular?.pgdasNumeroDeclaracao) return null;
-  const dados = {
-    numeroDeclaracao: String(circular.pgdasNumeroDeclaracao),
-    receitaBruta: dinheiro(circular.receitaBruta), dasTotal: dinheiro(circular.dasTotal),
-    declaracaoFileId: circular.pgdasDeclaracaoFileId || null,
-    reciboFileId: circular.pgdasReciboFileId || null,
-  };
-  const identidade = { companyId, competencia, numero: dados.numeroDeclaracao,
-    receita: dados.receitaBruta, das: dados.dasTotal,
-    documentos: hashes || [dados.declaracaoFileId, dados.reciboFileId] };
-  const id = !hashes && /^[a-f0-9]{64}$/.test(circular.metadata?.pgdasHistoricoId || "")
-    ? circular.metadata.pgdasHistoricoId : hash(JSON.stringify(identidade));
-  return { id, ...dados };
-}
+export { versaoPgdas } from '../../../composition/documentosPgdas.js';
 
 export async function registrarVersaoPgdas({ circular, companyId, competencia, hashes = null, legado = false }, db = prisma) {
   const versao = versaoPgdas(circular, companyId, competencia, hashes);
@@ -28,7 +13,7 @@ export async function registrarVersaoPgdas({ circular, companyId, competencia, h
   // A versão já referenciada foi persistida antes da atualização da circular.
   if (!hashes && circular.metadata?.pgdasHistoricoId === versao.id) return versao.id;
   const ctx = contextoSerproAtual();
-  const value = { ...versao, companyId, competencia, legado,
+  const value = { ...versao, companyId, competencia, legado, hashes,
     observadaEm: new Date().toISOString(), consultadaEm: circular.serproLastSyncAt ? new Date(circular.serproLastSyncAt).toISOString() : null,
     origem: legado ? "REGISTRO_ANTERIOR" : (ctx.origem || "CONSULTA_PGDAS"), userId: legado ? null : (ctx.userId || null) };
   // Chave única por conteúdo: concorrência/repetição não sobrescreve a evidência anterior.
@@ -88,7 +73,10 @@ export async function baixarArquivoHistoricoPgdas(companyId, competencia, id, ti
     pgdasDeclaracaoFileId: versao.declaracaoFileId, pgdasReciboFileId: versao.reciboFileId,
     metadata: atual?.id === id && String(versao.numeroDeclaracao) === String(circular?.pgdasNumeroDeclaracao) ? circular.metadata : null,
   }, company, competencia, tipo);
-  return { ...await ler(fonte, { tipo }), revisaoDocumental: hash(JSON.stringify(fonte)) };
+  const resultado = await ler(fonte, { tipo });
+  const esperado = Array.isArray(versao.hashes) ? versao.hashes[tipo === 'recibo' ? 1 : 0] : versao.hashes?.[tipo];
+  if (!resultado.erro && esperado && hashDocumentoPgdas(resultado.buffer) !== esperado) return { erro: 'VINCULO_DOCUMENTAL_INVALIDO' };
+  return { ...resultado, revisaoDocumental: hash(JSON.stringify(fonte)) };
 }
 
 export async function arquivoHistoricoPgdas(companyId, competencia, id, tipo, db = prisma) {

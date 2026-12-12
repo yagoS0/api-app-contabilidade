@@ -4,6 +4,15 @@ import { ResumoIndividual, AnexosIndividual, RevisaoIndividual } from '../Apurac
 
 const calculo = { calculoId: 'revisao-validada', rbt12: 300000 };
 const das = { label: 'DAS simulado', valor: 0 };
+
+test('declaração anterior não bloqueia retificadora recuperada; transmissão atual continua bloqueada', () => {
+  const dados = { estado: 'fechada', calculoRecuperavel: { ...calculo, intencao: 'RETIFICACAO' },
+    fluxoPgdas: { transmissao: { confirmada: true, declaracaoAnterior: true } } };
+  const { rerender } = render(<ResumoIndividual dados={dados} competencia="2026-11" das={das} />);
+  expect(screen.getByRole('button', { name: 'Transmitir' })).toBeEnabled();
+  rerender(<ResumoIndividual dados={{ ...dados, estado: 'transmitida' }} competencia="2026-11" das={das} />);
+  expect(screen.getByRole('button', { name: 'Transmitir' })).toBeDisabled();
+});
 test('separa cálculo, confirmação e transmissão; zero permanece explícito', () => {
   const onEtapa = jest.fn();
   const { rerender } = render(<ResumoIndividual dados={{ estado: 'calculada', calculoRecuperavel: calculo }} competencia="2026-11" das={das} onEtapa={onEtapa} />);

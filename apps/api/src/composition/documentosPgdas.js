@@ -1,4 +1,23 @@
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
+import { createHash } from 'node:crypto';
+const hash = value => createHash('sha256').update(value).digest('hex');
+const dinheiro = value => value == null || !Number.isFinite(Number(value)) ? null : Number(value);
+export function versaoPgdas(circular, companyId, competencia, hashes = null) {
+  if (!circular?.pgdasNumeroDeclaracao) return null;
+  const dados = {
+    numeroDeclaracao: String(circular.pgdasNumeroDeclaracao),
+    receitaBruta: dinheiro(circular.receitaBruta), dasTotal: dinheiro(circular.dasTotal),
+    declaracaoFileId: circular.pgdasDeclaracaoFileId || null,
+    reciboFileId: circular.pgdasReciboFileId || null,
+  };
+  const identidade = { companyId, competencia, numero: dados.numeroDeclaracao,
+    receita: dados.receitaBruta, das: dados.dasTotal,
+    documentos: hashes || [dados.declaracaoFileId, dados.reciboFileId] };
+  const id = !hashes && /^[a-f0-9]{64}$/.test(circular.metadata?.pgdasHistoricoId || "")
+    ? circular.metadata.pgdasHistoricoId : hash(JSON.stringify(identidade));
+  return { id, ...dados };
+}
+
 import { GuideStorageService } from '../application/guides/GuideStorageService.js';
 import { criarLeituraDocumentoPgdas } from '../modules/fiscal/infrastructure/documentos/leituraDocumentoPgdas.js';
 import { documentosPgdas } from '../modules/fiscal/publicPgdas.js';
@@ -20,7 +39,9 @@ export async function conferirDisponibilidadePgdas(circular, company, competenci
   const disponibilidade = {};
   for (const tipo of ['declaracao', 'recibo']) {
     const r = await ler(fonteDocumentoPgdas(circular, company, competencia, tipo), { tipo });
-    disponibilidade[tipo] = { ok: !r.erro, erro: r.erro, meio: r.meio };
+    disponibilidade[tipo] = { ok: !r.erro, erro: r.erro, meio: r.meio,
+      versao: versaoPgdas(circular, company?.id, competencia)?.id || null,
+      hash: r.erro ? null : (r.buffer ? hash(r.buffer) : null) };
   }
   return disponibilidade;
 }

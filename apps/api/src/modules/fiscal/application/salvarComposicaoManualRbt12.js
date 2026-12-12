@@ -27,6 +27,10 @@ export function criarSalvamentoComposicaoManualRbt12({ consultar, transacionar, 
         || (leitura.manual?.revisao || 0) !== revisaoEsperada)
         throw erroManualRbt12('RBT12_REVISAO_OBSOLETA', 'As fontes ou a composição mudaram. Consulte novamente antes de salvar.', 409);
       const serie = validarComposicaoManualRbt12(composicao, entrada.serie);
+      const anterior = leitura.manual?.serie?.map(({ pa, valorInternoCentavos, valorExternoCentavos }) =>
+        ({ pa, valorInternoCentavos, valorExternoCentavos })).sort((a, b) => a.pa.localeCompare(b.pa));
+      if (anterior && JSON.stringify(anterior) === JSON.stringify(serie))
+        return { ok: true, manual: leitura.manual, repetido: true, semAlteracao: true };
       await portas.conferirSemExecucao(entrada);
       const manual = { origem: 'MANUAL_APURACAO', portalClientId, competencia, companyId: leitura.contextoTributario.empresaId,
         revisao: revisaoEsperada + 1, revisaoAnterior: revisaoEsperada, manifestoAnterior: manifestoEsperado,

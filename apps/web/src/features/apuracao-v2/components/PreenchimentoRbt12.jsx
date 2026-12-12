@@ -39,7 +39,10 @@ export const PreenchimentoRbt12 = forwardRef(function PreenchimentoRbt12({ api, 
     } catch (e) { if (atual.current === contexto && seq === geracao.current) setErro(e.message); }
     finally { if (atual.current === contexto && seq === geracao.current) { operacao.current = false; setBusy(false); } }
   }
-  useEffect(() => { operacao.current = false; setDados(null); setLinhas([]); setSujo(false); void consultar(); return () => { geracao.current++; }; }, [companyId, competencia]);
+  useEffect(() => {
+    operacao.current = false; setDados(null); setLinhas([]); setSujo(false); void consultar();
+    return () => { geracao.current++; operacao.current = false; };
+  }, [companyId, competencia]);
   const valores = linhas.map(l => [centavosRbt12(l.interno), centavosRbt12(l.externo)]);
   const soma = valores.flat().reduce((s, n) => s + (n ?? 0), 0);
   const total = linhas.length && valores.every(v => v.every(n => n !== null)) && !linhas.some(l => l.conflito) && Number.isSafeInteger(soma) ? soma / 100 : null;

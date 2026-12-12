@@ -922,7 +922,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
       fs12RevisaoEsperada,fs12ContextoRevisao,chaveIdempotencia,despachar:executar,
       provaPreparacao:{versao:1,pedidoHash,operationsRequestId:manualOperation?.requestId||null,snapshotAnterior:anterior?{id:anterior.id,estado:anterior.estado,idempotencyKey:anterior.idempotencyKey}:null,
         contextoOrigem,formulario,fs12,parametros:params,calculoId,calculoConfirmado:{...dadosCalculo,calculoId},
-        snapshotDados:{rbt12:round2(rbt.rbt12),rbt12Extrato:round2(rbt.rbt12),atividadesEscolhidas:atividades,
+        snapshotDados:{rbt12:round2(rbt.rbt12),rbt12Extrato:rbt.origem === 'EXTRATO_PGDAS' ? round2(rbt.rbt12) : null,atividadesEscolhidas:atividades,
           folhaMensal12,receitaInterna:round2(atividades.reduce((a,b)=>a+Number(b.valorInterno||0),0)),
           receitaExterna:round2(atividades.reduce((a,b)=>a+Number(b.valorExterno||0),0)),receitaPorTipo}}});
   }
@@ -980,7 +980,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   const idempotencyKey = vinculo.calculoId;
   const data = {
     rbt12: round2(rbt.rbt12),
-    rbt12Extrato: round2(resultado.rbt12 ?? rbt.rbt12),
+    rbt12Extrato: rbt.origem === 'EXTRATO_PGDAS' ? round2(resultado.rbt12 ?? rbt.rbt12) : null,
     atividadesEscolhidas: atividades,
     folhaMensal12: folhaMensal12 || null,
     receitaInterna: faturamentoInterno,

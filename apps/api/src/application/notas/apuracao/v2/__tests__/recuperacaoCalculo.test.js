@@ -21,7 +21,7 @@ const atuais = { portalClientId: "p1", competencia: "2026-10", cnpj: contexto.co
 test("recupera resultado e formulário confirmado sem substituir pela sugestão atual", () => {
   const snapshot = fixture();
   const r = recuperarCalculo(snapshot, { ...atuais, atividades: [{ idAtividade: 999 }] });
-  expect(r.calculoRecuperavel).toEqual({ calculoId: snapshot.idempotencyKey, dasValor: 6, rbt12: 100, formulario, estado: "calculada" });
+  expect(r.calculoRecuperavel).toEqual({ calculoId: snapshot.idempotencyKey, dasValor: 6, rbt12: 100, formulario, estado: "calculada", intencao: 'ORIGINAL', tributos: null });
   r.calculoRecuperavel.formulario.atividades[0].valorInterno = 999;
   expect(snapshot.atividadesEscolhidas[0].valorInterno).toBe(100);
 });
@@ -31,6 +31,27 @@ test("legado íntegro conserva resultado visual sem token fiscal", () => {
   expect(r.calculoSalvo).toMatchObject({ dasValor: 6, formulario });
   expect(r.calculoSalvo).not.toHaveProperty("calculoId");
   expect(r.calculoRecuperacaoMotivo).toMatch(/Não pode fechar ou transmitir/);
+});
+
+test('repartição recuperada exige soma íntegra do cálculo validado', () => {
+  const snapshot = fixture();
+  snapshot.simulacaoSerpro.raw = { valoresDevidos: [{ codigoTributo: 1001, valor: 2 }, { codigoTributo: 1010, valor: 4 }] };
+  expect(recuperarCalculo(snapshot, atuais).calculoRecuperavel.tributos).toEqual([
+    { codigo: 1001, nome: 'IRPJ', valor: 2 }, { codigo: 1010, nome: 'ISS', valor: 4 },
+  ]);
+  snapshot.simulacaoSerpro.raw.valoresDevidos[0].valor = 3;
+  expect(recuperarCalculo(snapshot, atuais).calculoRecuperavel.tributos).toBeNull();
+});
+
+test('reabertura íntegra recupera intenção retificadora sem liberar estado incerto ou transmitido', () => {
+  const snapshot = fixture();
+  const { calculoId, ...vinculo } = snapshot.simulacaoSerpro._portalCalculo;
+  vinculo.reaberturaReferencia = 'reaberta:revisao-anterior';
+  snapshot.idempotencyKey = `fech:v1:test:${hashCalculo(vinculo)}`;
+  snapshot.simulacaoSerpro._portalCalculo = { ...vinculo, calculoId: snapshot.idempotencyKey };
+  expect(recuperarCalculo(snapshot, atuais).calculoRecuperavel.intencao).toBe('RETIFICACAO');
+  for (const estado of ['transmitida', 'transmitindo', 'erro_transmissao'])
+    expect(recuperarCalculo({ ...snapshot, estado }, atuais).calculoRecuperavel).toBeNull();
 });
 test.each(["transmitindo", "erro_transmissao", "transmitida", "aberta"])("não recupera estado %s", estado => {
   expect(recuperarCalculo({ ...fixture(), estado }, atuais).calculoRecuperavel).toBeNull();
