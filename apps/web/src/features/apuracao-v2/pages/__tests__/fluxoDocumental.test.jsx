@@ -24,6 +24,20 @@ it('reabertura lê prova e pendências persistidas sem atos externos', async () 
   expect(api.recuperarDocumentosPgdas).not.toHaveBeenCalled();
   expect(api.syncPgdasCircular).not.toHaveBeenCalled();
 });
+
+it('divergência exige confirmação de custo e solicita reconciliação mesmo com documentos completos', async () => {
+  const { api } = montar({ getFechamento: jest.fn(async () => ({ dados: {
+    estado: 'transmitida', divergenciaVersoes: { divergente: true },
+    fluxoPgdas: { ...fluxo, completos: true, documentos: { extrato: { estado: 'DISPONIVEL', ok: true }, guia: { estado: 'DISPONIVEL', ok: true } } },
+  } })) });
+  fireEvent.click(await screen.findByRole('button', { name: 'Conferir e sincronizar documentos' }));
+  expect(api.recuperarDocumentosPgdas).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog')).toHaveTextContent('mesmo com documentos completos');
+  expect(screen.getByRole('dialog')).toHaveTextContent('custo aplicável');
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar consulta' }));
+  await waitFor(() => expect(api.recuperarDocumentosPgdas).toHaveBeenCalledWith('empresa-A', '2026-10', { reconciliarVersao: true }));
+  await waitFor(() => expect(api.getFechamento).toHaveBeenCalledTimes(2));
+});
 it('recuperação é explícita, preserva confirmação fiscal e mostra falha documental parcial', async () => {
   const { api, props } = montar();
   await screen.findByText('DAS: obtenção pendente');

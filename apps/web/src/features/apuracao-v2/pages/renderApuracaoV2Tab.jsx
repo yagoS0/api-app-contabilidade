@@ -258,7 +258,7 @@ export function ApuracaoV2Tab({
     recuperacaoEmCurso.current = true;
     setExtratoLoading(true);
     try {
-      const out = await api.recuperarDocumentosPgdas(companyId, competencia);
+      const out = await api.recuperarDocumentosPgdas(companyId, competencia, ...(divergencia ? [{ reconciliarVersao: true }] : []));
       if (contextoAtual.current !== contexto) return;
       const resultado = out?.result || out;
       if (!resultado?.documentos) throw new Error(out?.message || 'Recuperação documental não confirmada.');
@@ -428,7 +428,7 @@ export function ApuracaoV2Tab({
       </p>}
       {confirmarDocumentos === contexto && <Modal titulo="Recuperar DAS e extrato" tamanho="sm" ocupado={extratoLoading} aoFechar={() => setConfirmarDocumentos(null)} rodape={<><Button variant="secondary" disabled={extratoLoading} onClick={() => setConfirmarDocumentos(null)}>Cancelar</Button><Button disabled={extratoLoading} onClick={recuperarDocumentos}>{extratoLoading ? 'Consultando…' : 'Confirmar consulta'}</Button></>}>
         <p>{razao || 'Empresa'} · {competencia}</p>
-        <p>Os documentos faltantes serão consultados no SERPRO, com o custo aplicável. Esta ação não retransmite a declaração, não envia documentos ao cliente e não confirma pagamento.</p>
+        <p>{divergencia ? 'A versão da declaração será conferida no SERPRO mesmo com documentos completos. Cópias válidas da mesma versão serão reutilizadas, preservando o histórico local.' : 'Os documentos faltantes serão consultados no SERPRO.'} A consulta tem o custo aplicável. Esta ação não retransmite a declaração, não envia documentos ao cliente e não confirma pagamento.</p>
       </Modal>}
       {/* Modal de fechamento reusado (calcular/fechar/transmitir/retificar). */}
       {fechando && api && (

@@ -16,7 +16,7 @@ export async function recuperarDocumentosPgdas(entrada, portas) {
   await portas.autorizar();
   const anterior = await portas.ler(entrada);
   const local = projetarEstadoDocumentalPgdas(anterior);
-  if (local.completos) return local;
+  if (local.completos && entrada.reconciliarVersao !== true) return local;
   const indice = await portas.consultarIndice({ ...entrada, contribuinteCnpj: anterior.company.cnpj });
   const consulta = identificarDeclaracaoNoIndice(indice, { competencia: entrada.competencia, contribuinteCnpj: anterior.company.cnpj });
   if (!consulta) return { ...local, partial: true, consultaOficial: 'DECLARACAO_NAO_ENCONTRADA' };

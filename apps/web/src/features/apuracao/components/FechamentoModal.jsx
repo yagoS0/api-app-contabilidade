@@ -724,7 +724,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     return <FechamentoContainer embedded={embedded} titulo={`${transmitir ? 'Transmitir' : 'Revisar / Fechar'} · ${razao || 'Empresa'} · ${competencia}`}
       tamanho="lg" className="ap-ind-modal" ocupado={acting || fs12Busy} fecharAoEscape={false} aoFechar={onClose}
       rodape={<>
-        <Button variant="secondary" disabled={acting || fs12Busy} onClick={onClose}>Voltar</Button>
+        {(transmitir || embedded) && <Button variant="secondary" disabled={acting || fs12Busy} onClick={onClose}>Voltar</Button>}
         {!transmitir && <Button variant="secondary" disabled={acting || fs12Busy || loading || disabled} onClick={() => setEtapa('calcular')}>Editar dados</Button>}
         {transmitir
           ? <Button disabled={bloqueada || dados?.estado !== 'fechada' || !!motivoTransmitirBloqueado || confirmComp !== competencia} onClick={handleTransmitir}>{acting ? 'Transmitindo…' : intencaoRetificar ? 'Transmitir retificadora' : 'Transmitir apuração'}</Button>

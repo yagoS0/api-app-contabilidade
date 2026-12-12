@@ -30,6 +30,31 @@ test('repetição com documentos completos só lê', async () => {
   const { portas } = fixture(); await recuperarDocumentosPgdas(entrada, portas); portas.consultarIndice.mockClear();
   expect((await recuperarDocumentosPgdas(entrada, portas)).completos).toBe(true); expect(portas.consultarIndice).not.toHaveBeenCalled();
 });
+
+test('reconciliação explícita confere versão mesmo completa e reutiliza os mesmos documentos', async () => {
+  const { portas } = fixture();
+  await recuperarDocumentosPgdas(entrada, portas);
+  portas.consultarIndice.mockClear(); portas.recuperarExtrato.mockClear(); portas.recuperarGuia.mockClear();
+  const out = await recuperarDocumentosPgdas({ ...entrada, reconciliarVersao: true }, portas);
+  expect(out.completos).toBe(true);
+  expect(portas.consultarIndice).toHaveBeenCalledTimes(1);
+  expect(portas.recuperarExtrato).not.toHaveBeenCalled();
+  expect(portas.recuperarGuia).not.toHaveBeenCalled();
+});
+
+test('reconciliação de versão diferente não atribui declaração externa ao cálculo local', async () => {
+  const { estado, portas } = fixture();
+  await recuperarDocumentosPgdas(entrada, portas);
+  estado.snapshot = { numeroDeclaracao: 'local', estado: 'transmitida' };
+  const snapshot = estado.snapshot;
+  portas.consultarIndice.mockResolvedValue({ dados: [{ numeroDeclaracao: 'outra-versao' }] });
+  portas.recuperarExtrato.mockImplementation(async () => { estado.circular.pgdasNumeroDeclaracao = 'outra-versao'; });
+  const out = await recuperarDocumentosPgdas({ ...entrada, reconciliarVersao: true }, portas);
+  expect(out.numeroDeclaracao).toBe('outra-versao');
+  expect(out.origem).toBe('DESCONHECIDA');
+  expect(portas.recuperarExtrato).toHaveBeenLastCalledWith(expect.objectContaining({ numeroDeclaracao: 'outra-versao' }));
+  expect(estado.snapshot).toBe(snapshot);
+});
 test('revogação durante consulta interrompe antes da persistência', async () => {
   const { portas } = fixture(); portas.autorizar.mockResolvedValueOnce().mockRejectedValue(Object.assign(new Error('revogado'), { code: 'ACESSO_NEGADO' }));
   await expect(recuperarDocumentosPgdas(entrada, portas)).rejects.toThrow(); expect(portas.recuperarExtrato).not.toHaveBeenCalled();

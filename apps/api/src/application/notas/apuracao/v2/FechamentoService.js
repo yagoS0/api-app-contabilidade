@@ -1,7 +1,7 @@
 import { validarAtividadesTributariasPgdas } from '../../../../modules/fiscal/publicPgdas.js';
 import { autorizarLeituraGrupo, exigirGrupoEstabelecimentos, montarEstabelecimentosGrupo } from '../../../../composition/grupoEstabelecimentosPgdas.js';
 import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../../../../composition/documentosPgdas.js';
-import { compararVersoesPgdas } from '../../../../modules/fiscal/domain/evidenciaDocumentalPgdas.js';
+import { compararVersoesPgdas, identificarDeclaracaoNoIndice } from '../../../../modules/fiscal/domain/evidenciaDocumentalPgdas.js';
 import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
 import { sugestaoAtividadesPgdas } from '../../../../composition/sugestaoAtividadesPgdas.js';
 import { transacaoCoordenadaFs12, transacaoCoordenadaCommitAutomatico } from '../../../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
@@ -1285,7 +1285,23 @@ async function transmitirFechamentoComDocumentos(params) {
     await params.antesDeTransmitir?.();
   } }));
 }
-async function transmitirFechamentoReservado({ portalClientId, competencia, userId, retificar = false, calculoId, antesDeTransmitir, somenteDocumentosFaltantes = false, chaveIdempotencia }) {
+// A intenção vem do cálculo salvo e a referência vem da reabertura auditada.
+// Não consultar o provedor aqui: somente conferir evidências já obtidas.
+export async function conferirReferenciaRetificacao({ portalClientId, competencia, snapshot, vinculo, retificar, indice }, db = prisma) {
+  if (Boolean(vinculo.reaberturaReferencia) !== Boolean(retificar)) throw new FechamentoError('FS12_INTENCAO_DIVERGENTE', 'Confira a intenção de transmissão ou retificação.');
+  if (!retificar) return;
+  const registros = await db.appSetting.findMany({ where: { key: { startsWith: 'apuracao_reabertura:' }, value: { path: ['novaRevisao'], equals: vinculo.reaberturaReferencia } } });
+  const prova = registros.map(r => r.value).find(v => v?.evento === 'APURACAO_REABERTA' && v.portalClientId === portalClientId && v.competencia === competencia && v.snapshotId === snapshot.id && v.novaRevisao === vinculo.reaberturaReferencia);
+  const referencia = prova?.numeroDeclaracaoAnterior;
+  if (!referencia || prova.estadoAnterior !== 'transmitida' || prova.snapshotAnterior?.numeroDeclaracao !== referencia || String(snapshot.numeroDeclaracao) !== String(referencia)) throw new FechamentoError('PGDAS_REFERENCIA_RETIFICACAO_INVALIDA', 'A declaração reaberta não foi comprovada. Confira o histórico antes de retificar.');
+  const circular = await db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } });
+  const consultas = await db.appSetting.findMany({ where: { key: { startsWith: `pgdas_indice_documental:${encodeURIComponent(portalClientId)}:${competencia}:` } }, orderBy: [{ createdAt: 'desc' }, { key: 'desc' }] });
+  const consulta = consultas.map(r => r.value).find(v => v?.versao === 1 && v.portalClientId === portalClientId && v.competencia === competencia && v.cnpj === onlyDigits(vinculo.contribuinteCnpj) && v.servico === 'CONSDECLARACAO13' && v.atorId && v.numeroDeclaracao);
+  const oficial = indice === undefined ? null : identificarDeclaracaoNoIndice(indice, { competencia, contribuinteCnpj: vinculo.contribuinteCnpj });
+  if ((indice !== undefined && !oficial) || [circular?.pgdasNumeroDeclaracao, consulta?.numeroDeclaracao, oficial?.numeroDeclaracao].some(n => n && String(n) !== String(referencia))) throw new FechamentoError('PGDAS_VERSAO_DIVERGENTE', 'A declaração conhecida difere da declaração reaberta. Concilie os documentos antes de retificar; nenhum novo envio foi iniciado.');
+}
+
+async function transmitirFechamentoReservado({ portalClientId, competencia, userId, retificar = false, calculoId, antesDeTransmitir, somenteDocumentosFaltantes = false, chaveIdempotencia, transmissaoInterativa = false }) {
   await autorizarLeituraGrupo({portalClientId,competencia,autorId:userId});
   if (competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({competencia});
   if (competencia >= '2026-11') {
@@ -1311,11 +1327,11 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
       permitirSemMovimento:somaAtividades(vinculo.formulario.atividades)===0,tipoDeclaracao:retificar?2:1};
     const aptidao=await avaliarAptidaoFiscalOperacoes({portalClientId,competencia,autorId:userId,calculoId});
     if(!aptidao.capacidades.transmitir) throw new FechamentoError('FS12_TRANSMISSAO_IMPEDIDA',aptidao.impedimentos.map(i=>i.mensagem).join(' ')||'A transmissão não está autorizada.');
-    if(Boolean(vinculo.reaberturaReferencia)!==Boolean(retificar)) throw new FechamentoError('FS12_INTENCAO_DIVERGENTE','Confira a intenção de transmissão ou retificação.');
+    await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar});
     const sim=new PgdasSimulacaoService();
     const resultado=await executarFiscalFs12({portalClientId,competencia,autorId:userId,intencao:retificar?'RETIFICAR':'TRANSMITIR',
       fs12RevisaoEsperada:fs12Vinculo.revisaoFs12,fs12ContextoRevisao:fs12Vinculo.contextoHash,chaveIdempotencia,
-      despachar:async p=>{await antesDeTransmitir?.();return sim.transmitir(p);},
+      despachar:async p=>{await antesDeTransmitir?.();await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar});return sim.transmitir(p);},
       provaPreparacao:{versao:1,pedidoHash,snapshotAnterior:{id:snapshot.id,estado:snapshot.estado,idempotencyKey:snapshot.idempotencyKey},
         contextoOrigem,formulario:vinculo.formulario,fs12:vinculo.fs12,parametros:params,calculoId,calculoConfirmado:vinculo}});
     // Fiscal commit already succeeded. Document failure cannot turn it uncertain.
@@ -1330,7 +1346,10 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
   const vinculo = validarCalculoConfirmado(snapshot, { portalClientId, competencia, calculoId });
   if (!vinculo.contextoOrigem || hashCalculo(vinculo.contextoOrigem) !== hashCalculo(await contextoOrigemCalculo({ portalClientId, competencia }))) throw erroCalculoObsoleto();
   if (!['calculada', 'fechada'].includes(snapshot.estado)) throw erroCalculoObsoleto();
-  if (vinculo.reaberturaReferencia && !retificar) throw new FechamentoError('FS12_INTENCAO_DIVERGENTE', 'O cálculo salvo corresponde a uma retificação. Confira a intenção antes de transmitir.');
+  // O HTTP interativo fixa esta opção no servidor; consumidores automáticos
+  // conservam sua própria prova/autorização, conferida antes do despacho.
+  if (transmissaoInterativa && snapshot.estado !== 'fechada') throw new FechamentoError('ESTADO_INVALIDO', 'Confirme a apuração antes de transmitir.');
+  await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar});
   const reserva = await prisma.apuracaoSnapshot.updateMany({ where: { id: snapshot.id, idempotencyKey: calculoId, estado: snapshot.estado }, data: { estado: 'transmitindo', simulacaoSerpro: { ...snapshot.simulacaoSerpro, _portalTransmissao: { retificar, iniciadaEm: new Date().toISOString() } } } });
   if (reserva.count !== 1) throw erroCalculoObsoleto();
   let envioIniciado = false;
@@ -1385,6 +1404,7 @@ async function transmitirSnapshotConfirmado({ portalClientId, competencia, userI
   }).catch(err => reconhecerAusenciaDeclaracao(err, competencia));
   if (!indice) throw new FechamentoError('CONSULTA_DECLARACAO_FALHOU', 'Não foi possível conferir se esta competência já foi entregue. Nenhuma transmissão foi iniciada.');
   const jaDeclarado = detectarDeclaracaoExistente(indice, competencia);
+  await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar,indice});
   // Q55: em RETIFICAÇÃO, NÃO fazemos o short-circuit — o objetivo é justamente retransmitir.
   if (jaDeclarado && !retificar) {
     const updated = await prisma.apuracaoSnapshot.update({
@@ -1416,7 +1436,7 @@ async function transmitirSnapshotConfirmado({ portalClientId, competencia, userI
     // desnecessário" ocorre ANTES de a declaração ser aceita, então re-tentar com a lista corrigida
     // é seguro. O cache já convergido pelo Calcular torna o retry raro.
     const exec = await executarComAjusteDePeriodos(
-      async (p) => { await antesDeTransmitir?.(); await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos}); iniciarEnvio(); return sim.transmitir(p); },
+      async (p) => { await antesDeTransmitir?.(); await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos}); await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar,indice}); iniciarEnvio(); return sim.transmitir(p); },
       {
         ...vinculo.formulario, contratanteCnpj, contribuinteCnpj, competencia,
         regimeApuracao: vinculo.formulario.regimeApuracao,
@@ -1487,6 +1507,7 @@ export async function reabrirFechamento({ portalClientId, competencia, userId, m
     where: { portalClientId_competencia: { portalClientId, competencia } },
   });
   if (!snapshot) throw new FechamentoError("NAO_CALCULADA", "Apuração não encontrada.");
+  exigirEstadoLivre(snapshot);
   if (snapshot.estado !== "transmitida") {
     throw new FechamentoError("ESTADO_INVALIDO", `Só uma apuração 'transmitida' pode ser reaberta para retificar (estado atual: ${snapshot.estado}).`);
   }

@@ -98,7 +98,7 @@ jest.mock("../AliquotaResolver.js", () => ({
 }));
 
 import { prisma } from "../../../../../infrastructure/db/prisma.js";
-import { calcularFechamento, salvarFechamento, transmitirFechamento, reabrirFechamento, conferirTransmissaoFechamento } from "../FechamentoService.js";
+import { calcularFechamento, salvarFechamento, transmitirFechamento, reabrirFechamento, conferirTransmissaoFechamento, conferirReferenciaRetificacao } from "../FechamentoService.js";
 import { calcularApuracaoLocal } from "../MotorApuracaoService.js";
 import { montarRelatorioFaturamento } from "../RelatorioFaturamentoService.js";
 import { salvarConfigMemory } from "../ApuracaoConfigMemoryService.js";
@@ -278,7 +278,37 @@ async function simulacaoSalva() {
   prisma.apuracaoSnapshot.findUnique.mockResolvedValue(snapshot);
   return { snapshot, calculoId: out.calculoId };
 }
+
+describe('Referência de retificação recuperada do servidor', () => {
+  const contexto = { portalClientId: 'sintetica', competencia: '2026-10', retificar: true,
+    snapshot: { id: 'snapshot', numeroDeclaracao: 'original' },
+    vinculo: { reaberturaReferencia: 'reaberta:teste', contribuinteCnpj: '12345678000199' } };
+  const prova = { evento: 'APURACAO_REABERTA', portalClientId: 'sintetica', competencia: '2026-10', snapshotId: 'snapshot', novaRevisao: 'reaberta:teste', estadoAnterior: 'transmitida', numeroDeclaracaoAnterior: 'original', snapshotAnterior: { numeroDeclaracao: 'original' } };
+  const banco = () => ({ appSetting: { findMany: jest.fn(async ({ where }) => where.key.startsWith === 'apuracao_reabertura:' ? [{ value: prova }] : []) }, companyMonthlyCircular: { findUnique: jest.fn(async () => null) } });
+  it('recusa intenção sem vínculo de reabertura', async () => {
+    await expect(conferirReferenciaRetificacao({ ...contexto, vinculo: {} }, banco())).rejects.toMatchObject({ code: 'FS12_INTENCAO_DIVERGENTE' });
+  });
+  it('recusa referência sem auditoria comprovada', async () => {
+    const db = banco(); db.appSetting.findMany.mockResolvedValue([]);
+    await expect(conferirReferenciaRetificacao(contexto, db)).rejects.toMatchObject({ code: 'PGDAS_REFERENCIA_RETIFICACAO_INVALIDA' });
+  });
+  it('aceita somente índice da declaração reaberta, sem ordenar identificadores', async () => {
+    await expect(conferirReferenciaRetificacao({ ...contexto, indice: { dados: [{ numeroDeclaracao: 'original' }] } }, banco())).resolves.toBeUndefined();
+    for (const numeroDeclaracao of ['0001', '9999']) {
+      await expect(conferirReferenciaRetificacao({ ...contexto, indice: { dados: [{ numeroDeclaracao }] } }, banco())).rejects.toMatchObject({ code: 'PGDAS_VERSAO_DIVERGENTE' });
+    }
+  });
+  it('evidência documental divergente impede despacho mesmo com índice anterior igual', async () => {
+    const db = banco(); db.companyMonthlyCircular.findUnique.mockResolvedValue({ pgdasNumeroDeclaracao: 'externa' });
+    await expect(conferirReferenciaRetificacao({ ...contexto, indice: { dados: [{ numeroDeclaracao: 'original' }] } }, db)).rejects.toMatchObject({ code: 'PGDAS_VERSAO_DIVERGENTE' });
+  });
+});
 describe('Vínculo entre simulação e fechamento', () => {
+  it('transmissão interativa recusa cálculo ainda não confirmado antes de consultar', async () => {
+    const { calculoId } = await simulacaoSalva();
+    await expect(transmitirFechamento({ ...BASE, calculoId, transmissaoInterativa: true })).rejects.toMatchObject({ code: 'ESTADO_INVALIDO' });
+    expect(mockIndice).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled();
+  });
   it('recusa caixa antes de qualquer consulta externa', async () => {
     await expect(calcularFechamento({...BASE, atividades: ATIVIDADES, regimeApuracao:'CAIXA'})).rejects.toMatchObject({code:'REGIME_APURACAO_NAO_SUPORTADO'});
     expect(mockSimular).not.toHaveBeenCalled(); expect(mockIndice).not.toHaveBeenCalled();

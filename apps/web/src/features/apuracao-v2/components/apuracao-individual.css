@@ -44,6 +44,8 @@
 .ap-ind-base-card { display:grid; gap:8px; }
 .ap-ind-base-card > strong { font-size:1.0625rem; font-weight:600; font-variant-numeric:tabular-nums; }
 .ap-ind-base-card > span { color:var(--text-muted); font-size:.8125rem; }
+.ap-ind-revisao .ap-ind-bases { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr)); gap:8px; }
+.ap-ind-revisao .ap-ind-bases .btn { min-width:0; white-space:normal; overflow-wrap:anywhere; }
 .ap-ind-modal [hidden] { display:none !important; }
 .ap-ind-folha:not([open]) { display:none; }
 .ap-individual :focus-visible,.ap-ind-modal :focus-visible { outline:2px solid var(--border-focus); outline-offset:3px; }
@@ -113,7 +115,9 @@
  .ap-ind-base-card .btn { white-space:normal; }
 }
 @media(max-width:420px) {
- .ap-ind-base-grid { grid-template-columns:minmax(0,1fr); }
+ .ap-ind-base-grid { grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr)); }
+ .ap-ind-base-card { min-width:0; overflow-wrap:anywhere; }
+ .ap-ind-base-card .btn { max-width:100%; }
  .ap-ind-tributos { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 .ap-ind-grupo fieldset { border: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }

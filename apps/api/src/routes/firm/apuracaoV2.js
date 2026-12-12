@@ -800,7 +800,7 @@ export function createApuracaoV2Router({ log } = {}) {
         const result = await comContextoSerpro({ origem: 'fechamento:documentos', userId: req.auth?.user?.id, forcar: podeForcarSerpro(req) },
           () => recuperarDocumentosDaApuracao({ portalClientId: String(req.params.companyId),
             competencia: String(req.params.competencia), userId: req.auth?.user?.id,
-            confirmCompetencia: req.body?.confirmCompetencia }, { auth: req.auth }));
+            confirmCompetencia: req.body?.confirmCompetencia, reconciliarVersao: req.body?.reconciliarVersao === true }, { auth: req.auth }));
         return res.json({ ok: true, result });
       } catch (err) {
         const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 500
@@ -886,7 +886,7 @@ export function createApuracaoV2Router({ log } = {}) {
       try {
         const result = await comContextoSerpro(
           { origem: "fechamento:transmitir", userId: req.auth?.user?.id, forcar: podeForcarSerpro(req) },
-          () => transmitirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, calculoId, chaveIdempotencia }),
+          () => transmitirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, calculoId, chaveIdempotencia, transmissaoInterativa: true }),
         );
         return res.json({ ok: true, result });
       } catch (err) {
@@ -987,7 +987,7 @@ export function createApuracaoV2Router({ log } = {}) {
       try {
         const result = await comContextoSerpro(
           { origem: "fechamento:retificar", userId: req.auth?.user?.id, forcar: podeForcarSerpro(req) },
-          () => transmitirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, retificar: true, calculoId, chaveIdempotencia }),
+          () => transmitirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, retificar: true, calculoId, chaveIdempotencia, transmissaoInterativa: true }),
         );
         return res.json({ ok: true, result });
       } catch (err) {

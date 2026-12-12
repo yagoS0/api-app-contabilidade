@@ -2933,9 +2933,9 @@ export function createRealApi() {
         method: 'POST', body: JSON.stringify(dados),
       });
     },
-    async recuperarDocumentosPgdas(companyId, competencia) {
+    async recuperarDocumentosPgdas(companyId, competencia, { reconciliarVersao = false } = {}) {
       return background.request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/documentos`, {
-        method: 'POST', body: JSON.stringify({ confirmCompetencia: competencia }),
+        method: 'POST', body: JSON.stringify({ confirmCompetencia: competencia, ...(reconciliarVersao === true ? { reconciliarVersao: true } : {}) }),
       });
     },
     async getFs12Confirmacoes(companyId, competencia) {

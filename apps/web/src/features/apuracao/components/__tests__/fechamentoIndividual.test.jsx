@@ -5,6 +5,13 @@ import { FechamentoModal } from '../FechamentoModal';
 const formulario = { atividades: [{ idAtividade: 1, descricao: 'Comércio', anexoImplicito: 'I', valorInterno: 200, valorExterno: 0 }], folhaMensal12: [], regimeApuracao: 'COMPETENCIA' };
 const recuperavel = { calculoId: 'calculo-vigente', intencao: 'ORIGINAL', rbt12: 2000, dasValor: 8, formulario };
 
+test('revisão individual fecha pelo X e conserva editar e confirmar sem Voltar redundante', async () => {
+  montar();
+  await screen.findByRole('button', { name: 'Confirmar apuração' });
+  expect(screen.getByRole('button', { name: 'Editar dados' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Voltar' })).not.toBeInTheDocument();
+});
+
 test('grupo exige confirmação e falha de leitura bloqueia cálculo sem descartar receitas', async () => {
   const api = { getFechamento: jest.fn(async () => ({ dados: { cadastroCompleto: true, faturamento: { interno: 200, externo: 0 }, atividades: formulario.atividades } })),
     getGrupoEstabelecimentosFechamento: jest.fn().mockRejectedValue(new Error('Acesso aos estabelecimentos indisponível')),
