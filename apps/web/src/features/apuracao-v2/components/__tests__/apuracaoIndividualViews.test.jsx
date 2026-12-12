@@ -5,6 +5,16 @@ import { ResumoIndividual, AnexosIndividual, RevisaoIndividual } from '../Apurac
 const calculo = { calculoId: 'revisao-validada', rbt12: 300000 };
 const das = { label: 'DAS simulado', valor: 0 };
 
+test('revisão mostra grupo efetivamente salvo e transmissão mantém resumo enxuto', () => {
+  const formulario = { atividades: [], grupoEstabelecimentos: { competencia: '2026-10', revisao: 4, matrizPortalClientId: 'p', estabelecimentos: [{ portalClientId: 'p', cnpj: '12345678000200' }] },
+    totaisEstabelecimentos: [{ cnpj: '12345678000200', valorInterno: 0, valorExterno: 0 }], totaisConsolidados: { valorInterno: 0, valorExterno: 0 } };
+  const tela = render(<RevisaoIndividual formulario={formulario} resultado={{ dasValor: 0 }} dados={{}} />);
+  expect(screen.getByRole('region', { name: 'Distribuição salva' })).toHaveTextContent('12345678000200 · Matriz');
+  expect(screen.queryByRole('spinbutton')).toBeNull();
+  tela.rerender(<RevisaoIndividual formulario={formulario} resultado={{ dasValor: 0 }} dados={{}} transmitir />);
+  expect(screen.queryByRole('region', { name: 'Distribuição salva' })).toBeNull();
+});
+
 test.each([0, 123.45])('transmitida mostra formulário comprovado %s sem habilitar ações', valor => {
   const dados = { estado: 'transmitida', faturamento: { interno: 999, externo: 888 }, rbt12: 999,
     portalClientId: 'p1', snapshot: { idempotencyKey: 'r1', numeroDeclaracao: 'd1' },

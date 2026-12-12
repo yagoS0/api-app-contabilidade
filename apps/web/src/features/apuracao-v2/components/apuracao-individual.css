@@ -116,3 +116,8 @@
  .ap-ind-base-grid { grid-template-columns:minmax(0,1fr); }
  .ap-ind-tributos { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+.ap-ind-grupo fieldset { border: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
+.ap-ind-grupo label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
+.ap-ind-grupo select, .ap-ind-grupo input[type="number"] { min-width: 0; width: 100%; max-width: 100%; min-height: 40px; background: var(--bg-subtle); color: inherit; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px 8px; }
+.ap-ind-grupo .ap-ind-scroll { margin-top: 12px; }
+@media (max-width: 600px) { .ap-ind-grupo th, .ap-ind-grupo td { overflow-wrap: anywhere; } .ap-ind-grupo input[type="number"] { min-width: 90px; } }

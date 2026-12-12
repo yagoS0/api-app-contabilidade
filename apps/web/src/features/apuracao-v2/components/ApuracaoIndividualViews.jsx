@@ -122,6 +122,16 @@ export function RevisaoIndividual({ resultado, formulario, dados, transmitir = f
     <div><dt>Anexos</dt><dd>{anexos.length ? anexos.join(' · ') : '—'}</dd></div>
   </dl></div>;
   return <div className="ap-ind-revisao">
+    {formulario?.grupoEstabelecimentos && <section aria-label="Estabelecimentos do cálculo salvo">
+      <h3>Estabelecimentos do cálculo salvo</h3>
+      <p>Competência {formulario.grupoEstabelecimentos.competencia} · revisão {formulario.grupoEstabelecimentos.revisao}</p>
+      <div className="ap-ind-scroll" tabIndex={0} role="region" aria-label="Distribuição salva"><table className="ap-ind-table"><thead><tr><th>Estabelecimento</th><th>Interno</th><th>Externo</th></tr></thead><tbody>
+        {(formulario.grupoEstabelecimentos.estabelecimentos || []).map(e => {
+          const total = formulario.totaisEstabelecimentos?.find(t => t.cnpj === e.cnpj);
+          return <tr key={e.cnpj}><th>{e.cnpj} · {e.portalClientId === formulario.grupoEstabelecimentos.matrizPortalClientId ? 'Matriz' : 'Filial'}</th><td>{moedaApuracao(total?.valorInterno)}</td><td>{moedaApuracao(total?.valorExterno)}</td></tr>;
+        })}
+      </tbody><tfoot><tr><th>Consolidado salvo</th><td>{moedaApuracao(formulario.totaisConsolidados?.valorInterno)}</td><td>{moedaApuracao(formulario.totaisConsolidados?.valorExterno)}</td></tr></tfoot></table></div>
+    </section>}
     <section><dl className="ap-ind-resumo">
       <div><dt>Receita interna</dt><dd>{moedaApuracao(interno)}</dd></div><div><dt>Receita externa</dt><dd>{moedaApuracao(externo)}</dd></div>
       <div><dt>Receita total</dt><dd>{moedaApuracao(interno == null || externo == null ? null : interno + externo)}</dd></div>

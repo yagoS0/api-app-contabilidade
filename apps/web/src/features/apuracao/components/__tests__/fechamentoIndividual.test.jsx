@@ -4,6 +4,31 @@ import { FechamentoModal } from '../FechamentoModal';
 
 const formulario = { atividades: [{ idAtividade: 1, descricao: 'Comércio', anexoImplicito: 'I', valorInterno: 200, valorExterno: 0 }], folhaMensal12: [], regimeApuracao: 'COMPETENCIA' };
 const recuperavel = { calculoId: 'calculo-vigente', intencao: 'ORIGINAL', rbt12: 2000, dasValor: 8, formulario };
+
+test('grupo exige confirmação e falha de leitura bloqueia cálculo sem descartar receitas', async () => {
+  const api = { getFechamento: jest.fn(async () => ({ dados: { cadastroCompleto: true, faturamento: { interno: 200, externo: 0 }, atividades: formulario.atividades } })),
+    getGrupoEstabelecimentosFechamento: jest.fn().mockRejectedValue(new Error('Acesso aos estabelecimentos indisponível')),
+    calcularFechamento: jest.fn() };
+  render(<FechamentoModal api={api} individual portalClientId="p" competencia="2026-10" />);
+  expect(await screen.findByRole('spinbutton', { name: 'Faturamento interno' })).toHaveValue(200);
+  expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+  expect(api.calcularFechamento).not.toHaveBeenCalled();
+});
+
+test('revisão envia composição íntegra e totais salvos após revalidar', async () => {
+  const e = { portalClientId: 'p', companyId: 'c', cnpj: '12345678000200', identificacao: 'Sintética' };
+  const comp = { competencia: '2026-10', matrizPortalClientId: 'p', estabelecimentos: [e], revisao: 1, manifesto: 'm' };
+  const form = { ...formulario, atividades: formulario.atividades.map(a => ({ ...a, cnpjEstabelecimento: e.cnpj })), grupoEstabelecimentos: comp,
+    totaisEstabelecimentos: [{ cnpj: e.cnpj, valorInterno: 200, valorExterno: 0 }], totaisConsolidados: { valorInterno: 200, valorExterno: 0 } };
+  const api = { getFechamento: jest.fn(async () => ({ dados: { estado: 'calculada', calculoRecuperavel: { ...recuperavel, formulario: form } } })),
+    getGrupoEstabelecimentosFechamento: jest.fn(async () => ({ ok: true, grupo: { opcoes: [e], composicao: comp, revisao: 1, manifesto: 'm', exigeConfirmacao: true } })),
+    salvarFechamento: jest.fn(async () => ({ ok: true })) };
+  render(<FechamentoModal api={api} individual etapaInicial="revisar" portalClientId="p" competencia="2026-10" />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Confirmar apuração' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar apuração' }));
+  await waitFor(() => expect(api.salvarFechamento).toHaveBeenCalledWith('p', '2026-10', expect.objectContaining({ grupoEstabelecimentos: comp, totaisEstabelecimentos: form.totaisEstabelecimentos, totaisConsolidados: form.totaisConsolidados })));
+  expect(api.getGrupoEstabelecimentosFechamento.mock.calls.length).toBeGreaterThan(1);
+});
 function montar(etapaInicial = 'revisar', estado = 'calculada', extras = {}, catalogo = []) {
   const api = {
     getFechamento: jest.fn(async () => ({ dados: { estado, cadastroCompleto: true, calculoRecuperavel: recuperavel, faturamento: { interno: 200, externo: 0 }, ...extras } })),
