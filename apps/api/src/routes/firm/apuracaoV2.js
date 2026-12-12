@@ -8,7 +8,7 @@ import { Router } from "express";
 import { consultarComposicaoRbt12, salvarComposicaoManualRbt12, confirmarDecisaoComposicaoRbt12 } from '../../composition/composicaoRbt12.js';
 import { consultarOpcaoDaCompetencia, confirmarOpcaoDaCompetencia } from '../../composition/opcaoApuracaoCompetencia.js';
 import { recuperarDocumentosDaApuracao, consultarDocumentosDaApuracao } from '../../composition/fluxoPgdas.js';
-import { consultarSerieFs12DaApuracao, confirmarSerieFs12DaApuracao } from '../../composition/fs12DaApuracao.js';
+import { consultarSerieFs12DaApuracao, confirmarSerieFs12DaApuracao, preverSerieFs12PorFontes } from '../../composition/fs12DaApuracao.js';
 import { consultarVinculoFs12DoCalculo } from '../../composition/fs12DoCalculo.js';
 import { consultarFs12DoFechamento } from '../../composition/consultaFs12.js';
 import { backgroundRoute } from "../../application/tasks/ManualTaskService.js";
@@ -195,9 +195,10 @@ export function createApuracaoV2Router({ log } = {}) {
         const identidade = { portalClientId: String(req.params.companyId), competencia: req.params.competencia,
           autorId: req.auth?.user?.id };
         if (method === 'get') return res.json({ ok: true, fs12: await consultarSerieFs12DaApuracao(identidade) });
-        const { serie, revisaoEsperada, contextoRevisao, chaveIdempotencia, motivo } = req.body || {};
+        const { serie, revisaoEsperada, contextoRevisao, chaveIdempotencia, motivo, fontes } = req.body || {};
+        if (req.body?.preverFontes === true) return res.json({ ok: true, preparacao: await preverSerieFs12PorFontes({ ...identidade, fontes }) });
         const resultado = await confirmarSerieFs12DaApuracao({ ...identidade,
-          serie, revisaoEsperada, contextoRevisao, chaveIdempotencia, motivo });
+          serie, revisaoEsperada, contextoRevisao, chaveIdempotencia, motivo, fontes });
         return res.json({ ok: true, ...resultado });
       } catch (err) {
         const conhecido = Number.isInteger(err?.status) && err.status >= 400 && err.status < 500;

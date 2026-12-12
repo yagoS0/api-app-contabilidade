@@ -8,6 +8,7 @@ import { criarPersistenciaFs12 } from '../modules/fiscal/infrastructure/prisma/f
 import { criarLeituraEstadoDocumentalPgdas } from '../modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js';
 import { validarFs12ParaNovoCalculo, validarUsoFs12DoCalculo } from './fs12DoCalculo.js';
 import { erroFs12 } from '../modules/fiscal/domain/serieManualFs12.js';
+import { comFontesDaRevisaoFs12 } from './fontesConferenciaFs12.js';
 
 // Registered exclusively by server composition. No environment lookup or HTTP
 // endpoint can supply a capability. An unavailable durable volume fails closed.
@@ -46,16 +47,19 @@ export function clienteLeituraFs12(db) {
     const value=target[key];return typeof value==='function'?value.bind(target):value;
   }});
 }
-export async function avaliarAptidaoFiscalOperacoes(entrada, { db = prisma, capacidade = runtime } = {}) {
+export const avaliarAptidaoFiscalOperacoes = (entrada, opcoes = {}) => comFontesDaRevisaoFs12(entrada,
+  { db: opcoes.db || prisma, tx: opcoes.db && typeof opcoes.db.$transaction !== 'function' ? opcoes.db : undefined, consulta: true },
+  () => avaliarAptidaoFiscalPreparada(entrada, opcoes));
+async function avaliarAptidaoFiscalPreparada(entrada, { db = prisma, capacidade = runtime } = {}) {
   const tx = typeof db.$transaction === 'function' ? undefined : db;
   db = clienteLeituraFs12(db);
   const consulta = await consultarFs12DaApuracao(entrada, criarPersistenciaFs12(db)); // ACL first, even on legacy PA.
   const impedimentos = [];
   let prova = null;
   if (entrada.competencia >= '2026-11') {
-    try { prova = await validarFs12ParaNovoCalculo(entrada, { db, tx }); }
+    try { prova = await validarFs12ParaNovoCalculo(entrada, { db, tx, consulta: true }); }
     catch (error) {
-      if (!['FS12_CONFIRMACAO_AUSENTE','FS12_CALCULO_CONFLITO','FS12_CONTEXTO_PENDENTE','FS12_SERIE_INCOMPLETA','FS12_SERIE_INVALIDA'].includes(error.code)) throw error;
+      if (!['FS12_CONFIRMACAO_AUSENTE','FS12_CALCULO_CONFLITO','FS12_CONTEXTO_PENDENTE','FS12_SERIE_INCOMPLETA','FS12_SERIE_INVALIDA','FS12_FONTES_ALTERADAS'].includes(error.code)) throw error;
       impedimentos.push({ code: error.code, mensagem: error.message });
     }
     if (!['2026-11','2026-12'].includes(entrada.competencia)) impedimentos.push({ code: 'FS12_POLITICA_NAO_HOMOLOGADA', mensagem: 'Competência ainda não homologada.' });

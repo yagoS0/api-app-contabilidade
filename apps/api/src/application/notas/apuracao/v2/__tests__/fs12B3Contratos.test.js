@@ -21,6 +21,7 @@ jest.mock("../../../../../infrastructure/db/prisma.js", () => {
       entregaObrigacaoArquivo: model(),
       portalInvoice: model(),
       apuracaoSnapshot: model(),
+      apuracaoFs12Revisao: model(),
       cadastroFiscal: model(),
       filaPendencia: model(),
       companyMonthlyCircular: model(),
@@ -223,6 +224,30 @@ describe('E2 — legado até outubro e contratos atuais sem promoção de evidê
     await expect(transmitirFechamento({ ...contexto('2026-11'), calculoId: `${saved.idempotencyKey}alterado` })).rejects.toMatchObject({ code: 'CALCULO_DESATUALIZADO' });
     expect(mockIndice).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled(); expect(prisma.apuracaoSnapshot.updateMany).not.toHaveBeenCalled();
   });
+});
+
+import * as fontesDaRevisao from '../../../../../composition/fontesConferenciaFs12.js';
+import * as autorizacaoGrupo from '../../../../../composition/grupoEstabelecimentosPgdas.js';
+
+test.each(['calcular', 'transmitir'])('replay de %s independe da fonte atual e reconfere acesso ao grupo', async operacao => {
+  const original = { ok: true, recuperado: true, calculoId: 'original-synthetic', confirmada: true };
+  const executar = jest.fn();
+  registrarRuntimeFs12({ buscarReplay: jest.fn(async () => original), executar, recuperar: jest.fn(), projetar: jest.fn() });
+  const fonte = jest.spyOn(fontesDaRevisao, 'comFontesDaRevisaoFs12').mockRejectedValue(new Error('Fonte atual indisponível'));
+  const grupo = jest.spyOn(autorizacaoGrupo, 'autorizarLeituraGrupo').mockResolvedValue(null);
+  const parametros = { ...contexto('2026-11'), ...formulario, autorId: 'contador-sintetico', userId: 'contador-sintetico',
+    calculoId: 'original-synthetic', chaveIdempotencia: 'replay-fonte-alterada' };
+  const run = () => operacao === 'calcular' ? calcularFechamento(parametros) : transmitirFechamento(parametros);
+  try {
+    await expect(run()).resolves.toBe(original);
+    expect(grupo).toHaveBeenCalledWith(expect.objectContaining({ portalClientId: parametros.portalClientId, competencia: parametros.competencia, autorId: parametros.autorId }));
+    grupo.mockRejectedValue(Object.assign(new Error('Acesso ao grupo revogado'), { status: 403 }));
+    await expect(run()).rejects.toMatchObject({ status: 403 });
+    expect(fonte).not.toHaveBeenCalled();
+    expect(executar).not.toHaveBeenCalled();
+    expect(mockSimular).not.toHaveBeenCalled();
+    expect(mockTransmitir).not.toHaveBeenCalled();
+  } finally { fonte.mockRestore(); grupo.mockRestore(); }
 });
 
 // Composition boundary test only. Durable replay proof remains in HTTP/PG tests.

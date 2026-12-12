@@ -4,6 +4,7 @@ import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../
 import { compararVersoesPgdas, identificarDeclaracaoNoIndice } from '../../../../modules/fiscal/domain/evidenciaDocumentalPgdas.js';
 import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
 import { sugestaoAtividadesPgdas } from '../../../../composition/sugestaoAtividadesPgdas.js';
+import { comFontesDaRevisaoFs12 } from '../../../../composition/fontesConferenciaFs12.js';
 import { transacaoCoordenadaFs12, transacaoCoordenadaCommitAutomatico } from '../../../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { executarFiscalFs12, recuperarPedidoFiscalFs12, recuperarFiscalFs12, exigirRuntimeFs12, avaliarAptidaoFiscalOperacoes } from '../../../../composition/execucaoFs12.js';
 import { selecionarSerieDeclaratoriaFs12 } from '../../../../modules/fiscal/domain/selecionarSerieDeclaratoriaFs12.js';
@@ -781,8 +782,7 @@ export function traduzirRecusaDeclaracaoZerada(err, declaracaoZerada) {
  * [Calcular] — simulação oficial SERPRO (não transmite). Verdade do preview.
  * Persiste snapshot estado "calculada" + grava RBT12 da simulação no cache.
  */
-export async function calcularFechamento(params) { return comDocumentosRbt12(() => calcularFechamentoComDocumentos(params)); }
-async function calcularFechamentoComDocumentos(params) {
+export async function calcularFechamento(params) {
   params = { ...params, autorId: params.autorId || contextoSerproAtual().userId };
   exigirRegimeSuportado(params.regimeApuracao);
   // Calendar policy precedes runtime availability and replay lookup.
@@ -792,8 +792,14 @@ async function calcularFechamentoComDocumentos(params) {
     params.pedidoHash=hashCalculo({intencao:'SIMULAR',atividades:params.atividades||[],regimeApuracao:params.regimeApuracao||'COMPETENCIA',
       semMovimento:Boolean(params.semMovimento),revisao:params.fs12RevisaoEsperada,contexto:params.fs12ContextoRevisao,operationsRequestId:params.manualOperation?.requestId||null,...(params.rbt12ManifestoEsperado ? {rbt12ManifestoEsperado:params.rbt12ManifestoEsperado} : {}),...(params.grupoEstabelecimentos?{grupoEstabelecimentos:params.grupoEstabelecimentos,totaisEstabelecimentos:params.totaisEstabelecimentos,totaisConsolidados:params.totaisConsolidados}:{})});
     const replay=params.chaveIdempotencia ? await recuperarPedidoFiscalFs12({...params,intencao:'SIMULAR'}) : null;
-    if(replay) return replay;
+    if(replay) {
+      await autorizarLeituraGrupo(params);
+      return replay;
+    }
   }
+  return comFontesDaRevisaoFs12(params, {}, () => comDocumentosRbt12(() => calcularFechamentoComDocumentos(params)));
+}
+async function calcularFechamentoComDocumentos(params) {
   params.grupoEstabelecimentos=await exigirGrupoEstabelecimentos(params);
   if (params.rbt12ManifestoEsperado !== undefined) {
     const base = await getRbt12({ portalClientId: params.portalClientId, competencia: params.competencia, persistir: false });
@@ -1103,10 +1109,9 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
 /**
  * [Salvar] — congela a config (estado "fechada") + grava memória pra próxima.
  */
-export async function salvarFechamento(params) { return comDocumentosRbt12(() => salvarFechamentoComDocumentos(params)); }
+export async function salvarFechamento(params) { return comFontesDaRevisaoFs12({ ...params, autorId: params.userId }, {}, () => comDocumentosRbt12(() => salvarFechamentoComDocumentos(params))); }
 async function salvarFechamentoComDocumentos(params) {
   await exigirGrupoEstabelecimentos({...params,autorId:params.userId});
-  await getRbt12({ portalClientId: params.portalClientId, competencia: params.competencia, persistir: false });
   await getRbt12({ portalClientId: params.portalClientId, competencia: params.competencia, persistir: false });
   return comReservaOpcao(params, async lease => {
     lease.assertActive();
@@ -1277,7 +1282,19 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
   return out;
 }
 
-export async function transmitirFechamento(params) { return comDocumentosRbt12(() => transmitirFechamentoComDocumentos(params)); }
+export async function transmitirFechamento(params) {
+  const autorId = params.userId || params.autorId;
+  if (params.competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({ competencia: params.competencia });
+  if (params.competencia >= '2026-11' && params.chaveIdempotencia) {
+    const replay = await recuperarPedidoFiscalFs12({ ...params, autorId,
+      intencao: params.retificar ? 'RETIFICAR' : 'TRANSMITIR' });
+    if (replay) {
+      await autorizarLeituraGrupo({ ...params, autorId });
+      return replay;
+    }
+  }
+  return comFontesDaRevisaoFs12({ ...params, autorId }, {}, () => comDocumentosRbt12(() => transmitirFechamentoComDocumentos(params)));
+}
 async function transmitirFechamentoComDocumentos(params) {
   return comReservaOpcao(params, async lease => transmitirFechamentoReservado({ ...params, antesDeTransmitir: async () => {
     lease.assertActive();
@@ -1324,8 +1341,6 @@ export async function conferirReferenciaRetificacao({ portalClientId, competenci
 async function transmitirFechamentoReservado({ portalClientId, competencia, userId, retificar = false, calculoId, antesDeTransmitir, somenteDocumentosFaltantes = false, chaveIdempotencia, transmissaoInterativa = false }) {
   if (competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({competencia});
   if (competencia >= '2026-11') {
-    const replay=chaveIdempotencia ? await recuperarPedidoFiscalFs12({portalClientId,competencia,autorId:userId,intencao:retificar?'RETIFICAR':'TRANSMITIR',chaveIdempotencia,calculoId}) : null;
-    if(replay) return replay;
     await autorizarLeituraGrupo({portalClientId,competencia,autorId:userId});
     const anterior=await prisma.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId,competencia}}});
     const formularioGrupo=anterior?.simulacaoSerpro?._portalCalculo?.formulario;
