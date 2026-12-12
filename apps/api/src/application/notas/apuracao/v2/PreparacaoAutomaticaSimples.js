@@ -1,4 +1,5 @@
 import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
+import { exigirGrupoEstabelecimentos } from '../../../../composition/grupoEstabelecimentosPgdas.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { prisma } from '../../../../infrastructure/db/prisma.js';
 import { hashCalculo, erroCalculoObsoleto } from './CalculoConfirmado.js';
@@ -18,6 +19,8 @@ export const comPreparacaoAutomatica = (value, run) => scope.run(clone(value), r
 // não são uma prova fiscal: projetamos somente os insumos efetivamente utilizados.
 export async function prepararSimplesConsistente(args, options = {}) { return comDocumentosRbt12(() => prepararComDocumentos(args, options)); }
 async function prepararComDocumentos(args, { db = prisma, getDados, contexto = contextoOrigemCalculo, lerInputs, resolverIdentidade, transacaoExistente = false } = {}) {
+  // Este preparador ainda não possui distribuição multiestabelecimento comprovada.
+  await exigirGrupoEstabelecimentos({portalClientId:args.portalClientId,competencia:args.competencia,autorId:args.autorId},db);
   if (!transacaoExistente) {
     if (typeof db.$transaction !== 'function') throw erroCalculoObsoleto();
     await getRbt12({ ...args, db, persistir: false });

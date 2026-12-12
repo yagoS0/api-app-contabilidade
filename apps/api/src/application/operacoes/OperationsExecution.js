@@ -1,4 +1,5 @@
 import { janelaRbt12 } from '../../modules/fiscal/domain/composicaoHistoricaRbt12.js';
+import { exigirGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { comDocumentosAutomaticosRbt12, conferirTextoDocumentoRbt12 } from '../../composition/composicaoRbt12.js';
 import { conferirCalculoManualOperacoes } from './OperationsCalculationService.js';
 import { contextoOrigemCalculo } from '../notas/apuracao/v2/RecuperacaoCalculo.js';
@@ -89,6 +90,7 @@ export async function conferirEvolucaoDocumental(db, { companyId, competencia, r
   return evidence;
 }
 export async function conferirExecucao(db, { companyId, competencia, userId, isAdmin, contextHash, releaseId, calculoId, calculationProof, despachoDocumental = false }, procurador) {
+  await exigirGrupoEstabelecimentos({portalClientId:companyId,competencia,autorId:userId,grupoEstabelecimentos:calculationProof?.formulario?.grupoEstabelecimentos},db);
   await conferirCalculoManualOperacoes(db, companyId, competencia, { autorId: userId });
   if (!isAdmin) {
     const access = await db.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: String(userId) } } });

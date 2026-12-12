@@ -1,9 +1,29 @@
 import { createHash } from 'node:crypto';
 import { administradorGlobal, avaliarAcessoEmpresaEscritorio } from '../../../identity/public.js';
 import { cnpjGrupo, erroGrupo } from '../../domain/grupoEstabelecimentosPgdas.js';
+const canonico = v => Array.isArray(v) ? v.map(canonico) : v && typeof v === 'object'
+  ? Object.fromEntries(Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>[k,canonico(v[k])])) : v;
 export function portasGrupoPgdas(db) {
   return {
-    hash: v=>createHash('sha256').update(JSON.stringify(v)).digest('hex'),
+    hash: v=>createHash('sha256').update(JSON.stringify(canonico(v))).digest('hex'),
+    async necessario({portalClientId,competencia}) {
+      const portal=await db.portalClient.findUnique({where:{id:portalClientId},select:{cnpj:true}});
+      const cnpj=cnpjGrupo(portal?.cnpj);
+      if(cnpj.length!==14) return false; // identidade legada continua validada pelo fluxo dono
+      if(await db.appSetting.findUnique({where:{key:`pgdas_grupo:${cnpj.slice(0,8)}:${competencia}`}})) return true;
+      const raiz=cnpj.slice(0,8), formatada=`${raiz.slice(0,2)}.${raiz.slice(2,5)}.${raiz.slice(5)}`;
+      const candidatos=await db.portalClient.findMany({where:{OR:[{cnpj:{startsWith:raiz}},{cnpj:{startsWith:formatada}}]},select:{id:true,cnpj:true}});
+      return candidatos.filter(p=>cnpjGrupo(p.cnpj).slice(0,8)===cnpj.slice(0,8)).length>1;
+    },
+    async conferirDisponibilidade({competencia}, membros) {
+      for(const membro of membros) {
+        const id=`apuracao-calculo:${membro.portalClientId}:${competencia}`;
+        await db.$queryRaw`SELECT id FROM "GuideIngestionLock" WHERE id = ${id} FOR UPDATE`;
+        const lock=await db.guideIngestionLock.findUnique({where:{id}});
+        const snapshot=await db.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:membro.portalClientId,competencia}}});
+        if(lock?.lockedUntil>new Date() || ['transmitindo','erro_transmissao'].includes(snapshot?.estado)) throw erroGrupo('GRUPO_EXECUCAO_PENDENTE','Há uma execução a conferir nesta competência.');
+      }
+    },
     async opcoes({autorId,portalClientId,competencia}) {
       if (!autorId || !/^\d{4}-(0[1-9]|1[0-2])$/.test(competencia)) throw erroGrupo('GRUPO_IDENTIDADE_INVALIDA','Identidade ou competência inválida.',400);
       await db.$queryRaw`SELECT id FROM "User" WHERE id = ${autorId} FOR SHARE`;

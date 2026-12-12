@@ -1,5 +1,5 @@
 import { opcoesTratamentosPgdas } from '../../modules/fiscal/publicPgdas.js';
-import { consultarGrupoEstabelecimentos, confirmarGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
+import { autorizarLeituraGrupo, consultarGrupoEstabelecimentos, confirmarGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { avaliarAptidaoFiscalOperacoes, registrarIntervencaoFiscalFs12 } from '../../composition/execucaoFs12.js';
 // Q14.2.d — Endpoints do sistema de apuração v2.
 // Mount: /firm/companies/:companyId/{cadastro-fiscal,produtos-servicos,pendencias,classificar-v2}
@@ -780,7 +780,7 @@ export function createApuracaoV2Router({ log } = {}) {
       const portalClientId = String(req.params.companyId);
       const competencia = String(req.params.competencia);
       try {
-        const dados = await getDadosFechamento({ portalClientId, competencia });
+        const dados = await getDadosFechamento({ portalClientId, competencia, autorId:req.auth?.user?.id });
         const fluxoPgdas = await consultarDocumentosDaApuracao({ portalClientId, competencia }, { auth: req.auth });
         res.set('Cache-Control', 'no-store');
         return res.json({ ok: true, dados: { ...dados, fluxoPgdas } });
@@ -1027,12 +1027,13 @@ export function createApuracaoV2Router({ log } = {}) {
       const portalClientId = String(req.params.companyId);
       const competencia = String(req.params.competencia);
       try {
+        await autorizarLeituraGrupo({portalClientId,competencia,autorId:req.auth?.user?.id});
         const snap = await prisma.apuracaoSnapshot.findUnique({
           where: { portalClientId_competencia: { portalClientId, competencia } },
         });
         return res.json({ ok: true, snapshot: snap });
       } catch (err) {
-        return bad(res, 500, "get_snapshot_failed", err?.message || "Erro");
+        return bad(res, err?.status===403?403:500, err?.status===403?'GRUPO_ACESSO_NEGADO':"get_snapshot_failed", err?.status===403?'Composição não autorizada.':"Não foi possível ler a apuração.");
       }
     }
   );

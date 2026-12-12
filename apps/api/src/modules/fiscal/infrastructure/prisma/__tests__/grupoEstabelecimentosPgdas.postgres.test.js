@@ -1,0 +1,52 @@
+import { randomUUID } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import { portasGrupoPgdas } from '../grupoEstabelecimentosPgdas.js';
+import { consultarGrupo, confirmarGrupo, exigirGrupo } from '../../../application/grupoEstabelecimentosPgdas.js';
+const raw=process.env.ALTAN_GOVERNANCE_TEST_DATABASE_URL;
+const suite=raw?describe:describe.skip;
+suite('grupo PGDAS: PostgreSQL sintético, sem schema novo',()=>{
+  let db,other;
+  beforeAll(async()=>{
+    const url=new URL(raw);
+    if(process.env.NODE_ENV!=='test'||!['postgresql:','postgres:'].includes(url.protocol)||url.hostname!=='127.0.0.1'||url.port!=='55490'||url.pathname!=='/altan_piloto_governance_test'||url.search||url.hash) throw Error('Perfil isolado obrigatório');
+    db=new PrismaClient({datasources:{db:{url:raw}}});other=new PrismaClient({datasources:{db:{url:raw}}});
+    const [actual]=await db.$queryRaw`SELECT current_database() AS name, host(inet_server_addr()) AS address`;
+    if(actual.name!=='altan_piloto_governance_test'||actual.address!=='127.0.0.1') throw Error('Banco isolado não confirmado');
+  });
+  afterAll(async()=>{await db?.$disconnect();await other?.$disconnect();});
+  test('JSONB, duas conexões, perda de acesso e reserva preservam revisão',async()=>{
+    const id=randomUUID(),root=String(parseInt(id.replace(/-/g,'').slice(0,8),16)).padStart(8,'0').slice(-8);
+    const competencia='2026-10',portais=[],companies=[];
+    const client=await db.client.create({data:{name:'SYNTHETIC GROUP',login:id,email:`${id}@example.test`,passwordHash:'not-a-login'}});
+    const user=await db.user.create({data:{email:`group-${id}@example.test`,passwordHash:'not-a-login',role:'contador',status:'active',accountType:'FIRM'}});
+    const key=`pgdas_grupo:${root}:${competencia}`;
+    const run=(database,fn)=>database.$transaction(tx=>fn(portasGrupoPgdas(tx)),{isolationLevel:'Serializable'});
+    try {
+      for(const suffix of ['000100','000200']) {
+        const company=await db.company.create({data:{clientId:client.id,razaoSocial:'SYNTHETIC GROUP',cnpj:root+suffix,atividades:[]}});companies.push(company.id);
+        const portal=await db.portalClient.create({data:{companyId:company.id,razao:'SYNTHETIC GROUP',cnpj:root+suffix}});portais.push(portal.id);
+        await db.companyFirmAccess.create({data:{companyId:portal.id,userId:user.id,role:'ACCOUNTANT',status:'ACTIVE'}});
+      }
+      const e={portalClientId:portais[0],competencia,autorId:user.id};
+      const atual=await run(db,p=>consultarGrupo(e,p));
+      const pedido={...e,matrizPortalClientId:portais[0],estabelecimentos:portais,revisaoEsperada:0,manifestoEsperado:atual.manifesto};
+      const results=await Promise.allSettled([run(db,p=>confirmarGrupo(pedido,p)),run(other,p=>confirmarGrupo(pedido,p))]);
+      expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+      const grupo=results.find(r=>r.status==='fulfilled').value;
+      expect((await run(db,p=>exigirGrupo({...e,grupoEstabelecimentos:grupo},p))).revisao).toBe(1);
+      const lockId=`apuracao-calculo:${portais[0]}:${competencia}`;
+      await db.guideIngestionLock.create({data:{id:lockId,lockedUntil:new Date(Date.now()+60000)}});
+      await expect(run(db,p=>confirmarGrupo({...pedido,revisaoEsperada:1},p))).rejects.toMatchObject({code:'GRUPO_EXECUCAO_PENDENTE'});
+      await db.companyFirmAccess.update({where:{companyId_userId:{companyId:portais[1],userId:user.id}},data:{status:'REMOVED'}});
+      await expect(run(db,p=>consultarGrupo(e,p))).rejects.toMatchObject({status:403});
+      await expect(run(db,p=>confirmarGrupo({...pedido,revisaoEsperada:1,estabelecimentos:[portais[0]]},p))).rejects.toMatchObject({status:403});
+      expect((await db.appSetting.findUnique({where:{key}})).value.revisao).toBe(1);
+    } finally {
+      await db.guideIngestionLock.deleteMany({where:{id:{in:portais.map(p=>`apuracao-calculo:${p}:${competencia}`)}}});
+      await db.appSetting.deleteMany({where:{OR:[{key},{key:{startsWith:`pgdas_grupo_historico:${portais[0]}:${competencia}:`}}]}});
+      await db.companyFirmAccess.deleteMany({where:{userId:user.id}});
+      await db.portalClient.deleteMany({where:{id:{in:portais}}});await db.company.deleteMany({where:{id:{in:companies}}});
+      await db.user.delete({where:{id:user.id}});await db.client.delete({where:{id:client.id}});
+    }
+  });
+});

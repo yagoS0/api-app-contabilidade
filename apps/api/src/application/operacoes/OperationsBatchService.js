@@ -10,6 +10,7 @@ import { aplicarRegimeRotinas } from '../fiscal/serpro/CompanyRoutineApplicabili
 import { comAutomacaoCicloFiscal, comAutomacaoEmpresa } from '../fiscal/automacaoCicloFiscalContext.js';
 import { contextoOrigemCalculo } from '../notas/apuracao/v2/RecuperacaoCalculo.js';
 import { prepararSimplesConsistente } from '../notas/apuracao/v2/PreparacaoAutomaticaSimples.js';
+import { autorizarLeituraGrupo, exigirGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' && !(value instanceof Date)
@@ -70,13 +71,14 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
   async function visibleItems(database, batch, userId) {
     const items = [];
     for (const item of batch.items) {
-      try { await conferirAtorOperacoes(database, userId, item.companyId); items.push(item); }
+      try { await conferirAtorOperacoes(database, userId, item.companyId); await autorizarLeituraGrupo({portalClientId:item.companyId,competencia:batch.competencia,autorId:userId},database); items.push(item); }
       catch (error) { if (error.status !== 403) throw error; }
     }
     return items;
   }
   async function eligible(database, companyId, competencia, userId, status = 'CONFIRMED') {
     const actor = await conferirAtorOperacoes(database, userId, companyId);
+    await autorizarLeituraGrupo({portalClientId:companyId,competencia,autorId:userId},database);
     await conferirAutomacaoCicloFiscal({ db: database });
     await conferirPoliticaAutomacao(database, companyId);
     const selectionHash = await selection(database, companyId, competencia);
@@ -209,6 +211,7 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
   }
   async function dispatchGuard(database, batch, item, { despachoDocumental = false } = {}) {
     await conferirAtorOperacoes(database, batch.userId, item.companyId);
+    await exigirGrupoEstabelecimentos({portalClientId:item.companyId,competencia:batch.competencia,autorId:batch.userId,grupoEstabelecimentos:item.calculationProof?.formulario?.grupoEstabelecimentos},database);
     const current = await read(database, key(batch.id));
     if (current?.generation !== batch.generation || now().getTime() > Date.parse(batch.expiresAt)) throw fail('Liberação expirada ou substituída. Confira os itens não iniciados.');
     if (await selection(database, item.companyId, batch.competencia) !== item.selectionHash) throw fail('Seleção ou regime alterado após o aceite.');

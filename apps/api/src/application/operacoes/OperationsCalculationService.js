@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { comDocumentosRbt12 } from '../../composition/composicaoRbt12.js';
 import { resolverOpcaoDaCompetencia } from '../../composition/opcaoApuracaoCompetencia.js';
 import { prepararBasesSimples } from '../../modules/fiscal/publicFs12.js';
+import { exigirGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { avaliarAptidaoFiscalOperacoes, recuperarFiscalFs12 } from '../../composition/execucaoFs12.js';
 import { regimeComprovado, avaliarAuditoriaNfse } from './OperationsEligibility.js';
 import { auditarCompetencia } from '../notas/auditoria/AuditoriaNotasService.js';
@@ -132,6 +133,7 @@ export function executarCalculoOperacoes(...args) {
 }
 async function executarCalculoComDocumentos(db, { companyId, competencia, userId, expectedRevision, requestId, confirmCompetencia, confirmSemMovimento = false }, dependencies = {}) {
   identity(companyId, competencia); const d = { ...defaults, ...dependencies, autorId: userId };
+  await exigirGrupoEstabelecimentos({portalClientId:companyId,competencia,autorId:userId},db);
   if (!/^[a-f0-9]{64}$/.test(expectedRevision || '') || !/^[\w-]{8,100}$/.test(requestId || '') || confirmCompetencia !== competencia) throw fail('Confirme a seleção atual e a competência.', 422);
   const key = keyFor(companyId, competencia), requestKey = `${key}:request:${requestId}`;
   const requestHash = hash([userId, expectedRevision, competencia, ...(confirmSemMovimento ? [true] : [])]);
