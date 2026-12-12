@@ -15,7 +15,9 @@ describe('composição PGDAS',()=>{
     const p=entrada();p.totaisEstabelecimentos[1].valorInterno=valor;
     expect(()=>montarEstabelecimentosGrupo(p)).toThrow('Informe valores completos');
     const q=entrada();q.atividades[0].valorExterno=valor;
-    expect(()=>montarEstabelecimentosGrupo(q)).toThrow('Informe valores completos');
+    expect(()=>montarEstabelecimentosGrupo(q)).toThrow('Informe valores de receita completos');
+    const r=entrada();r.atividades[0].valorInterno=valor;
+    expect(()=>montarEstabelecimentosGrupo(r)).toThrow('Informe valores de receita completos');
   });
   test('agregação de parcelas soma também a base monetária do benefício', () => {
     const p = entrada();
@@ -41,6 +43,10 @@ describe('composição PGDAS',()=>{
     const q=entrada();q.totaisConsolidados.valorInterno=12.02;
     expect(()=>montarEstabelecimentosGrupo(q)).toThrow();
     const r=entrada();delete r.atividades[0].valorExterno;
-    expect(()=>montarEstabelecimentosGrupo(r)).toThrow();
+    const payload=montarEstabelecimentosGrupo(r);
+    expect(payload).toEqual(montarEstabelecimentosGrupo(entrada()));
+    expect(payload[0].atividades[0].valorAtividade).toBe(12.03);
+    const s=entrada();delete s.atividades[0].valorInterno;
+    expect(()=>montarEstabelecimentosGrupo(s)).toThrow('Informe valores de receita completos');
   });
 });
