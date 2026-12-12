@@ -12,7 +12,7 @@ const nomeComponente = tipo => ({ REMUNERACOES: 'Remunerações', PRO_LABORE: 'P
 export function Fs12DeclaratoriaPanel(props) {
   return <PainelFs12 key={`${props.portalClientId}:${props.competencia}`} {...props} />;
 }
-function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, recuperado, razao, onConfirmed, onBusyChange, onResumo, disabled = false, calculoDisponivel = false }) {
+function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, recuperado, razao, onConfirmed, onBusyChange, onResumo, individual = false, disabled = false, calculoDisponivel = false }) {
   const [leitura, setLeitura] = useState({ carregando: true });
   const [tentativa, setTentativa] = useState(0);
   const [rascunho, setRascunho] = useState({});
@@ -21,6 +21,8 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
   const [gravando, setGravando] = useState(false);
   const [erro, setErro] = useState('');
   const [motivo, setMotivo] = useState('');
+  const [substituirRascunho, setSubstituirRascunho] = useState(false);
+  const rascunhoLido = useRef({});
   const ativa = useRef(true);
   const contexto = useRef({ api });
   if (contexto.current.api !== api) contexto.current = { api };
@@ -41,7 +43,8 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
   }, [confirmando]);
   useEffect(() => {
     let vigente = true;
-    setLeitura({ carregando: true });
+    const origem = contexto.current;
+    setLeitura(p => individual ? { ...p, carregando: true, erro: false } : { carregando: true });
     (async () => {
       try {
         if (!api.getFs12Confirmacoes && !api.getFs12Fechamento) throw new Error('Consulta indisponível');
@@ -54,17 +57,28 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
             || (f.confirmacao && (!confirmacaoFs12Valida(f.confirmacao, portalClientId, competencia) || f.confirmacao.companyId !== f.politica.empresaId))
             || f.revisaoVigente !== (f.confirmacao?.revisao || 0)) throw new Error('Histórico incompatível');
         }
-        if (vigente) {
+        if (vigente && contexto.current === origem) {
           const c = out.fs12.confirmacao;
-          setRascunho(c ? rascunhoDaConfirmacaoFs12(c) : {});
+          rascunhoLido.current = c ? rascunhoDaConfirmacaoFs12(c) : {};
+          setRascunho(rascunhoLido.current);
+          if (individual) { setConferido(false); setMotivo(''); }
           setLeitura({ dados: out.fs12 }); setErro(''); setConfirmando(false); comando.current = null;
         }
       } catch {
-        if (vigente) setLeitura({ erro: true });
+        if (vigente && contexto.current === origem) setLeitura(p => individual ? { ...p, carregando: false, erro: true } : { erro: true });
       }
     })();
     return () => { vigente = false; };
-  }, [api, portalClientId, competencia, tentativa]);
+  }, [api, portalClientId, competencia, tentativa, individual]);
+  function recarregar() {
+    if (individual && (disabled || gravando || leitura.carregando)) return;
+    if (individual && (JSON.stringify(rascunho) !== JSON.stringify(rascunhoLido.current) || motivo.trim())) {
+      setSubstituirRascunho(true);
+      return;
+    }
+    setTentativa(t => t + 1);
+  }
+  const consultaBloqueada = individual && (leitura.carregando || leitura.erro || substituirRascunho);
   const politica = leitura.dados?.politica;
   const meses = politica?.janela?.competencias || [];
   const { serie, informados, completa, totalCentavos } = serieDoRascunhoFs12(meses, rascunho);
@@ -78,8 +92,9 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
     && JSON.stringify(serie) === JSON.stringify(confirmacao.serie);
   const estado = inalterada ? 'Confirmada' : confirmacao ? 'Alterada' : completa ? 'Pronta para confirmar'
     : Object.values(rascunho).some(v => v.trim() !== '') ? 'Em preenchimento' : 'Não informada';
-  useEffect(() => { onResumo?.({ total: completa ? totalCentavos / 100 : null, estado }); }, [onResumo, completa, totalCentavos, estado]);
-  const podeConfirmar = !disabled && completa && !inalterada && !!leitura.dados?.contextoRevisao && !!api.confirmarFs12Fechamento;
+  const confirmadaVigente = Boolean(inalterada && !consultaBloqueada);
+  useEffect(() => { onResumo?.({ total: completa ? totalCentavos / 100 : null, estado, ...(individual ? { confirmada: confirmadaVigente } : {}) }); }, [onResumo, completa, totalCentavos, estado, confirmadaVigente, individual]);
+  const podeConfirmar = !disabled && !consultaBloqueada && completa && !inalterada && !!leitura.dados?.contextoRevisao && !!api.confirmarFs12Fechamento;
   async function salvar() {
     if (!podeConfirmar || !conferido || salvando.current || (confirmacao && !motivo.trim())) return;
     const origem = contexto.current;
@@ -102,6 +117,7 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
         throw new Error(out?.message || 'Confirmação indisponível. Confira o histórico antes de tentar novamente.');
       setLeitura(p => ({ dados: { ...p.dados, confirmacao: out.confirmacao,
         revisaoVigente: out.confirmacao.revisao, historico: [out.confirmacao, ...(p.dados.historico || [])] } }));
+      rascunhoLido.current = rascunho;
       setConfirmando(false); setConferido(false); setMotivo(''); comando.current = null;
       focoAcao.current?.focus();
       confirmada = out.confirmacao;
@@ -116,16 +132,24 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
   const futuro = competencia >= '2027-01';
   return <section className="fechamento-secao fs12-declaratoria" aria-label="FS12 declaratória">
     <h3>FS12 declaratória</h3>
+    {individual && <Button type="button" variant="secondary" disabled={disabled || gravando || leitura.carregando || substituirRascunho} onClick={recarregar}>Consultar FS12</Button>}
+    {individual && substituirRascunho && <div role="group" aria-label="Substituir rascunho FS12">
+      <p>Consultar novamente substituirá as edições manuais pela confirmação salva, se a consulta for concluída. Deseja continuar?</p>
+      <div className="fs12-acoes" style={{ display: 'flex', flexWrap: 'wrap' }}>
+        <Button type="button" variant="secondary" onClick={() => setSubstituirRascunho(false)}>Manter rascunho FS12</Button>
+        <Button type="button" onClick={() => { setSubstituirRascunho(false); setTentativa(t => t + 1); }}>Substituir rascunho FS12</Button>
+      </div>
+    </div>}
     <p>{futuro ? 'A política técnica de 2027 depende de homologação específica.'
       : 'Nos PAs 11/2026 e 12/2026, o PGDAS-D exige a folha para todas as atividades do Simples Nacional, inclusive sem receita.'}</p>
     <p><strong>Fator R:</strong> {temFatorR == null ? 'enquadramento não informado neste contexto.' : temFatorR ? 'há atividade sujeita nas atividades selecionadas.' : 'nenhuma atividade selecionada está marcada como sujeita.'} Informar FS12 não muda o enquadramento.</p>
     {leitura.carregando && <p role="status">Consultando competências da folha…</p>}
     {leitura.erro && <Aviso tom="atencao" titulo="FS12 indisponível">
       <p role="alert">Não foi possível conferir o contexto. Nenhum valor foi considerado zero. Tente novamente.</p>
-      <Button variant="secondary" onClick={() => setTentativa(t => t + 1)}>Tentar novamente</Button>
+      <Button variant="secondary" onClick={recarregar}>Tentar novamente</Button>
     </Aviso>}
     {!meses.length && <PreparacaoBasesSimplesPanel preparacao={leitura.dados?.preparacao} portalClientId={portalClientId} competencia={competencia}
-      disabled={gravando || confirmando} onReload={() => setTentativa(t => t + 1)} />}
+      disabled={gravando || confirmando || consultaBloqueada} onReload={recarregar} />}
     {politica && !meses.length && !leitura.dados?.preparacao?.itens?.length && <Aviso compacto tom="atencao" titulo="Competências a verificar">
       {futuro ? 'Aguarde a homologação da política de 2027; não reutilize a janela de 2026.'
         : politica.situacao === 'FORA_DO_ESCOPO' ? 'O regime comprovado do período está fora do PGDAS-D. Confira o contexto da apuração.'
@@ -138,7 +162,7 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
       {recuperado && ' O cálculo recuperado e suas ações continuam usando exclusivamente os dados anteriores, sem incorporar este rascunho.'}
     </Aviso>
       {meses.some(mes => folhaDocumental(mes)) && <Button type="button" variant="secondary"
-        disabled={disabled || gravando || confirmando}
+        disabled={disabled || gravando || confirmando || consultaBloqueada}
         onClick={() => {
           setRascunho(atual => Object.fromEntries(meses.map(mes => [mes, atual[mes]?.trim() ? atual[mes]
             : folhaDocumental(mes) ? (folhaDocumental(mes).valorCentavos / 100).toFixed(2).replace('.', ',') : ''])));
@@ -178,7 +202,7 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
             <label htmlFor={id}>Folha {mesLegivel(mes)}</label>
             <input id={id} type="text" inputMode="decimal" value={valor} placeholder="Não informado"
               aria-invalid={invalido} aria-describedby={`${id}-estado`}
-              disabled={disabled || gravando || confirmando} onChange={e => { setRascunho(p => ({ ...p, [mes]: e.target.value })); setConferido(false); }} />
+              disabled={disabled || gravando || confirmando || consultaBloqueada} onChange={e => { setRascunho(p => ({ ...p, [mes]: e.target.value })); setConferido(false); }} />
             <span id={`${id}-estado`} className="fs12-situacao">{invalido ? 'Informe valor não negativo com até 2 casas.'
               : informado === null ? 'Ausente · informe a folha do mês.'
                 : inalterada ? 'Valor confirmado pelo contador.' : informado === 0 ? 'Zero explícito · não conferido.' : 'Digitado neste rascunho · não conferido.'}</span>
@@ -193,7 +217,7 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
       </div>
       {erro && <Aviso tom="atencao" titulo="Confirmação indisponível">
         <p role="alert">{erro}</p>
-        <Button type="button" variant="secondary" disabled={disabled || gravando} onClick={() => setTentativa(t => t + 1)}>Recarregar histórico e descartar rascunho</Button>
+        <Button type="button" variant="secondary" disabled={disabled || gravando || (individual && leitura.carregando)} onClick={recarregar}>{individual ? 'Recarregar histórico FS12' : 'Recarregar histórico e descartar rascunho'}</Button>
       </Aviso>}
       {api.confirmarFs12Fechamento && !confirmando && <Button type="button" ref={botaoConfirmar} disabled={!podeConfirmar || gravando}
         onClick={() => { setConferido(false); setConfirmando(true); }}>Confirmar valores da folha</Button>}

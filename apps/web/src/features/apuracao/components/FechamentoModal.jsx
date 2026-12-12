@@ -278,7 +278,9 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   // O backend recusa antes de gastar a chamada; aqui é só antecipação, com o motivo à vista.
   const motivoCalcularBloqueado = disabled ? 'Seu acesso permite somente consulta.' : estabelecimentoIncompativel
     ? 'O cálculo atual aceita somente o CNPJ da empresa. Confira a classificação por estabelecimento antes de calcular; os dados foram preservados.'
-    : erroReceitas || (novaApresentacaoFs12 && aptidao?.capacidades?.calcular !== true
+    : erroReceitas || (individual && novaApresentacaoFs12 && !fs12Resumo?.confirmada
+    ? 'Consulte e confirme a FS12 vigente antes de calcular. O rascunho não alimenta o cálculo.'
+    : novaApresentacaoFs12 && aptidao?.capacidades?.calcular !== true
     ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Conferindo aptidão fiscal e folha confirmada.'
     : !declaracaoZerada || semMovimento
     ? ""
@@ -868,7 +870,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
 
             {/* Folha 12m (Fator-R) — só se houver atividade sujeita */}
             <ComposicaoFolha individual={individual} aberta={baseAberta === 'fs12'}>
-            {novaApresentacaoFs12 && <Fs12DeclaratoriaPanel onResumo={individual ? setFs12Resumo : undefined} onConfirmed={folhaConfirmada} onBusyChange={setFs12Busy} calculoDisponivel={aptidao?.capacidades?.calcular === true} disabled={disabled || acting || fs12Busy} key={contexto} razao={razao} api={api} portalClientId={portalClientId}
+            {novaApresentacaoFs12 && <Fs12DeclaratoriaPanel individual={individual} onResumo={individual ? setFs12Resumo : undefined} onConfirmed={folhaConfirmada} onBusyChange={setFs12Busy} calculoDisponivel={aptidao?.capacidades?.calcular === true} disabled={disabled || acting || fs12Busy} key={contexto} razao={razao} api={api} portalClientId={portalClientId}
               competencia={competencia} temFatorR={temFatorR ? true : undefined}
               referencia={formularioRecuperado?.folhaMensal12 ?? dados?.folhaMensal12}
               recuperado={Boolean(formularioRecuperado)} />}

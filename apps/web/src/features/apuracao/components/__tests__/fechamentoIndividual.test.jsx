@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { FechamentoModal } from '../FechamentoModal';
 
@@ -125,6 +125,119 @@ test('tratamentos preservados impedem troca silenciosa e filial não recebe suge
   expect(screen.getByText(/referencia: Lei municipal sintética/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Sugerir distribuição' }));
   expect(screen.queryByRole('button', { name: 'Aplicar distribuição' })).toBeNull();
-  expect(screen.getByRole('alert')).toHaveTextContent('distribuição entre filiais não está disponível');
+  expect(screen.getByText(/distribuição entre filiais não está disponível/)).toHaveAttribute('role', 'alert');
+  expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+});
+
+const contextoFs12 = 'a'.repeat(64);
+function leituraFs12(competencia = '2026-11', confirmacao = null) {
+  return { ok: true, fs12: { portalClientId: 'p', competencia,
+    politica: { empresaId: 'company-p', competenciaApuracao: competencia, situacao: 'EXIGIDA', janela: { competencias: ['2026-10'] } },
+    qualidade: { totalCentavos: null }, autorizaEfeitoFiscal: false, integracao: { permiteNovoCalculo: false },
+    contextoRevisao: contextoFs12, confirmacao, revisaoVigente: confirmacao?.revisao || 0, historico: confirmacao ? [confirmacao] : [] } };
+}
+async function montarFs12() {
+  const tela = montar('calcular');
+  tela.api.getFs12Confirmacoes = jest.fn(async (_p, c) => leituraFs12(c));
+  tela.api.confirmarFs12Fechamento = jest.fn(async (p, c, payload) => ({ ok: true, autorizaEfeitoFiscal: false,
+    confirmacao: { id: 'fs12-sintetica', portalClientId: p, companyId: 'company-p', competencia: c,
+      revisao: payload.revisaoEsperada + 1, contextoRevisao: payload.contextoRevisao,
+      serie: payload.serie, totalCentavos: payload.serie.reduce((s, m) => s + m.valorCentavos, 0),
+      autorId: 'contador-sintetico', confirmadoEm: '2026-12-12T12:00:00Z', origem: 'MANUAL_APURACAO' } }));
+  tela.api.getAptidaoFiscalFechamento = jest.fn(async (p, c) => ({ ok: true,
+    aptidao: { portalClientId: p, competencia: c, capacidades: { calcular: true } } }));
+  tela.props = { ...tela.props, competencia: '2026-11' };
+  tela.rerender(<FechamentoModal {...tela.props} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Abrir preenchimento FS12' }));
+  await screen.findByLabelText('Folha 10/2026');
+  return tela;
+}
+
+test('FS12 individual preserva rascunho entre bases e exige confirmação para consultar novamente', async () => {
+  const { api } = await montarFs12();
+  const campo = screen.getByLabelText('Folha 10/2026');
+  expect(campo).toHaveValue('');
+  fireEvent.change(campo, { target: { value: '123,45' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir preenchimento RBT12' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir preenchimento FS12' }));
+  expect(campo).toHaveValue('123,45');
+  const chamadas = api.getFs12Confirmacoes.mock.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Consultar FS12' }));
+  expect(screen.getByRole('group', { name: 'Substituir rascunho FS12' })).toBeInTheDocument();
+  expect(api.getFs12Confirmacoes).toHaveBeenCalledTimes(chamadas);
+  fireEvent.click(screen.getByRole('button', { name: 'Manter rascunho FS12' }));
+  expect(campo).toHaveValue('123,45');
+  expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Consultar FS12' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Substituir rascunho FS12' }));
+  await waitFor(() => expect(campo).toHaveValue(''));
+  expect(api.getFs12Confirmacoes).toHaveBeenLastCalledWith('p', '2026-11');
+  expect(api.confirmarFs12Fechamento).not.toHaveBeenCalled();
+  expect(api.calcularFechamento).not.toHaveBeenCalled();
+  expect(api.transmitirFechamento).not.toHaveBeenCalled();
+});
+
+test('FS12 individual preserva valores em falha e protege também a nova tentativa', async () => {
+  const { api } = await montarFs12();
+  const campo = screen.getByLabelText('Folha 10/2026');
+  fireEvent.change(campo, { target: { value: '42,50' } });
+  api.getFs12Confirmacoes.mockRejectedValueOnce(new Error('Falha sintética'));
+  fireEvent.click(screen.getByRole('button', { name: 'Consultar FS12' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Substituir rascunho FS12' }));
+  await screen.findByText(/Não foi possível conferir o contexto/);
+  expect(campo).toHaveValue('42,50');
+  fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+  expect(screen.getByRole('group', { name: 'Substituir rascunho FS12' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Substituir rascunho FS12' }));
+  await waitFor(() => expect(campo).toHaveValue(''));
+  expect(campo).toBeEnabled();
+});
+
+test('FS12 individual ignora consulta tardia de outra competência', async () => {
+  const tela = await montarFs12();
+  let resolver;
+  tela.api.getFs12Confirmacoes.mockImplementationOnce(() => new Promise(resolve => { resolver = resolve; }));
+  fireEvent.click(screen.getByRole('button', { name: 'Consultar FS12' }));
+  await waitFor(() => expect(resolver).toBeDefined());
+  tela.rerender(<FechamentoModal {...tela.props} competencia="2026-12" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Abrir preenchimento FS12' }));
+  const campo = await screen.findByLabelText('Folha 10/2026');
+  fireEvent.change(campo, { target: { value: '89,00' } });
+  await act(async () => resolver(leituraFs12('2026-11')));
+  expect(campo).toHaveValue('89,00');
+  expect(tela.api.getFs12Confirmacoes).toHaveBeenLastCalledWith('p', '2026-12');
+});
+
+test('FS12 individual confirma série explícita na revisão corrente sem calcular ou transmitir', async () => {
+  const { api } = await montarFs12();
+  Object.defineProperty(global.crypto, 'randomUUID', { configurable: true, value: jest.fn(() => 'fs12-chave-sintetica') });
+  fireEvent.change(screen.getByLabelText('Folha 10/2026'), { target: { value: '0' } });
+  expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar valores da folha' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Conferi os meses e valores desta apuração.' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar declaração manual' }));
+  await screen.findByText('Total confirmado:');
+  expect(api.confirmarFs12Fechamento).toHaveBeenCalledWith('p', '2026-11', expect.objectContaining({
+    serie: [{ mes: '2026-10', valorCentavos: 0 }], revisaoEsperada: 0, contextoRevisao: contextoFs12,
+  }));
+  expect(api.calcularFechamento).not.toHaveBeenCalled();
+  expect(api.transmitirFechamento).not.toHaveBeenCalled();
+});
+
+test('recarregar histórico após conflito FS12 também exige preservar ou substituir rascunho', async () => {
+  const { api } = await montarFs12();
+  Object.defineProperty(global.crypto, 'randomUUID', { configurable: true, value: jest.fn(() => 'fs12-conflito-sintetico') });
+  api.confirmarFs12Fechamento.mockRejectedValueOnce(new Error('Conflito sintético'));
+  const campo = screen.getByLabelText('Folha 10/2026');
+  fireEvent.change(campo, { target: { value: '12,34' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar valores da folha' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Conferi os meses e valores desta apuração.' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar declaração manual' }));
+  const recarregar = await screen.findByRole('button', { name: 'Recarregar histórico FS12' });
+  const chamadas = api.getFs12Confirmacoes.mock.calls.length;
+  fireEvent.click(recarregar);
+  fireEvent.click(screen.getByRole('button', { name: 'Manter rascunho FS12' }));
+  expect(campo).toHaveValue('12,34');
+  expect(api.getFs12Confirmacoes).toHaveBeenCalledTimes(chamadas);
   expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
 });
