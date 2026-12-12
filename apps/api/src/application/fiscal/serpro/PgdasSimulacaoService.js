@@ -63,16 +63,15 @@ export function buildDeclaracaoPayload({
   // Cabeçalho: receita bruta total do PA por mercado. A segregação interno/externo
   // NO NÍVEL DE ATIVIDADE é feita pelo próprio idAtividade (ex: 1=interno, 3=exterior),
   // não por flag dentro de receitasAtividade.
-  const receitaInterna = round2(atividades.reduce((s, a) => s + Number(a.valorInterno || 0), 0));
-  const receitaExterna = round2(atividades.reduce((s, a) => s + Number(a.valorExterno || 0), 0));
+  validarAtividadesTributariasPgdas(atividades, { competencia });
+  const receitaInterna = round2(atividades.reduce((s, a) => s + Number(Object.prototype.hasOwnProperty.call(a, 'valorInterno') ? a.valorInterno : 0), 0));
+  const receitaExterna = round2(atividades.reduce((s, a) => s + Number(Object.prototype.hasOwnProperty.call(a, 'valorExterno') ? a.valorExterno : 0), 0));
   const isCaixa = String(regimeApuracao).toUpperCase() === "CAIXA";
 
-  validarAtividadesTributariasPgdas(atividades, { competencia });
   const estabelecimentos = montarEstabelecimentosGrupo({
     competencia,
     grupoEstabelecimentos: grupoEstabelecimentos || { estabelecimentos: [{ cnpj: cnpjCompleto }] },
-    atividades: grupoEstabelecimentos ? atividades : atividades.map(a => ({ ...a, cnpjEstabelecimento: cnpjCompleto,
-      valorInterno: a.valorInterno ?? 0, valorExterno: a.valorExterno ?? 0 })),
+    atividades: grupoEstabelecimentos ? atividades : atividades.map(a => ({ ...a, cnpjEstabelecimento: cnpjCompleto })),
     totaisEstabelecimentos: grupoEstabelecimentos ? totaisEstabelecimentos : [{ cnpj: cnpjCompleto, valorInterno: receitaInterna, valorExterno: receitaExterna }],
     totaisConsolidados: grupoEstabelecimentos ? totaisConsolidados : { valorInterno: receitaInterna, valorExterno: receitaExterna },
   });

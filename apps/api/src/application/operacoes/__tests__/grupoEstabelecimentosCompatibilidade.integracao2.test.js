@@ -22,12 +22,17 @@ test('adaptador individual não autoriza composição informada ou histórica', 
 test('produção consulta CNPJs distintos, não quantidade de linhas', async () => {
   const db = individual();
   db.appSetting = { findUnique: jest.fn(async () => null) };
+  db.$queryRaw = jest.fn(async () => []);
+  db.user = { findUnique: jest.fn(async () => ({ status: 'active', role: 'contador', accountType: 'FIRM' })) };
+  db.companyFirmAccess = { findMany: jest.fn(async () => ['p1', 'p2'].map(companyId => ({ companyId, status: 'ACTIVE', role: 'ACCOUNTANT' }))) };
   db.portalClient.findMany = jest.fn(async () => ['a', 'b', 'c'].map(id => ({ id, cnpj: '11222333000181' })));
   await expect(portasGrupoPgdas(db).necessario(entrada)).resolves.toBe(false);
   expect(db.portalClient.findMany).toHaveBeenCalled();
-  db.portalClient.findMany.mockResolvedValue([{ cnpj: '11222333000181' }, { cnpj: '11222333000262' }]);
+  db.portalClient.findMany.mockResolvedValue([{ id: 'p1', companyId: 'c1', cnpj: '11222333000181' }, { id: 'p2', companyId: 'c2', cnpj: '11222333000262' }]);
   await expect(portasGrupoPgdas(db).necessario(entrada)).resolves.toBe(true);
   await expect(autorizarLeituraGrupo({ ...entrada, autorId: null }, db)).rejects.toMatchObject({ code: 'GRUPO_IDENTIDADE_INVALIDA' });
+  db.companyFirmAccess.findMany.mockResolvedValue([{ companyId: 'p1', status: 'ACTIVE', role: 'ACCOUNTANT' }]);
+  await expect(portasGrupoPgdas(db).necessario(entrada)).resolves.toBe(false);
 });
 test('fora do Simples não cria exigência, mas protege composição histórica', async () => {
   const db = individual();

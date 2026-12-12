@@ -785,11 +785,6 @@ export async function calcularFechamento(params) { return comDocumentosRbt12(() 
 async function calcularFechamentoComDocumentos(params) {
   params = { ...params, autorId: params.autorId || contextoSerproAtual().userId };
   exigirRegimeSuportado(params.regimeApuracao);
-  params.grupoEstabelecimentos=await exigirGrupoEstabelecimentos(params);
-  if (params.rbt12ManifestoEsperado !== undefined) {
-    const base = await getRbt12({ portalClientId: params.portalClientId, competencia: params.competencia, persistir: false });
-    if (!/^[a-f0-9]{64}$/.test(params.rbt12ManifestoEsperado) || base.manifesto !== params.rbt12ManifestoEsperado) throw erroCalculoObsoleto();
-  }
   // Calendar policy precedes runtime availability and replay lookup.
   if (params.competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({competencia:params.competencia});
   if(params.competencia>='2026-11') {
@@ -798,6 +793,11 @@ async function calcularFechamentoComDocumentos(params) {
       semMovimento:Boolean(params.semMovimento),revisao:params.fs12RevisaoEsperada,contexto:params.fs12ContextoRevisao,operationsRequestId:params.manualOperation?.requestId||null,...(params.rbt12ManifestoEsperado ? {rbt12ManifestoEsperado:params.rbt12ManifestoEsperado} : {}),...(params.grupoEstabelecimentos?{grupoEstabelecimentos:params.grupoEstabelecimentos,totaisEstabelecimentos:params.totaisEstabelecimentos,totaisConsolidados:params.totaisConsolidados}:{})});
     const replay=params.chaveIdempotencia ? await recuperarPedidoFiscalFs12({...params,intencao:'SIMULAR'}) : null;
     if(replay) return replay;
+  }
+  params.grupoEstabelecimentos=await exigirGrupoEstabelecimentos(params);
+  if (params.rbt12ManifestoEsperado !== undefined) {
+    const base = await getRbt12({ portalClientId: params.portalClientId, competencia: params.competencia, persistir: false });
+    if (!/^[a-f0-9]{64}$/.test(params.rbt12ManifestoEsperado) || base.manifesto !== params.rbt12ManifestoEsperado) throw erroCalculoObsoleto();
   }
   // A origem automática vem do contexto interno, nunca de um campo HTTP.
   // Revalida também a identidade empresarial antes de reservar o cálculo.
@@ -1302,15 +1302,15 @@ export async function conferirReferenciaRetificacao({ portalClientId, competenci
 }
 
 async function transmitirFechamentoReservado({ portalClientId, competencia, userId, retificar = false, calculoId, antesDeTransmitir, somenteDocumentosFaltantes = false, chaveIdempotencia, transmissaoInterativa = false }) {
-  await autorizarLeituraGrupo({portalClientId,competencia,autorId:userId});
   if (competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({competencia});
   if (competencia >= '2026-11') {
+    const replay=chaveIdempotencia ? await recuperarPedidoFiscalFs12({portalClientId,competencia,autorId:userId,intencao:retificar?'RETIFICAR':'TRANSMITIR',chaveIdempotencia,calculoId}) : null;
+    if(replay) return replay;
+    await autorizarLeituraGrupo({portalClientId,competencia,autorId:userId});
     const anterior=await prisma.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId,competencia}}});
     const formularioGrupo=anterior?.simulacaoSerpro?._portalCalculo?.formulario;
     await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:formularioGrupo?.grupoEstabelecimentos});
     const pedidoHash=hashCalculo({intencao:retificar?'RETIFICAR':'TRANSMITIR',calculoId,...(formularioGrupo?.grupoEstabelecimentos?{grupoEstabelecimentos:formularioGrupo.grupoEstabelecimentos,totaisEstabelecimentos:formularioGrupo.totaisEstabelecimentos,totaisConsolidados:formularioGrupo.totaisConsolidados}:{})});
-    const replay=chaveIdempotencia ? await recuperarPedidoFiscalFs12({portalClientId,competencia,autorId:userId,intencao:retificar?'RETIFICAR':'TRANSMITIR',chaveIdempotencia,pedidoHash}) : null;
-    if(replay) return replay;
     await antesDeTransmitir?.();
     const snapshot=await prisma.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId,competencia}}});
     exigirEstadoLivre(snapshot);
@@ -1331,7 +1331,7 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
     const sim=new PgdasSimulacaoService();
     const resultado=await executarFiscalFs12({portalClientId,competencia,autorId:userId,intencao:retificar?'RETIFICAR':'TRANSMITIR',
       fs12RevisaoEsperada:fs12Vinculo.revisaoFs12,fs12ContextoRevisao:fs12Vinculo.contextoHash,chaveIdempotencia,
-      despachar:async p=>{await antesDeTransmitir?.();await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar});return sim.transmitir(p);},
+      despachar:async p=>{await antesDeTransmitir?.();await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos});await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar});return sim.transmitir(p);},
       provaPreparacao:{versao:1,pedidoHash,snapshotAnterior:{id:snapshot.id,estado:snapshot.estado,idempotencyKey:snapshot.idempotencyKey},
         contextoOrigem,formulario:vinculo.formulario,fs12:vinculo.fs12,parametros:params,calculoId,calculoConfirmado:vinculo}});
     // Fiscal commit already succeeded. Document failure cannot turn it uncertain.
@@ -1340,6 +1340,7 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
     catch(error){posTransmissao={ok:false,pendente:true,motivo:error.code||'DOCUMENTOS_PENDENTES'};}
     return {...resultado,posTransmissao};
   }
+  await autorizarLeituraGrupo({portalClientId,competencia,autorId:userId});
   await antesDeTransmitir?.();
   const snapshot = await prisma.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } });
   exigirEstadoLivre(snapshot);

@@ -25,6 +25,17 @@ function portasDoContexto(db) {
   }};
 }
 export const exigirGrupoEstabelecimentos=(entrada,db=prisma)=>exigirGrupo(entrada,portasDoContexto(db));
+// Replay usa a prova original, não o snapshot nem a composição vigente.
+// A autorização individual é feita pelo runtime FS12 antes desta verificação.
+export async function autorizarProvaGrupo(entrada,db=prisma) {
+  const prova=entrada.grupoEstabelecimentos;
+  if (!prova) return;
+  if (prova.competencia!==entrada.competencia || prova.matrizPortalClientId!==entrada.portalClientId
+    || !Array.isArray(prova.estabelecimentos) || !prova.estabelecimentos.length
+    || !prova.estabelecimentos.some(e=>e.portalClientId===entrada.portalClientId)) throw erroGrupo('GRUPO_ACESSO_NEGADO','Prova de composição inválida.',403);
+  const opcoes=await portasDoContexto(db).opcoes(entrada);
+  if (!prova.estabelecimentos.every(e=>opcoes.some(o=>o.portalClientId===e.portalClientId && o.companyId===e.companyId && o.cnpj===e.cnpj))) throw erroGrupo('GRUPO_ACESSO_NEGADO','Composição não autorizada.',403);
+}
 // Leitura autoriza todos os membros antes de devolver qualquer valor consolidado.
 export async function autorizarLeituraGrupo(entrada,db=prisma) {
   const p=portasDoContexto(db);

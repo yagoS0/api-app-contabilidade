@@ -21,11 +21,13 @@ export function montarEstabelecimentosGrupo({ grupoEstabelecimentos, atividades,
   for (const a of atividades || []) {
     const e = mapa.get(cnpjGrupo(a.cnpjEstabelecimento));
     if (!e) throw erroGrupo('GRUPO_ALOCACAO_INVALIDA', 'Identifique o estabelecimento de cada atividade.');
-    const i=cents(a.valorInterno), x=cents(a.valorExterno);
+    // Valida o mercado aplicável antes de admitir a omissão legada do outro.
+    const destino=validarTratamentosPgdas(a, { competencia });
+    const i=cents(Object.prototype.hasOwnProperty.call(a,'valorInterno') ? a.valorInterno : 0);
+    const x=cents(Object.prototype.hasOwnProperty.call(a,'valorExterno') ? a.valorExterno : 0);
     if (!Number.isInteger(a.idAtividade) || a.idAtividade <= 0 || (i && x)) throw erroGrupo('GRUPO_ATIVIDADE_INVALIDA', 'Confira atividade e mercado.');
     e.interno+=i; e.externo+=x;
     if (!i && !x) continue;
-    const destino=validarTratamentosPgdas(a, { competencia });
     if (a.codigoOutroMunicipio !== undefined) {
       if (typeof a.codigoOutroMunicipio !== 'string' || !/^\d+$/.test(a.codigoOutroMunicipio)) throw erroGrupo('GRUPO_DESTINO_INVALIDO','Código municipal deve ser textual.',400);
       destino.codigoOutroMunicipio=a.codigoOutroMunicipio;
