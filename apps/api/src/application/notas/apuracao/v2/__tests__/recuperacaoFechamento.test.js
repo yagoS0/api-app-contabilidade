@@ -35,7 +35,7 @@ const mockTransmitir = jest.fn();
 const mockIndice = jest.fn();
 jest.mock("../../../../fiscal/serpro/PgdasSimulacaoService.js", () => ({
   PgdasSimulacaoService: jest.fn().mockImplementation(() => ({ simular: mockSimular, transmitir: mockTransmitir })),
-  parseRetornoSimulacao: jest.fn(),
+  parseRetornoSimulacao: jest.requireActual("../../../../fiscal/serpro/PgdasSimulacaoService.js").parseRetornoSimulacao,
   buildDeclaracaoPayload: jest.requireActual("../../../../fiscal/serpro/PgdasSimulacaoService.js").buildDeclaracaoPayload,
 }));
 jest.mock("../../../../fiscal/serpro/SerproPgdasdService.js", () => ({ SerproPgdasdService: jest.fn().mockImplementation((options) => options?.client ? new (jest.requireActual("../../../../fiscal/serpro/SerproPgdasdService.js").SerproPgdasdService)(options) : ({consultarDeclaracaoIndice: mockIndice})) }));

@@ -45,10 +45,13 @@ export function ResumoIndividual({ dados, competencia, das, loading, erro, desat
   </section>;
 }
 
-export function AnexosIndividual({ atividades = [], referencia, folha12m, competencia }) {
+export function AnexosIndividual({ atividades = [], referencia, folha12m, competencia, baseEnquadramento }) {
   const [aberto, setAberto] = useState(null);
   const anexos = anexosComprovados(atividades, referencia);
-  const tabela = aberto ? tabelaDoAnexo(aberto, null) : null;
+  const baseValida = competencia?.startsWith('2026-') && baseEnquadramento?.competencia === competencia
+    && baseEnquadramento?.politica?.competencia === competencia && valorConhecido(baseEnquadramento.valor) && Number(baseEnquadramento.valor) >= 0;
+  const tabela = aberto ? tabelaDoAnexo(aberto, baseValida ? baseEnquadramento.valor : null) : null;
+  const faixaAtual = baseValida && Number(baseEnquadramento.valor) === 0 ? 1 : tabela?.faixaDaEmpresa;
   return <section className="ap-ind-card ap-ind-quadro" aria-label="Anexos e Fator R">
     <h3>Anexos e Fator R</h3>
     <div className="ap-ind-anexos">{anexos.map(a => <Button variant="secondary" key={a} onClick={() => setAberto(a)}>Anexo {a}</Button>)}</div>
@@ -56,9 +59,10 @@ export function AnexosIndividual({ atividades = [], referencia, folha12m, compet
     {!anexos.length && !atividades.some(a => a.sujeitoFatorR) && <p>Anexo a conferir.</p>}
     <div className="ap-ind-fator"><div><span>Fator R</span><strong>{percentualApuracao(referencia?.fatorR)}</strong></div><div><span>FS12</span><strong>{moedaApuracao(folha12m)}</strong></div></div>
     {tabela && <Modal titulo={`Anexo ${aberto} · ${competencia}`} tamanho="lg" className="ap-ind-modal" aoFechar={() => setAberto(null)}>
-      <p>Tabela de referência {VIGENCIA_ATUAL}. Faixa aplicável não fornecida pelo domínio; nenhuma linha foi presumida.</p>
+      <p>Tabela de referência {VIGENCIA_ATUAL}. {faixaAtual ? `Base vigente de enquadramento: ${moedaApuracao(baseEnquadramento.valor)} · mercados interno e externo.` : 'Faixa aplicável não fornecida pelo domínio; nenhuma linha foi presumida.'}</p>
+      {faixaAtual && baseEnquadramento.fundamento && <small>{baseEnquadramento.fundamento}</small>}
       <div className="ap-ind-scroll" tabIndex={0} role="region" aria-label={`Tabela do Anexo ${aberto}`}><table className="ap-ind-table"><thead><tr><th>Faixa</th><th>Receita bruta em 12 meses</th><th>Alíquota nominal</th><th>Parcela a deduzir</th></tr></thead><tbody>
-        {tabela.faixas.map(f => <tr key={f.faixa}><td>{f.faixa}ª</td><td>{moedaApuracao(f.de)} a {moedaApuracao(f.ate)}</td><td>{percentualApuracao(f.aliquota)}</td><td>{moedaApuracao(f.pd)}</td></tr>)}
+        {tabela.faixas.map(f => <tr key={f.faixa} className={faixaAtual === f.faixa ? 'ap-ind-faixa-atual' : undefined}><td>{f.faixa}ª{faixaAtual === f.faixa && <span className="ap-ind-current-label">Atual</span>}</td><td>{moedaApuracao(f.de)} a {moedaApuracao(f.ate)}</td><td>{percentualApuracao(f.aliquota)}</td><td>{moedaApuracao(f.pd)}</td></tr>)}
       </tbody></table></div>
       {competencia.slice(0, 4) !== '2026' && <p role="status">Esta referência não comprova a regra aplicável à competência selecionada.</p>}
       {tabela.cppForaDoDas && <p>A CPP deste anexo é recolhida fora do DAS.</p>}

@@ -519,10 +519,18 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db
   const opcaoApuracao = await resolverOpcaoDaCompetencia({ portalClientId, competencia }, db);
   const recuperacao = recuperarCalculo(snapshot, { portalClientId, competencia, cnpj: portal.cnpj, regimeApuracao: opcaoApuracao.comprovada ? opcaoApuracao.valor : cadastro?.regimeApuracao || "COMPETENCIA", contextoOrigem: contextoAtual, preparacaoAtual });
   const baseRecuperada = snapshot?.simulacaoSerpro?._rbt12Base || snapshot?.simulacaoSerpro?._portalCalculo?.rbt12Base;
+  const baseVigente = recuperacao.calculoRecuperavel ? baseRecuperada : rbt;
+  // A base proporcional e a janela pertencem ao domínio; a tela não anualiza receitas.
+  const baseEnquadramento = baseVigente?.elegivelCalculo === true
+    && baseVigente?.politica?.competencia === competencia && baseVigente.rbt12 != null
+    && Number.isFinite(Number(baseVigente.rbt12)) && Number(baseVigente.rbt12) >= 0
+    ? { valor: Number(baseVigente.rbt12), competencia, politica: baseVigente.politica,
+      origem: baseVigente.origem, mercados: 'INTERNO_E_EXTERNO', fundamento: baseVigente.politica.fundamento } : null;
   const referenciaFatorR = referenciaFatorRDaBase({ competencia, base: recuperacao.calculoRecuperavel ? baseRecuperada : rbt,
     folhaMensal12: recuperacao.calculoRecuperavel?.formulario?.folhaMensal12 || memory?.folhaMensal12 });
   return {
     ...recuperacao,
+    baseEnquadramento,
     referenciaFatorR,
     portalClientId, competencia,
     razao: portal.razao, cnpj: portal.cnpj,

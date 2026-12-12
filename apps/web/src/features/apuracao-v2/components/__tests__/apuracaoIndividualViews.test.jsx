@@ -46,6 +46,23 @@ test('cada anexo abre referência, sem fabricar faixa atual', () => {
   expect(dialog.getAllByRole('row')).toHaveLength(7);
   expect(dialog.getByText(/nenhuma linha foi presumida/)).toBeVisible();
 });
+
+test('destaca a faixa da base proporcional do domínio, sem usar receita efetiva', () => {
+  render(<AnexosIndividual atividades={[{ anexoImplicito: 'I' }]} competencia="2026-11"
+    baseEnquadramento={{ valor: 480000, competencia: '2026-11', politica: { competencia: '2026-11', fase: 'INICIO_ATIVIDADE' }, fundamento: 'Referência do domínio' }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Anexo I' }));
+  const atual = screen.getByText('Atual').closest('tr');
+  expect(atual).toHaveClass('ap-ind-faixa-atual');
+  expect(atual).toHaveTextContent('3ª');
+  expect(screen.getByText('Referência do domínio')).toBeVisible();
+});
+
+test('não destaca base de outra competência', () => {
+  render(<AnexosIndividual atividades={[{ anexoImplicito: 'I' }]} competencia="2026-11"
+    baseEnquadramento={{ valor: 480000, competencia: '2026-10', politica: { competencia: '2026-10' } }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Anexo I' }));
+  expect(screen.queryByText('Atual')).toBeNull();
+});
 test('revisão usa formulário salvo; composições são independentes e somente leitura', () => {
   render(<RevisaoIndividual resultado={{ dasValor: 12, rbt12: 300 }} formulario={{ atividades: [{ descricao: 'Serviço', anexoImplicito: 'III', valorInterno: 200, valorExterno: 0 }], folhaMensal12: [{ pa: '2026-10', valor: 0 }] }} dados={{ faturamento: { interno: 999 }, rbt12Consumido: { detalhePorMes: [{ pa: '2026-10', valorInterno: 300, valorExterno: 0 }] } }} />);
   expect(screen.queryByText('R$ 999,00')).toBeNull();

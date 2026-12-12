@@ -45,3 +45,31 @@ test('editar retorna aos dados recuperados; consulta não confirma nem calcula',
   expect(screen.queryByRole('button', { name: /Salvar \(fechar\)/ })).toBeNull();
   expect(api.calcularFechamento).not.toHaveBeenCalled();
 });
+
+test('consulta local exige substituição e preserva distribuição e rascunho até confirmar', async () => {
+  const { api } = montar('calcular');
+  const interno = await screen.findByRole('spinbutton', { name: 'Faturamento interno' });
+  expect(interno).toHaveValue(200);
+  fireEvent.change(interno, { target: { value: '210.15' } });
+  api.getFechamento.mockResolvedValue({ dados: { faturamento: { interno: 250.25, externo: 10.05 } } });
+  fireEvent.click(screen.getByRole('button', { name: 'Consultar faturamento' }));
+  await screen.findByRole('group', { name: 'Substituir faturamento' });
+  expect(interno).toHaveValue(210.15);
+  fireEvent.click(screen.getByRole('button', { name: 'Substituir faturamento' }));
+  expect(interno).toHaveValue(250.25);
+  expect(screen.getByRole('spinbutton', { name: 'Faturamento externo' })).toHaveValue(10.05);
+  expect(screen.getByRole('spinbutton', { name: 'Receita interna da atividade 1' })).toHaveValue(200);
+  expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+  expect(api.calcularFechamento).not.toHaveBeenCalled();
+  expect(api.salvarFechamento).not.toHaveBeenCalled();
+});
+
+test('divergência por mercado e frações de centavo impedem calcular', async () => {
+  montar('calcular');
+  const interno = await screen.findByRole('spinbutton', { name: 'Faturamento interno' });
+  fireEvent.change(interno, { target: { value: '199.99' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Faturamento externo' }), { target: { value: '0.01' } });
+  expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+  fireEvent.change(interno, { target: { value: '200.001' } });
+  expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+});

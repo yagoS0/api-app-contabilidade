@@ -32,6 +32,16 @@ function FechamentoContainer({ embedded, titulo, children, ...props }) {
 function ComposicaoFolha({ individual, aberta, children }) {
   return individual ? <details open={aberta} className="ap-ind-folha"><summary hidden>Composição FS12</summary>{children}</details> : <>{children}</>;
 }
+function EditorClassificacao({ individual, atividade, children }) {
+  if (!individual) return children;
+  return <details className="ap-ind-editor"><summary>{atividade.descricao || `Atividade ${atividade.idAtividade}`} · Editar classificação</summary>
+    {children}
+    {['qualificacoesTributarias', 'isencoes', 'reducoes'].filter(k => atividade[k]?.length).map(k => <div key={k}>
+      <small>{({ qualificacoesTributarias: 'Qualificações', isencoes: 'Isenções', reducoes: 'Reduções' })[k]} do cálculo salvo</small>
+      {atividade[k].map((t, i) => <p key={i}>{typeof t === 'object' ? t.descricao || t.codigo || t.id || 'Referência preservada no cálculo' : String(t)}{t?.fundamento ? ` · ${t.fundamento}` : ''}</p>)}
+    </div>)}
+  </details>;
+}
 // Translate the causal E2 response without turning a declaration number alone
 // into confirmation. Legacy flat responses retain their explicit confirmation.
 export function transmissaoConfirmadaDoResultado(result, {portalClientId,competencia,calculoId}) {
@@ -50,6 +60,34 @@ export function transmissaoConfirmadaDoResultado(result, {portalClientId,compete
   return {...t,numeroDeclaracao:numero,origem:t.evidencia?.origem || t.origem};
 }
 export function FechamentoModal({ api, feedback, portalClientId, competencia, razao, retificar = false, onClose, onChanged, embedded = false, onBusyChange, disabled = false, calculationOnly = false, individual = false, etapaInicial = 'calcular', onClassificar, onAbrirRelatorio }) {
+  const [receitas, setReceitas] = useState({ interno: '', externo: '' });
+  const [receitasConsultadas, setReceitasConsultadas] = useState(null);
+  const [consultandoReceitas, setConsultandoReceitas] = useState(false);
+  const consultaReceitas = useRef(0);
+  const centavos = value => {
+    if (value == null || !/^\d+(\.\d{1,2})?$/.test(String(value).trim())) return null;
+    const n = Math.round(Number(value) * 100);
+    return Number.isSafeInteger(n) ? n : null;
+  };
+  const somaMercado = (lista, campo) => {
+    const valores = lista.map(a => centavos(a[campo]));
+    const total = valores.reduce((s, v) => s + (v ?? 0), 0);
+    return lista.length && valores.every(v => v !== null) && Number.isSafeInteger(total) ? total : null;
+  };
+  async function consultarFaturamento() {
+    const seq = ++consultaReceitas.current;
+    const rev = revisao.current;
+    setConsultandoReceitas(true); setReceitasConsultadas(null);
+    try {
+      const out = await api.getFechamento(portalClientId, competencia);
+      if (contextoAtual.current !== contexto || seq !== consultaReceitas.current || rev !== revisao.current) return;
+      if (!out || out.ok === false) throw Error('Não foi possível consultar o faturamento salvo.');
+      const fat = (out.dados || out).faturamento;
+      if (centavos(fat?.interno) === null || centavos(fat?.externo) === null) throw Error('Faturamento por mercado indisponível; os valores editados foram preservados.');
+      setReceitasConsultadas({ interno: String(fat.interno), externo: String(fat.externo) });
+    } catch (e) { if (contextoAtual.current === contexto && seq === consultaReceitas.current) avisarErro(e); }
+    finally { if (contextoAtual.current === contexto && seq === consultaReceitas.current) setConsultandoReceitas(false); }
+  }
   const [etapa, setEtapa] = useState(etapaInicial);
   const [baseAberta, setBaseAberta] = useState(null);
   const [confirmarCalculo, setConfirmarCalculo] = useState(false);
@@ -174,6 +212,11 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
         && Array.isArray(candidato.formulario?.folhaMensal12) && candidato.formulario?.regimeApuracao
         ? candidato : null;
       const formulario = recuperado?.formulario;
+      setReceitas(formulario ? {
+        interno: formulario.semMovimento ? '0' : somaMercado(formulario.atividades, 'valorInterno') == null ? '' : String(somaMercado(formulario.atividades, 'valorInterno') / 100),
+        externo: formulario.semMovimento ? '0' : somaMercado(formulario.atividades, 'valorExterno') == null ? '' : String(somaMercado(formulario.atividades, 'valorExterno') / 100),
+      } : { interno: d.faturamento?.interno == null ? '' : String(d.faturamento.interno), externo: d.faturamento?.externo == null ? '' : String(d.faturamento.externo) });
+      setReceitasConsultadas(null);
       setDados(formulario ? { ...d, regimeApuracao: formulario.regimeApuracao } : d);
       // Dica: empresa marcada como zerada + sem faturamento → já sugere o modo sem movimento.
       // `semFaturamento` é a afirmação POR MÊS feita na aba Lançamentos; `empresaZerada` é da
@@ -202,7 +245,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   useEffect(() => {
     const pedidos = pedidoAtual, revisoes = revisao;
     carregarContexto.current();
-    return () => { pedidos.current += 1; revisoes.current += 1; };
+    return () => { pedidos.current += 1; revisoes.current += 1; consultaReceitas.current += 1; };
   }, [portalClientId, competencia]);
   useEffect(() => { setEtapa(etapaInicial); setBaseAberta(null); setConfirmarCalculo(false); setFs12Resumo(null); }, [portalClientId, competencia, etapaInicial]);
 
@@ -226,14 +269,18 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     (s, a) => s + Number(a?.valorInterno || 0) + Number(a?.valorExterno || 0), 0,
   );
   const declaracaoZerada = somaAtividades === 0;
+  const erroReceitas = individual && (['interno', 'externo'].some(m => centavos(receitas[m]) === null)
+    ? 'Informe os dois mercados em reais, com até dois centavos decimais; vazio não equivale a zero.'
+    : ['interno', 'externo'].some(m => somaMercado(atividades, m === 'interno' ? 'valorInterno' : 'valorExterno') !== centavos(receitas[m]))
+      ? 'Distribua exatamente o faturamento de cada mercado entre as atividades, sem duplicar receitas.' : '');
   // O backend recusa antes de gastar a chamada; aqui é só antecipação, com o motivo à vista.
-  const motivoCalcularBloqueado = disabled ? 'Seu acesso permite somente consulta.' : novaApresentacaoFs12 && aptidao?.capacidades?.calcular !== true
+  const motivoCalcularBloqueado = disabled ? 'Seu acesso permite somente consulta.' : erroReceitas || (novaApresentacaoFs12 && aptidao?.capacidades?.calcular !== true
     ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Conferindo aptidão fiscal e folha confirmada.'
     : !declaracaoZerada || semMovimento
     ? ""
     : (dados?.semMovimentoDisponivel
       ? "As atividades somam R$ 0,00. Marque \"Declarar SEM MOVIMENTO\" se o mês não teve receita."
-      : `A empresa tem faturamento de ${fmtMoney(dados?.faturamento?.total)} na competência — preencha os valores das atividades antes de calcular.`);
+      : `A empresa tem faturamento de ${fmtMoney(dados?.faturamento?.total)} na competência — preencha os valores das atividades antes de calcular.`));
 
   const motivoTransmitirBloqueado = novaApresentacaoFs12 && aptidao?.capacidades?.transmitir !== true ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Transmissão não autorizada para este cálculo. Recarregue a aptidão.' : '';
 
@@ -280,7 +327,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   }
   function setAtvValor(idx, campo, valor) {
     invalidarCalculo();
-    const limpo = String(valor).trim() === "" ? null : (Number(valor) || 0);
+    const limpo = individual ? (String(valor).trim() === '' ? null : centavos(valor) === null ? valor : Number(valor)) : String(valor).trim() === "" ? null : (Number(valor) || 0);
     setAtividades((prev) => prev.map((a, i) => i === idx ? { ...a, [campo]: limpo } : a));
   }
 
@@ -582,25 +629,29 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
               </div>
             )}
 
-            <dl className="fechamento-resumo" aria-label="Base da apuração">
+            {individual && <section className="ap-ind-receitas" aria-label="Faturamento da competência">
+              <div className="ap-ind-section-head"><h3>Faturamento da competência</h3><Button variant="secondary" disabled={consultandoReceitas} onClick={consultarFaturamento}>{consultandoReceitas ? 'Consultando…' : 'Consultar faturamento'}</Button></div>
+              <div className="ap-ind-base-grid">{['interno', 'externo'].map(m => <label key={m}>Receita do mercado {m}<input type="number" min="0" step="0.01" aria-label={`Faturamento ${m}`} value={receitas[m]} onChange={e => { invalidarCalculo(); setReceitasConsultadas(null); setReceitas(p => ({ ...p, [m]: e.target.value })); }} /></label>)}</div>
+              {receitasConsultadas && <div role="group" aria-label="Substituir faturamento"><p>Substituir os totais pelos valores salvos? Interno {moedaApuracao(receitasConsultadas.interno)} · Externo {moedaApuracao(receitasConsultadas.externo)}. Confira a distribuição entre as atividades.</p><Button variant="secondary" onClick={() => setReceitasConsultadas(null)}>Manter valores</Button><Button onClick={() => { invalidarCalculo(); setReceitas(receitasConsultadas); setReceitasConsultadas(null); }}>Substituir faturamento</Button></div>}
+            </section>}
+            {!individual && <dl className="fechamento-resumo" aria-label="Base da apuração">
               <div><dt>Faturamento interno</dt><dd>{fmtMoney(dados.faturamento?.interno)}</dd></div>
               <div><dt>Faturamento externo</dt><dd>{fmtMoney(dados.faturamento?.externo)}</dd></div>
               <div><dt>Receita em 12 meses</dt><dd>{fmtMoney(dados.rbt12)}</dd>{dados.rbt12Origem && <small>{dados.rbt12Origem}</small>}</div>
               <div><dt>Regime de apuração</dt><dd>{dados.regimeApuracao === "COMPETENCIA" ? "Competência" : dados.regimeApuracao === "CAIXA" ? "Caixa" : dados.regimeApuracao || "Não informado"}</dd></div>
-            </dl>
+            </dl>}
 
             {individual && <div className="ap-ind-base-grid">
               <div className="ap-ind-base-card"><span>RBT12</span><strong>{moedaApuracao(rbt12Resumo?.editada ? null : dados.rbt12)}</strong>
-                <details open={baseAberta === 'rbt12'}><summary onClick={e => { e.preventDefault(); setBaseAberta(baseAberta === 'rbt12' ? null : 'rbt12'); }}>{baseAberta === 'rbt12' ? 'Fechar preenchimento RBT12' : 'Abrir preenchimento RBT12'}</summary>
-                  <PreenchimentoRbt12 key={contexto} ref={preenchimentoRbt12} api={api} companyId={portalClientId} competencia={competencia}
-                    disabled={disabled || acting || fs12Busy} onEdit={invalidarCalculo} onResumo={setRbt12Resumo} onInvalid={() => setBaseAberta('rbt12')} />
-                </details>
+                <Button variant="secondary" aria-expanded={baseAberta === 'rbt12'} onClick={() => setBaseAberta(baseAberta === 'rbt12' ? null : 'rbt12')}>{baseAberta === 'rbt12' ? 'Fechar preenchimento RBT12' : 'Abrir preenchimento RBT12'}</Button>
               </div>
               <div className="ap-ind-base-card"><span>FS12</span><strong>{moedaApuracao(fs12Resumo ? fs12Resumo.total : dados.referenciaFatorR?.folha12m)}</strong>
                 {fs12Resumo && <small>{fs12Resumo.estado}</small>}
                 <Button variant="secondary" aria-expanded={baseAberta === 'fs12'} onClick={() => setBaseAberta(baseAberta === 'fs12' ? null : 'fs12')}>{baseAberta === 'fs12' ? 'Fechar preenchimento FS12' : 'Abrir preenchimento FS12'}</Button>
               </div>
             </div>}
+            {individual && <div hidden={baseAberta !== 'rbt12'} className="ap-ind-base-content"><PreenchimentoRbt12 key={contexto} ref={preenchimentoRbt12} api={api} companyId={portalClientId} competencia={competencia}
+              disabled={disabled || acting || fs12Busy} onEdit={invalidarCalculo} onResumo={setRbt12Resumo} onInvalid={() => setBaseAberta('rbt12')} /></div>}
 
             {/* Disparidades */}
             {Array.isArray(dados.disparidades) && dados.disparidades.length > 0 && (
@@ -659,7 +710,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                               atividades que só divergem no fim ("...prestados em domicílio" ×
                               "...prestados em estabelecimento") ficam idênticas na tela, e é o
                               anexo que muda. */}
-                          {atividadeOpcoes.length > 0 ? (
+                          <EditorClassificacao individual={individual} atividade={a}>{atividadeOpcoes.length > 0 ? (
                             <select value={a.idAtividade} onChange={(e) => setAtvAtividade(idx, e.target.value)}
                               aria-label={`Atividade ${idx + 1}`} title={tituloAtividade(a)}
                               style={{ ...inputS, width: "100%", colorScheme: "normal" }}>
@@ -673,7 +724,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                             </select>
                           ) : (
                             <span>{a.descricao || `#${a.idAtividade}`} <span style={{ color: PANEL.muted }}>({a.idAtividade})</span></span>
-                          )}
+                          )}</EditorClassificacao>
                         </td>
                         <td data-label="Anexo" style={{ padding: 4 }}>{a.anexoImplicito}{a.sujeitoFatorR ? " ★FR" : ""}</td>
                         <td data-label="Receita interna" style={{ padding: 4, textAlign: "right" }}>

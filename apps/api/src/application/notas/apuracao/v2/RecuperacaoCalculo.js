@@ -38,8 +38,8 @@ export function recuperarCalculo(snapshot, dadosAtuais = {}) {
     || hashCalculo(atual) !== hashCalculo(vinculo.contextoOrigem)) {
     return apenasLeitura("Resultado salvo disponível para consulta. Os dados fiscais mudaram desde a simulação; confira e calcule novamente antes de fechar ou transmitir.");
   }
-  const retorno = parseRetornoSimulacao({ dados: snapshot.simulacaoSerpro?.raw });
-  const tributosValidos = retorno.tributos.length > 0 && retorno.tributos.every(t => t.codigo != null && numeroValido(t.valor))
+  const retorno = snapshot.simulacaoSerpro?.raw == null ? null : parseRetornoSimulacao({ dados: snapshot.simulacaoSerpro.raw });
+  const tributosValidos = Array.isArray(retorno?.tributos) && retorno.tributos.length > 0 && retorno.tributos.every(t => t.codigo != null && numeroValido(t.valor))
     && Math.round(retorno.dasValor * 100) === Math.round(salvo.dasValor * 100);
   return { calculoRecuperavel: { calculoId: vinculo.calculoId, dasValor: salvo.dasValor, rbt12: salvo.rbt12,
     intencao: vinculo.reaberturaReferencia ? 'RETIFICACAO' : 'ORIGINAL',
