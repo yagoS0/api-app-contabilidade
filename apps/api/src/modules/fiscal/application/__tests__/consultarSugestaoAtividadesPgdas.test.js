@@ -2,6 +2,26 @@ import { consultarSugestaoAtividadesPgdas } from '../consultarSugestaoAtividades
 const entrada = { portalClientId: 'empresa-sintetica', competencia: '2026-11' };
 const descricao = 'Locação de bens móveis para o exterior';
 
+test.each([true, false])('mistura 11/14 recupera Fator R e anexo só do catálogo vigente; formulário=%s', async formulario => {
+  const catalogo = [
+    { idAtividade: 11, descricao: 'Serviço sintético sem fator R', mercado: 'INTERNO', sujeitoFatorR: false, anexoImplicito: 'III' },
+    { idAtividade: 14, descricao: 'Serviço sintético com fator R', mercado: 'INTERNO', sujeitoFatorR: true, anexoImplicito: null },
+  ];
+  const p = portas({ catalogo, ...(formulario ? { formularioTransmitido: { atividades: catalogo.map(a => ({
+    idAtividade: a.idAtividade, valorInterno: 100, valorExterno: 0,
+    sujeitoFatorR: !a.sujeitoFatorR, anexoImplicito: 'IV',
+  })) } } : {}) });
+  p.lerDocumento.mockResolvedValue({ rawText: catalogo.map(a =>
+    `Valor do Débito por Tributo para a Atividade (R$):\n${a.descricao}\nReceita Bruta Informada: R$ 100,00`).join('\n') });
+  const r = await consultarSugestaoAtividadesPgdas(entrada, p);
+  expect(r).toMatchObject({ situacao: 'SUGESTAO', confirmada: false,
+    origem: formulario ? 'FORMULARIO_TRANSMITIDO' : 'DECLARACAO_ANTERIOR' });
+  expect(r.atividades).toEqual(catalogo.map(a => expect.objectContaining({
+    idAtividade: a.idAtividade, sujeitoFatorR: a.sujeitoFatorR, anexoImplicito: a.anexoImplicito,
+    valorInterno: null, valorExterno: null, executavel: true,
+  })));
+});
+
 test('formulário comprovado sugere referências sem receita ou valores de benefício', async () => {
   const p = portas({ catalogo: [{ idAtividade: 1, descricao: 'Revenda', mercado: 'INTERNO' }],
     formularioTransmitido: { atividades: [{ idAtividade: 1, valorInterno: 100, valorExterno: 0,

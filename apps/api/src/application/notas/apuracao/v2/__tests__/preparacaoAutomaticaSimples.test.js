@@ -57,7 +57,9 @@ test('decisão documental resolve o preparo; nova revisão invalida a prova auto
   const provaOriginal = JSON.parse(JSON.stringify(preparado.prova));
   const snapshot = { idempotencyKey: 'calc-sintetico', simulacaoSerpro: { _portalCalculo: { origemCalculo: 'AUTOMATICO_SIMPLES',
     preparacaoAutomatica: { versao: 1, attemptId: 'tentativa-sintetica', revision: 1, hash: preparado.hash, prova: preparado.prova } } } };
-  db.appSetting = { findUnique: async () => ({ value: { token: 'tentativa-sintetica', revision: 1, calculo: { calculoId: snapshot.idempotencyKey } } }) };
+  db.appSetting = { findUnique: async ({ where }) => where.key === `ciclo_simples:${args.portalClientId}:${args.competencia}`
+    ? { value: { token: 'tentativa-sintetica', revision: 1, calculo: { calculoId: snapshot.idempotencyKey } } }
+    : tx.appSetting.findUnique({ where }) };
   expect((await conferirProvaAutomatica(snapshot, args, { db })).hash).toBe(preparado.hash);
   decisao.revisao = 2; decisao.motivo = 'Nova conferência';
   await expect(conferirProvaAutomatica(snapshot, args, { db })).rejects.toMatchObject({ code: 'CALCULO_DESATUALIZADO' });
@@ -144,8 +146,8 @@ test('ordem de conjuntos não muda prova; ordem capturada do payload não é ree
   ];
   tx.portalInvoice.findMany.mockResolvedValue(notes);
   tx.atividadePgdasd.findMany.mockResolvedValue([
-    { idAtividade: 1, tipoReceita: 'SERVICO', mercado: 'INTERNO', sujeitoFatorR: false },
-    { idAtividade: 2, tipoReceita: 'COMERCIO', mercado: 'INTERNO', sujeitoFatorR: false },
+    { idAtividade: 11, tipoReceita: 'SERVICO', mercado: 'INTERNO', sujeitoFatorR: false, anexoImplicito: 'III' },
+    { idAtividade: 1, tipoReceita: 'COMERCIO', mercado: 'INTERNO', sujeitoFatorR: false, anexoImplicito: 'I' },
   ]);
   const first = await prepararSimplesConsistente(args, { db });
   tx.portalInvoice.findMany.mockResolvedValue([...notes].reverse());

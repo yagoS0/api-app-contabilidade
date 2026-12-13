@@ -55,4 +55,3 @@ export async function revalidarFontesFs12(tx, entrada, selecao, meses) {
   if (!prova || prova.registrosHash !== hashFontesFs12(registrosMateriaisFs12(await lerRegistrosFontesFs12(tx, entrada, selecao, meses)))) throw falha();
   return prova;
 }
-

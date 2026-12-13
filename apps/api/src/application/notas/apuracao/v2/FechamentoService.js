@@ -792,10 +792,8 @@ export async function calcularFechamento(params) {
     params.pedidoHash=hashCalculo({intencao:'SIMULAR',atividades:params.atividades||[],regimeApuracao:params.regimeApuracao||'COMPETENCIA',
       semMovimento:Boolean(params.semMovimento),revisao:params.fs12RevisaoEsperada,contexto:params.fs12ContextoRevisao,operationsRequestId:params.manualOperation?.requestId||null,...(params.rbt12ManifestoEsperado ? {rbt12ManifestoEsperado:params.rbt12ManifestoEsperado} : {}),...(params.grupoEstabelecimentos?{grupoEstabelecimentos:params.grupoEstabelecimentos,totaisEstabelecimentos:params.totaisEstabelecimentos,totaisConsolidados:params.totaisConsolidados}:{})});
     const replay=params.chaveIdempotencia ? await recuperarPedidoFiscalFs12({...params,intencao:'SIMULAR'}) : null;
-    if(replay) {
-      await autorizarLeituraGrupo(params);
-      return replay;
-    }
+    // buscarReplay autoriza a prova e os membros do grupo ORIGINAL.
+    if(replay) return replay;
   }
   return comFontesDaRevisaoFs12(params, {}, () => comDocumentosRbt12(() => calcularFechamentoComDocumentos(params)));
 }
@@ -1288,10 +1286,8 @@ export async function transmitirFechamento(params) {
   if (params.competencia >= '2026-11' && params.chaveIdempotencia) {
     const replay = await recuperarPedidoFiscalFs12({ ...params, autorId,
       intencao: params.retificar ? 'RETIFICAR' : 'TRANSMITIR' });
-    if (replay) {
-      await autorizarLeituraGrupo({ ...params, autorId });
-      return replay;
-    }
+    // Não condicionar a recuperação autorizada à composição/snapshot atual.
+    if (replay) return replay;
   }
   return comFontesDaRevisaoFs12({ ...params, autorId }, {}, () => comDocumentosRbt12(() => transmitirFechamentoComDocumentos(params)));
 }

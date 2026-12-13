@@ -92,6 +92,8 @@ import { acquireGuideLease } from "../../../../guides/GuideLockService.js";
 import { montarAtividadesDefault } from "../AtividadeResolver.js";
 import { executarCicloSimples } from '../CicloSimplesService.js';
 import { registrarRuntimeFs12 } from '../../../../../composition/execucaoFs12.js';
+const replayRuntime = { buscarReplay: jest.fn(), executar: jest.fn(), recuperar: jest.fn(), projetar: jest.fn() };
+registrarRuntimeFs12(replayRuntime);
 const PERIODOS = ['2026-10', '2026-11', '2026-12', '2027-01'];
 const origem = { versao: 1, hash: 'a'.repeat(64), manifestoRbt12: 'b'.repeat(64), contribuinteCnpj: '12345678000190', regimeApuracao: 'COMPETENCIA' };
 const formulario = { atividades: [{ idAtividade: 1, valorInterno: 100, valorExterno: 0, sujeitoFatorR: false }], folhaMensal12: [], regimeApuracao: 'COMPETENCIA' };
@@ -104,6 +106,8 @@ function snapshot(competencia, estado = 'calculada') {
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  replayRuntime.buscarReplay.mockReset().mockResolvedValue(null);
+  replayRuntime.executar.mockReset();
   prisma.appSetting.findUnique.mockImplementation(async ({ where }) => {
     const competencia = PERIODOS.find(pa => where.key === `opcao_apuracao:empresa-sintetica:${pa}`);
     return competencia ? { value: { portalClientId: 'empresa-sintetica', competencia, valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-sintetico', referencia: `Documento sintético conferido ${competencia}`, pedidoHash: `opcao-sintetica-${competencia}` } } : null;
@@ -227,35 +231,35 @@ describe('E2 — legado até outubro e contratos atuais sem promoção de evidê
 });
 
 import * as fontesDaRevisao from '../../../../../composition/fontesConferenciaFs12.js';
-import * as autorizacaoGrupo from '../../../../../composition/grupoEstabelecimentosPgdas.js';
 
 test.each(['calcular', 'transmitir'])('replay de %s independe da fonte atual e reconfere acesso ao grupo', async operacao => {
   const original = { ok: true, recuperado: true, calculoId: 'original-synthetic', confirmada: true };
-  const executar = jest.fn();
-  registrarRuntimeFs12({ buscarReplay: jest.fn(async () => original), executar, recuperar: jest.fn(), projetar: jest.fn() });
+  const { executar, buscarReplay } = replayRuntime;
+  buscarReplay.mockResolvedValue(original);
   const fonte = jest.spyOn(fontesDaRevisao, 'comFontesDaRevisaoFs12').mockRejectedValue(new Error('Fonte atual indisponível'));
-  const grupo = jest.spyOn(autorizacaoGrupo, 'autorizarLeituraGrupo').mockResolvedValue(null);
   const parametros = { ...contexto('2026-11'), ...formulario, autorId: 'contador-sintetico', userId: 'contador-sintetico',
     calculoId: 'original-synthetic', chaveIdempotencia: 'replay-fonte-alterada' };
   const run = () => operacao === 'calcular' ? calcularFechamento(parametros) : transmitirFechamento(parametros);
   try {
     await expect(run()).resolves.toBe(original);
-    expect(grupo).toHaveBeenCalledWith(expect.objectContaining({ portalClientId: parametros.portalClientId, competencia: parametros.competencia, autorId: parametros.autorId }));
-    grupo.mockRejectedValue(Object.assign(new Error('Acesso ao grupo revogado'), { status: 403 }));
+    expect(buscarReplay).toHaveBeenCalledWith(expect.objectContaining({ portalClientId: parametros.portalClientId, competencia: parametros.competencia, autorId: parametros.autorId }));
+    // O guardião do comando original recusa antes de recuperar o resultado.
+    // A autorização real dos membros é exercitada em replayGrupoFs12.compatFinal.
+    buscarReplay.mockRejectedValue(Object.assign(new Error('Acesso ao grupo original revogado'), { status: 403 }));
     await expect(run()).rejects.toMatchObject({ status: 403 });
     expect(fonte).not.toHaveBeenCalled();
     expect(executar).not.toHaveBeenCalled();
     expect(mockSimular).not.toHaveBeenCalled();
     expect(mockTransmitir).not.toHaveBeenCalled();
-  } finally { fonte.mockRestore(); grupo.mockRestore(); }
+  } finally { fonte.mockRestore(); }
 });
 
 // Composition boundary test only. Durable replay proof remains in HTTP/PG tests.
 test('explicit idempotency replay precedes current snapshot guards and never dispatches again', async () => {
   const original={ok:true,recuperado:true,calculoId:'original-synthetic',confirmada:true};
-  const buscarReplay=jest.fn(async()=>original);
-  const executar=jest.fn(()=>{throw Error('No new dispatch in replay');});
-  registrarRuntimeFs12({buscarReplay,executar,recuperar:jest.fn(),projetar:jest.fn()});
+  const { buscarReplay, executar } = replayRuntime;
+  buscarReplay.mockResolvedValue(original);
+  executar.mockImplementation(()=>{throw Error('No new dispatch in replay');});
   prisma.apuracaoSnapshot.findUnique.mockResolvedValue(snapshot('2026-11','transmitida'));
   const key='synthetic-idempotency-key';
   expect(await calcularFechamento({...contexto('2026-11'),...formulario,chaveIdempotencia:key,autorId:'contador-sintetico'})).toBe(original);

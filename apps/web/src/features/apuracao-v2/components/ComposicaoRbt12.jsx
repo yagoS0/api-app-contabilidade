@@ -12,7 +12,7 @@ const erros = { PDF_AUSENTE: 'PDF ausente', VINCULO_DOCUMENTAL_INVALIDO: 'Víncu
   IDENTIDADE_DOCUMENTAL_NAO_COMPROVADA: 'Empresa, competência ou declaração do documento não comprovada',
   PDF_MUITO_GRANDE: 'Documento excede o limite de leitura', RECEITAS_NAO_LEGIVEIS: 'Receitas não legíveis', PDF_INDISPONIVEL_OU_ILEGIVEL: 'PDF indisponível ou ilegível' };
 
-function ConferenciaMes({ mes, manifesto, salvar, ocupado }) {
+function ConferenciaMes({ mes, manifesto, salvar, ocupado, salvando }) {
   const [fonte, setFonte] = useState('');
   const [referencia, setReferencia] = useState('');
   const [motivo, setMotivo] = useState('');
@@ -22,7 +22,7 @@ function ConferenciaMes({ mes, manifesto, salvar, ocupado }) {
   async function confirmar(event) {
     event.preventDefault();
     const candidato = mes.candidatos[Number(fonte)];
-    if (fonte === '' || !candidato || !confirmado) return;
+    if (ocupado || fonte === '' || !candidato || !confirmado) return;
     const payload = { mesHistorico: mes.pa, fonteId: candidato.fonteId, fonteCompetencia: candidato.fonteCompetencia,
       referencia, motivo, confirmado, manifesto, revisaoEsperada: mes.decisao?.revisao || 0 };
     const conteudo = JSON.stringify(payload);
@@ -49,7 +49,7 @@ function ConferenciaMes({ mes, manifesto, salvar, ocupado }) {
         <label className="composicao-rbt12__aceite"><input type="checkbox" checked={confirmado} onChange={e => setConfirmado(e.target.checked)} /> Conferi a fonte e os dois valores selecionados.</label>
         {erro && <p role="alert">{erro}</p>}
         <Button type="submit" size="sm" disabled={ocupado || fonte === '' || !confirmado || referencia.trim().length < 3 || motivo.trim().length < 3}>
-          {ocupado ? 'Registrando decisão…' : 'Registrar decisão documental'}
+          {salvando ? 'Registrando decisão…' : 'Registrar decisão documental'}
         </Button>
       </fieldset>
     </form>
@@ -149,7 +149,7 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, ex
             </li>)}</ol>}
           </details>
           {m.podeConferir && typeof api.confirmarDecisaoRbt12 === 'function' && <ConferenciaMes
-            key={`${contexto}:${m.pa}:${dados.manifesto}:${m.decisao?.revisao || 0}`} mes={m} manifesto={dados.manifestoFontes} salvar={salvar} ocupado={salvando || visivel.carregando || !!visivel.erro} />}
+            key={`${contexto}:${m.pa}:${dados.manifestoFontes}:${m.decisao?.revisao || 0}`} mes={m} manifesto={dados.manifestoFontes} salvar={salvar} salvando={salvando} ocupado={salvando || visivel.carregando || !!visivel.erro} />}
         </section>)}
         <details><summary>Fontes e versões consultadas ({dados.fontes.length})</summary>
           {dados.fontes.length === 0 ? <p>Nenhuma declaração vinculada localizada.</p> : <ul>{dados.fontes.map(f => <li key={`${f.competencia}:${f.id}`}>

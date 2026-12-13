@@ -9,6 +9,7 @@ function sugerirFormulario(formulario, leitura, competencia) {
       const cadastro = leitura.catalogo.find(c => c.idAtividade === a.idAtividade);
       const requerValores = Boolean(a.isencoes?.length || a.reducoes?.length);
       return { idAtividade: a.idAtividade, descricao: cadastro.descricao, mercado: cadastro.mercado,
+        sujeitoFatorR: cadastro.sujeitoFatorR, anexoImplicito: cadastro.anexoImplicito,
         valorInterno: null, valorExterno: null, executavel: !requerValores, requerRevisao: true,
         motivo: requerValores ? 'BENEFICIO_EXIGE_NOVOS_VALORES' : null,
         ...(a.qualificacoesTributarias ? { qualificacoesTributarias: structuredClone(a.qualificacoesTributarias) } : {}),

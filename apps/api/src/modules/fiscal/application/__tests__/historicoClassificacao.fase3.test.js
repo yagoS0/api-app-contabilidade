@@ -1,6 +1,6 @@
 import { consultarSugestaoAtividadesPgdas } from '../consultarSugestaoAtividadesPgdas.js';
 import { lerFontesSugestaoAtividadesPgdas } from '../../infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js';
-import { criarVinculoCalculo } from '../../../../application/notas/apuracao/v2/CalculoConfirmado.js';
+import { criarVinculoCalculo, validarCalculoConfirmado } from '../../../../application/notas/apuracao/v2/CalculoConfirmado.js';
 
 const entrada = { portalClientId: 'matriz-sintetica', competencia: '2026-11' };
 const cnpj = '11222333000181';
@@ -23,7 +23,8 @@ function fixture({ grupo = false, beneficio = false } = {}) {
     serproSyncStatus: 'SUCCESS', pgdasDeclaracaoFileId: 'pdf-retificadora', metadata: { pgdasHistoricoId: 'v2',
       declarationIndexResponse: { status: 200, dados: { numeroDeclaracao: 'd2', periodoApuracao: '202610', cnpj } } } };
   const company = { id: 'company', updatedAt: new Date('2026-01-01'), dataAbertura: new Date('2020-01-01'),
-    regimeHistorico: [{ id: 'regime', companyId: 'company', regime: 'SIMPLES', vigenciaInicio: new Date('2020-01-01') }] };
+    regimeHistorico: [{ id: 'regime', companyId: 'company', regime: 'SIMPLES', vigenciaInicio: new Date('2020-01-01'),
+      vigenciaFim: null, updatedAt: new Date('2026-01-01') }] };
   const cadastro = { updatedAt: new Date('2026-01-01') };
   const historico = ['1', '2'].map(n => ({ key: `pgdas_historico:${entrada.portalClientId}:2026-10:v${n}`,
     value: { id: `v${n}`, companyId: entrada.portalClientId, competencia: '2026-10', numeroDeclaracao: `d${n}` } }));
@@ -45,6 +46,8 @@ function fixture({ grupo = false, beneficio = false } = {}) {
 
 test.each([false, true])('referência íntegra da retificadora, benefício parcial=%s, nunca vira confirmação', async beneficio => {
   const f = fixture({ beneficio }); const antes = structuredClone(f.snapshot);
+  expect(validarCalculoConfirmado(f.snapshot, { ...entrada, competencia: '2026-10', calculoId: f.snapshot.idempotencyKey }))
+    .toBe(f.snapshot.simulacaoSerpro._portalCalculo);
   const r = await consultarSugestaoAtividadesPgdas(entrada, f.portas);
   expect(r).toMatchObject({ situacao: 'SUGESTAO', origem: 'FORMULARIO_TRANSMITIDO', confirmada: false,
     fonte: { revisao: 'v2', numeroDeclaracao: 'd2' } });
@@ -52,6 +55,14 @@ test.each([false, true])('referência íntegra da retificadora, benefício parci
   if (beneficio) expect(r.atividades[0]).toMatchObject({ motivo: 'BENEFICIO_EXIGE_NOVOS_VALORES',
     reducoes: [{ valor: null, percentualReducao: null }] });
   expect(f.portas.lerDocumento).not.toHaveBeenCalled(); expect(f.snapshot).toEqual(antes);
+});
+
+test('histórico sem referência de revisão do regime não promove formulário transmitido', async () => {
+  const f = fixture(); delete f.company.regimeHistorico[0].updatedAt;
+  const r = await consultarSugestaoAtividadesPgdas(entrada, f.portas);
+  expect(r).toMatchObject({ origem: 'DECLARACAO_ANTERIOR', confirmada: false, motivo: 'CONTEXTO_NAO_COMPROVADO' });
+  expect(r.atividades.every(a => a.executavel === false && a.valorInterno === null && a.valorExterno === null)).toBe(true);
+  expect(f.portas.lerDocumento).toHaveBeenCalledTimes(1);
 });
 
 test('grupo confirmado anterior só fornece sugestão documental parcial, sem replicar distribuição das filiais', async () => {
