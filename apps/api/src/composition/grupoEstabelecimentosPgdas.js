@@ -117,20 +117,25 @@ export async function autorizarLeituraGrupo(entrada,db=prisma,adapter) {
     }
     return;
   }
-  const p = portasLeitura(db);
-  const opcoes = await p.opcoes(entrada);
-  const proprio = opcoes.find(o => o.portalClientId === entrada.portalClientId);
-  const portal = await db.portalClient.findUnique({ where: { id: entrada.portalClientId }, select: { id: true, companyId: true, cnpj: true } });
-  if (!proprio || portal?.id !== entrada.portalClientId || portal.companyId !== proprio.companyId
-    || String(portal.cnpj || '').replace(/\D/g, '') !== proprio.cnpj
-    || typeof db.apuracaoSnapshot?.findUnique !== 'function') {
+  const negar = () => { throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Composição não autorizada.', 403); };
+  if (typeof db?.apuracaoSnapshot?.findUnique !== 'function') {
     throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Identidade de leitura indisponível.', 403);
   }
-  // Autorizar antes de consultar snapshots ou verificar a prova pela raiz.
-  const key = `pgdas_grupo:${proprio.cnpj.slice(0, 8)}:${entrada.competencia}`;
-  const atual = await db.appSetting.findUnique({ where: { key } });
+  // O caller já autoriza a leitura individual. Descobrir composição não exige
+  // promover adaptadores locais legados a clientes completos de autorização.
+  const portal = await db.portalClient?.findUnique?.({ where: { id: entrada.portalClientId }, select: { id: true, companyId: true, cnpj: true } });
+  if (portal?.id != null && portal.id !== entrada.portalClientId) negar();
+  const cnpj = String(portal?.cnpj || '').replace(/\D/g, '');
+  const key = `pgdas_grupo:${cnpj.slice(0, 8)}:${entrada.competencia}`;
+  const atual = cnpj.length === 14 ? await db.appSetting?.findUnique?.({ where: { key } }) : null;
+  // Grupo atual exige identidade própria e ACL antes de qualquer snapshot,
+  // inclusive quando o estabelecimento consultado não participa da composição.
   if (atual) {
-    validarGrupoLeitura(atual.value, entrada, proprio.cnpj);
+    const opcoes = await portasLeitura(db).opcoes(entrada);
+    const proprio = opcoes.find(o => o.portalClientId === entrada.portalClientId);
+    if (!proprio || portal?.id !== entrada.portalClientId || portal.companyId !== proprio.companyId
+      || cnpj !== proprio.cnpj) negar();
+    validarGrupoLeitura(atual.value, entrada, cnpj);
     if (atual.value.estabelecimentos.some(e => e.portalClientId === entrada.portalClientId)
       && !atual.value.estabelecimentos.every(e => opcoes.some(o => o.portalClientId === e.portalClientId
         && o.companyId === e.companyId && o.cnpj === e.cnpj))) {
@@ -138,12 +143,34 @@ export async function autorizarLeituraGrupo(entrada,db=prisma,adapter) {
     }
   }
   const snapshot = await db.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:entrada.portalClientId,competencia:entrada.competencia}}});
-  const settings = await Promise.all(['operations_calculation', 'operations:v1'].map(prefix =>
-    db.appSetting.findUnique({ where: { key: `${prefix}:${entrada.portalClientId}:${entrada.competencia}` } })));
-  const capacidade = {};
-  await prepararLeituraGrupoResumo(capacidade, entrada, db, {
-    portal: { id: proprio.portalClientId, companyId: proprio.companyId, cnpj: proprio.cnpj },
-    snapshots: snapshot ? [snapshot] : [], settings: settings.filter(Boolean),
-  });
-  leiturasResumo.delete(capacidade);
+  if ((snapshot?.portalClientId != null && snapshot.portalClientId !== entrada.portalClientId)
+    || (snapshot?.competencia != null && snapshot.competencia !== entrada.competencia)) negar();
+  const settings = await Promise.all(['operations_calculation', 'operations:v1'].map(async prefix => {
+    const key = `${prefix}:${entrada.portalClientId}:${entrada.competencia}`;
+    const setting = await db.appSetting?.findUnique?.({ where: { key } });
+    if (setting?.key != null && setting.key !== key) negar();
+    return setting ? { ...setting, key } : null;
+  }));
+  const temGrupo = value => Boolean(value && typeof value === 'object'
+    && Object.entries(value).some(([nome, child]) => nome === 'grupoEstabelecimentos'
+      ? child != null : temGrupo(child)));
+  const historico = temGrupo(snapshot) || settings.some(setting => temGrupo(setting?.value));
+  if (atual || historico) {
+    // Campos omitidos só são compatíveis no dado local sem grupo. Nunca
+    // fabricar vínculo para uma prova consolidada, mesmo antiga ou aninhada.
+    portasLeitura(db);
+    const capacidade = {};
+    await prepararLeituraGrupoResumo(capacidade, entrada, db, {
+      portal, snapshots: snapshot ? [snapshot] : [],
+      settings: [...(atual ? [{ ...atual, key }] : []), ...settings.filter(Boolean)],
+    });
+    leiturasResumo.delete(capacidade);
+    return;
+  }
+  // Conserva a exigência legada para múltiplos CNPJs acessíveis no Simples,
+  // sem impor opcoes/autorId a toda leitura individual ou fora desse regime.
+  const cadastro = await db.cadastroFiscal?.findUnique?.({ where: { portalClientId: entrada.portalClientId } });
+  if (cadastro?.regime && cadastro.regime !== 'SIMPLES_NACIONAL') return;
+  const p = portasDoContexto(db);
+  if (await p.necessario(entrada)) await consultarGrupo(entrada, p);
 }
