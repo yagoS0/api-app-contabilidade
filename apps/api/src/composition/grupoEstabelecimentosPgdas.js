@@ -36,8 +36,62 @@ export async function autorizarProvaGrupo(entrada,db=prisma) {
   const opcoes=await portasDoContexto(db).opcoes(entrada);
   if (!prova.estabelecimentos.every(e=>opcoes.some(o=>o.portalClientId===e.portalClientId && o.companyId===e.companyId && o.cnpj===e.cnpj))) throw erroGrupo('GRUPO_ACESSO_NEGADO','Composição não autorizada.',403);
 }
+// Capacidade interna de uso único: não é flag de request nem inferência a partir
+// das portas incompletas do adapter. Os registros vêm da leitura agrupada na
+// mesma transação; composição e ACL sempre usam a conexão original completa.
+const leiturasResumo = new WeakMap();
+export async function prepararLeituraGrupoResumo(adapter, entrada, db, { portal, snapshots, settings }) {
+  const negar = () => { throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Composição não autorizada.', 403); };
+  if (portal?.id !== entrada.portalClientId || !Array.isArray(snapshots) || !Array.isArray(settings)) negar();
+  const cnpj = String(portal.cnpj || '').replace(/\D/g, '');
+  const key = `pgdas_grupo:${cnpj.slice(0, 8)}:${entrada.competencia}`;
+  const atual = cnpj.length === 14 ? settings.find(s => s.key === key) : null;
+  if (atual) {
+    const grupo = atual.value;
+    if (grupo?.competencia !== entrada.competencia || !Array.isArray(grupo.estabelecimentos)
+      || !grupo.estabelecimentos.length || !grupo.estabelecimentos.some(e => e.portalClientId === entrada.portalClientId)
+      || !grupo.estabelecimentos.some(e => e.portalClientId === grupo.matrizPortalClientId)) negar();
+    const autorizado = await consultarGrupo(entrada, portasDoContexto(db));
+    if (!grupo.estabelecimentos.every(e => autorizado.opcoes.some(o => o.portalClientId === e.portalClientId
+      && o.companyId === e.companyId && o.cnpj === e.cnpj))) negar();
+  }
+  // Inclui versões antigas dentro do snapshot e provas da tentativa operacional.
+  // Autorizar só a composição atual permitiria vazar um membro removido dela.
+  const visitar = async (value, vinculo = null) => {
+    if (!value || typeof value !== 'object') return;
+    if (value.formulario?.grupoEstabelecimentos) {
+      if (value.portalClientId !== entrada.portalClientId || value.competencia !== entrada.competencia) negar();
+      vinculo = value;
+    }
+    for (const [nome, child] of Object.entries(value)) {
+      if (nome === 'grupoEstabelecimentos' && child != null) {
+        if (vinculo && (child.matrizPortalClientId !== vinculo.portalClientId || child.competencia !== vinculo.competencia)) negar();
+        await autorizarProvaGrupo({ ...entrada, grupoEstabelecimentos: child }, db);
+      } else await visitar(child, vinculo);
+    }
+  };
+  for (const snapshot of snapshots) {
+    if (snapshot.portalClientId !== entrada.portalClientId || snapshot.competencia !== entrada.competencia) negar();
+    await visitar(snapshot);
+  }
+  for (const setting of settings) {
+    if (setting.key === `operations_calculation:${entrada.portalClientId}:${entrada.competencia}`
+      || setting.key === `operations:v1:${entrada.portalClientId}:${entrada.competencia}`) await visitar(setting.value);
+  }
+  leiturasResumo.set(adapter, { db, ...entrada });
+}
+
 // Leitura autoriza todos os membros antes de devolver qualquer valor consolidado.
-export async function autorizarLeituraGrupo(entrada,db=prisma) {
+export async function autorizarLeituraGrupo(entrada,db=prisma,adapter) {
+  const resumo = adapter && leiturasResumo.get(adapter);
+  if (resumo) {
+    leiturasResumo.delete(adapter);
+    if (resumo.db !== db || resumo.portalClientId !== entrada.portalClientId
+      || resumo.competencia !== entrada.competencia || resumo.autorId !== entrada.autorId) {
+      throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Contexto de leitura incompatível.', 403);
+    }
+    return;
+  }
   const p=portasDoContexto(db);
   const snapshot=await db.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:entrada.portalClientId,competencia:entrada.competencia}}});
   const historico=snapshot?.simulacaoSerpro?._portalCalculo?.formulario?.grupoEstabelecimentos;

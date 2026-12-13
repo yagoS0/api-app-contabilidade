@@ -4,6 +4,7 @@ import { lerAutomacaoCicloFiscal } from '../fiscal/AutomacaoCicloFiscalService.j
 import { lerPoliticaAutomacao } from '../fiscal/serpro/CompanyAutomationPolicy.js';
 import { contextosCarteira } from '../company/FluxoCarteiraService.js';
 import { lerOperacao, validarCompetencia } from './OperationsService.js';
+import { prepararLeituraGrupoResumo } from '../../composition/grupoEstabelecimentosPgdas.js';
 
 // Batch the inputs of the existing revision/fingerprint verifier. The adapter only
 // supplies its exact selects; adding grouping fields to a hash would invalidate it.
@@ -13,6 +14,7 @@ export async function listarEvidenciasOperacoes(db, companyIds, competencia, { r
   const [ano, mes] = competencia.split('-').map(Number);
   const pas = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(ano, mes - 13 + i, 1)).toISOString().slice(0, 7));
   const portals = await db.portalClient.findMany({ where: { id: { in: companyIds } }, select: { id: true, cnpj: true, companyId: true, razao: true, hasProlabore: true, temFolha: true, empresaZerada: true } });
+  const groupKeys = [...new Set(portals.map(p => String(p.cnpj || '').replace(/\D/g, '')).filter(cnpj => cnpj.length === 14).map(cnpj => `pgdas_grupo:${cnpj.slice(0, 8)}:${competencia}`))];
   const [cadastros, companies, notas, rbts, folha, snapshots, pendencias, settings, histories, circulares, historicoPgdas] = await Promise.all([
     db.cadastroFiscal.findMany({ where: { portalClientId: { in: companyIds } } }),
     db.company.findMany({ where: { id: { in: portals.map(p => p.companyId).filter(Boolean) } }, select: { id: true, cnpj: true, dataAbertura: true, regimeTributario: true, optanteSimples: true, simplesDataOpcao: true, cnaePrincipal: true, cnaesSecundarios: true } }),
@@ -21,7 +23,7 @@ export async function listarEvidenciasOperacoes(db, companyIds, competencia, { r
     db.accountingEntry.findMany({ where: { portalClientId: { in: companyIds }, tipo: 'FOLHA', competencia: { in: pas } }, select: { portalClientId: true, tipo: true, id: true, competencia: true, lines: { select: { tipo: true, valor: true, conta: true } } } }),
     db.apuracaoSnapshot.findMany({ where: { portalClientId: { in: companyIds }, competencia: { gte: pas[0], lte: competencia } } }),
     db.pendenciaPosFechamento.findMany({ where: { portalClientId: { in: companyIds }, competencia, resolvida: false }, orderBy: { id: 'asc' }, select: { portalClientId: true, competencia: true, resolvida: true, id: true, motivo: true, observacoes: true, createdAt: true } }),
-    db.appSetting.findMany({ where: { key: { in: ['automacao_ciclo_fiscal', ...companyIds.flatMap(id => [`operations:v1:${id}:${competencia}`, `operations_calculation:${id}:${competencia}`, `ciclo_simples_config:${id}`, `company_automation_policy:${id}`, `opcao_apuracao:${id}:${competencia}`])] } } }),
+    db.appSetting.findMany({ where: { key: { in: ['automacao_ciclo_fiscal', ...groupKeys, ...companyIds.flatMap(id => [`operations:v1:${id}:${competencia}`, `operations_calculation:${id}:${competencia}`, `ciclo_simples_config:${id}`, `company_automation_policy:${id}`, `opcao_apuracao:${id}:${competencia}`])] } } }),
     db.regimeHistorico.findMany({ where: { companyId: { in: portals.map(p => p.companyId).filter(Boolean) } } }),
     db.companyMonthlyCircular.findMany({ where: { portalClientId: { in: companyIds }, competencia: { gte: pas[0], lte: competencia } }, orderBy: { competencia: 'desc' } }),
     db.appSetting.findMany({ where: { OR: companyIds.flatMap(id => [...pas, competencia].map(pa => ({ key: { startsWith: `pgdas_historico:${id}:${pa}:` } }))) }, orderBy: { key: 'asc' }, take: companyIds.length * 501 + 1 }),
@@ -69,6 +71,11 @@ export async function listarEvidenciasOperacoes(db, companyIds, competencia, { r
       portalInvoice: many(notas.filter(n => n.clientId === companyId)), accountingEntry: many(folha.filter(e => e.portalClientId === companyId)),
       pendenciaPosFechamento: many(pendencias.filter(p => p.portalClientId === companyId)),
     };
+    await prepararLeituraGrupoResumo(adapter, { portalClientId: companyId, competencia, autorId }, db, {
+      portal: portals.find(p => p.id === companyId),
+      snapshots: snapshots.filter(s => s.portalClientId === companyId && s.competencia === competencia),
+      settings: settings.filter(s => groupKeys.includes(s.key) || s.key === `operations_calculation:${companyId}:${competencia}` || s.key === `operations:v1:${companyId}:${competencia}`),
+    });
     const evidence = await lerOperacao(adapter, companyId, competencia, { rootDb, fiscalDb: db, autorId });
     const snapshot = snapshots.find(row => row.portalClientId === companyId && row.competencia === competencia);
     // Presentation only, from the same snapshot used by the revision verifier.
