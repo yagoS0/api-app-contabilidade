@@ -34,14 +34,24 @@ import { selecionarSerieDeclaratoriaFs12 } from '../../../modules/fiscal/domain/
 const cnpj = '11222333000181', pa = '2026-10';
 const origem = { versao: 1, hash: 'a'.repeat(64), manifestoRbt12: 'd'.repeat(64), contribuinteCnpj: cnpj, regimeApuracao: 'COMPETENCIA' };
 const linha = (idAtividade, extra = {}) => ({ idAtividade, valorInterno: 100, valorExterno: 0, sujeitoFatorR: false, ...extra });
+// Catálogo sintético coerente com os IDs de domínio PGDAS-D: 11 usa Fator R;
+// 14/15 são serviços do Anexo III próprio (15 com ISS retido); 17 é Anexo IV.
+const catalogo = [
+  { idAtividade: 1, anexoImplicito: 'I', sujeitoFatorR: false },
+  { idAtividade: 2, anexoImplicito: 'I', sujeitoFatorR: false },
+  { idAtividade: 11, sujeitoFatorR: true },
+  { idAtividade: 14, anexoImplicito: 'III', sujeitoFatorR: false },
+  { idAtividade: 15, anexoImplicito: 'III', sujeitoFatorR: false },
+  { idAtividade: 17, anexoImplicito: 'IV', sujeitoFatorR: false },
+].map(a => ({ ...a, mercado: 'INTERNO' }));
 const cenarios = [
   { nome: 'sem movimento explícito', atividades: [], zero: true },
-  { nome: 'serviços III', atividades: [linha(11)] },
+  { nome: 'serviços III próprio sem Fator R', atividades: [linha(14)] },
   { nome: 'serviços IV', atividades: [linha(17)] },
-  { nome: 'serviços com ISS retido', atividades: [linha(12, { qualificacoesTributarias: [{ codigoTributo: 1010, id: 11 }] })] },
-  { nome: 'RBT12 manual sem documento', atividades: [linha(11)], manual: true },
+  { nome: 'serviços III próprio com ISS retido', atividades: [linha(15, { qualificacoesTributarias: [{ codigoTributo: 1010, id: 11 }] })] },
+  { nome: 'RBT12 manual sem documento', atividades: [linha(14)], manual: true },
 ];
-function fixture({ atividades = [linha(11)], zero = false, manual = false, fontes = ['NFSE'] } = {}) {
+function fixture({ atividades = [linha(14)], zero = false, manual = false, fontes = ['NFSE'] } = {}) {
   let snapshot = null;
   const rows = [{ id: 'a', companyId: 'ca', cnpj, status: 'ATIVA', razao: 'Sintética' }];
   const settings = new Map([['ciclo_simples_config:a', { enabled: false, fontes }]]);
@@ -61,7 +71,9 @@ function fixture({ atividades = [linha(11)], zero = false, manual = false, fonte
       findMany: jest.fn(async () => rows.map(r => ({ id: r.companyId, cnpj: r.cnpj }))) },
     regimeHistorico: { findMany: jest.fn(async () => [{ regime: 'SIMPLES', vigenciaInicio: '2020-01-01' }]) },
     cadastroFiscal: { findUnique: jest.fn(async () => ({ regime: 'SIMPLES_NACIONAL', regimeApuracao: 'COMPETENCIA' })) },
-    atividadePgdasd: { findMany: jest.fn(async () => atividades.map(a => ({ idAtividade: a.idAtividade, mercado: 'INTERNO' }))) },
+    atividadePgdasd: { findMany: jest.fn(async ({ where } = {}) => catalogo.filter(a =>
+      (!where?.idAtividade?.in || where.idAtividade.in.includes(a.idAtividade))
+      && (where?.sujeitoFatorR === undefined || a.sujeitoFatorR === where.sujeitoFatorR))) },
     apuracaoSnapshot: { findUnique: jest.fn(async () => snapshot), findMany: jest.fn(async () => []),
       create: jest.fn(async ({ data }) => (snapshot = { id: 'snapshot', ...data })),
       updateMany: jest.fn(async ({ data }) => { snapshot = { ...snapshot, ...data }; return { count: 1 }; }) },
@@ -99,6 +111,11 @@ const individual = (atividades, extra = {}) => calcularFechamento({ portalClient
 beforeEach(() => jest.clearAllMocks());
 
 test.each(cenarios)('$nome: entrada individual e executor em lote chegam ao mesmo payload e snapshot fiscal', async caso => {
+  for (const atividade of caso.atividades) {
+    expect([14, 15, 17]).toContain(atividade.idAtividade);
+    expect(atividade.sujeitoFatorR).toBe(false);
+    expect(catalogo.find(a => a.idAtividade === atividade.idAtividade)).toMatchObject({ sujeitoFatorR: false });
+  }
   const f1 = fixture(caso);
   const direto = await individual(caso.atividades, { semMovimento: Boolean(caso.zero) });
   expect(direto.ok).toBe(true); expect(mockTransport).toHaveBeenCalledTimes(1);
@@ -113,6 +130,16 @@ test.each(cenarios)('$nome: entrada individual e executor em lote chegam ao mesm
   expect(payloadDireto).toMatchObject({ cnpjCompleto: cnpj, pa: 202610, indicadorTransmissao: false,
     declaracao: { receitaPaCompetenciaInterno: caso.zero ? 0 : 100 } });
   if (caso.zero) expect(payloadDireto.declaracao.estabelecimentos).toEqual([{ cnpjCompleto: cnpj }]);
+  else {
+    const atividadesPayload = payloadDireto.declaracao.estabelecimentos[0].atividades;
+    expect(atividadesPayload.map(a => a.idAtividade)).toEqual(caso.atividades.map(a => a.idAtividade));
+    if (caso.atividades[0].idAtividade === 15) {
+      expect(atividadesPayload[0].receitasAtividade).toEqual([
+        { valor: 100, qualificacoesTributarias: [{ codigoTributo: 1010, id: 11 }] },
+      ]);
+    }
+  }
+  expect(payloadDireto.declaracao).not.toHaveProperty('folhasSalario');
   for (const key of ['rbt12', 'rbt12Extrato', 'atividadesEscolhidas', 'folhaMensal12', 'receitaInterna', 'receitaExterna', 'dasSimuladoSerpro']) {
     expect(f2.getSnapshot()[key]).toEqual(snapshotDireto[key]);
   }
@@ -140,11 +167,17 @@ test.each([linha(1), linha(2, { qualificacoesTributarias: [{ codigoTributo: 1004
 
 test('Fator R legado exige conferência individual, sem impedir uso posterior do cálculo manual', async () => {
   const atividades = [linha(11, { sujeitoFatorR: true })]; const f = fixture({ atividades });
+  expect(atividades[0]).toMatchObject({ idAtividade: 11, sujeitoFatorR: true });
+  expect(await f.db.atividadePgdasd.findMany({ where: { idAtividade: { in: [11] }, sujeitoFatorR: true } }))
+    .toEqual([expect.objectContaining({ idAtividade: 11, sujeitoFatorR: true })]);
   const lote = await executarCalculoOperacoes(f.db, await comando(f), f.deps);
   expect(lote).toMatchObject({ status: 'REVIEW', reason: expect.stringContaining('Fator R') });
   expect(mockTransport).not.toHaveBeenCalled();
   const direto = await individual(atividades, { folhaMensal12: [{ pa: '2026-09', valor: 28 }] });
   expect(direto.ok).toBe(true);
+  expect(mockTransport).toHaveBeenCalledTimes(1);
+  expect(mockTransport.mock.calls[0][0].declaracao.indicadorTransmissao).toBe(false);
+  expect(mockTransport.mock.calls[0][0].declaracao.declaracao.estabelecimentos[0].atividades[0].idAtividade).toBe(11);
   expect(mockTransport.mock.calls[0][0].declaracao.declaracao.folhasSalario).toEqual([{ pa: 202609, valor: 28 }]);
   await expect(conferirCalculoManualOperacoes(f.db, 'a', pa, f.deps)).resolves.toBeUndefined();
 });
@@ -167,7 +200,7 @@ test('matriz e filial: distribuição manual comprovada; atalho sem composição
   const previa = await consultarGrupoEstabelecimentos(entrada, f.db);
   const grupo = await confirmarGrupoEstabelecimentos({ ...entrada, matrizPortalClientId: 'a', estabelecimentos: ['a', 'b'],
     revisaoEsperada: previa.revisao, manifestoEsperado: previa.manifesto }, f.db);
-  const atividades = [linha(11, { cnpjEstabelecimento: cnpj, valorInterno: 60 }), linha(11, { cnpjEstabelecimento: filial, valorInterno: 40 })];
+  const atividades = [linha(14, { cnpjEstabelecimento: cnpj, valorInterno: 60 }), linha(14, { cnpjEstabelecimento: filial, valorInterno: 40 })];
   const r = await individual(atividades, { grupoEstabelecimentos: grupo,
     totaisEstabelecimentos: [{ cnpj, valorInterno: 60, valorExterno: 0 }, { cnpj: filial, valorInterno: 40, valorExterno: 0 }],
     totaisConsolidados: { valorInterno: 100, valorExterno: 0 } });
@@ -179,10 +212,10 @@ test('matriz e filial: distribuição manual comprovada; atalho sem composição
 });
 
 test('retificação/documentos: ambos recusam recalcular transmitida e prova antiga não transmite outra revisão', async () => {
-  const f = fixture(); const calculado = await individual([linha(11)]);
+  const f = fixture(); const calculado = await individual([linha(14)]);
   const original = { ...f.getSnapshot(), estado: 'transmitida', numeroDeclaracao: 'declaracao-original', documento: 'pdf-original' };
   f.setSnapshot(original); mockTransport.mockClear();
-  await expect(individual([linha(11)])).rejects.toMatchObject({ code: 'ESTADO_INVALIDO' });
+  await expect(individual([linha(14)])).rejects.toMatchObject({ code: 'ESTADO_INVALIDO' });
   await expect(executarCalculoOperacoes(f.db, await comando(f), f.deps)).rejects.toThrow('transmitida');
   f.setSnapshot({ ...original, estado: 'aberta', idempotencyKey: 'reaberta:revisao-2' });
   await expect(transmitirFechamento({ portalClientId: 'a', competencia: pa, userId: 'user', calculoId: calculado.calculoId, retificar: true }))
