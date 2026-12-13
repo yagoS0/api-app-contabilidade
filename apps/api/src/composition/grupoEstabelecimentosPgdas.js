@@ -1,4 +1,5 @@
 import { prisma } from '../infrastructure/db/prisma.js';
+import { Prisma } from '@prisma/client';
 import { portasGrupoPgdas } from '../modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js';
 import { consultarGrupo, confirmarGrupo, exigirGrupo } from '../modules/fiscal/application/grupoEstabelecimentosPgdas.js';
 import { erroGrupo } from '../modules/fiscal/domain/grupoEstabelecimentosPgdas.js';
@@ -40,6 +41,15 @@ export async function autorizarProvaGrupo(entrada,db=prisma) {
 // das portas incompletas do adapter. Os registros vêm da leitura agrupada na
 // mesma transação; composição e ACL sempre usam a conexão original completa.
 const leiturasResumo = new WeakMap();
+// Preserva Decimal/Date e sua serialização original no fingerprint. O clone
+// estruturado nativo não conserva os valores Decimal retornados pelo Prisma.
+function copiarRegistros(value) {
+  if (Prisma.Decimal.isDecimal(value)) return new Prisma.Decimal(value);
+  if (value instanceof Date) return new Date(value.getTime());
+  if (Array.isArray(value)) return value.map(copiarRegistros);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, copiarRegistros(child)]));
+  return value;
+}
 function portasLeitura(db) {
   if (typeof db?.$queryRaw !== 'function' || typeof db.user?.findUnique !== 'function'
     || typeof db.companyFirmAccess?.findMany !== 'function' || typeof db.portalClient?.findUnique !== 'function'
@@ -62,9 +72,11 @@ function validarGrupoLeitura(grupo, entrada, cnpj) {
   }
 }
 
-export async function prepararLeituraGrupoResumo(adapter, entrada, db, { portal, snapshots, settings }) {
+async function prepararRegistrosLeitura(adapter, entrada, db, { portal, snapshots, settings }, porChave = false) {
   const negar = () => { throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Composição não autorizada.', 403); };
   if (portal?.id !== entrada.portalClientId || !Array.isArray(snapshots) || !Array.isArray(settings)) negar();
+  snapshots = copiarRegistros(snapshots);
+  settings = copiarRegistros(settings);
   const cnpj = String(portal.cnpj || '').replace(/\D/g, '');
   const key = `pgdas_grupo:${cnpj.slice(0, 8)}:${entrada.competencia}`;
   const atual = cnpj.length === 14 ? settings.find(s => s.key === key) : null;
@@ -96,18 +108,38 @@ export async function prepararLeituraGrupoResumo(adapter, entrada, db, { portal,
     }
   };
   for (const snapshot of snapshots) {
-    if (snapshot.portalClientId !== entrada.portalClientId || snapshot.competencia !== entrada.competencia) negar();
+    // Só a consulta individual pela chave exata admite a identidade omitida
+    // no envelope legado. O vínculo interno deve comprová-la integralmente;
+    // não acrescentar campos ao snapshot usado no fingerprint.
+    const vinculo = snapshot.simulacaoSerpro?._portalCalculo;
+    const identidadeInterna = porChave && vinculo?.portalClientId === entrada.portalClientId
+      && vinculo?.competencia === entrada.competencia && vinculo?.formulario?.grupoEstabelecimentos;
+    if ((snapshot.portalClientId !== entrada.portalClientId && !(snapshot.portalClientId == null && identidadeInterna))
+      || (snapshot.competencia !== entrada.competencia && !(snapshot.competencia == null && identidadeInterna))) negar();
     await visitar(snapshot);
   }
   for (const setting of settings) {
     if (setting.key === `operations_calculation:${entrada.portalClientId}:${entrada.competencia}`
       || setting.key === `operations:v1:${entrada.portalClientId}:${entrada.competencia}`) await visitar(setting.value);
   }
-  leiturasResumo.set(adapter, { db, ...entrada });
+  leiturasResumo.set(adapter, { db, ...entrada, registros: {
+    snapshot: snapshots[0] ?? null,
+    saved: settings.find(s => s.key === `operations:v1:${entrada.portalClientId}:${entrada.competencia}`) ?? null,
+  } });
+}
+
+export async function prepararLeituraGrupoResumo(adapter, entrada, db, registros) {
+  await prepararRegistrosLeitura(adapter, entrada, db, registros);
 }
 
 // Leitura autoriza todos os membros antes de devolver qualquer valor consolidado.
 export async function autorizarLeituraGrupo(entrada,db=prisma,adapter) {
+  await lerRegistrosOperacaoAutorizados(entrada, db, adapter);
+}
+
+// Uso interno de Operações: consome a mesma versão que passou pela ACL,
+// inclusive na prévia sem transação. O wrapper público conserva retorno void.
+export async function lerRegistrosOperacaoAutorizados(entrada,db=prisma,adapter) {
   const resumo = adapter && leiturasResumo.get(adapter);
   if (resumo) {
     leiturasResumo.delete(adapter);
@@ -115,7 +147,7 @@ export async function autorizarLeituraGrupo(entrada,db=prisma,adapter) {
       || resumo.competencia !== entrada.competencia || resumo.autorId !== entrada.autorId) {
       throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Contexto de leitura incompatível.', 403);
     }
-    return;
+    return resumo.registros;
   }
   const negar = () => { throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Composição não autorizada.', 403); };
   if (typeof db?.apuracaoSnapshot?.findUnique !== 'function') {
@@ -142,35 +174,37 @@ export async function autorizarLeituraGrupo(entrada,db=prisma,adapter) {
       throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Composição não autorizada.', 403);
     }
   }
-  const snapshot = await db.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:entrada.portalClientId,competencia:entrada.competencia}}});
+  const snapshot = copiarRegistros(await db.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:entrada.portalClientId,competencia:entrada.competencia}}}));
   if ((snapshot?.portalClientId != null && snapshot.portalClientId !== entrada.portalClientId)
     || (snapshot?.competencia != null && snapshot.competencia !== entrada.competencia)) negar();
   const settings = await Promise.all(['operations_calculation', 'operations:v1'].map(async prefix => {
     const key = `${prefix}:${entrada.portalClientId}:${entrada.competencia}`;
     const setting = await db.appSetting?.findUnique?.({ where: { key } });
     if (setting?.key != null && setting.key !== key) negar();
-    return setting ? { ...setting, key } : null;
+    return setting ? copiarRegistros({ ...setting, key }) : null;
   }));
+  const registros = { snapshot, saved: settings[1] };
   const temGrupo = value => Boolean(value && typeof value === 'object'
     && Object.entries(value).some(([nome, child]) => nome === 'grupoEstabelecimentos'
       ? child != null : temGrupo(child)));
   const historico = temGrupo(snapshot) || settings.some(setting => temGrupo(setting?.value));
   if (atual || historico) {
-    // Campos omitidos só são compatíveis no dado local sem grupo. Nunca
-    // fabricar vínculo para uma prova consolidada, mesmo antiga ou aninhada.
+    // A identidade interna exata pode comprovar o envelope legado individual;
+    // grupos antigos/aninhados continuam sujeitos à mesma visita e ACL.
     portasLeitura(db);
     const capacidade = {};
-    await prepararLeituraGrupoResumo(capacidade, entrada, db, {
+    await prepararRegistrosLeitura(capacidade, entrada, db, {
       portal, snapshots: snapshot ? [snapshot] : [],
       settings: [...(atual ? [{ ...atual, key }] : []), ...settings.filter(Boolean)],
-    });
+    }, true);
     leiturasResumo.delete(capacidade);
-    return;
+    return registros;
   }
   // Conserva a exigência legada para múltiplos CNPJs acessíveis no Simples,
   // sem impor opcoes/autorId a toda leitura individual ou fora desse regime.
   const cadastro = await db.cadastroFiscal?.findUnique?.({ where: { portalClientId: entrada.portalClientId } });
-  if (cadastro?.regime && cadastro.regime !== 'SIMPLES_NACIONAL') return;
+  if (cadastro?.regime && cadastro.regime !== 'SIMPLES_NACIONAL') return registros;
   const p = portasDoContexto(db);
   if (await p.necessario(entrada)) await consultarGrupo(entrada, p);
+  return registros;
 }

@@ -1,5 +1,5 @@
 import { conferirEvolucaoDocumental } from './OperationsExecution.js';
-import { autorizarLeituraGrupo } from '../../composition/grupoEstabelecimentosPgdas.js';
+import { lerRegistrosOperacaoAutorizados } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { comDocumentosAutomaticosRbt12 } from '../../composition/composicaoRbt12.js';
 import { regimeComprovado } from './OperationsEligibility.js';
 import { conferirCalculoManualOperacoes } from './OperationsCalculationService.js';
@@ -19,13 +19,9 @@ export function validarCompetencia(competencia) {
 // Estado operacional independente. Nunca escreve em apuração, fechamento, guia ou Calendário.
 export async function lerOperacao(db, companyId, competencia, { rootDb = db, fiscalDb = db, autorId, avaliarFiscal = avaliarAptidaoFiscalOperacoes, conferirProva = conferirProvaAutomatica, validarVinculo = validarUsoFs12DoCalculo } = {}) {
   validarCompetencia(competencia);
-  await autorizarLeituraGrupo({portalClientId:companyId,competencia,autorId},fiscalDb,db);
+  const { snapshot, saved } = await lerRegistrosOperacaoAutorizados({portalClientId:companyId,competencia,autorId},fiscalDb,db);
   const contexto = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, db);
-  const [snapshot, pending, saved] = await Promise.all([
-    db.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } }),
-    db.pendenciaPosFechamento.findMany({ where: { portalClientId: companyId, competencia, resolvida: false }, orderBy: { id: 'asc' }, select: { id: true, motivo: true, observacoes: true, createdAt: true } }),
-    db.appSetting.findUnique({ where: { key: keyFor(companyId, competencia) } }),
-  ]);
+  const pending = await db.pendenciaPosFechamento.findMany({ where: { portalClientId: companyId, competencia, resolvida: false }, orderBy: { id: 'asc' }, select: { id: true, motivo: true, observacoes: true, createdAt: true } });
   let aptidaoFiscal = null;
   if (competencia >= '2026-11') {
     const portal = await db.portalClient.findUnique({ where: { id: companyId } });
@@ -47,11 +43,13 @@ export async function lerOperacao(db, companyId, competencia, { rootDb = db, fis
   let preparacaoAtual, proofError;
   if (snapshot?.simulacaoSerpro?._portalCalculo?.origemCalculo === 'AUTOMATICO_SIMPLES' || String(snapshot?.idempotencyKey || '').startsWith('fech:auto:')) {
     try {
-      if (typeof rootDb.$transaction !== 'function') throw fail('Raiz de leitura indisponível.');
+      if (typeof rootDb?.$transaction !== 'function' || typeof rootDb?.apuracaoSnapshot?.findUnique !== 'function') throw fail('Raiz de leitura indisponível.');
       preparacaoAtual = await conferirProva(snapshot, { portalClientId: companyId, competencia }, { db: rootDb });
+      if (!preparacaoAtual || typeof preparacaoAtual.contexto?.hash !== 'string'
+        || !preparacaoAtual.contexto.hash || preparacaoAtual.contexto.hash !== contexto.hash) throw fail('Prova alterada.');
       // A captura RR independente não pode validar outra versão que a do consumidor.
       const atual = await rootDb.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } });
-      if (!preparacaoAtual || preparacaoAtual.contexto.hash !== contexto.hash || hash(atual) !== hash(snapshot)) throw fail('Prova alterada.');
+      if (hash(atual) !== hash(snapshot)) throw fail('Prova alterada.');
     } catch { proofError = 'A prova do preparo automático não foi confirmada. Confira a tentativa antes de continuar.'; }
   }
   const recovery = proofError ? { calculoRecuperacaoMotivo: proofError } : recuperarCalculo(snapshot, { portalClientId: companyId, competencia, contextoOrigem: contexto, cnpj: contexto.contribuinteCnpj, regimeApuracao: contexto.regimeApuracao, preparacaoAtual });
