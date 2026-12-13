@@ -17,7 +17,7 @@ export function validarCompetencia(competencia) {
 }
 
 // Estado operacional independente. Nunca escreve em apuração, fechamento, guia ou Calendário.
-export async function lerOperacao(db, companyId, competencia, { rootDb = db, fiscalDb = rootDb, autorId, avaliarFiscal = avaliarAptidaoFiscalOperacoes, conferirProva = conferirProvaAutomatica, validarVinculo = validarUsoFs12DoCalculo } = {}) {
+export async function lerOperacao(db, companyId, competencia, { rootDb = db, fiscalDb = db, autorId, avaliarFiscal = avaliarAptidaoFiscalOperacoes, conferirProva = conferirProvaAutomatica, validarVinculo = validarUsoFs12DoCalculo } = {}) {
   validarCompetencia(competencia);
   await autorizarLeituraGrupo({portalClientId:companyId,competencia,autorId},fiscalDb,db);
   const contexto = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, db);

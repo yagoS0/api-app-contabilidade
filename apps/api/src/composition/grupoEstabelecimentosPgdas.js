@@ -40,6 +40,28 @@ export async function autorizarProvaGrupo(entrada,db=prisma) {
 // das portas incompletas do adapter. Os registros vêm da leitura agrupada na
 // mesma transação; composição e ACL sempre usam a conexão original completa.
 const leiturasResumo = new WeakMap();
+function portasLeitura(db) {
+  if (typeof db?.$queryRaw !== 'function' || typeof db.user?.findUnique !== 'function'
+    || typeof db.companyFirmAccess?.findMany !== 'function' || typeof db.portalClient?.findUnique !== 'function'
+    || typeof db.portalClient?.findMany !== 'function' || typeof db.company?.findMany !== 'function'
+    || typeof db.appSetting?.findUnique !== 'function') {
+    throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Cliente de autorização indisponível.', 403);
+  }
+  return portasGrupoPgdas(db);
+}
+
+function validarGrupoLeitura(grupo, entrada, cnpj) {
+  const membros = grupo?.estabelecimentos;
+  if (grupo?.competencia !== entrada.competencia || !Array.isArray(membros) || !membros.length
+    || !membros.some(e => e.portalClientId === grupo.matrizPortalClientId)
+    || new Set(membros.map(e => e.portalClientId)).size !== membros.length
+    || new Set(membros.map(e => e.cnpj)).size !== membros.length
+    || membros.some(e => !e.portalClientId || !e.companyId || !/^\d{14}$/.test(e.cnpj)
+      || e.cnpj.slice(0, 8) !== cnpj.slice(0, 8))) {
+    throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Composição não autorizada.', 403);
+  }
+}
+
 export async function prepararLeituraGrupoResumo(adapter, entrada, db, { portal, snapshots, settings }) {
   const negar = () => { throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Composição não autorizada.', 403); };
   if (portal?.id !== entrada.portalClientId || !Array.isArray(snapshots) || !Array.isArray(settings)) negar();
@@ -48,11 +70,13 @@ export async function prepararLeituraGrupoResumo(adapter, entrada, db, { portal,
   const atual = cnpj.length === 14 ? settings.find(s => s.key === key) : null;
   if (atual) {
     const grupo = atual.value;
-    if (grupo?.competencia !== entrada.competencia || !Array.isArray(grupo.estabelecimentos)
-      || !grupo.estabelecimentos.length || !grupo.estabelecimentos.some(e => e.portalClientId === entrada.portalClientId)
-      || !grupo.estabelecimentos.some(e => e.portalClientId === grupo.matrizPortalClientId)) negar();
-    const autorizado = await consultarGrupo(entrada, portasDoContexto(db));
-    if (!grupo.estabelecimentos.every(e => autorizado.opcoes.some(o => o.portalClientId === e.portalClientId
+    validarGrupoLeitura(grupo, entrada, cnpj);
+    const opcoes = await portasLeitura(db).opcoes(entrada);
+    if (!opcoes.some(o => o.portalClientId === portal.id && o.companyId === portal.companyId && o.cnpj === cnpj)) negar();
+    // Participação fiscal não concede nem retira o acesso aos dados próprios.
+    // Somente participantes podem consumir a evidência consolidada.
+    if (grupo.estabelecimentos.some(e => e.portalClientId === entrada.portalClientId)
+      && !grupo.estabelecimentos.every(e => opcoes.some(o => o.portalClientId === e.portalClientId
       && o.companyId === e.companyId && o.cnpj === e.cnpj))) negar();
   }
   // Inclui versões antigas dentro do snapshot e provas da tentativa operacional.
@@ -65,6 +89,7 @@ export async function prepararLeituraGrupoResumo(adapter, entrada, db, { portal,
     }
     for (const [nome, child] of Object.entries(value)) {
       if (nome === 'grupoEstabelecimentos' && child != null) {
+        validarGrupoLeitura(child, entrada, cnpj);
         if (vinculo && (child.matrizPortalClientId !== vinculo.portalClientId || child.competencia !== vinculo.competencia)) negar();
         await autorizarProvaGrupo({ ...entrada, grupoEstabelecimentos: child }, db);
       } else await visitar(child, vinculo);
@@ -92,15 +117,33 @@ export async function autorizarLeituraGrupo(entrada,db=prisma,adapter) {
     }
     return;
   }
-  const p=portasDoContexto(db);
-  const snapshot=await db.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:entrada.portalClientId,competencia:entrada.competencia}}});
-  const historico=snapshot?.simulacaoSerpro?._portalCalculo?.formulario?.grupoEstabelecimentos;
-  // Fora do Simples, não impor composição PGDAS a uma leitura individual.
-  // Um snapshot consolidado continua protegido mesmo após mudança de regime.
-  const cadastro=await db.cadastroFiscal?.findUnique?.({where:{portalClientId:entrada.portalClientId}});
-  if (!historico && cadastro?.regime && cadastro.regime!=='SIMPLES_NACIONAL') return;
-  if(historico || await p.necessario(entrada)) {
-    const atual=await consultarGrupo(entrada,p);
-    if(historico && (!Array.isArray(historico.estabelecimentos) || !historico.estabelecimentos.every(e=>atual.opcoes.some(o=>o.portalClientId===e.portalClientId && o.companyId===e.companyId && o.cnpj===e.cnpj)))) throw erroGrupo('GRUPO_ACESSO_NEGADO','Composição não autorizada.',403);
+  const p = portasLeitura(db);
+  const opcoes = await p.opcoes(entrada);
+  const proprio = opcoes.find(o => o.portalClientId === entrada.portalClientId);
+  const portal = await db.portalClient.findUnique({ where: { id: entrada.portalClientId }, select: { id: true, companyId: true, cnpj: true } });
+  if (!proprio || portal?.id !== entrada.portalClientId || portal.companyId !== proprio.companyId
+    || String(portal.cnpj || '').replace(/\D/g, '') !== proprio.cnpj
+    || typeof db.apuracaoSnapshot?.findUnique !== 'function') {
+    throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Identidade de leitura indisponível.', 403);
   }
+  // Autorizar antes de consultar snapshots ou verificar a prova pela raiz.
+  const key = `pgdas_grupo:${proprio.cnpj.slice(0, 8)}:${entrada.competencia}`;
+  const atual = await db.appSetting.findUnique({ where: { key } });
+  if (atual) {
+    validarGrupoLeitura(atual.value, entrada, proprio.cnpj);
+    if (atual.value.estabelecimentos.some(e => e.portalClientId === entrada.portalClientId)
+      && !atual.value.estabelecimentos.every(e => opcoes.some(o => o.portalClientId === e.portalClientId
+        && o.companyId === e.companyId && o.cnpj === e.cnpj))) {
+      throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Composição não autorizada.', 403);
+    }
+  }
+  const snapshot = await db.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:entrada.portalClientId,competencia:entrada.competencia}}});
+  const settings = await Promise.all(['operations_calculation', 'operations:v1'].map(prefix =>
+    db.appSetting.findUnique({ where: { key: `${prefix}:${entrada.portalClientId}:${entrada.competencia}` } })));
+  const capacidade = {};
+  await prepararLeituraGrupoResumo(capacidade, entrada, db, {
+    portal: { id: proprio.portalClientId, companyId: proprio.companyId, cnpj: proprio.cnpj },
+    snapshots: snapshot ? [snapshot] : [], settings: settings.filter(Boolean),
+  });
+  leiturasResumo.delete(capacidade);
 }
