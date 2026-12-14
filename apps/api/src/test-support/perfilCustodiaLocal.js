@@ -24,6 +24,8 @@ export function selecionarPerfilCustodiaLocal(env) {
 export function assertIdentidadeCustodia({ raw, actual, env }) {
   assertDisposablePostgres({ raw, actual, env });
   if (!/^16[0-9]{4}$/.test(String(actual.versionNumber))) refuse();
+  if (env.CI === 'true' && env.GITHUB_ACTIONS === 'true' && env.GITHUB_JOB === 'usability-regression'
+    && (actual.address !== '172.18.0.2' || Number(actual.port) !== 5432)) refuse();
   if (['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(actual.address)
     && Number(actual.port) !== 54661) refuse();
 }

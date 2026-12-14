@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { selecionarPerfilCustodiaLocal, assertIdentidadeCustodia } from '../perfilCustodiaLocal.js';
 
 const pilot = 'postgresql://usability_test:synthetic@127.0.0.1:55490/altan_piloto_governance_test';
@@ -14,7 +15,7 @@ test('maps only the suite copy; other suites and process environment remain unto
   expect(selected).toEqual({ ...input, DATABASE_URL: custody, ALTAN_GOVERNANCE_TEST_DATABASE_URL: custody, TEST_CICLO_PG_URL: custody });
   selected.TEST_OPERATIONS_PG_URL = 'changed in copy';
   expect(input).toEqual(local());
-  expect(process.env).toEqual(originalProcess);
+  expect(isDeepStrictEqual({ ...process.env }, originalProcess)).toBe(true);
 });
 
 test.each([
@@ -60,6 +61,10 @@ test('accepts observed local PG16 and existing reviewed CI identity', () => {
   expect(() => assertIdentidadeCustodia({ raw: custody, actual, env: { NODE_ENV: 'test' } })).not.toThrow();
   expect(() => assertIdentidadeCustodia({ raw: custody, actual: { ...actual, address: '172.18.0.2', port: 5432 },
     env: { NODE_ENV: 'test', CI: 'true', GITHUB_ACTIONS: 'true', GITHUB_JOB: 'usability-regression' } })).not.toThrow();
+});
+test.each(['127.0.0.1', '::1', '::ffff:127.0.0.1'])('refuses loopback %s in the complete CI profile', address => {
+  expect(() => assertIdentidadeCustodia({ raw: custody, actual: { ...actual, address },
+    env: { NODE_ENV: 'test', CI: 'true', GITHUB_ACTIONS: 'true', GITHUB_JOB: 'usability-regression' } })).toThrow();
 });
 test.each([
   ['name', 'altan_piloto_governance_test'], ['username', 'usability_test'], ['address', '192.168.1.1'],

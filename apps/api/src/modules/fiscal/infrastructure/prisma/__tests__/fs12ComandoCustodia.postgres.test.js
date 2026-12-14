@@ -28,7 +28,7 @@ suite('E2 integrated FS12 custody persistence (PostgreSQL16, synthetic only)', (
     sql = new pg.Client({ connectionString: raw });
     await sql.connect();
     const { rows: [identity] } = await sql.query(`SELECT current_database() AS name, current_user AS username,
-      inet_server_addr()::text AS address, inet_server_port() AS port,
+      host(inet_server_addr()) AS address, inet_server_port() AS port,
       current_setting('server_version_num')::int AS "versionNumber"`);
     assertIdentidadeCustodia({ raw, actual: identity, env: custodyEnv });
     console.info('FS12 disposable PostgreSQL identity', identity);
