@@ -146,6 +146,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   const pedidoAtual = useRef(0);
   const pedidoSimulacao = useRef(null);
   const [dados, setDados] = useState(null);
+  const [contextoTransmissaoPendente, setContextoTransmissaoPendente] = useState(null);
   const [erroLocal, setErroLocal] = useState(null);
   const [erroCarga, setErroCarga] = useState(false);
   function avisarErro(err, fallback) {
@@ -375,7 +376,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       ? "As atividades somam R$ 0,00. Marque \"Declarar SEM MOVIMENTO\" se o mês não teve receita."
       : `A empresa tem faturamento de ${fmtMoney(dados?.faturamento?.total)} na competência — preencha os valores das atividades antes de calcular.`));
 
-  const motivoTransmitirBloqueado = (transmissaoPendente(dados) ? 'Transmissão aguardando confirmação.' : '') || erroGrupo || erroDistribuicaoGrupo || (individual && !formularioRecuperado ? 'Revisão salva indisponível. Recarregue antes de transmitir.' : individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : individual && !intencaoIndividual ? 'Confira a intenção e a revisão salva antes de transmitir.' : novaApresentacaoFs12 && aptidao?.capacidades?.transmitir !== true ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Transmissão não autorizada para este cálculo. Recarregue a aptidão.' : '');
+  const motivoTransmitirBloqueado = (contextoTransmissaoPendente === contexto || transmissaoPendente(dados) ? 'Transmissão aguardando confirmação.' : '') || erroGrupo || erroDistribuicaoGrupo || (individual && !formularioRecuperado ? 'Revisão salva indisponível. Recarregue antes de transmitir.' : individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : individual && !intencaoIndividual ? 'Confira a intenção e a revisão salva antes de transmitir.' : novaApresentacaoFs12 && aptidao?.capacidades?.transmitir !== true ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Transmissão não autorizada para este cálculo. Recarregue a aptidão.' : '');
 
   // Conferência da folha: o backend deriva dos lançamentos contábeis (FolhaDerivadaService).
   // Serve para COMPARAR com o que é digitado — o Fator R decide Anexo III ou V e, até aqui, esse
@@ -662,14 +663,17 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
         const atual = await api.getFechamento(portalClientId, competencia);
         if (contextoAtual.current !== contexto) return;
         const d = atual?.dados || atual;
+        if (transmissaoPendente(d)) {
+          setConfirmComp('');
+          setDados(d);
+          throw Object.assign(new Error('Transmissão aguardando confirmação.'), { code: 'TRANSMISSAO_RESULTADO_INCERTO' });
+        }
         if (!atual || atual.ok === false || d.estado !== 'fechada'
           || d.divergenciaVersoes?.divergente === true
           || d.calculoRecuperavel?.calculoId !== resultado.calculoId
           || d.calculoRecuperavel?.intencao !== intencaoIndividual
-          || transmissaoPendente(d)
           || (d.fluxoPgdas?.transmissao?.confirmada === true && d.fluxoPgdas.transmissao.declaracaoAnterior !== true)) {
           setConfirmComp('');
-          if (transmissaoPendente(d)) setDados(d);
           throw new Error('A revisão ou intenção da apuração mudou. Reabra a etapa e confira o cálculo vigente.');
         }
       }
@@ -718,6 +722,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       if (contextoAtual.current === contexto) {
         setConfirmComp(''); setShowTransmit(false); setResultado(null);
         if (transmissaoPendente(err)) {
+          setContextoTransmissaoPendente(contexto);
           await load();
           if (contextoAtual.current !== contexto) return;
           setResultado(null); setConfirmComp(''); setShowTransmit(false);

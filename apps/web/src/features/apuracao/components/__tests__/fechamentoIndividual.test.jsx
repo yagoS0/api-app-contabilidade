@@ -459,16 +459,59 @@ test.each(['out', 'code', 'payload'])('pendência %s relê o servidor e bloqueia
   fireEvent.change(screen.getByRole('textbox', { name: 'Competência para confirmar' }), { target: { value: '2026-10' } });
   fireEvent.click(screen.getByRole('button', { name: 'Transmitir retificadora' }));
   await waitFor(() => expect(tela.api.getFechamento).toHaveBeenCalledTimes(3));
-  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Competência para confirmar' })).toHaveValue(''));
+  await screen.findByRole('alert');
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Transmissão aguardando confirmação.'));
+  expect(screen.queryByRole('textbox', { name: 'Competência para confirmar' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Transmitir apuração' })).toBeDisabled();
   expect(screen.getAllByText('Transmissão aguardando confirmação.').length).toBeGreaterThan(0);
   expect(tela.api.retificarFechamento).toHaveBeenCalledTimes(1);
   tela.unmount();
   render(<FechamentoModal {...tela.props} />);
   await screen.findAllByText('Transmissão aguardando confirmação.');
+  expect(screen.getByRole('textbox', { name: 'Competência para confirmar' })).toHaveValue('');
+  expect(screen.getByRole('button', { name: 'Transmitir retificadora' })).toBeDisabled();
   fireEvent.change(screen.getByRole('textbox', { name: 'Competência para confirmar' }), { target: { value: '2026-10' } });
   const transmitir = screen.getByRole('button', { name: 'Transmitir retificadora' });
   expect(transmitir).toBeDisabled();
   fireEvent.click(transmitir);
   expect(tela.api.retificarFechamento).toHaveBeenCalledTimes(1);
+  expect(tela.api.transmitirFechamento).not.toHaveBeenCalled();
+});
+
+test('releitura falha após resposta incerta mantém bloqueio imediato e confirmação invalidada', async () => {
+  const salvo = { ...recuperavel, intencao: 'RETIFICACAO' };
+  const tela = montar('transmitir', 'fechada', { calculoRecuperavel: salvo });
+  let falharLeitura;
+  tela.api.retificarFechamento = jest.fn(async () => {
+    tela.api.getFechamento.mockImplementation(() => new Promise((_resolve, reject) => { falharLeitura = reject; }));
+    return { ok: false, error: 'TRANSMISSAO_RESULTADO_INCERTO' };
+  });
+  await screen.findByText('Apuração confirmada');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Competência para confirmar' }), { target: { value: '2026-10' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Transmitir retificadora' }));
+  await waitFor(() => expect(tela.api.getFechamento).toHaveBeenCalledTimes(3));
+  expect(screen.queryByRole('textbox', { name: 'Competência para confirmar' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Transmitir apuração' })).toBeDisabled();
+  await act(async () => { falharLeitura(new Error('Leitura indisponível')); });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Transmissão aguardando confirmação.');
+  expect(screen.queryByRole('textbox', { name: 'Competência para confirmar' })).not.toBeInTheDocument();
+  const botao = screen.getByRole('button', { name: 'Transmitir apuração' });
+  expect(botao).toBeDisabled();
+  fireEvent.click(botao);
+  expect(tela.api.retificarFechamento).toHaveBeenCalledTimes(1);
+  expect(tela.api.transmitirFechamento).not.toHaveBeenCalled();
+});
+
+test('pendência detectada antes do comando apresenta espera, sem erro de revisão ou novo envio', async () => {
+  const tela = montar('transmitir', 'fechada');
+  await screen.findByText('Apuração confirmada');
+  tela.api.getFechamento.mockResolvedValue({ dados: { estado: 'erro_transmissao', calculoRecuperavel: recuperavel } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Competência para confirmar' }), { target: { value: '2026-10' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Transmitir apuração' }));
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Transmissão aguardando confirmação.'));
+  expect(screen.queryByText(/A revisão ou intenção da apuração mudou/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: 'Competência para confirmar' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Transmitir apuração' })).toBeDisabled();
+  expect(tela.api.getFechamento).toHaveBeenCalledTimes(3);
   expect(tela.api.transmitirFechamento).not.toHaveBeenCalled();
 });

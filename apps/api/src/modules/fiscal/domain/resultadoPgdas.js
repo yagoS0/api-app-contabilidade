@@ -1,5 +1,11 @@
 // TRANSDECLARACAO11: HTTP aceito e cálculo não comprovam transmissão.
 // O contexto é o da requisição feita pelo servidor, nunca um eco do navegador.
+export function statusHttpPgdas(value) {
+  if (typeof value === 'number') return Number.isInteger(value) && value >= 100 && value <= 599 ? value : null;
+  if (typeof value === 'string' && /^[1-5][0-9]{2}$/.test(value)) return Number(value);
+  return null;
+}
+
 export function classificarResultadoPgdas(raw, { indicadorTransmissao, contribuinteCnpj, competencia }) {
   let dados = raw?.dados ?? raw?.dadosSaida;
   let malformado = !raw || typeof raw !== 'object' || Array.isArray(raw);
@@ -10,9 +16,9 @@ export function classificarResultadoPgdas(raw, { indicadorTransmissao, contribui
   const declaracao = Array.isArray(dados) ? (dados.length === 1 ? dados[0] : null) : dados;
   if (Array.isArray(dados) && (dados.length > 1 || dados.some(d => !d || typeof d !== 'object' || Array.isArray(d)))) malformado = true;
   const mensagens = Array.isArray(raw?.mensagens) ? raw.mensagens : [];
-  const status = Number(raw?.status);
+  const status = statusHttpPgdas(raw?.status);
   const falha = (estado, code, mensagem) => ({ estado, code, mensagem, mensagens, confirmada: false });
-  if (raw?.status != null && ![200, 400, 422].includes(status)) {
+  if (raw && Object.prototype.hasOwnProperty.call(raw, 'status') && ![200, 400, 422].includes(status)) {
     return falha(indicadorTransmissao ? 'RESULTADO_INCERTO' : 'ERRO_TECNICO', 'PGDAS_RESPOSTA_INCONCLUSIVA', 'O retorno não comprova a conclusão da operação.');
   }
   const recusas = mensagens.filter(m => /^\[?(Erro|EntradaIncorreta|AcessoNegado)-PGDASD-[A-Z0-9_]+\]?$/i.test(String(m?.codigo || ''))

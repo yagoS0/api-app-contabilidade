@@ -1,4 +1,5 @@
 import axios from "axios";
+import { statusHttpPgdas } from '../../../modules/fiscal/domain/resultadoPgdas.js';
 import {prepararTransporteComandoFs12,custodiarRespostaComandoFs12} from '../../../modules/fiscal/publicComandosFs12.js';
 import { conferirTransporteCicloFiscal as conferirContextoCicloFiscal, conferirContribuinteCicloFiscal } from '../automacaoCicloFiscalContext.js';
 import { mapSerproError } from "./SerproErrorMapper.js";
@@ -10,12 +11,14 @@ import { lerResposta, guardarResposta } from "./SerproRespostaCache.js";
 const SERVICOS_PGDAS_CONCLUSIVOS = new Set(['TRANSDECLARACAO11', 'CONSDECLARACAO13', 'CONSULTIMADECREC14']);
 
 function erroRespostaPgdasInconclusiva(response) {
-  const status = Number(response.status);
+  const status = statusHttpPgdas(response.status);
   const statusCorpo = response.data?.status;
   // 202 significa retorno incompleto. O corpo não pode promover o HTTP real
   // a sucesso ou recusa, inclusive quando contém uma mensagem ajustável.
   if (!(status >= 200 && status < 300 && status !== 200)
-    && !(statusCorpo != null && Number(statusCorpo) !== status)) return null;
+    && status !== null
+    && !(response.data && Object.prototype.hasOwnProperty.call(response.data, 'status')
+      && (statusHttpPgdas(statusCorpo) === null || statusHttpPgdas(statusCorpo) !== status))) return null;
   return Object.assign(new Error('O retorno PGDAS-D está incompleto ou diverge do status HTTP. Confira a tentativa antes de repetir.'), {
     code: 'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA', status, details: response.data, retryable: false,
   });

@@ -7,6 +7,20 @@ import { useBackgroundJobs } from "../../companies/list/hooks/useBackgroundJobs"
 import { renderHook } from "@testing-library/react";
 
 test.each([
+  { error: 'TRANSMISSAO_RESULTADO_INCERTO' },
+  { code: 'TRANSMISSAO_PENDENTE_CONFERENCIA' },
+  { estado: 'DESCONHECIDA' },
+])('pendência no envelope prevalece sobre declaração anterior aninhada: %j', pendencia => {
+  const api = { getBackgroundTask: jest.fn() };
+  const result = { ...pendencia, result: { transmissao: { confirmada: true, numeroDeclaracao: 'anterior' } } };
+  render(<MemoryRouter><TaskCenter api={api} background={{ tarefas: [{ jobId: 'retificacao', tipo: 'apuracao-retificacao', status: 'done', result }] }} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: /Tarefas/ }));
+  expect(screen.getByText('Transmissão aguardando confirmação.')).toBeInTheDocument();
+  expect(screen.queryByText(/Declaração confirmada:/)).not.toBeInTheDocument();
+  expect(api.getBackgroundTask).not.toHaveBeenCalled();
+});
+
+test.each([
   ['apuracao-calculo', { calculoId: 'c1', dasValor: 248.92 }, /DAS estimado: R\$\s*248,92/],
   ['apuracao-transmissao', { numeroDeclaracao: '123', transmissao: { confirmada: true, numeroDeclaracao: '123' }, posTransmissao: { guia: { skipped: true } } }, /Guia pendente/],
   ['consulta-fiscal', { ok: true, totalDocs: 2, warning: 'HTTP_429' }, /incompleta/i],

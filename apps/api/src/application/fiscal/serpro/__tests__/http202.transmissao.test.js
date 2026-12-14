@@ -55,6 +55,39 @@ beforeEach(() => {
   guardarResposta.mockResolvedValue(undefined);
 });
 
+describe.each([200, 400])('HTTP %s com status de corpo inválido', http => {
+  test.each([[200], { toString: 0 }, {}, true, null, '0200', '200.0', ' 200 ', 200.5].map(status => [status]))(
+    '%j permanece inconclusivo sem ajuste e finaliza a reserva uma vez', async status => {
+      const f = preparar([{ http, body: { ...recusaAjustavel, status } }]);
+      // Exercise Axios' rejection branch for HTTP 400, preserving the same body.
+      if (http === 400) {
+        const responder = axios.request.getMockImplementation();
+        axios.request.mockImplementation(async request => {
+          const response = await responder(request);
+          throw Object.assign(new Error('HTTP 400'), { isAxiosError: true, response });
+        });
+      }
+      const outcome = await f.executar();
+      expect(conferirTransportes(f, http)).toEqual([[202608, 202609]]);
+      expect(axios.request).toHaveBeenCalledTimes(1);
+      expect(concluirChamada).toHaveBeenCalledTimes(1);
+      expect(guardarResposta).not.toHaveBeenCalled();
+      expect(f.onPeriodoRemovido).not.toHaveBeenCalled();
+      expect(outcome.value).toBeUndefined();
+      expect(outcome.error).toMatchObject({ desfecho: { estado: 'RESULTADO_INCERTO', confirmada: false } });
+      expect(outcome.error.desfecho.recusaComprovada).not.toBe(true);
+    });
+});
+
+test('status canônico textual 200 preserva a resposta conclusiva', async () => {
+  const f = preparar([{ http: 200, body: { ...sucessoAparente, status: '200' } }]);
+  const outcome = await f.executar();
+  expect(outcome.error).toBeUndefined();
+  expect(outcome.value.resultado.desfecho).toMatchObject({ estado: 'TRANSMITIDA', confirmada: true });
+  expect(axios.request).toHaveBeenCalledTimes(1);
+  expect(concluirChamada).toHaveBeenCalledTimes(1);
+});
+
 // Injeta somente autenticação/infraestrutura; não substitui post, transmitir,
 // transmitirDeclaracao, classificador ou o laço de ajuste de períodos.
 function preparar(respostas) {

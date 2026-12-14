@@ -15,11 +15,12 @@ function Resultado({ result, tipo, descricao }) {
     const summary = resultadoImportacao(result, tipo === "import-nfe" ? "NFE" : "NFSE");
     return <div className="task-center__result"><p>{summary.mensagem}</p>{summary.problemas.map((p, i) => <p key={i}><strong>{p.arquivo}:</strong> {p.mensagem}</p>)}</div>;
   }
+  const fiscal = ['apuracao-transmissao', 'apuracao-retificacao'].includes(tipo);
+  if (fiscal && transmissaoPendente(result)) return <div className="task-center__result"><p>Transmissão aguardando confirmação.</p><p>Confira a situação da transmissão. Não repita o envio enquanto o resultado estiver pendente.</p></div>;
   const data = result.result && typeof result.result === "object" ? result.result : result;
   if (tipo === 'apuracao-calculo' && data.calculoId && data.dasValor != null) {
     return <div className="task-center__result"><p>Simulação concluída. DAS estimado: {Number(data.dasValor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.</p><p>Este resultado não confirma a transmissão da declaração.</p></div>;
   }
-  const fiscal = ['apuracao-transmissao', 'apuracao-retificacao'].includes(tipo);
   const transmissao = data.transmissao || data.fluxoPgdas?.transmissao;
   const rejeitada = data.estado === 'REJEITADA' || (data.desfecho?.estado === 'ERRO_VALIDACAO' && data.desfecho.recusaComprovada === true);
   if (fiscal && (transmissaoPendente(data) || (!rejeitada && (data.confirmada === false || transmissao?.confirmada === false)))) return <div className="task-center__result"><p>Transmissão aguardando confirmação.</p><p>Confira a situação da transmissão. Não repita o envio enquanto o resultado estiver pendente.</p></div>;

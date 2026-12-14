@@ -123,11 +123,13 @@ test.each([
   mockSimular.mockResolvedValue({dasValor:imposto,raw:{synthetic:true,valoresDevidos:tributos}});
   try {
    await pg.atividadePgdasd.update({where:{id:seed.activityId},data:{idAtividade:caso.idAtividade,anexoImplicito:caso.anexo,tipoReceita:caso.tipo}});
+   let coletaCompleta = false;
    const collect=jest.fn(async()=>{
     if(!caso.zero){
      await seed.collect();
      await pg.notaItem.updateMany({where:{nota:{clientId:id}},data:{tipoReceita:caso.tipo}});
     }
+    coletaCompleta = true;
     return {ok:true,complete:true,partial:false,cnpj};
    });
    // Escolha explícita do formulário, com valores vindos da base relida.
@@ -135,7 +137,13 @@ test.each([
    const getDados=async args=>{
     const dados=await getDadosFechamento(args);
     if(collect.mock.calls.length) expect(dados.faturamento.total).toBe(caso.zero?0:100);
-    return {...dados,atividades:caso.zero?[]:[{idAtividade:caso.idAtividade,valorInterno:dados.faturamento.total,valorExterno:0,sujeitoFatorR:false,
+    let semMovimentoDisponivel = false;
+    if (caso.zero && coletaCompleta) {
+     expect(await pg.portalInvoice.count({where:{clientId:id}})).toBe(0);
+     expect(dados.faturamento.total).toBe(0);
+     semMovimentoDisponivel = true;
+    }
+    return {...dados,...(caso.zero ? {semMovimentoDisponivel} : {}),atividades:caso.zero?[]:[{idAtividade:caso.idAtividade,valorInterno:dados.faturamento.total,valorExterno:0,sujeitoFatorR:false,
      ...(caso.retido?{qualificacoesTributarias:[{codigoTributo:1010,id:11}]}:{})}]};
    };
    let calculoId;

@@ -1,4 +1,5 @@
 import { montarEstabelecimentosGrupo, validarAtividadesTributariasPgdas } from '../../../modules/fiscal/publicPgdas.js';
+import { statusHttpPgdas } from '../../../modules/fiscal/domain/resultadoPgdas.js';
 // Q15.3 — Simulação e transmissão da declaração PGDAS-D (TRANSDECLARACAO11).
 //
 // Monta o payload `declaracao` conforme o mapa oficial do Integra Contador:
@@ -258,8 +259,9 @@ export class PgdasSimulacaoService {
         && error.code == null && error.response == null && error.request == null
         && error.body == null && error.cause == null && error.isAxiosError !== true) throw error;
       const body = error.details;
-      const valido = Number.isInteger(error.status) && body && typeof body === 'object' && !Array.isArray(body)
-        && (body.status == null || Number(body.status) === Number(error.status));
+      const valido = statusHttpPgdas(error.status) !== null && body && typeof body === 'object' && !Array.isArray(body)
+        && (!Object.prototype.hasOwnProperty.call(body, 'status')
+          || (statusHttpPgdas(body.status) !== null && statusHttpPgdas(body.status) === statusHttpPgdas(error.status)));
       const desfecho = classificarResultadoPgdas(valido ? { ...body, status: error.status } : null, { ...opts, competencia });
       // Preserve transport diagnostics while attaching the operation-specific proof.
       // In particular, timeout remains timeout, but never a conclusive refusal.

@@ -2,6 +2,16 @@
 // transporte são sintéticos. Fechamento, montagem do payload, validações,
 // coordenação, retomada e prova do snapshot continuam sendo código de produção.
 jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: {} }));
+// Stable ports also serve the dependencies captured at module import. Outside
+// the November fixture they retain their real implementations.
+jest.mock('../../../composition/execucaoFs12.js', () => {
+  const actual = jest.requireActual('../../../composition/execucaoFs12.js');
+  return { ...actual, avaliarAptidaoFiscalOperacoes: jest.fn(actual.avaliarAptidaoFiscalOperacoes) };
+});
+jest.mock('../../notas/auditoria/AuditoriaNotasService.js', () => {
+  const actual = jest.requireActual('../../notas/auditoria/AuditoriaNotasService.js');
+  return { ...actual, auditarCompetencia: jest.fn(actual.auditarCompetencia) };
+});
 const mockTransport = jest.fn();
 jest.mock('../../fiscal/serpro/SerproPgdasdService.js', () => ({
   SerproPgdasdService: jest.fn().mockImplementation(options => options?.client
@@ -31,6 +41,7 @@ import { prepararCalculoOperacoes, executarCalculoOperacoes, conferirCalculoManu
 import { confirmarGrupoEstabelecimentos, consultarGrupoEstabelecimentos } from '../../../composition/grupoEstabelecimentosPgdas.js';
 import { selecionarSerieDeclaratoriaFs12 } from '../../../modules/fiscal/domain/selecionarSerieDeclaratoriaFs12.js';
 import * as execucaoFs12 from '../../../composition/execucaoFs12.js';
+import * as auditoriaNotas from '../../notas/auditoria/AuditoriaNotasService.js';
 import * as fs12DoCalculo from '../../../composition/fs12DoCalculo.js';
 import * as fontesFs12 from '../../../composition/fontesConferenciaFs12.js';
 import * as documentosRbt12 from '../../../composition/composicaoRbt12.js';
@@ -384,6 +395,11 @@ test.each([2800,2799,0])('FS12 vigente %s centavos/mês: individual e Operations
   const spies=[];
   const spy=(mod,key,impl)=>{const s=jest.spyOn(mod,key).mockImplementation(impl);spies.push(s);return s;};
   try {
+   const fiscalOriginal = execucaoFs12.avaliarAptidaoFiscalOperacoes.getMockImplementation();
+   const auditoriaOriginal = auditoriaNotas.auditarCompetencia.getMockImplementation();
+   spies.push({mockRestore:()=>execucaoFs12.avaliarAptidaoFiscalOperacoes.mockImplementation(fiscalOriginal)},
+    {mockRestore:()=>auditoriaNotas.auditarCompetencia.mockImplementation(auditoriaOriginal)});
+   auditoriaNotas.auditarCompetencia.mockImplementation(async()=>f.audit);
    spy(fontesFs12,'comFontesDaRevisaoFs12',(_e,_o,run)=>run());
    spy(documentosRbt12,'comDocumentosAutomaticosRbt12',(_db,_ids,_pa,run)=>run());
    spy(fs12DoCalculo,'validarFs12ParaNovoCalculo',async()=>proof);
@@ -392,7 +408,7 @@ test.each([2800,2799,0])('FS12 vigente %s centavos/mês: individual e Operations
    });
    spy(execucaoFs12,'exigirRuntimeFs12',()=>({}));
    spy(execucaoFs12,'recuperarPedidoFiscalFs12',async()=>null);
-   spy(execucaoFs12,'avaliarAptidaoFiscalOperacoes',async()=>({fs12:{exigida:true,situacao:'CONFIRMADA',revisao:2,contextoRevisao:proof.contextoHash,serie:proof.serie},capacidades:{calcular:true,transmitir:true},impedimentos:[]}));
+   f.deps.fiscal=execucaoFs12.avaliarAptidaoFiscalOperacoes.mockImplementation(async()=>({fs12:{exigida:true,situacao:'CONFIRMADA',revisao:2,contextoRevisao:proof.contextoHash,serie:proof.serie},capacidades:{calcular:true,transmitir:true},impedimentos:[]}));
    const executar=spy(execucaoFs12,'executarFiscalFs12',async e=>{
     expect(e).toMatchObject({portalClientId:'a',competencia,autorId:'user',fs12RevisaoEsperada:2,fs12ContextoRevisao:proof.contextoHash});
     if(e.intencao!=='SIMULAR'){expect(e.intencao).toBe('TRANSMITIR');entrega=structuredClone(e.provaPreparacao);throw stop;}
