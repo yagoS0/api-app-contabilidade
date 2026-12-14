@@ -6,6 +6,7 @@ import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../
 import { compararVersoesPgdas, identificarDeclaracaoNoIndice } from '../../../../modules/fiscal/domain/evidenciaDocumentalPgdas.js';
 import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
 import { sugestaoAtividadesPgdas } from '../../../../composition/sugestaoAtividadesPgdas.js';
+import { autorizarHistoricoSn } from '../../../../composition/custodiaSn.js';
 import { comFontesDaRevisaoFs12 } from '../../../../composition/fontesConferenciaFs12.js';
 import { transacaoCoordenadaFs12, transacaoCoordenadaCommitAutomatico } from '../../../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { executarFiscalFs12, recuperarPedidoFiscalFs12, recuperarFiscalFs12, exigirRuntimeFs12, avaliarAptidaoFiscalOperacoes } from '../../../../composition/execucaoFs12.js';
@@ -399,16 +400,48 @@ export async function registrarEntregaExternaPgdas({
  * Dados pro modal de fechamento. Pré-preenche atividades/folha da memória de config.
  */
 export async function getDadosFechamento(args) {
-  await autorizarLeituraGrupo({...args,autorId:args.autorId||contextoSerproAtual().userId},args.db||prisma);
-  const dados = await comDocumentosRbt12(() => getDadosFechamentoComDocumentos(args));
+  const autorId = args.autorId || contextoSerproAtual().userId;
+  const db = args.db || prisma;
+  await autorizarLeituraGrupo({...args, autorId}, db);
+  const provas = new Map();
+  let historicoIndisponivel = false;
+  const conferirHistorico = async (numeroDeclaracao, fonte) => {
+    const entrada = { portalClientId: args.portalClientId, competencia: args.competencia, autorId, numeroDeclaracao };
+    try {
+      if ((fonte?.portalClientId != null && fonte.portalClientId !== args.portalClientId)
+        || (fonte?.competencia != null && fonte.competencia !== args.competencia)) throw new Error('SN_CUSTODIA_INCOMPATIVEL');
+      const prova = JSON.stringify(await autorizarHistoricoSn(entrada, db));
+      if (provas.has(numeroDeclaracao) && provas.get(numeroDeclaracao) !== prova) throw new Error('SN_CUSTODIA_INCOMPATIVEL');
+      provas.set(numeroDeclaracao, prova);
+      return true;
+    } catch {
+      historicoIndisponivel = true;
+      return false;
+    }
+  };
+  const dados = await comDocumentosRbt12(() => getDadosFechamentoComDocumentos({ ...args, autorId, conferirHistorico }));
   // Sugestão somente para conferência humana. Lotes/rotinas não a consomem como
   // formulário confirmado, nem extraem PDF sob a transação de preparação.
   if (!args.preparacaoAutomatica) {
-    dados.sugestaoAtividades = await sugestaoAtividadesPgdas({ portalClientId: args.portalClientId, competencia: args.competencia }, args.db || prisma);
+    dados.sugestaoAtividades = await sugestaoAtividadesPgdas({ portalClientId: args.portalClientId, competencia: args.competencia,
+      ...(autorId ? { autorId } : {}) }, db);
+  }
+  // Revalidate after all I/O, including suggestion and payroll reads. Storage
+  // absence is not denial; an unproven historical version cannot leak via DTOs.
+  for (const numero of provas.keys()) await conferirHistorico(numero);
+  if (historicoIndisponivel) {
+    const local = {};
+    for (const campo of ['portalClientId', 'competencia', 'razao', 'cnpj', 'cadastroCompleto', 'cnaePrincipal',
+      'faturamento', 'receitaPorTipo', 'semClassificacao', 'empresaZerada', 'semFaturamento',
+      'semFaturamentoEm', 'semFaturamentoConferencia', 'regimeApuracao', 'opcaoApuracao']) local[campo] = dados[campo];
+    return { ...local, estado: 'indisponivel', snapshot: null, atividades: [], folhaMensal12: null,
+      rbt12: null, rbt12Base: null, rbt12Consumido: null, baseEnquadramento: null, referenciaFatorR: null,
+      entregaPgdas: { extratoSalvo: null, numeroDeclaracaoRfb: null, temPdfDaDeclaracao: null,
+        erroDocumentoDeclaracao: 'ENTREGA_CONSOLIDADA_INDISPONIVEL' } };
   }
   return dados;
 }
-async function getDadosFechamentoComDocumentos({ portalClientId, competencia, autorId, db = prisma, preparacaoAutomatica = false, provaReceitaAtual = null }) {
+async function getDadosFechamentoComDocumentos({ portalClientId, competencia, autorId, conferirHistorico, db = prisma, preparacaoAutomatica = false, provaReceitaAtual = null }) {
   const portal = await db.portalClient.findUnique({
     where: { id: portalClientId },
     select: { cnpj: true, razao: true, companyId: true, empresaZerada: true },
@@ -429,7 +462,7 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, au
   // ⚠ `pgdasNumeroDeclaracao` e `serproLastSyncAt` viajam junto porque são a PROVA de entrega que
   // não é nossa: o número vem do índice da RFB (`CONSDECLARACAO13`, via `syncPgdasByCompetencia`).
   // É ele que distingue "a declaração existe na Receita" de "o contador diz que entregou".
-  const circularDoMes = await db.companyMonthlyCircular.findUnique({
+  let circularDoMes = await db.companyMonthlyCircular.findUnique({
     where: { portalClientId_competencia: { portalClientId, competencia } },
     select: {
       portalClientId: true, competencia: true,
@@ -439,6 +472,12 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, au
       serproSyncStatus: true, serproLastSyncAt: true,
     },
   }).catch(error => { if (preparacaoAutomatica) throw error; return null; });
+  if (circularDoMes && (circularDoMes.pgdasNumeroDeclaracao || circularDoMes.pgdasDeclaracaoFileId
+    || circularDoMes.pgdasReciboFileId || circularDoMes.receitaBruta != null || circularDoMes.dasTotal != null)
+    && !await conferirHistorico(circularDoMes.pgdasNumeroDeclaracao, circularDoMes)) {
+    circularDoMes = { semFaturamento: circularDoMes.semFaturamento, semFaturamentoEm: circularDoMes.semFaturamentoEm,
+      semFaturamentoConferencia: circularDoMes.semFaturamentoConferencia };
+  }
   // A preparação do cálculo usa apenas fatos fiscais; disponibilidade do PDF é apresentação.
   // Não ler storage nem extrair PDFs sob os locks da preparação transacional.
   const disponibilidadePgdas = preparacaoAutomatica || typeof db.$transaction !== 'function'
@@ -508,9 +547,22 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, au
     }
   }
 
-  const snapshot = await db.apuracaoSnapshot.findUnique({
+  let snapshot = await db.apuracaoSnapshot.findUnique({
     where: { portalClientId_competencia: { portalClientId, competencia } },
   });
+  if (snapshot) {
+    const numeros = new Set();
+    const visitar = value => {
+      if (!value || typeof value !== 'object') return;
+      for (const [key, child] of Object.entries(value)) {
+        if (/^numeroDeclaracao(?:Anterior)?$/.test(key) && child) numeros.add(String(child));
+        else visitar(child);
+      }
+    };
+    visitar(snapshot);
+    if (snapshot.estado === 'transmitida' && !numeros.size) numeros.add(null);
+    for (const numero of numeros) if (!await conferirHistorico(numero, snapshot)) { snapshot = null; break; }
+  }
   let rbt = await getRbt12({ portalClientId, competencia, db, persistir: false });
   const disparidades = await detectarDisparidades({ portalClientId, atividadesEscolhidas: atividades, receitaPorTipo, db });
   if (rbt.politica?.fase === 'PRIMEIRO_PERIODO' && provaReceitaAtual?.coleta?.complete === true && !prefillValor?.indefinido && !semClassificacao && !disparidades.length
