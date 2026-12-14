@@ -1,4 +1,5 @@
 import { validarAtividadesTributariasPgdas } from '../../../../modules/fiscal/publicPgdas.js';
+import { prepararCalculoSn, gravarCalculoSn, fecharCalculoSn, exigirViaCalculoSn, conferirReplaySn } from '../../../../composition/apuracaoSn.js';
 import { autorizarLeituraGrupo, exigirGrupoEstabelecimentos, montarEstabelecimentosGrupo } from '../../../../composition/grupoEstabelecimentosPgdas.js';
 import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../../../../composition/documentosPgdas.js';
 import { compararVersoesPgdas, identificarDeclaracaoNoIndice } from '../../../../modules/fiscal/domain/evidenciaDocumentalPgdas.js';
@@ -784,6 +785,7 @@ export function traduzirRecusaDeclaracaoZerada(err, declaracaoZerada) {
  */
 export async function calcularFechamento(params) {
   params = { ...params, autorId: params.autorId || contextoSerproAtual().userId };
+  exigirViaCalculoSn(params);
   exigirRegimeSuportado(params.regimeApuracao);
   // Calendar policy precedes runtime availability and replay lookup.
   if (params.competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({competencia:params.competencia});
@@ -914,6 +916,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   const recuperacao = recuperarCalculo(anterior, { portalClientId, competencia, cnpj: contribuinteCnpj, regimeApuracao: regimeCadastrado?.regimeApuracao || 'COMPETENCIA', contextoOrigem });
   const salvo = recuperacao.calculoRecuperavel;
   if (!provaFs12 && salvo && hashCalculo(salvo.formulario) === hashCalculo(insumosFormulario({ atividades, folhaMensal12, regimeApuracao, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }))) {
+    await conferirReplaySn({portalClientId,competencia,autorId,rbt},anterior);
     return { ok: true, ...salvo, recuperado: true, snapshot: anterior };
   }
 
@@ -943,12 +946,17 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   const receitasIniciais = provaFs12 ? receitasAnteriores : preparo ? preparo.receitasBrutasAnteriores : podar(receitasAnteriores, aceitos?.receitas);
   const folhasIniciais = provaFs12 ? folhasSalario : podar(folhasSalario, aceitos?.folhas);
 
+  const entradaSn = { portalClientId, competencia, autorId, grupoEstabelecimentos, atividades,
+    totaisEstabelecimentos, totaisConsolidados, semMovimento, rbt, folhas: folhasSalario || [] };
+  const provaSn = await prepararCalculoSn(entradaSn);
+
   const executar = async p => {
     lease.assertActive();
     await conferirContextoCicloFiscal(undefined, { requireCompany: true, portalClientId });
     if (automatico) await conferirTentativaAutomaticaAntesSimulacao(prisma, { portalClientId });
     await manualOperation?.beforeDispatch?.();
     await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId,grupoEstabelecimentos});
+    if (provaSn && (await prepararCalculoSn(entradaSn)).hash !== provaSn.hash) throw erroCalculoObsoleto();
     return sim.simular(p);
   };
   const params = { contratanteCnpj, contribuinteCnpj, competencia, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados,
@@ -1063,6 +1071,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
     erroMensagem: null,
   };
   const coordenarCommit = automatico ? transacaoCoordenadaCommitAutomatico : transacaoCoordenadaFs12;
+  if (provaSn) data.simulacaoSerpro._snSemMovimento = semMovimento === true;
   const snapshot = await coordenarCommit(prisma, { portalClientId, competencia, autorId }, async tx => {
   if (automatico) await conferirTentativaAutomaticaDespacho(tx, { portalClientId, requireAttempt: true });
   await exigirOpcaoDaCompetencia({ portalClientId, competencia }, tx, regimeApuracao);
@@ -1078,6 +1087,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
     catch (err) { if (err?.code === 'P2002') throw erroCalculoObsoleto(); throw err; }
   }
   lease.assertActive();
+  await gravarCalculoSn(tx, { ...entradaSn, calculoId: idempotencyKey }, provaSn, gravacao);
   return gravacao;
   });
   // Guarda o que a RFB aceitou — as DUAS listas. `gravarDaSimulacao` só cobria as receitas, e é a
@@ -1133,6 +1143,7 @@ async function salvarFechamentoReservado({ portalClientId, competencia, atividad
       if(hashCalculo(await contextoOrigemCalculo({portalClientId,competencia},tx))!==hashCalculo(vinculo.contextoOrigem)) throw erroCalculoObsoleto();
       if(existing.conferenciaStatus==='divergente') throw new FechamentoError('DIVERGENCIA_CONFERENCIA','Resolva a divergência da conferência antes de fechar.');
       lease.assertActive();
+      await fecharCalculoSn(tx,{portalClientId,competencia,autorId:userId},existing);
       const snapshot=await tx.apuracaoSnapshot.update({where:{id:existing.id},data:{estado:'fechada',fechadaEm:new Date(),fechadaPor:userId}});
       return {ok:true,snapshot};
     });
@@ -1171,6 +1182,7 @@ async function salvarFechamentoReservado({ portalClientId, competencia, atividad
   }
 
   lease.assertActive();
+  await fecharCalculoSn(tx,{portalClientId,competencia,autorId:userId},existing);
   const fechamento = await tx.apuracaoSnapshot.updateMany({
     where: { id: existing.id, idempotencyKey: calculoId, estado: existing.estado },
     data: {
