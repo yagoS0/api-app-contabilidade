@@ -39,6 +39,8 @@ const linha = (idAtividade, extra = {}) => ({ idAtividade, valorInterno: 100, va
 const catalogo = [
   { idAtividade: 1, anexoImplicito: 'I', sujeitoFatorR: false },
   { idAtividade: 2, anexoImplicito: 'I', sujeitoFatorR: false },
+  { idAtividade: 4, anexoImplicito: 'II', sujeitoFatorR: false },
+  { idAtividade: 5, anexoImplicito: 'II', sujeitoFatorR: false },
   { idAtividade: 11, sujeitoFatorR: true },
   { idAtividade: 14, anexoImplicito: 'III', sujeitoFatorR: false },
   { idAtividade: 15, anexoImplicito: 'III', sujeitoFatorR: false },
@@ -222,4 +224,137 @@ test('retificação/documentos: ambos recusam recalcular transmitida e prova ant
     .rejects.toMatchObject({ code: 'CALCULO_DESATUALIZADO' });
   expect(f.getSnapshot()).toMatchObject({ numeroDeclaracao: 'declaracao-original', documento: 'pdf-original' });
   expect(mockTransport).not.toHaveBeenCalled();
+});
+
+// Valores deliberadamente sintéticos: prova de preservação por código, não de
+// alíquotas ou equivalência com resposta oficial. Nenhum motor local é substituído.
+test.each([
+  { nome: 'serviço III', atividade: linha(14), anexo: 'III' },
+  { nome: 'serviço IV sem CPP', atividade: linha(17), anexo: 'IV' },
+  { nome: 'ISS retido', atividade: linha(15, { qualificacoesTributarias: [{ codigoTributo: 1010, id: 11 }] }), anexo: 'III' },
+])('$nome: duas portas preservam meses, mercados, tratamento e tributos discriminados no snapshot', async ({ atividade, anexo }) => {
+  const valoresDevidos = [{ codigoTributo: 1001, valor: 1.23 }, { codigoTributo: 1002, valor: 2.34 },
+    { codigoTributo: 1010, valor: atividade.idAtividade === 15 ? 0 : 3.45 }];
+  const esperadoCentavos = atividade.idAtividade === 15 ? 357 : 702;
+  const provas = [];
+  for (const via of ['individual', 'operacoes']) {
+    const f = fixture({ atividades: [atividade], manual: true });
+    mockTransport.mockClear();
+    mockTransport.mockResolvedValue({ status: 200, dados: { valoresDevidos } });
+    const result = via === 'individual' ? await individual([atividade])
+      : await executarCalculoOperacoes(f.db, await comando(f), f.deps);
+    if (via === 'individual') expect(result.ok).toBe(true);
+    else expect(result.status).toBe('CALCULATED');
+    expect(mockTransport).toHaveBeenCalledTimes(1);
+    const payload = structuredClone(mockTransport.mock.calls[0][0].declaracao);
+    const snapshot = structuredClone(f.getSnapshot());
+    const prova = validarCalculoConfirmado(snapshot, { portalClientId: 'a', competencia: pa, calculoId: snapshot.idempotencyKey });
+    expect(await f.db.atividadePgdasd.findMany({ where: { idAtividade: { in: [atividade.idAtividade] } } }))
+      .toEqual([expect.objectContaining({ anexoImplicito: anexo, sujeitoFatorR: false, mercado: 'INTERNO' })]);
+    expect(prova.receitasBrutasAnteriores).toEqual(f.base.detalhePorMes);
+    expect(prova.receitasBrutasAnteriores).toHaveLength(12);
+    expect(payload.declaracao.receitasBrutasAnteriores).toEqual(f.base.detalhePorMes.map(m => ({ ...m, pa: Number(m.pa.replace('-', '')) })));
+    expect(payload.declaracao.estabelecimentos).toEqual([{ cnpjCompleto: cnpj, atividades: [{
+      idAtividade: atividade.idAtividade, valorAtividade: 100,
+      receitasAtividade: [{ valor: 100, ...(atividade.qualificacoesTributarias ? { qualificacoesTributarias: atividade.qualificacoesTributarias } : {}) }],
+    }] }]);
+    expect(snapshot).toMatchObject({ rbt12: 1200, rbt12Extrato: null, receitaInterna: 100, receitaExterna: 0, estado: 'calculada' });
+    expect(snapshot.simulacaoSerpro._rbt12Base.origem).toBe('COMPOSICAO_MANUAL');
+    expect(snapshot.simulacaoSerpro.raw.valoresDevidos).toEqual(valoresDevidos);
+    expect(Math.round(snapshot.dasSimuladoSerpro * 100)).toBe(esperadoCentavos);
+    expect(prova.formulario.atividades).toEqual([atividade]);
+    expect(prova.formulario.folhaMensal12).toEqual([]);
+    const antes = structuredClone(f.getSnapshot());
+    await expect(conferirCalculoManualOperacoes(f.db, 'a', pa, f.deps)).resolves.toBeUndefined();
+    expect(f.getSnapshot()).toEqual(antes);
+    expect(mockTransport).toHaveBeenCalledTimes(1);
+    provas.push({ payload, formulario: prova.formulario, meses: prova.receitasBrutasAnteriores,
+      tributos: snapshot.simulacaoSerpro.raw.valoresDevidos, das: snapshot.dasSimuladoSerpro });
+  }
+  expect(provas[0]).toEqual(provas[1]);
+});
+
+test.each([
+  { nome: 'indústria II', atividade: linha(4) },
+  { nome: 'indústria II com tratamento COFINS', atividade: linha(5, { qualificacoesTributarias: [{ codigoTributo: 1004, id: 9 }] }) },
+])('$nome: prova individual preservada em Operações, coleta NF-e permanece bloqueada', async ({ atividade }) => {
+  const f = fixture({ atividades: [atividade], fontes: ['NFE'] });
+  const result = await individual([atividade]);
+  expect(result.ok).toBe(true);
+  expect(mockTransport).toHaveBeenCalledTimes(1);
+  const payload = mockTransport.mock.calls[0][0].declaracao;
+  expect(payload).toMatchObject({ indicadorTransmissao: false, pa: 202610 });
+  expect(payload.declaracao.estabelecimentos[0].atividades).toEqual([{
+    idAtividade: atividade.idAtividade, valorAtividade: 100,
+    receitasAtividade: [{ valor: 100, ...(atividade.qualificacoesTributarias ? { qualificacoesTributarias: atividade.qualificacoesTributarias } : {}) }],
+  }]);
+  expect(await f.db.atividadePgdasd.findMany({ where: { idAtividade: { in: [atividade.idAtividade] } } }))
+    .toEqual([expect.objectContaining({ anexoImplicito: 'II', sujeitoFatorR: false })]);
+  const antes = structuredClone(f.getSnapshot());
+  expect(validarCalculoConfirmado(antes, { portalClientId: 'a', competencia: pa, calculoId: result.calculoId }).formulario.atividades).toEqual([atividade]);
+  mockTransport.mockClear();
+  await expect(executarCalculoOperacoes(f.db, await comando(f), f.deps)).rejects.toThrow('fora de NFS-e');
+  await expect(conferirCalculoManualOperacoes(f.db, 'a', pa, f.deps)).resolves.toBeUndefined();
+  expect(f.getSnapshot()).toEqual(antes);
+  expect(f.deps.collect).not.toHaveBeenCalled();
+  expect(mockTransport).not.toHaveBeenCalled();
+});
+
+test('matriz positiva e filial declarada zero: composição confirmada não substitui distribuição completa', async () => {
+  const f = fixture();
+  const filial = '11222333000262';
+  f.rows.push({ id: 'b', companyId: 'cb', cnpj: filial, status: 'ATIVA', razao: 'Filial sem movimento' });
+  const entrada = { portalClientId: 'a', competencia: pa, autorId: 'user' };
+  const previa = await consultarGrupoEstabelecimentos(entrada, f.db);
+  expect(previa.exigeConfirmacao).toBe(true);
+  await expect(individual([linha(14)])).rejects.toMatchObject({ code: 'GRUPO_CONFIRMACAO_NECESSARIA' });
+  expect(mockTransport).not.toHaveBeenCalled();
+  const grupo = await confirmarGrupoEstabelecimentos({ ...entrada, matrizPortalClientId: 'a', estabelecimentos: ['a', 'b'],
+    revisaoEsperada: previa.revisao, manifestoEsperado: previa.manifesto }, f.db);
+  expect(grupo).toMatchObject({ competencia: pa, autorId: 'user', revisao: previa.revisao + 1 });
+  expect(grupo.estabelecimentos.map(e => e.portalClientId)).toEqual(['a', 'b']);
+  const atividades = [linha(14, { cnpjEstabelecimento: cnpj })];
+  const totais = [{ cnpj, valorInterno: 100, valorExterno: 0 },
+    { cnpj: filial, valorInterno: 0, valorExterno: 0, semMovimento: true }];
+  const extra = { grupoEstabelecimentos: grupo, totaisEstabelecimentos: totais,
+    totaisConsolidados: { valorInterno: 100, valorExterno: 0 } };
+  await expect(individual(atividades, { ...extra, totaisEstabelecimentos: totais.slice(0, 1) }))
+    .rejects.toMatchObject({ code: 'GRUPO_TOTAIS_INVALIDOS' });
+  expect(mockTransport).not.toHaveBeenCalled();
+  const result = await individual(atividades, extra);
+  expect(result.ok).toBe(true);
+  const snapshot = structuredClone(f.getSnapshot());
+  const prova = validarCalculoConfirmado(snapshot, { portalClientId: 'a', competencia: pa, calculoId: result.calculoId });
+  expect(prova.formulario).toMatchObject(extra);
+  expect(mockTransport.mock.calls[0][0].declaracao.declaracao.estabelecimentos).toEqual([
+    { cnpjCompleto: cnpj, atividades: [{ idAtividade: 14, valorAtividade: 100, receitasAtividade: [{ valor: 100 }] }] },
+    { cnpjCompleto: filial },
+  ]);
+  mockTransport.mockClear();
+  await expect(executarCalculoOperacoes(f.db, await comando(f), f.deps)).rejects.toMatchObject({ code: 'GRUPO_CONFIRMACAO_NECESSARIA' });
+  expect(f.getSnapshot()).toEqual(snapshot);
+  expect(f.deps.collect).not.toHaveBeenCalled();
+  expect(mockTransport).not.toHaveBeenCalled();
+});
+
+test.each([28, 27.99, 0])('FS12 manual legada %s por mês: série preservada, lote exige conferência e aceita prova individual vigente', async mensal => {
+  const atividades = [linha(11, { sujeitoFatorR: true })];
+  const f = fixture({ atividades });
+  const folhaMensal12 = f.base.detalhePorMes.map(m => ({ pa: m.pa, valor: mensal }));
+  // Referência dos insumos, sem atribuir III/V ao retorno sintético do provedor.
+  const resultadoLote = await executarCalculoOperacoes(f.db, await comando(f), f.deps);
+  expect(resultadoLote).toMatchObject({ status: 'REVIEW', reason: expect.stringContaining('Fator R') });
+  expect(mockTransport).not.toHaveBeenCalled();
+  const direto = await individual(atividades, { folhaMensal12 });
+  expect(direto.ok).toBe(true);
+  const snapshot = structuredClone(f.getSnapshot());
+  const prova = validarCalculoConfirmado(snapshot, { portalClientId: 'a', competencia: pa, calculoId: direto.calculoId });
+  expect(prova.formulario.folhaMensal12).toEqual(folhaMensal12);
+  expect(prova.folhasSalario).toEqual(folhaMensal12);
+  expect(prova.receitasBrutasAnteriores).toEqual(f.base.detalhePorMes);
+  expect(mockTransport.mock.calls[0][0].declaracao.declaracao.folhasSalario)
+    .toEqual(folhaMensal12.map(m => ({ pa: Number(m.pa.replace('-', '')), valor: m.valor })));
+  await expect(conferirCalculoManualOperacoes(f.db, 'a', pa, f.deps)).resolves.toBeUndefined();
+  expect(f.getSnapshot()).toEqual(snapshot);
+  expect(mockTransport).toHaveBeenCalledTimes(1);
 });

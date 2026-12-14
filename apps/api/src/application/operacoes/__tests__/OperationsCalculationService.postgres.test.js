@@ -11,7 +11,8 @@ jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: new Proxy({},
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { prepararCalculoOperacoes, executarCalculoOperacoes, lerResultadoCalculoOperacoes } from '../OperationsCalculationService.js';
-import { getDadosFechamento } from '../../notas/apuracao/v2/FechamentoService.js';
+import { getDadosFechamento, calcularFechamento } from '../../notas/apuracao/v2/FechamentoService.js';
+import { validarCalculoConfirmado } from '../../notas/apuracao/v2/CalculoConfirmado.js';
 import { auditarCompetencia } from '../../notas/auditoria/AuditoriaNotasService.js';
 import { getRbt12 } from '../../notas/apuracao/v2/RbtExtratoService.js';
 import { executarOperacao } from '../OperationsExecution.js';
@@ -104,6 +105,79 @@ async function seedRealBase({id,companyId,cnpj}) {
  const collect=jest.fn(async()=>{await pg.portalInvoice.create({data:{clientId:id,type:'NFSE',papel:'EMIT',statusEfetivo:'autorizada',competencia:new Date('2026-10-01'),issueDate:new Date('2026-10-15'),total:100,cTribNac:'010101',issqnBaseCalculo:100,issqnAliquota:2,issqnValor:2,camposFiscaisExtraidosEm:new Date(),itens:{create:{valor:100,tipoReceita:'SERVICO_ANEXO_III',flagExportacao:false}}}});return{ok:true,complete:true,partial:false,cnpj};});
  return {activityId,collect};
 }
+
+test('equivalência fiscal persistida: individual e Operações calculam bases independentes e recuperam a própria prova', async () => {
+ const resultados = [];
+ const meses = Array.from({length:12}, (_,i) => ({
+  pa:new Date(Date.UTC(2025,9+i,1)).toISOString().slice(0,7), valorInterno:100, valorExterno:0,
+ }));
+ // Sequenciais: cada fixture encerra inclusive seu catálogo antes de iniciar a próxima.
+ for (const via of ['individual','operacoes']) {
+  await fixture('SIMPLES', async ({id,userId,companyId,cnpj}) => {
+   const seed = await seedRealBase({id,companyId,cnpj});
+   mockSimular.mockClear();
+   try {
+    let calculoId;
+    if (via === 'individual') {
+     await seed.collect();
+     const dados = await getDadosFechamento({portalClientId:id,competencia:'2026-10'});
+     expect(dados.atividades).toEqual([expect.objectContaining({idAtividade:14,valorInterno:100,valorExterno:0})]);
+     const result = await calcularFechamento({portalClientId:id,competencia:'2026-10',autorId:userId,
+      regimeApuracao:'COMPETENCIA',atividades:dados.atividades,folhaMensal12:[]});
+     expect(result).toMatchObject({ok:true,dasValor:6});
+     calculoId = result.calculoId;
+    } else {
+     const deps = {collect:seed.collect};
+     const previa = await prepararCalculoOperacoes(pg,id,'2026-10',deps);
+     expect(previa.canCalculate).toBe(true);
+     const args = {companyId:id,competencia:'2026-10',userId,requestId:randomUUID(),
+      confirmCompetencia:'2026-10',expectedRevision:previa.revision};
+     const result = await executarCalculoOperacoes(pg,args,deps);
+     expect(result).toMatchObject({status:'CALCULATED',reason:null,calculation:{receita:100,imposto:6}});
+     calculoId = result.calculation.calculoId;
+     expect((await executarCalculoOperacoes(pg,args,deps)).calculation.calculoId).toBe(calculoId);
+    }
+    expect(seed.collect).toHaveBeenCalledTimes(1);
+    expect(mockSimular).toHaveBeenCalledTimes(1);
+    const parametros = structuredClone(mockSimular.mock.calls[0][0]);
+    expect(parametros).toMatchObject({contribuinteCnpj:cnpj,competencia:'2026-10',regimeApuracao:'COMPETENCIA',
+     receitasBrutasAnteriores:meses,atividades:[expect.objectContaining({idAtividade:14,valorInterno:100,valorExterno:0})]});
+    expect(parametros.folhasSalario || []).toEqual([]);
+    const snapshot = await pg.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:id,competencia:'2026-10'}}});
+    expect(snapshot).toMatchObject({portalClientId:id,competencia:'2026-10',estado:'calculada',idempotencyKey:calculoId});
+    const prova = validarCalculoConfirmado(snapshot,{portalClientId:id,competencia:'2026-10',calculoId});
+    expect(prova.contribuinteCnpj).toBe(cnpj);
+    expect(prova.receitasBrutasAnteriores).toEqual(meses);
+    const recuperado = await getDadosFechamento({portalClientId:id,competencia:'2026-10'});
+    expect(recuperado.calculoRecuperavel.calculoId).toBe(calculoId);
+    expect(await pg.atividadePgdasd.findUnique({where:{id:seed.activityId}}))
+     .toMatchObject({idAtividade:14,anexoImplicito:'III',sujeitoFatorR:false});
+    const fiscal = {
+     estado:snapshot.estado, rbt12:Number(snapshot.rbt12), rbt12Extrato:Number(snapshot.rbt12Extrato),
+     receitaInterna:Number(snapshot.receitaInterna), receitaExterna:Number(snapshot.receitaExterna),
+     dasSimuladoSerpro:Number(snapshot.dasSimuladoSerpro), atividades:snapshot.atividadesEscolhidas,
+     folha:snapshot.folhaMensal12, receitaPorTipo:snapshot.receitaPorTipo,
+     formulario:prova.formulario, meses:prova.receitasBrutasAnteriores, raw:snapshot.simulacaoSerpro.raw,
+    };
+    expect(fiscal).toMatchObject({rbt12:1200,rbt12Extrato:1200,receitaInterna:100,receitaExterna:0,dasSimuladoSerpro:6});
+    // A identidade é conferida antes da projeção: CNPJs/UUIDs não são valores fiscais comparáveis.
+    const {contribuinteCnpj, ...parametrosFiscais} = parametros;
+    resultados.push({id,cnpj,calculoId,fiscal,parametrosFiscais});
+   } finally {
+    await pg.portalInvoice.deleteMany({where:{clientId:id}});
+    await pg.guideIngestionLock.deleteMany({where:{id:{contains:id}}});
+    await pg.atividadePgdasd.delete({where:{id:seed.activityId}});
+   }
+  });
+ }
+ expect(resultados).toHaveLength(2);
+ expect(resultados[0].id).not.toBe(resultados[1].id);
+ expect(resultados[0].cnpj).not.toBe(resultados[1].cnpj);
+ expect(resultados[0].calculoId).not.toBe(resultados[1].calculoId);
+ expect(resultados[0].parametrosFiscais).toEqual(resultados[1].parametrosFiscais);
+ expect(resultados[0].fiscal).toEqual(resultados[1].fiscal);
+},120000);
+
 test.each([true,false])('novo fluxo real: cache RBT anterior=%s, auditoria, snapshot e conferência',async cacheAnterior=>fixture('SIMPLES',async({id,userId,companyId,cnpj})=>{
  const seed=await seedRealBase({id,companyId,cnpj});mockSimular.mockClear();
  try {
