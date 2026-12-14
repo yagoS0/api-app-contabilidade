@@ -1,9 +1,41 @@
 import { createHash } from 'node:crypto';
 import { contextoSn, transacaoSn } from './persistenciaSn.js';
-import { encryptSecret } from '../../../../utils/crypto.js';
+import { encryptSecret, decryptSecret } from '../../../../utils/crypto.js';
 import { hashDespachoSn } from './despachoSn.js';
 
 const recusar = () => { throw Object.assign(new Error('Custódia documental não comprovada.'), { code: 'SN_CUSTODIA_INCOMPATIVEL' }); };
+
+export const negarLeituraSn = () => { throw Object.assign(new Error('Acesso fiscal consolidado não autorizado ou custódia não comprovada.'), { code: 'GRUPO_ACESSO_NEGADO', status: 403 }); };
+
+// No root-CNPJ lookup, mutable composition or request-supplied authorization.
+export async function autorizarLeituraCustodiaSn(db, entrada) {
+  if (!entrada.autorId || !entrada.portalClientId || !/^\d{4}-(0[1-9]|1[0-2])$/.test(entrada.competencia || '')) negarLeituraSn();
+  if (Object.hasOwn(entrada, 'numeroDeclaracao') && (entrada.numeroDeclaracao == null || !String(entrada.numeroDeclaracao).trim())) negarLeituraSn();
+  const digest = entrada.numeroDeclaracao == null ? null : hashDespachoSn(String(entrada.numeroDeclaracao));
+  let rows;
+  try {
+    rows = await transacaoSn(db, async tx => {
+      await contextoSn(tx, entrada);
+      return tx.$queryRaw`SELECT * FROM public.sn_autorizar_leitura(
+        ${entrada.portalClientId},${entrada.autorId},${entrada.competencia + '-01'}::date,${digest})`;
+    });
+  } catch (error) {
+    if (error.status === 403 || /SN_|GRUPO_|no rows|more than one row/i.test(error.message || '')) negarLeituraSn();
+    throw error;
+  }
+  if (!Array.isArray(rows) || (digest && (!rows.length || rows.some(r => r.digest !== digest)))) negarLeituraSn();
+  if (!digest) return null;
+  if (new Set(rows.map(r => r.declaracaoId)).size !== 1 || rows.some(r => !r.posicaoId || !r.declaracaoId)) negarLeituraSn();
+  const documentos = [];
+  for (const row of rows) {
+    if (!row.documentoId) continue;
+    let local;
+    try { local = JSON.parse(await decryptSecret(row.localizacao)); } catch { negarLeituraSn(); }
+    if (!local?.storageKey || local.hash !== row.hash || !/^[a-f0-9]{64}$/.test(row.hash || '')) negarLeituraSn();
+    documentos.push({ id: row.documentoId, tipo: row.tipo, hash: row.hash, storageKey: local.storageKey });
+  }
+  return { declaracaoId: rows[0].declaracaoId, posicaoId: rows[0].posicaoId, digest, documentos };
+}
 
 // Receives bytes already validated by the documentary reader, never request-body proof.
 // No payment, accounting or external calls. All attachments commit together.

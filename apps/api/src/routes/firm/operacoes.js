@@ -65,11 +65,11 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
   const guideEvidence = createOperationsGuideEvidence({ db: prisma });
   router.get(`${base}/guide-evidence`, requireFirmCompanyAccess(), run(req => guideEvidence.read({ userId: req.auth.user.id, ...req.params, offset: Number(req.query.offset || 0) })));
   router.post(`${base}/guide-evidence/preview`, requireFirmCompanyAccess(), run(async req => ({ preview: await guideEvidence.preview({ userId: req.auth.user.id, ...req.params, items: req.body?.items, whatsappRequested: req.body?.whatsappRequested === true }) })));
-  router.get(`${base}/transmission-documents`, requireFirmCompanyAccess(), run(req => readTransmissionDocuments(prisma, req.params.companyId, req.params.competencia)));
+  router.get(`${base}/transmission-documents`, requireFirmCompanyAccess(), run(req => readTransmissionDocuments(prisma, req.params.companyId, req.params.competencia, { autorId: req.auth.user.id })));
   router.get([`${base}/transmission-documents/:releaseId/:versionId/:tipo`, `${base}/transmission-history/:versionId/:tipo`], requireFirmCompanyAccess(), async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     try {
-      const { buffer, tipo } = await downloadTransmissionDocument(prisma, transmissionStorage(), { ...req.params, ...(req.params.releaseId ? {} : { origem: 'HISTORICO' }) });
+      const { buffer, tipo } = await downloadTransmissionDocument(prisma, transmissionStorage(), { ...req.params, ...(req.params.releaseId ? {} : { origem: 'HISTORICO' }) }, { autorId: req.auth.user.id });
       const allowed = await new Promise((resolve, reject) => {
         const response = { status() { return this; }, json() { resolve(false); } };
         Promise.resolve(requireFirmCompanyAccess()(req, response, () => resolve(true))).catch(reject);
@@ -90,7 +90,7 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
       Promise.resolve(requireFirmCompanyAccess()({ ...req, params: { ...req.params, companyId } }, response, () => resolve(true))).catch(reject);
     });
     try {
-      const { files, manifest } = await prepareTransmissionArchive(prisma, transmissionStorage(), req.body?.items, authorize);
+      const { files, manifest } = await prepareTransmissionArchive(prisma, transmissionStorage(), req.body?.items, authorize, { autorId: req.auth.user.id });
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', 'attachment; filename="extratos-operacoes.zip"');
       const zip = archiver('zip', { zlib: { level: 6 } });

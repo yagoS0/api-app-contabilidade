@@ -1,10 +1,33 @@
 import { createHash } from 'node:crypto';
 import { prisma } from '../infrastructure/db/prisma.js';
 import { persistenciaSnAtiva } from '../modules/fiscal/infrastructure/prisma/persistenciaSn.js';
-import { custodiarDocumentosSn } from '../modules/fiscal/infrastructure/prisma/custodiaSn.js';
+import { custodiarDocumentosSn, autorizarLeituraCustodiaSn, negarLeituraSn } from '../modules/fiscal/infrastructure/prisma/custodiaSn.js';
 import { lerDownloadDocumentoPgdas } from './documentosPgdas.js';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import { identidadeDocumentoPgdasConfere } from '../modules/fiscal/domain/identidadeDocumentoPgdas.js';
+
+export async function autorizarHistoricoSn(entrada, db = prisma) {
+  if (!persistenciaSnAtiva()) return null;
+  return autorizarLeituraCustodiaSn(db, entrada);
+}
+
+export async function lerDocumentoCustodiadoSn(entrada, fonte, tipo, ler = lerDownloadDocumentoPgdas, db = prisma) {
+  const prova = await autorizarHistoricoSn(entrada, db);
+  if (!prova) return ler(fonte, { tipo });
+  if (!['recibo', 'declaracao'].includes(tipo) || fonte.portalClientId !== entrada.portalClientId
+    || fonte.competencia !== entrada.competencia || String(fonte.numeroDeclaracao) !== String(entrada.numeroDeclaracao)) negarLeituraSn();
+  if (!fonte.storageKey) return { erro: 'PDF_AUSENTE' };
+  const documentos = prova.documentos.filter(d => d.tipo === (tipo === 'recibo' ? 'RECIBO' : 'DECLARACAO') && d.storageKey === fonte.storageKey);
+  if (documentos.length !== 1) negarLeituraSn();
+  const documento = documentos[0];
+  // Never recover another PDF from circular metadata after custody validation.
+  const resultado = await ler({ ...fonte, metadata: null }, { tipo });
+  if (resultado.erro) return resultado;
+  if (!Buffer.isBuffer(resultado.buffer) || createHash('sha256').update(resultado.buffer).digest('hex') !== documento.hash) negarLeituraSn();
+  const atual = await autorizarHistoricoSn(entrada, db);
+  if (JSON.stringify(atual) !== JSON.stringify(prova)) negarLeituraSn();
+  return resultado;
+}
 
 // A guide without exact declaration identity is a pending custody item, never
 // silently attached to the latest declaration of the period.

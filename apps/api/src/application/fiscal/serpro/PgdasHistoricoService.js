@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import { contextoSerproAtual } from "./serproCallContext.js";
-import { registrarCustodiaPgdas } from '../../../composition/custodiaSn.js';
+import { registrarCustodiaPgdas, autorizarHistoricoSn, lerDocumentoCustodiadoSn } from '../../../composition/custodiaSn.js';
 import { conferirDisponibilidadePgdas, fonteDocumentoPgdas, lerDownloadDocumentoPgdas, versaoPgdas } from '../../../composition/documentosPgdas.js';
 
 const prefixo = (companyId, competencia) => `pgdas_historico:${companyId}:${competencia}:`;
@@ -27,7 +27,9 @@ export async function registrarVersaoPgdas({ circular, companyId, competencia, h
 
 export const hashDocumentoPgdas = buffer => buffer ? hash(buffer) : null;
 
-export async function listarHistoricoPgdas(companyId, competencia, db = prisma, { verificarDisponibilidade = true } = {}) {
+export async function listarHistoricoPgdas(companyId, competencia, db = prisma, { verificarDisponibilidade = true, autorId } = {}) {
+  const acesso = { portalClientId: companyId, competencia, autorId };
+  await autorizarHistoricoSn(acesso, db);
   const [registros, circular, snapshot] = await Promise.all([
     db.appSetting.findMany({ where: { key: { startsWith: prefixo(companyId, competencia) } }, orderBy: [{ createdAt: "desc" }, { key: "desc" }], select: { value: true }, take: 501 }),
     db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } }),
@@ -36,6 +38,15 @@ export async function listarHistoricoPgdas(companyId, competencia, db = prisma, 
   const atual = versaoPgdas(circular, companyId, competencia);
   const versoes = registros.slice(0, 500).reverse().map(r => r.value).filter(v => v?.companyId === companyId && v?.competencia === competencia);
   if (atual && !versoes.some(v => v.id === atual.id)) versoes.push({ ...atual, legado: true, observadaEm: null, consultadaEm: circular.serproLastSyncAt || null, origem: "REGISTRO_ATUAL" });
+  const custodias = new Map();
+  for (const v of versoes) custodias.set(v.id, await autorizarHistoricoSn({ ...acesso, numeroDeclaracao: v.numeroDeclaracao }, db));
+  const podeAbrir = (v, tipo) => {
+    const custodia = custodias.get(v.id);
+    const key = tipo === 'recibo' ? v.reciboFileId : v.declaracaoFileId;
+    return custodia ? custodia.documentos.some(d => d.tipo === (tipo === 'recibo' ? 'RECIBO' : 'DECLARACAO') && d.storageKey === key)
+      : Boolean(key || (v.id === atual?.id && (circular?.metadata?.dados || circular?.metadata?.rawPayload)));
+  };
+  if (snapshot?.numeroDeclaracao) await autorizarHistoricoSn({ ...acesso, numeroDeclaracao: snapshot.numeroDeclaracao }, db);
   const numeros = [...new Set(versoes.map(v => v.numeroDeclaracao))];
   const company = await db.portalClient.findUnique({ where: { id: companyId }, select: { id: true, cnpj: true } });
   const disponibilidade = new Map();
@@ -45,8 +56,10 @@ export async function listarHistoricoPgdas(companyId, competencia, db = prisma, 
       portalClientId: companyId, competencia, pgdasNumeroDeclaracao: v.numeroDeclaracao,
       pgdasDeclaracaoFileId: v.declaracaoFileId, pgdasReciboFileId: v.reciboFileId,
       metadata: v.id === atual?.id && String(v.numeroDeclaracao) === String(circular?.pgdasNumeroDeclaracao) ? circular.metadata : null,
-    }, company, competencia));
+    }, company, competencia, (fonte, { tipo }) => lerDocumentoCustodiadoSn(
+      { ...acesso, numeroDeclaracao: v.numeroDeclaracao }, fonte, tipo, lerDownloadDocumentoPgdas, db)));
   }
+  await autorizarHistoricoSn(acesso, db);
   return { competencia, atualId: atual?.id || null, mudancaDetectada: numeros.length > 1,
     estadoInterno: snapshot?.estado || "aberta", numeroDeclaracaoInterna: snapshot?.numeroDeclaracao || null,
     entregaSemTransmissaoInterna: !!atual && !snapshot?.numeroDeclaracao,
@@ -56,14 +69,16 @@ export async function listarHistoricoPgdas(companyId, competencia, db = prisma, 
     versoes: versoes.map(v => ({ id: v.id, numeroDeclaracao: v.numeroDeclaracao, receitaBruta: v.receitaBruta, dasTotal: v.dasTotal,
       observadaEm: v.observadaEm, consultadaEm: v.consultadaEm, legado: v.legado, origem: v.origem,
       temDeclaracao: disponibilidade.has(v.id) ? disponibilidade.get(v.id).declaracao.ok : null,
-      podeAbrirDeclaracao: disponibilidade.has(v.id) ? disponibilidade.get(v.id).declaracao.ok : Boolean(v.declaracaoFileId || (v.id === atual?.id && (circular?.metadata?.dados || circular?.metadata?.rawPayload))),
+      podeAbrirDeclaracao: disponibilidade.has(v.id) ? disponibilidade.get(v.id).declaracao.ok : podeAbrir(v, 'declaracao'),
       temRecibo: disponibilidade.has(v.id) ? disponibilidade.get(v.id).recibo.ok : null,
-      podeAbrirRecibo: disponibilidade.has(v.id) ? disponibilidade.get(v.id).recibo.ok : Boolean(v.reciboFileId || (v.id === atual?.id && (circular?.metadata?.dados || circular?.metadata?.rawPayload))),
+      podeAbrirRecibo: disponibilidade.has(v.id) ? disponibilidade.get(v.id).recibo.ok : podeAbrir(v, 'recibo'),
       disponibilidade: disponibilidade.get(v.id) || { erro: 'NAO_VERIFICADO' }, atual: v.id === atual?.id })).reverse() };
 }
 
-export async function baixarArquivoHistoricoPgdas(companyId, competencia, id, tipo, db = prisma, ler = lerDownloadDocumentoPgdas) {
+export async function baixarArquivoHistoricoPgdas(companyId, competencia, id, tipo, db = prisma, ler = lerDownloadDocumentoPgdas, { autorId } = {}) {
   if (!/^[a-f0-9]{64}$/.test(id) || !['declaracao', 'recibo'].includes(tipo)) return { erro: 'VINCULO_DOCUMENTAL_INVALIDO' };
+  const acesso = { portalClientId: companyId, competencia, autorId };
+  await autorizarHistoricoSn(acesso, db);
   const [registro, circular, company] = await Promise.all([
     db.appSetting.findUnique({ where: { key: prefixo(companyId, competencia) + id } }),
     db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } }),
@@ -76,14 +91,16 @@ export async function baixarArquivoHistoricoPgdas(companyId, competencia, id, ti
     pgdasDeclaracaoFileId: versao.declaracaoFileId, pgdasReciboFileId: versao.reciboFileId,
     metadata: atual?.id === id && String(versao.numeroDeclaracao) === String(circular?.pgdasNumeroDeclaracao) ? circular.metadata : null,
   }, company, competencia, tipo);
-  const resultado = await ler(fonte, { tipo });
+  const resultado = await lerDocumentoCustodiadoSn({ ...acesso, numeroDeclaracao: versao.numeroDeclaracao }, fonte, tipo, ler, db);
   const esperado = Array.isArray(versao.hashes) ? versao.hashes[tipo === 'recibo' ? 1 : 0] : versao.hashes?.[tipo];
   if (!resultado.erro && esperado && hashDocumentoPgdas(resultado.buffer) !== esperado) return { erro: 'VINCULO_DOCUMENTAL_INVALIDO' };
   return { ...resultado, revisaoDocumental: hash(JSON.stringify(fonte)) };
 }
 
-export async function arquivoHistoricoPgdas(companyId, competencia, id, tipo, db = prisma) {
+export async function arquivoHistoricoPgdas(companyId, competencia, id, tipo, db = prisma, { autorId } = {}) {
   if (!/^[a-f0-9]{64}$/.test(id)) return null;
+  const acesso = { portalClientId: companyId, competencia, autorId };
+  await autorizarHistoricoSn(acesso, db);
   const registro = await db.appSetting.findUnique({ where: { key: prefixo(companyId, competencia) + id } });
   let versao = registro?.value;
   if (!versao) {
@@ -92,5 +109,9 @@ export async function arquivoHistoricoPgdas(companyId, competencia, id, tipo, db
     if (atual?.id === id) versao = { ...atual, companyId, competencia };
   }
   if (versao?.companyId !== companyId || versao?.competencia !== competencia) return null;
-  return tipo === "recibo" ? versao.reciboFileId : versao.declaracaoFileId;
+  const custodia = await autorizarHistoricoSn({ ...acesso, numeroDeclaracao: versao.numeroDeclaracao }, db);
+  const key = tipo === "recibo" ? versao.reciboFileId : versao.declaracaoFileId;
+  if (custodia && (!['recibo', 'declaracao'].includes(tipo) || !custodia.documentos.some(
+    d => d.storageKey === key && d.tipo === (tipo === 'recibo' ? 'RECIBO' : 'DECLARACAO')))) return null;
+  return key;
 }
