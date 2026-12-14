@@ -48,6 +48,9 @@ export function FluxoPgdasPanel({ api, dados, companyId, competencia, razao, onC
   const guia = fluxo?.documentos?.guia;
   const extrato = fluxo?.documentos?.extrato;
   const incerto = transmissaoPendente(dados);
+  const detalheEntrega = incerto && entrega.provada && !entrega.detalhe.includes('nem autoriza retransmissão')
+    ? `${entrega.detalhe} Há uma tentativa local com resultado incerto. A declaração localizada não comprova o resultado dessa tentativa nem autoriza retransmissão.`
+    : entrega.detalhe;
   async function registrar() {
     if (operacao.current || ocupado || incerto) return;
     operacao.current = true; setSalvando(true); setErro(null);
@@ -80,10 +83,10 @@ export function FluxoPgdasPanel({ api, dados, companyId, competencia, razao, onC
   }
   return <section aria-label="Situação fiscal e documentos" style={{ display: 'grid', gap: 10, minWidth: 0, overflowWrap: 'anywhere' }}>
     <div style={{ padding: 12, background: cores.fundo, border: `1px solid ${cores.cor}`, borderRadius: 8 }}>
-      <strong style={{ color: cores.cor }}>{incerto ? 'Transmissão aguardando confirmação.' : entrega.rotulo}</strong>
-      <p style={{ margin: '6px 0 0', color: PANEL.muted }}>{incerto ? 'Confira a situação da transmissão. Não repita o envio enquanto o resultado estiver pendente.' : entrega.detalhe}</p>
+      <strong style={{ color: cores.cor }}>{entrega.rotulo}</strong>
+      <p role={incerto && entrega.provada ? 'alert' : undefined} style={{ margin: '6px 0 0', color: PANEL.muted }}>{detalheEntrega}</p>
     </div>
-    {incerto && entrega.provada && <p role="alert" style={{ color: 'var(--state-warn)', margin: 0 }}>Há uma tentativa local com resultado incerto. A declaração localizada não comprova o resultado dessa tentativa nem autoriza retransmissão. Confira o recibo e a revisão antes de prosseguir.</p>}
+    {incerto && <p style={{ color: 'var(--state-warn)', margin: 0 }}>Transmissão aguardando confirmação.</p>}
     {fluxo && <div role="status" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
       <span>DAS: {rotuloDocumentoPgdas(guia)}</span>
       <span>Extrato: {rotuloDocumentoPgdas(extrato)}</span>

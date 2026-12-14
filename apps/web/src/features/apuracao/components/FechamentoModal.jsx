@@ -688,13 +688,12 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       if (!transmissao) {
         setResultado(null);
         setShowTransmit(false);
-        if (!individual) onChanged?.();
         if (!r.jaDeclarado && r.estado !== 'REJEITADA' && !(r.desfecho?.estado === 'ERRO_VALIDACAO' && r.desfecho.recusaComprovada === true)) {
           throw Object.assign(new Error('Transmissão aguardando confirmação.'), { code: 'TRANSMISSAO_RESULTADO_INCERTO' });
         }
         throw new Error(r.jaDeclarado
           ? 'PA já declarado — não retransmitido. Consulte a situação fiscal e os documentos na apuração da empresa para conferir a comprovação.'
-          : 'Resultado fiscal não confirmado. Confira o envio na apuração da empresa antes de qualquer nova tentativa.');
+          : 'Transmissão rejeitada pela Receita. Confira a rejeição fiscal antes de prosseguir.');
       }
       const base = intencaoRetificar
         ? `Retificadora confirmada pela Receita. Declaração ${transmissao.numeroDeclaracao}`
@@ -726,7 +725,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
           await load();
           if (contextoAtual.current !== contexto) return;
           setResultado(null); setConfirmComp(''); setShowTransmit(false);
-          avisarErro(null, 'Transmissão aguardando confirmação.');
+          avisarErro(null, individual ? 'Transmissão aguardando confirmação.' : 'Resultado fiscal não confirmado. Transmissão aguardando confirmação.');
         } else avisarErro(err, 'Erro na transmissão');
         onChanged?.();
       }
