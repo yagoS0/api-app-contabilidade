@@ -886,7 +886,7 @@ END $$;
 -- Hash SHA256 nativo do PostgreSQL, sem pgcrypto. Auditoria nao guarda payload fiscal.
 CREATE FUNCTION public.sn_auditar() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-DECLARE n jsonb:=to_jsonb(NEW); a jsonb; o uuid; c uuid; seq bigint; tipo text:=TG_TABLE_NAME;
+DECLARE n jsonb:=to_jsonb(NEW); a jsonb; o uuid; c uuid; seq bigint; tipo_evento text:=TG_TABLE_NAME;
 BEGIN
  IF TG_OP='UPDATE' THEN a:=to_jsonb(OLD); END IF;
  IF TG_TABLE_NAME IN ('sn_obrigacao','sn_posicao') THEN
@@ -895,12 +895,12 @@ BEGIN
   o:=CASE WHEN TG_TABLE_NAME='sn_organizacao' THEN NEW.id ELSE (n->>'org_id')::uuid END;
  END IF;
  c:=(n->>'carteira_id')::uuid;
- PERFORM pg_advisory_xact_lock(hashtextextended('sn_evento:'||o||':'||tipo||':'||NEW.id,0));
+ PERFORM pg_advisory_xact_lock(hashtextextended('sn_evento:'||o||':'||tipo_evento||':'||NEW.id,0));
  SELECT coalesce(max(e.seq),0)+1 INTO seq FROM public.sn_evento e
-  WHERE e.org_id=o AND e.tipo=tipo AND e.chave_interna=NEW.id::text;
+  WHERE e.org_id=o AND e.tipo=tipo_evento AND e.chave_interna=NEW.id::text;
  INSERT INTO public.sn_evento(org_id,carteira_id,acao,tipo,chave_interna,seq,antes_hash,depois_hash,
     origem,autor_id,correlacao,hash_fonte)
- VALUES(o,c,TG_OP||':'||tipo||':'||NEW.id,tipo,NEW.id::text,seq,
+ VALUES(o,c,TG_OP||':'||tipo_evento||':'||NEW.id,tipo_evento,NEW.id::text,seq,
     CASE WHEN a IS NULL THEN NULL ELSE encode(sha256(convert_to(a::text,'UTF8')),'hex') END,
     encode(sha256(convert_to(n::text,'UTF8')),'hex'),'TRIGGER',NEW.autor_id,NEW.correlacao,NEW.hash_fonte);
  RETURN NULL;

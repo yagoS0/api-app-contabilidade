@@ -60,7 +60,15 @@ test("executa uma vez com empresa, competência e cálculo preservados após ace
   expect(transmitirFechamento).not.toHaveBeenCalled();
   const result = await execute(jest.fn()); expect(result.statusCode).toBe(200);
   expect(transmitirFechamento).toHaveBeenCalledTimes(1);
-  expect(transmitirFechamento).toHaveBeenCalledWith({ portalClientId: "minha", competencia: "2026-09", userId: "contador", calculoId: "calculo-1" });
+  expect(transmitirFechamento).toHaveBeenCalledWith({ portalClientId: "minha", competencia: "2026-09", userId: "contador", calculoId: "calculo-1", transmissaoInterativa: true, chaveIdempotencia: undefined });
+});
+test("preserva a chave de idempotência explícita na transmissão adiada", async () => {
+  const chaveIdempotencia = "8d8bcb80-7dc7-4cee-94c0-15ca50f06345";
+  await request(app()).post("/companies/minha/fechamento/2026-09/transmitir").set("Prefer", "respond-async").send({ confirmCompetencia: "2026-09", calculoId: "calculo-1", chaveIdempotencia }).expect(202);
+  expect(transmitirFechamento).not.toHaveBeenCalled();
+  const result = await execute(jest.fn()); expect(result.statusCode).toBe(200);
+  expect(transmitirFechamento).toHaveBeenCalledTimes(1);
+  expect(transmitirFechamento).toHaveBeenCalledWith({ portalClientId: "minha", competencia: "2026-09", userId: "contador", calculoId: "calculo-1", transmissaoInterativa: true, chaveIdempotencia });
 });
 test("retificação exige a segunda confirmação sem transmitir nada", async () => {
   await request(app()).post("/companies/minha/fechamento/2026-09/retificar").set("Prefer", "respond-async").send({ confirmCompetencia: "2026-09" }).expect(202);
