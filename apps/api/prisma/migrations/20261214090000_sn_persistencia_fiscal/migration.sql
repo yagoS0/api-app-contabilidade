@@ -684,10 +684,10 @@ BEGIN
    RAISE EXCEPTION 'SN_NOTA_INCOMPATIVEL';
   END IF;
  ELSIF TG_TABLE_NAME='sn_base_mensal' AND to_jsonb(NEW)->>'fs12_id' IS NOT NULL THEN
-  IF NOT EXISTS (SELECT 1 FROM public.apuracao_fs12_revisoes f
-   JOIN public.sn_vinculo v ON v.portal_id=f."portalClientId" AND v.empresa_id=f."companyId"
-   WHERE f.id=NEW.fs12_id AND v.org_id=NEW.org_id AND v.carteira_id=NEW.carteira_id
-     AND public.sn_acesso_portal(v.org_id,v.portal_id,true)) THEN RAISE EXCEPTION 'SN_FOLHA_INCOMPATIVEL'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.apuracao_fs12_revisoes fs12
+   JOIN public.sn_vinculo vinculo_fs12 ON vinculo_fs12.portal_id=fs12."portalClientId" AND vinculo_fs12.empresa_id=fs12."companyId"
+   WHERE fs12.id=NEW.fs12_id AND vinculo_fs12.org_id=NEW.org_id AND vinculo_fs12.carteira_id=NEW.carteira_id
+     AND public.sn_acesso_portal(vinculo_fs12.org_id,vinculo_fs12.portal_id,true)) THEN RAISE EXCEPTION 'SN_FOLHA_INCOMPATIVEL'; END IF;
  ELSIF TG_TABLE_NAME='sn_documento' THEN
   SELECT * INTO STRICT d FROM public.sn_declaracao WHERE org_id=NEW.org_id AND carteira_id=NEW.carteira_id AND id=NEW.declaracao_id;
   -- TaxDocument nullable nao prova titular, PA ou versao: esses campos sao imutaveis
@@ -831,15 +831,15 @@ END $$;
 
 CREATE FUNCTION public.sn_conferir_composicao() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-DECLARE c public.sn_composicao; l public.sn_apuracao_local; cid uuid; ri numeric; re numeric;
+DECLARE c public.sn_composicao; apuracao_local public.sn_apuracao_local; cid uuid; ri numeric; re numeric;
 BEGIN
  IF TG_TABLE_NAME IN ('sn_apuracao_local','sn_parcela') THEN
   cid:=CASE WHEN TG_TABLE_NAME='sn_apuracao_local' THEN NEW.id ELSE (to_jsonb(NEW)->>'apuracao_id')::uuid END;
-  SELECT * INTO STRICT l FROM public.sn_apuracao_local WHERE id=cid;
-  IF l.suficiencia='COMPLETA' THEN
+  SELECT * INTO STRICT apuracao_local FROM public.sn_apuracao_local WHERE id=cid;
+  IF apuracao_local.suficiencia='COMPLETA' THEN
    SELECT coalesce(sum(valor) FILTER (WHERE mercado='INTERNO'),0),coalesce(sum(valor) FILTER (WHERE mercado='EXTERNO'),0)
     INTO ri,re FROM public.sn_parcela WHERE apuracao_id=cid;
-   IF ri IS DISTINCT FROM l.receita_interna::numeric OR re IS DISTINCT FROM l.receita_externa::numeric THEN RAISE EXCEPTION 'SN_RATEIO_INTEGRAL_INVALIDO'; END IF;
+   IF ri IS DISTINCT FROM apuracao_local.receita_interna::numeric OR re IS DISTINCT FROM apuracao_local.receita_externa::numeric THEN RAISE EXCEPTION 'SN_RATEIO_INTEGRAL_INVALIDO'; END IF;
   END IF;
   RETURN NULL;
  END IF;

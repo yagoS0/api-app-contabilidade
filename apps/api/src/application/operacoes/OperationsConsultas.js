@@ -4,17 +4,21 @@ import { lerAutomacaoCicloFiscal } from '../fiscal/AutomacaoCicloFiscalService.j
 import { lerPoliticaAutomacao } from '../fiscal/serpro/CompanyAutomationPolicy.js';
 import { contextosCarteira } from '../company/FluxoCarteiraService.js';
 import { lerOperacao, validarCompetencia } from './OperationsService.js';
-import { prepararLeituraGrupoResumo } from '../../composition/grupoEstabelecimentosPgdas.js';
+import { prepararLeituraGrupoResumo, persistenciaSnAtiva, transacaoSn, prepararGruposSn } from '../../composition/grupoEstabelecimentosPgdas.js';
 
 // Batch the inputs of the existing revision/fingerprint verifier. The adapter only
 // supplies its exact selects; adding grouping fields to a hash would invalidate it.
 export async function listarEvidenciasOperacoes(db, companyIds, competencia, { rootDb = db, autorId } = {}) {
+  if (persistenciaSnAtiva() && typeof db.$transaction === 'function') {
+    return transacaoSn(db, tx=>listarEvidenciasOperacoes(tx, companyIds, competencia, { rootDb, autorId }));
+  }
   validarCompetencia(competencia);
   if (!companyIds.length) return { items: [], total: 0, competencia };
+  if (persistenciaSnAtiva()) await prepararGruposSn(db, companyIds.map(portalClientId=>({ portalClientId, competencia, autorId })));
   const [ano, mes] = competencia.split('-').map(Number);
   const pas = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(ano, mes - 13 + i, 1)).toISOString().slice(0, 7));
   const portals = await db.portalClient.findMany({ where: { id: { in: companyIds } }, select: { id: true, cnpj: true, companyId: true, razao: true, hasProlabore: true, temFolha: true, empresaZerada: true } });
-  const groupKeys = [...new Set(portals.map(p => String(p.cnpj || '').replace(/\D/g, '')).filter(cnpj => cnpj.length === 14).map(cnpj => `pgdas_grupo:${cnpj.slice(0, 8)}:${competencia}`))];
+  const groupKeys = persistenciaSnAtiva() ? [] : [...new Set(portals.map(p => String(p.cnpj || '').replace(/\D/g, '')).filter(cnpj => cnpj.length === 14).map(cnpj => `pgdas_grupo:${cnpj.slice(0, 8)}:${competencia}`))];
   const [cadastros, companies, notas, rbts, folha, snapshots, pendencias, settings, histories, circulares, historicoPgdas] = await Promise.all([
     db.cadastroFiscal.findMany({ where: { portalClientId: { in: companyIds } } }),
     db.company.findMany({ where: { id: { in: portals.map(p => p.companyId).filter(Boolean) } }, select: { id: true, cnpj: true, dataAbertura: true, regimeTributario: true, optanteSimples: true, simplesDataOpcao: true, cnaePrincipal: true, cnaesSecundarios: true } }),

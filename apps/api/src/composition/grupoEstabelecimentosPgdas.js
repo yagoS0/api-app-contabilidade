@@ -3,9 +3,11 @@ import { Prisma } from '@prisma/client';
 import { portasGrupoPgdas } from '../modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js';
 import { consultarGrupo, confirmarGrupo, exigirGrupo } from '../modules/fiscal/application/grupoEstabelecimentosPgdas.js';
 import { erroGrupo } from '../modules/fiscal/domain/grupoEstabelecimentosPgdas.js';
+import { persistenciaSnAtiva, transacaoSn, lerGrupoSn, autorizarProvaSn, prepararGruposSn } from '../modules/fiscal/infrastructure/prisma/persistenciaSn.js';
+export { persistenciaSnAtiva, transacaoSn, prepararGruposSn };
 export { montarEstabelecimentosGrupo } from '../modules/fiscal/domain/grupoEstabelecimentosPgdas.js';
 const transacao=async(db,fn)=>{
-  try {return await db.$transaction(tx=>fn(portasGrupoPgdas(tx)),{isolationLevel:'Serializable'});}
+  try {return persistenciaSnAtiva() ? await transacaoSn(db, tx=>fn(portasGrupoPgdas(tx))) : await db.$transaction(tx=>fn(portasGrupoPgdas(tx)),{isolationLevel:'Serializable'});}
   catch(e){if(['P2034','P2002'].includes(e.code)) throw Object.assign(new Error('Composição alterada concorrentemente. Recarregue.'),{code:'GRUPO_REVISAO_CONFLITO',status:409});throw e;}
 };
 export const consultarGrupoEstabelecimentos=(entrada,db=prisma)=>transacao(db,async p=>{const {key,...out}=await consultarGrupo(entrada,p);return out;});
@@ -14,6 +16,7 @@ export const confirmarGrupoEstabelecimentos=(entrada,db=prisma)=>transacao(db,p=
 // clientes Prisma e não podem representar uma composição consolidada.
 function portasDoContexto(db) {
   const p=portasGrupoPgdas(db);
+  if (persistenciaSnAtiva()) return p;
   if (typeof db.portalClient?.findMany === 'function' && typeof db.appSetting?.findUnique === 'function') return p;
   const negar=()=>{throw erroGrupo('GRUPO_ACESSO_NEGADO','Porta de composição indisponível.',403);};
   return {...p, opcoes:negar, necessario:async ({portalClientId,competencia})=>{
@@ -25,12 +28,14 @@ function portasDoContexto(db) {
     return false;
   }};
 }
-export const exigirGrupoEstabelecimentos=(entrada,db=prisma)=>exigirGrupo(entrada,portasDoContexto(db));
+export const exigirGrupoEstabelecimentos=(entrada,db=prisma)=>persistenciaSnAtiva()
+  ? transacaoSn(db, tx=>exigirGrupo(entrada,portasGrupoPgdas(tx))) : exigirGrupo(entrada,portasDoContexto(db));
 // Replay usa a prova original, não o snapshot nem a composição vigente.
 // A autorização individual é feita pelo runtime FS12 antes desta verificação.
 export async function autorizarProvaGrupo(entrada,db=prisma) {
   const prova=entrada.grupoEstabelecimentos;
   if (!prova) return;
+  if (persistenciaSnAtiva()) return transacaoSn(db, tx=>autorizarProvaSn(tx, entrada));
   if (prova.competencia!==entrada.competencia || prova.matrizPortalClientId!==entrada.portalClientId
     || !Array.isArray(prova.estabelecimentos) || !prova.estabelecimentos.length
     || !prova.estabelecimentos.some(e=>e.portalClientId===entrada.portalClientId)) throw erroGrupo('GRUPO_ACESSO_NEGADO','Prova de composição inválida.',403);
@@ -51,6 +56,7 @@ function copiarRegistros(value) {
   return value;
 }
 function portasLeitura(db) {
+  if (persistenciaSnAtiva()) return portasGrupoPgdas(db);
   if (typeof db?.$queryRaw !== 'function' || typeof db.user?.findUnique !== 'function'
     || typeof db.companyFirmAccess?.findMany !== 'function' || typeof db.portalClient?.findUnique !== 'function'
     || typeof db.portalClient?.findMany !== 'function' || typeof db.company?.findMany !== 'function'
@@ -79,7 +85,9 @@ async function prepararRegistrosLeitura(adapter, entrada, db, { portal, snapshot
   settings = copiarRegistros(settings);
   const cnpj = String(portal.cnpj || '').replace(/\D/g, '');
   const key = `pgdas_grupo:${cnpj.slice(0, 8)}:${entrada.competencia}`;
-  const atual = cnpj.length === 14 ? settings.find(s => s.key === key) : null;
+  const estruturada = persistenciaSnAtiva();
+  const grupoSn = estruturada ? await lerGrupoSn(db, entrada) : null;
+  const atual = estruturada ? (grupoSn ? { value: grupoSn } : null) : cnpj.length === 14 ? settings.find(s => s.key === key) : null;
   if (atual) {
     const grupo = atual.value;
     validarGrupoLeitura(grupo, entrada, cnpj);
@@ -103,7 +111,8 @@ async function prepararRegistrosLeitura(adapter, entrada, db, { portal, snapshot
       if (nome === 'grupoEstabelecimentos' && child != null) {
         validarGrupoLeitura(child, entrada, cnpj);
         if (vinculo && (child.matrizPortalClientId !== vinculo.portalClientId || child.competencia !== vinculo.competencia)) negar();
-        await autorizarProvaGrupo({ ...entrada, grupoEstabelecimentos: child }, db);
+        if (estruturada) await autorizarProvaSn(db, { ...entrada, grupoEstabelecimentos: child });
+        else await autorizarProvaGrupo({ ...entrada, grupoEstabelecimentos: child }, db);
       } else await visitar(child, vinculo);
     }
   };
@@ -149,6 +158,9 @@ export async function lerRegistrosOperacaoAutorizados(entrada,db=prisma,adapter,
     }
     return resumo.registros;
   }
+  if (persistenciaSnAtiva() && typeof db.$transaction === 'function') {
+    return transacaoSn(db, tx=>lerRegistrosOperacaoAutorizados(entrada,tx,adapter,criarErroIdentidadeDivergente));
+  }
   const negar = () => { throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Composição não autorizada.', 403); };
   // Factory interna do fechamento: somente divergência explícita de identidade
   // retornada por chave. Ausência de dados e recusas de ACL mantêm seus erros.
@@ -165,7 +177,8 @@ export async function lerRegistrosOperacaoAutorizados(entrada,db=prisma,adapter,
   if (portal?.id != null && portal.id !== entrada.portalClientId) negarIdentidadeDivergente();
   const cnpj = String(portal?.cnpj || '').replace(/\D/g, '');
   const key = `pgdas_grupo:${cnpj.slice(0, 8)}:${entrada.competencia}`;
-  const atual = cnpj.length === 14 ? await db.appSetting?.findUnique?.({ where: { key } }) : null;
+  const grupoSn = persistenciaSnAtiva() ? await lerGrupoSn(db, entrada) : null;
+  const atual = persistenciaSnAtiva() ? (grupoSn ? { value: grupoSn } : null) : cnpj.length === 14 ? await db.appSetting?.findUnique?.({ where: { key } }) : null;
   // Grupo atual exige identidade própria e ACL antes de qualquer snapshot,
   // inclusive quando o estabelecimento consultado não participa da composição.
   if (atual) {

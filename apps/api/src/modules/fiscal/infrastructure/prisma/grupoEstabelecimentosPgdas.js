@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { administradorGlobal, avaliarAcessoEmpresaEscritorio } from '../../../identity/public.js';
 import { cnpjGrupo, erroGrupo } from '../../domain/grupoEstabelecimentosPgdas.js';
+import { persistenciaSnAtiva, opcoesGrupoSn, lerGrupoSn, gravarGrupoSn } from './persistenciaSn.js';
 const canonico = v => Array.isArray(v) ? v.map(canonico) : v && typeof v === 'object'
   ? Object.fromEntries(Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>[k,canonico(v[k])])) : v;
 export function portasGrupoPgdas(db) {
+  const estruturada = persistenciaSnAtiva();
   async function acessiveis(autorId, portalClientId) {
     await db.$queryRaw`SELECT id FROM "User" WHERE id = ${autorId} FOR SHARE`;
     await db.$queryRaw`SELECT id FROM "CompanyFirmAccess" WHERE "userId" = ${autorId} FOR SHARE`;
@@ -25,8 +27,16 @@ export function portasGrupoPgdas(db) {
     return rows.filter(p=>(!ids || ids.includes(p.id)) && cnpjGrupo(p.cnpj).length===14 && cnpjGrupo(p.cnpj).slice(0,8)===raiz);
   }
   return {
+    ...(estruturada ? {
+      lerComposicao: entrada => lerGrupoSn(db, entrada),
+      salvarComposicao: (entrada, grupo) => gravarGrupoSn(db, entrada, grupo),
+    } : {}),
     hash: v=>createHash('sha256').update(JSON.stringify(canonico(v))).digest('hex'),
     async necessario({portalClientId,competencia,autorId}) {
+      if (estruturada) {
+        const entrada = { portalClientId, competencia, autorId };
+        return Boolean(await lerGrupoSn(db, entrada)) || (await opcoesGrupoSn(db, entrada)).length > 1;
+      }
       const portal=await db.portalClient.findUnique({where:{id:portalClientId},select:{cnpj:true}});
       const cnpj=cnpjGrupo(portal?.cnpj);
       if(cnpj.length!==14) return false; // identidade legada continua validada pelo fluxo dono
@@ -50,6 +60,7 @@ export function portasGrupoPgdas(db) {
       }
     },
     async opcoes({autorId,portalClientId,competencia}) {
+      if (estruturada) return opcoesGrupoSn(db, { autorId, portalClientId, competencia });
       if (!autorId || !/^\d{4}-(0[1-9]|1[0-2])$/.test(competencia)) throw erroGrupo('GRUPO_IDENTIDADE_INVALIDA','Identidade ou competência inválida.',400);
       const ids=await acessiveis(autorId,portalClientId);
       const origem=await db.portalClient.findUnique({where:{id:portalClientId},select:{id:true,companyId:true,cnpj:true}}), cnpj=cnpjGrupo(origem?.cnpj);
@@ -64,8 +75,8 @@ export function portasGrupoPgdas(db) {
       if (candidatos.some(p=>!companies.some(c=>c.id===p.companyId && cnpjGrupo(c.cnpj)===cnpjGrupo(p.cnpj)))) throw erroGrupo('GRUPO_IDENTIDADE_INVALIDA','Vínculo cadastral exige conferência.');
       return candidatos.map(p=>({portalClientId:p.id,companyId:p.companyId,cnpj:cnpjGrupo(p.cnpj),identificacao:p.razao})).sort((a,b)=>a.cnpj.localeCompare(b.cnpj));
     },
-    ler:async key=>(await db.appSetting.findUnique({where:{key}}))?.value||null,
-    gravar:(key,value)=>db.appSetting.upsert({where:{key},create:{key,value},update:{value}}),
-    historico:(key,value)=>db.appSetting.create({data:{key,value}}),
+    ler:async key=>{ if (estruturada) throw erroGrupo('SN_PORTA_LEGADA_BLOQUEADA','Use a composição estruturada.'); return (await db.appSetting.findUnique({where:{key}}))?.value||null; },
+    gravar:(key,value)=>{ if (estruturada) throw erroGrupo('SN_PORTA_LEGADA_BLOQUEADA','Use a composição estruturada.'); return db.appSetting.upsert({where:{key},create:{key,value},update:{value}}); },
+    historico:(key,value)=>{ if (estruturada) throw erroGrupo('SN_PORTA_LEGADA_BLOQUEADA','Use a composição estruturada.'); return db.appSetting.create({data:{key,value}}); },
   };
 }

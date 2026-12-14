@@ -1,7 +1,7 @@
 import { erroGrupo, validarComposicaoGrupo } from '../domain/grupoEstabelecimentosPgdas.js';
 export async function consultarGrupo(entrada,p) {
   const opcoes=await p.opcoes(entrada), key=`pgdas_grupo:${opcoes[0].cnpj.slice(0,8)}:${entrada.competencia}`;
-  const salvo=await p.ler(key);
+  const salvo=p.lerComposicao ? await p.lerComposicao(entrada) : await p.ler(key);
   if (salvo && (!Array.isArray(salvo.estabelecimentos) || !salvo.estabelecimentos.every(e=>opcoes.some(o=>o.portalClientId===e.portalClientId && o.companyId===e.companyId && o.cnpj===e.cnpj)))) throw erroGrupo('GRUPO_ACESSO_NEGADO','Composição não autorizada.',403);
   const composicao=salvo;
   return {opcoes,composicao,revisao:salvo?.revisao||0,manifesto:p.hash(opcoes),exigeConfirmacao:opcoes.length>1 || Boolean(salvo),key};
@@ -13,8 +13,11 @@ export async function confirmarGrupo(entrada,p) {
   const estabelecimentos=validarComposicaoGrupo(atual.opcoes,entrada.matrizPortalClientId,entrada.estabelecimentos);
   if (!estabelecimentos.some(e=>e.portalClientId===entrada.portalClientId)) throw erroGrupo('GRUPO_INVALIDO','Inclua a empresa do contexto.');
   const composicao={versao:1,competencia:entrada.competencia,matrizPortalClientId:entrada.matrizPortalClientId,estabelecimentos,manifesto:atual.manifesto,revisao:atual.revisao+1,autorId:entrada.autorId,confirmadoEm:new Date().toISOString()};
-  await p.historico(`pgdas_grupo_historico:${entrada.matrizPortalClientId}:${entrada.competencia}:${composicao.revisao}`,composicao);
-  await p.gravar(atual.key,composicao);
+  if (p.salvarComposicao) await p.salvarComposicao(entrada,composicao);
+  else {
+    await p.historico(`pgdas_grupo_historico:${entrada.matrizPortalClientId}:${entrada.competencia}:${composicao.revisao}`,composicao);
+    await p.gravar(atual.key,composicao);
+  }
   return composicao;
 }
 export async function exigirGrupo(entrada,p) {
