@@ -23,7 +23,7 @@ import { validarFs12ParaNovoCalculo, validarUsoFs12DoCalculo } from '../../../..
 //   salvar    → persiste config no snapshot, estado "fechada", grava memória
 //   transmitir→ consulta-antes-de-transmitir + TRANSDECLARACAO11 (individual)
 
-import { criarVinculoCalculo, validarCalculoConfirmado, insumosFormulario, exigirRegimeSuportado, exigirEstadoLivre, erroCalculoObsoleto, hashCalculo } from "./CalculoConfirmado.js";
+import { criarVinculoCalculo, validarCalculoConfirmado, insumosFormulario, exigirRegimeSuportado, exigirEstadoLivre, erroCalculoObsoleto, hashCalculo, transmissaoAguardandoConfirmacao } from "./CalculoConfirmado.js";
 import { acquireGuideLease } from '../../../guides/GuideLockService.js';
 import { resolverOpcaoDaCompetencia, exigirOpcaoDaCompetencia, comReservaOpcao } from '../../../../composition/opcaoApuracaoCompetencia.js';
 import { contextoOrigemCalculo, recuperarCalculo } from './RecuperacaoCalculo.js';
@@ -1457,6 +1457,11 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
       despachar:async p=>{await antesDeTransmitir?.();await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos});await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar});return despacharSn({portalClientId,competencia,autorId:userId,calculoId,retificar},p,q=>sim.transmitir(q));},
       provaPreparacao:{versao:1,pedidoHash,snModo:modoPersistenciaSn(),snapshotAnterior:{id:snapshot.id,estado:snapshot.estado,idempotencyKey:snapshot.idempotencyKey},
         contextoOrigem,formulario:vinculo.formulario,fs12:vinculo.fs12,parametros:params,calculoId,calculoConfirmado:vinculo}});
+    // A custódia também devolve resultados recuperáveis ainda inconclusivos.
+    // Não iniciar sincronização documental nem anunciar conclusão nesse caso.
+    if (transmissaoAguardandoConfirmacao(resultado)) return { ...resultado,
+      mensagem: 'Transmissão aguardando confirmação. Confira a situação da transmissão.' };
+    if (resultado?.ok !== true) return resultado;
     // Fiscal commit already succeeded. Document failure cannot turn it uncertain.
     let posTransmissao;
     try {posTransmissao=await sincronizarExtratoEGuia({portalClientId,competencia,liberarReenvio:retificar,atualizar:true,somenteDocumentosFaltantes});}
@@ -1474,7 +1479,8 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
   // conservam sua própria prova/autorização, conferida antes do despacho.
   if (transmissaoInterativa && snapshot.estado !== 'fechada') throw new FechamentoError('ESTADO_INVALIDO', 'Confirme a apuração antes de transmitir.');
   await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar});
-  const reserva = await prisma.apuracaoSnapshot.updateMany({ where: { id: snapshot.id, idempotencyKey: calculoId, estado: snapshot.estado }, data: { estado: 'transmitindo', simulacaoSerpro: { ...snapshot.simulacaoSerpro, _portalTransmissao: { retificar, iniciadaEm: new Date().toISOString() } } } });
+  const iniciadaEm = new Date().toISOString();
+  const reserva = await prisma.apuracaoSnapshot.updateMany({ where: { id: snapshot.id, portalClientId, competencia, idempotencyKey: calculoId, estado: snapshot.estado }, data: { estado: 'transmitindo', simulacaoSerpro: { ...snapshot.simulacaoSerpro, _portalTransmissao: { retificar, iniciadaEm } } } });
   if (reserva.count !== 1) throw erroCalculoObsoleto();
   let envioIniciado = false;
   try {
@@ -1482,14 +1488,17 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
   } catch (err) {
     const recusaConhecida = err?.desfecho?.estado === 'ERRO_VALIDACAO' && err.desfecho.recusaComprovada === true;
     const incerto = envioIniciado && !recusaConhecida;
-    await prisma.apuracaoSnapshot.updateMany({ where: { id: snapshot.id, idempotencyKey: calculoId, estado: 'transmitindo' }, data: {
-      estado: incerto ? 'erro_transmissao' : snapshot.estado, erroMensagem: String(err?.message || 'Falha na transmissão'),
-      simulacaoSerpro: { ...snapshot.simulacaoSerpro, _portalTransmissao: { retificar,
+    try { await prisma.apuracaoSnapshot.updateMany({ where: { id: snapshot.id, portalClientId, competencia, idempotencyKey: calculoId, estado: 'transmitindo' }, data: {
+      estado: incerto ? 'erro_transmissao' : snapshot.estado, erroMensagem: incerto ? 'Transmissão aguardando confirmação.' : String(err?.message || 'Falha na transmissão'),
+      simulacaoSerpro: { ...snapshot.simulacaoSerpro, _portalTransmissao: { retificar, iniciadaEm,
         resultado: incerto ? 'RESULTADO_INCERTO' : recusaConhecida ? 'ERRO_VALIDACAO' : 'ERRO_TECNICO',
         codigo: err?.code || null, mensagens: err?.mensagens || [],
       } },
-    } });
-    if (incerto) throw new FechamentoError('TRANSMISSAO_RESULTADO_INCERTO', 'O envio foi iniciado, mas o resultado não pôde ser confirmado. Confira a entrega na Receita antes de repetir.', { cause: err });
+    } }); } catch (persistenciaError) {
+      // A reserva transmitindo já foi persistida: queda no banco nunca a libera.
+      throw new FechamentoError('TRANSMISSAO_RESULTADO_INCERTO', 'Transmissão aguardando confirmação. Confira a situação da transmissão.', { cause: err, persistenciaError });
+    }
+    if (incerto) throw new FechamentoError('TRANSMISSAO_RESULTADO_INCERTO', 'Transmissão aguardando confirmação. Confira a situação da transmissão.', { cause: err });
     throw err;
   }
 }
@@ -1671,11 +1680,11 @@ export async function reabrirFechamento({ portalClientId, competencia, userId, m
 export async function conferirTransmissaoFechamento({ portalClientId, competencia, autorId, encerrarSemDespacho = false }) {
   if (competencia >= '2026-11') return recuperarFiscalFs12({portalClientId,competencia,autorId,encerrarSemDespacho:encerrarSemDespacho===true});
   const snapshot = await prisma.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } });
-  if (snapshot?.estado !== 'erro_transmissao') throw new FechamentoError('ESTADO_INVALIDO', 'A conferência está disponível para transmissões sem confirmação.');
-  if (snapshot.simulacaoSerpro?._portalTransmissao?.retificar || snapshot.numeroDeclaracao) return { ok: true, confirmada: false, mensagem: 'A competência já tinha uma declaração anterior. O índice sozinho não comprova a retificadora. Confira o recibo da retificação no portal oficial; o envio permanece bloqueado para evitar uma nova retificadora.' };
+  if (!['erro_transmissao', 'transmitindo'].includes(snapshot?.estado)) throw new FechamentoError('ESTADO_INVALIDO', 'A conferência está disponível para transmissões sem confirmação.');
   const cnpjs = await resolverCnpjs(portalClientId);
   const indice = await new SerproPgdasdService().consultarDeclaracaoIndice({ ...cnpjs, periodoApuracao: competencia }).catch(err => reconhecerAusenciaDeclaracao(err, competencia));
   if (!detectarDeclaracaoExistente(indice, competencia)) return { ok: true, confirmada: false, mensagem: 'A entrega ainda não consta no índice. O envio permanece bloqueado para evitar duplicidade. Confira o recibo no portal oficial antes de qualquer nova transmissão.' };
+  if (snapshot.simulacaoSerpro?._portalTransmissao?.retificar || snapshot.numeroDeclaracao) return { ok: true, confirmada: false, declaracaoLocalizada: true, mensagem: 'Transmissão aguardando confirmação. O índice não comprova a retificadora. Confira os documentos da retificação; a declaração anterior e o bloqueio de envio permanecem preservados.' };
   // O índice pode representar entrega externa posterior ao timeout. Sem resposta
   // correlacionada à tentativa, conserva a incerteza e o bloqueio local.
   return { ok: true, confirmada: false, declaracaoLocalizada: true,

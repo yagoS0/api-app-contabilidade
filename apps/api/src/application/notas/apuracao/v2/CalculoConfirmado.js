@@ -30,5 +30,14 @@ export function validarCalculoConfirmado(snapshot, { portalClientId, competencia
   return v;
 }
 export function exigirEstadoLivre(snapshot) {
-  if (['transmitindo', 'erro_transmissao'].includes(snapshot?.estado)) throw Object.assign(new Error('Há uma transmissão em andamento ou sem confirmação. Confira a entrega antes de iniciar outra operação.'), { code: 'TRANSMISSAO_PENDENTE_CONFERENCIA' });
+  if (['transmitindo', 'erro_transmissao'].includes(snapshot?.estado)) throw Object.assign(new Error('Transmissão aguardando confirmação. Confira a situação da transmissão.'), { code: 'TRANSMISSAO_PENDENTE_CONFERENCIA' });
+}
+
+// Aceite técnico/recuperação não equivale a confirmação fiscal. Compartilhado
+// pelos consumidores individual e lote, inclusive respostas resolvidas (sem throw).
+export function transmissaoAguardandoConfirmacao(result) {
+  if (result?.estado === 'REJEITADA' || (result?.desfecho?.estado === 'ERRO_VALIDACAO' && result.desfecho.recusaComprovada === true)) return false;
+  return result?.confirmada === false || result?.transmissao?.confirmada === false
+    || ['DESCONHECIDA', 'EM_PROCESSAMENTO', 'RESULTADO_INCERTO'].includes(result?.estado)
+    || ['transmitindo', 'erro_transmissao'].includes(result?.snapshot?.estado);
 }

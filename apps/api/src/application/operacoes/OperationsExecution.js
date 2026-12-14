@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { comContextoSerpro } from '../fiscal/serpro/serproCallContext.js';
 import { completarDocumentosOperacao, motivosBloqueioDocumental } from './OperationsDocuments.js';
 import { comVerificacaoTentativaAutomatica } from '../fiscal/automacaoCicloFiscalContext.js';
+import { transmissaoAguardandoConfirmacao } from '../notas/apuracao/v2/CalculoConfirmado.js';
 
 const fail = message => Object.assign(new Error(message), { status: 409 });
 const digits = value => String(value || '').replace(/\D/g, '');
@@ -198,13 +199,15 @@ async function executarOperacaoPreparada(db, args, deps) {
         await deps.beforeDispatch(tx, { despachoDocumental });
       } }, run)
       : await run();
+    if (transmissaoAguardandoConfirmacao(result)) throw Object.assign(fail('Transmissão aguardando confirmação. Confira a situação da transmissão.'), { code: 'TRANSMISSAO_RESULTADO_INCERTO' });
     if (result?.ok !== true) throw fail('A execução não confirmou o resultado. Confira a apuração antes de uma nova ação.');
     const missing = Object.values(result.posTransmissao || {}).some(r => r?.skipped || r?.ok === false);
     const blockingReason = Object.values(result.posTransmissao || {}).map(r => motivosBloqueioDocumental[r?.code]).find(Boolean);
     await finish({ status: 'DONE', documentos: result.posTransmissao || null, message: blockingReason || (missing ? 'Apuração processada, mas há documentos faltantes. Confira Tarefas e Guias; não será feita nova consulta automaticamente.' : null) });
     return result;
   } catch (error) {
-    await finish({ status: 'ATTENTION', message: motivosBloqueioDocumental[error?.code] || 'Confira o resultado e os documentos antes de nova ação. A tentativa não será repetida automaticamente.' }).catch(() => {});
+    const pendente = ['TRANSMISSAO_RESULTADO_INCERTO', 'TRANSMISSAO_PENDENTE_CONFERENCIA', 'FS12_TENTATIVA_PENDENTE'].includes(error?.code);
+    await finish({ status: 'ATTENTION', message: pendente ? 'Transmissão aguardando confirmação. Confira a situação da transmissão.' : motivosBloqueioDocumental[error?.code] || 'Confira o resultado e os documentos antes de nova ação. A tentativa não será repetida automaticamente.' }).catch(() => {});
     throw error;
   }
 }
