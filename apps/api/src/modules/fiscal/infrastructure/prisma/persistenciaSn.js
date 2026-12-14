@@ -92,7 +92,15 @@ export async function opcoesGrupoSn(tx, entrada) {
 function grupoAutorizado(dados, entrada, row) {
   if (row?.participante && !row.autorizado) negar();
   const grupo = row?.manifesto?.grupoEstabelecimentos;
-  if (row?.participante && !grupo) negar();
+  if (row?.participante && !grupo) {
+    const unico = dados.membros.length === 1 ? dados.membros[0] : null;
+    if (grupo !== null || !row.autorizado
+      || typeof row.manifesto?.calculoId !== 'string' || !row.manifesto.calculoId.trim()
+      || !/^[a-f0-9]{64}$/.test(row.manifesto?.insumosHash || '')
+      || !unico || unico.papel !== 'MATRIZ' || dados.contexto.papel !== 'MATRIZ'
+      || unico.vinculoId !== dados.contexto.vinculoId || unico.portalClientId !== entrada.portalClientId) negar();
+    return null;
+  }
   if (!grupo) return null;
   if (!Array.isArray(grupo.estabelecimentos) || !grupo.estabelecimentos.length
     || !Number.isSafeInteger(grupo.revisao) || grupo.revisao < 1

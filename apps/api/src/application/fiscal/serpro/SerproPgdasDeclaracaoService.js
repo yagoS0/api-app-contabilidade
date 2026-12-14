@@ -1,5 +1,6 @@
 import { parseAtividadesPgdas } from '../../../modules/fiscal/publicPgdas.js';
 import { consultarDisponibilidadePgdas } from '../../../composition/documentosPgdas.js';
+import { registrarCustodiaDasPgdas } from '../../../composition/custodiaSn.js';
 import { validarExtratoDocumentalPgdas } from '../../../modules/fiscal/publicPgdas.js';
 import { randomUUID } from "node:crypto";
 import { registrarVersaoPgdas, hashDocumentoPgdas } from "./PgdasHistoricoService.js";
@@ -238,7 +239,7 @@ async function tryEnsureDasGuideRecord(params) {
   }
 }
 
-async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCnpj, dasIndex }) {
+async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCnpj, dasIndex, numeroDeclaracao }) {
   let guide = await prisma.guide.findFirst({
     where: {
       portalClientId,
@@ -262,6 +263,9 @@ async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCn
   }
 
   if (!guide) return null;
+
+  await registrarCustodiaDasPgdas({ portalClientId, competencia, numeroDeclaracao,
+    cnpj: guide.cnpj, autorId: contextoSerproAtual().userId }, guide);
 
   if (dasIndex?.dasPago) {
     await markGuidePaidBySerpro({ guideId: guide.id });
@@ -639,6 +643,7 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
     }
 
     const historicoId = await registrarVersaoPgdas({ companyId: company.id, competencia: competenciaStorage,
+      cnpj: company.cnpj, arquivos: { declaracao: declaracaoFile, recibo: reciboFile },
       circular: { pgdasNumeroDeclaracao: dados.numeroDeclaracao, receitaBruta, dasTotal,
         pgdasDeclaracaoFileId: declaracaoFile.id, pgdasReciboFileId: reciboFile?.id || null, serproLastSyncAt: new Date() },
       hashes: [hashDocumentoPgdas(declaracaoFile.buffer), hashDocumentoPgdas(reciboFile?.buffer)] });
@@ -690,6 +695,7 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
       ? await tryEnsureDasGuideRecord({
           portalClientId: company.id,
           competencia: competenciaStorage,
+          numeroDeclaracao: dados.numeroDeclaracao,
           contratanteCnpj: procuradorCnpj,
           dasIndex,
         })

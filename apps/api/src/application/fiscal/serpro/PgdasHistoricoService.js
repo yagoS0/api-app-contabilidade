@@ -1,18 +1,21 @@
 import { createHash } from "node:crypto";
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import { contextoSerproAtual } from "./serproCallContext.js";
+import { registrarCustodiaPgdas } from '../../../composition/custodiaSn.js';
 import { conferirDisponibilidadePgdas, fonteDocumentoPgdas, lerDownloadDocumentoPgdas, versaoPgdas } from '../../../composition/documentosPgdas.js';
 
 const prefixo = (companyId, competencia) => `pgdas_historico:${companyId}:${competencia}:`;
 const hash = value => createHash("sha256").update(value).digest("hex");
 export { versaoPgdas } from '../../../composition/documentosPgdas.js';
 
-export async function registrarVersaoPgdas({ circular, companyId, competencia, hashes = null, legado = false }, db = prisma) {
+export async function registrarVersaoPgdas({ circular, companyId, competencia, hashes = null, legado = false, arquivos = null, cnpj = null }, db = prisma) {
   const versao = versaoPgdas(circular, companyId, competencia, hashes);
   if (!versao) return null;
   // A versão já referenciada foi persistida antes da atualização da circular.
   if (!hashes && circular.metadata?.pgdasHistoricoId === versao.id) return versao.id;
   const ctx = contextoSerproAtual();
+  if (arquivos && !legado) await registrarCustodiaPgdas({ portalClientId: companyId, competencia,
+    autorId: ctx.userId, cnpj, numeroDeclaracao: versao.numeroDeclaracao }, arquivos, db);
   const value = { ...versao, companyId, competencia, legado, hashes,
     observadaEm: new Date().toISOString(), consultadaEm: circular.serproLastSyncAt ? new Date(circular.serproLastSyncAt).toISOString() : null,
     origem: legado ? "REGISTRO_ANTERIOR" : (ctx.origem || "CONSULTA_PGDAS"), userId: legado ? null : (ctx.userId || null) };
