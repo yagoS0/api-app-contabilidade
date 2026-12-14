@@ -48,7 +48,7 @@ export function insumosMensaisSn({ rbt, folhas = [], competencia, portalClientId
   return linhas;
 }
 
-export function parcelasLocaisSn({ grupoEstabelecimentos, atividades, totaisEstabelecimentos, totaisConsolidados, competencia }) {
+export function parcelasLocaisSn({ grupoEstabelecimentos, atividades, totaisEstabelecimentos, totaisConsolidados, competencia, semMovimento = false }) {
   montarEstabelecimentosGrupo({ grupoEstabelecimentos, atividades, totaisEstabelecimentos, totaisConsolidados, competencia });
   return grupoEstabelecimentos.estabelecimentos.map(m => {
     const total = totaisEstabelecimentos.find(t => String(t.cnpj).replace(/\D/g, '') === m.cnpj);
@@ -60,8 +60,44 @@ export function parcelasLocaisSn({ grupoEstabelecimentos, atividades, totaisEsta
       }));
     });
     const interno = centavosSn(total.valorInterno), externo = centavosSn(total.valorExterno);
-    return { ...m, interno, externo, parcelas, movimento: interno + externo === 0 ? 'SEM_MOVIMENTO' : 'COM_MOVIMENTO', provaZero: interno + externo === 0 ? { total, competencia } : null };
+    const zero = interno === 0 && externo === 0;
+    const confirmado = total.semMovimento === true || (grupoEstabelecimentos.estabelecimentos.length === 1 && semMovimento === true);
+    if (zero && !confirmado) recusarBaseSn('SN_ZERO_NAO_CONFIRMADO', { mes: competencia, natureza: 'RECEITA', mercado: 'AMBOS' });
+    if (!zero && confirmado) recusarSn('SN_MOVIMENTO_DIVERGENTE');
+    return { ...m, interno, externo, parcelas, movimento: zero ? 'SEM_MOVIMENTO' : 'COM_MOVIMENTO', provaZero: zero ? { total, competencia, confirmado: true } : null };
   });
+}
+
+export function recusarBaseSn(code, insumo) {
+  throw Object.assign(erroGrupo(code, `Confira ${insumo.natureza} de ${insumo.mes} (${insumo.mercado}): cobertura ou fonte mensal não comprovada.`),
+    { mes: insumo.mes, natureza: insumo.natureza, mercado: insumo.mercado });
+}
+
+// Parcelas são fatos já autorizados pelo adaptador, nunca um rateio do total PJ.
+export function consolidarParcelasBaseSn(insumo, vinculos, parcelas) {
+  const ids = vinculos.map(v => v.id);
+  if (!ids.length || new Set(ids).size !== ids.length || !Array.isArray(parcelas)
+    || parcelas.length !== ids.length || new Set(parcelas.map(p => p.vinculo_id)).size !== ids.length
+    || parcelas.some(p => !ids.includes(p.vinculo_id))) recusarBaseSn('SN_BASE_COBERTURA_INCOMPLETA', insumo);
+  const cobertura = parcelas.map(p => {
+    if (p.valor == null || !/^\d+$/.test(String(p.valor)) || !Number.isSafeInteger(Number(p.valor))
+      || !/^[a-f0-9]{64}$/.test(p.hash || '')) recusarBaseSn('SN_BASE_PARCELA_NAO_COMPROVADA', insumo);
+    return { ...p, valor: Number(p.valor) };
+  }).sort((a, b) => a.vinculo_id.localeCompare(b.vinculo_id));
+  if (cobertura.reduce((s, p) => s + BigInt(p.valor), 0n) !== BigInt(insumo.valor)) recusarBaseSn('SN_BASE_MERCADO_DIVERGENTE', insumo);
+  return cobertura;
+}
+
+export function revisaoBaseSn(base, insumo, cobertura, hashFonte) {
+  const ordem = itens => [...itens].sort((a, b) => a.vinculo_id.localeCompare(b.vinculo_id));
+  const mesmasParcelas = Array.isArray(base?.cobertura) && base.cobertura.length === cobertura.length
+    && ordem(base.cobertura).every((p, i) => {
+      const atual = ordem(cobertura)[i];
+      return p.vinculo_id === atual.vinculo_id && p.valor === atual.valor && p.hash === atual.hash;
+    });
+  const mesma = base?.estado === 'CONFIRMADA' && base.valor != null && String(base.valor) === String(insumo.valor)
+    && base.hash_fonte === hashFonte && mesmasParcelas;
+  return { base: mesma ? base : null, anterior: !mesma && base ? { id: base.id, rev: base.rev } : null };
 }
 
 export function conferirBaseSn(base, insumo, vinculos) {

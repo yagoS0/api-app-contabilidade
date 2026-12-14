@@ -408,7 +408,7 @@ export async function getDadosFechamento(args) {
   }
   return dados;
 }
-async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db = prisma, preparacaoAutomatica = false, provaReceitaAtual = null }) {
+async function getDadosFechamentoComDocumentos({ portalClientId, competencia, autorId, db = prisma, preparacaoAutomatica = false, provaReceitaAtual = null }) {
   const portal = await db.portalClient.findUnique({
     where: { id: portalClientId },
     select: { cnpj: true, razao: true, companyId: true, empresaZerada: true },
@@ -523,7 +523,7 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, db
   }
   let preparacaoAtual = null;
   if (snapshot && !preparacaoAutomatica && String(snapshot.idempotencyKey || '').startsWith('fech:auto:')) {
-    try { preparacaoAtual = await conferirProvaAutomatica(snapshot, { portalClientId, competencia }, { db }); } catch { /* Mantém apenas consulta; sem prova não libera. */ }
+    try { preparacaoAtual = await conferirProvaAutomatica(snapshot, { portalClientId, competencia, autorId }, { db }); } catch { /* Mantém apenas consulta; sem prova não libera. */ }
   }
   const opcaoApuracao = await resolverOpcaoDaCompetencia({ portalClientId, competencia }, db);
   const recuperacao = recuperarCalculo(snapshot, { portalClientId, competencia, cnpj: portal.cnpj, regimeApuracao: opcaoApuracao.comprovada ? opcaoApuracao.valor : cadastro?.regimeApuracao || "COMPETENCIA", contextoOrigem: contextoAtual, preparacaoAtual });
@@ -1030,7 +1030,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   // montar o modal e que a `detectarDisparidades` já consome. Não é conta nova nem segunda
   // definição de faturamento: é a mesma população (`EMIT` autorizada da competência), rateada item
   // a item pelo `tipoReceita`. Custa uma leitura local; nenhuma chamada externa.
-  if (preparo && (await prepararSimplesConsistente({ portalClientId, competencia })).hash !== preparo.hash) throw erroCalculoObsoleto();
+  if (preparo && (await prepararSimplesConsistente({ portalClientId, competencia, autorId })).hash !== preparo.hash) throw erroCalculoObsoleto();
   const receitaPorTipoDoMes = preparo ? preparo.dados.receitaPorTipo : (await receitaPorTipoMercado({ portalClientId, competencia })).receitaPorTipo;
 
   await manualOperation?.verify?.();
@@ -1164,7 +1164,7 @@ async function salvarFechamentoReservado({ portalClientId, competencia, atividad
   if (!existing) throw new FechamentoError("NAO_CALCULADA", "Calcule a apuração antes de salvar.");
 
   exigirEstadoLivre(existing);
-  await conferirProvaAutomatica(existing, { portalClientId, competencia }, { db: tx, transacaoExistente: true });
+  await conferirProvaAutomatica(existing, { portalClientId, competencia, autorId: userId }, { db: tx, transacaoExistente: true });
   const vinculo = validarCalculoConfirmado(existing, { portalClientId, competencia, calculoId, formulario: insumosFormulario({ atividades, folhaMensal12, regimeApuracao, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }) });
   await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos},tx);
   if (!vinculo.contextoOrigem || hashCalculo(vinculo.contextoOrigem) !== hashCalculo(await contextoOrigemCalculo({ portalClientId, competencia }, tx))) throw erroCalculoObsoleto();
@@ -1423,7 +1423,7 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
 }
 
 async function transmitirSnapshotConfirmado({ portalClientId, competencia, userId, retificar = false, snapshot, vinculo, iniciarEnvio, antesDeTransmitir, somenteDocumentosFaltantes }) {
-  await conferirProvaAutomatica(snapshot, { portalClientId, competencia });
+  await conferirProvaAutomatica(snapshot, { portalClientId, competencia, autorId: userId });
   // Q55: retificar permite reprocessar uma competência já "transmitida".
   const estadosOk = retificar ? ["fechada", "calculada", "transmitida"] : ["fechada", "calculada"];
   if (!estadosOk.includes(snapshot.estado)) {

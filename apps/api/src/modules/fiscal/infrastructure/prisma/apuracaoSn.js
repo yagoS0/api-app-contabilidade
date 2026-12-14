@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { contextoSn, prepararGruposSn, lerGrupoSn, transacaoSn } from './persistenciaSn.js';
-import { insumosMensaisSn, parcelasLocaisSn, conferirBaseSn, recusarSn } from '../../domain/insumosSn.js';
+import { insumosMensaisSn, parcelasLocaisSn, conferirBaseSn, consolidarParcelasBaseSn, revisaoBaseSn, recusarBaseSn, recusarSn, centavosSn } from '../../domain/insumosSn.js';
 import { comPortasB31NaTransacao } from './comandoFs12.js';
 import { prepararFs12ParaNovoCalculo } from '../../application/vincularFs12AoCalculo.js';
 import { encryptSecret, decryptSecret } from '../../../../utils/crypto.js';
@@ -49,7 +49,8 @@ export async function prepararApuracaoSn(db, entrada) {
       || membros.some(m => !distribuicao.estabelecimentos.some(e => e.cnpj === m.cnpj && e.portalClientId === m.portalClientId && e.companyId === m.companyId))) recusarSn('SN_GRUPO_INCOMPLETO');
     const atividades = grupo ? entrada.atividades : entrada.atividades.map(a => ({ ...a, cnpjEstabelecimento: matriz.cnpj }));
     const totais = grupo ? entrada.totaisEstabelecimentos : [{ cnpj: matriz.cnpj,
-      valorInterno: atividades.reduce((s,a) => s + Number(a.valorInterno || 0), 0), valorExterno: atividades.reduce((s,a) => s + Number(a.valorExterno || 0), 0) }];
+      valorInterno: atividades.reduce((s,a) => s + centavosSn(a.valorInterno === undefined ? 0 : a.valorInterno), 0) / 100,
+      valorExterno: atividades.reduce((s,a) => s + centavosSn(a.valorExterno === undefined ? 0 : a.valorExterno), 0) / 100 }];
     if (!grupo && !atividades.length && entrada.semMovimento !== true) recusarSn('SN_ZERO_NAO_CONFIRMADO');
     const locais = parcelasLocaisSn({ ...entrada, grupoEstabelecimentos: distribuicao, atividades,
       totaisEstabelecimentos: totais, totaisConsolidados: grupo ? entrada.totaisConsolidados : totais[0] });
@@ -63,23 +64,50 @@ export async function prepararApuracaoSn(db, entrada) {
     const insumos = insumosMensaisSn({ ...entrada, provaFs12 });
     const bases = [];
     for (const insumo of insumos) {
-      const vigentes = await tx.$queryRaw`SELECT id::text FROM public.sn_vinculo WHERE org_id=${orgId}::uuid AND carteira_id=${carteiraId}::uuid
+      const vigentes = await tx.$queryRaw`SELECT id::text,portal_id,papel FROM public.sn_vinculo WHERE org_id=${orgId}::uuid AND carteira_id=${carteiraId}::uuid
         AND situacao='ATIVO' AND daterange(inicio,fim,'[)') @> ${insumo.mes + '-01'}::date ORDER BY id`;
       const [base] = await tx.$queryRaw`SELECT id::text,rev::text,valor::text,estado,cobertura,hash_fonte,fs12_id
         FROM public.sn_base_mensal WHERE org_id=${orgId}::uuid AND carteira_id=${carteiraId}::uuid
         AND mes=${insumo.mes + '-01'}::date AND natureza=${insumo.natureza} AND mercado=${insumo.mercado} ORDER BY rev DESC LIMIT 1`;
-      const matrizUnica = vigentes.length === 1 && vigentes[0].id === matriz.id && membros.length === 1;
-      const novaFolha = insumo.natureza === 'FOLHA' && provaFs12
-        && (base?.hash_fonte !== hash(insumo.fonte) || base?.fs12_id !== provaFs12.revisaoFs12Id);
-      if (base && !novaFolha) {
-        conferirBaseSn(base, insumo, vigentes);
-        bases.push({ ...insumo, base });
+      const matrizUnica = vigentes.length === 1 && vigentes[0].papel === 'MATRIZ' && vigentes[0].portal_id === entrada.portalClientId;
+      let cobertura;
+      if (insumo.natureza === 'RECEITA' && insumo.mes === entrada.competencia && entrada.rbt.politica.fase === 'PRIMEIRO_PERIODO') {
+        cobertura = consolidarParcelasBaseSn(insumo, vigentes, locais.map(l => ({
+          vinculo_id: membros.find(m => m.cnpj === l.cnpj).id,
+          valor: insumo.mercado === 'INTERNO' ? l.interno : l.externo, hash: hash(l),
+        })));
+      } else if (insumo.natureza === 'RECEITA' && !matrizUnica) {
+        // Última composição, sem retroceder a uma FECHADA substituída por rascunho.
+        const parcelas = await tx.$queryRaw`WITH vigente AS (
+          SELECT id,estado,rev FROM public.sn_composicao WHERE org_id=${orgId}::uuid AND carteira_id=${carteiraId}::uuid
+            AND pa=${insumo.mes + '-01'}::date ORDER BY rev DESC LIMIT 1)
+          SELECT p.vinculo_id::text,l.id::text AS local_id,l.rev::text AS revisao,c.id::text AS composicao_id,c.rev::text AS composicao_revisao,
+            l.receita_interna::text,l.receita_externa::text,l.hash_fontes,l.hash_fonte
+          FROM vigente c JOIN public.sn_participante p ON p.composicao_id=c.id
+          JOIN public.sn_apuracao_local l ON l.id=p.local_id AND l.org_id=p.org_id AND l.carteira_id=p.carteira_id AND l.vinculo_id=p.vinculo_id AND l.pa=p.pa
+          JOIN public.sn_vinculo v ON v.id=p.vinculo_id AND v.org_id=p.org_id AND v.carteira_id=p.carteira_id
+          WHERE c.estado='FECHADA' AND p.org_id=${orgId}::uuid AND p.carteira_id=${carteiraId}::uuid
+            AND p.pa=${insumo.mes + '-01'}::date AND p.participacao='INCLUIDO' AND l.suficiencia='COMPLETA'
+            AND (l.movimento<>'SEM_MOVIMENTO' OR l.confirmacao_sem_movimento IS NOT NULL)
+            AND v.situacao='ATIVO' AND daterange(v.inicio,v.fim,'[)') @> ${insumo.mes + '-01'}::date
+            AND public.sn_acesso_portal(v.org_id,v.portal_id,true)
+            AND NOT EXISTS (SELECT 1 FROM public.sn_apuracao_local n WHERE n.org_id=l.org_id AND n.carteira_id=l.carteira_id
+              AND n.vinculo_id=l.vinculo_id AND n.pa=l.pa AND n.rev>l.rev) ORDER BY p.vinculo_id`;
+        cobertura = consolidarParcelasBaseSn(insumo, vigentes, parcelas.map(p => ({ vinculo_id: p.vinculo_id,
+          valor: insumo.mercado === 'INTERNO' ? p.receita_interna : p.receita_externa,
+          local_id: p.local_id, revisao: p.revisao, hash: hash(p) })));
+      } else if (matrizUnica && (insumo.natureza === 'RECEITA' || provaFs12)) {
+        cobertura = consolidarParcelasBaseSn(insumo, vigentes, [{ vinculo_id: vigentes[0].id, valor: insumo.valor, hash: hash(insumo.fonte) }]);
       } else {
-        // Uma fonte da matriz não comprova a cobertura histórica de uma PJ com filiais.
-        if (!matrizUnica || (insumo.natureza === 'FOLHA' && !provaFs12)) recusarSn('SN_BASE_PJ_NAO_CONFIRMADA');
-        bases.push({ ...insumo, base: null, anterior: base ? { id: base.id, rev: base.rev } : null,
-          cobertura: [{ vinculo_id: matriz.id, valor: insumo.valor, hash: hash(insumo.fonte) }] });
+        // Folha agregada do portal não prova distribuição. Só reutilizar cobertura
+        // já confirmada para a MESMA revisão imutável, sem atribuir tudo à matriz.
+        if (!provaFs12 || base?.fs12_id !== provaFs12.revisaoFs12Id || base?.hash_fonte !== hash(insumo.fonte))
+          recusarBaseSn('SN_FS12_COBERTURA_NAO_COMPROVADA', insumo);
+        try { conferirBaseSn(base, insumo, vigentes); } catch { recusarBaseSn('SN_FS12_COBERTURA_NAO_COMPROVADA', insumo); }
+        cobertura = consolidarParcelasBaseSn(insumo, vigentes, base.cobertura);
       }
+      const hashFonte = insumo.natureza === 'FOLHA' ? hash(insumo.fonte) : hash({ fonte: insumo.fonte, cobertura });
+      bases.push({ ...insumo, hashFonte, cobertura, ...revisaoBaseSn(base, insumo, cobertura, hashFonte) });
     }
     const prova = { ctx, grupo, membros, locais, bases, politica: entrada.rbt.politica, manifestoRbt: entrada.rbt.manifesto };
     const conteudo = { ...prova, bases: bases.map(({ base, anterior, cobertura, ...b }) => ({ ...b, cobertura: base?.cobertura || cobertura })) };
@@ -131,7 +159,7 @@ export async function persistirApuracaoSn(tx, entrada, esperado, snapshot, estad
       await tx.$executeRaw`INSERT INTO public.sn_base_mensal
         (id,org_id,carteira_id,mes,natureza,mercado,rev,anterior_id,cobertura,valor,estado,fonte,memoria_fontes,fs12_id,autor_id,correlacao,hash_fonte)
         VALUES (${id}::uuid,${orgId}::uuid,${carteiraId}::uuid,${b.mes + '-01'}::date,${b.natureza},${b.mercado},${String(BigInt(b.anterior?.rev || 0) + 1n)}::bigint,${b.anterior?.id || null}::uuid,
-        ${json(b.cobertura)}::jsonb,${b.valor}::bigint,'CONFIRMADA',${b.natureza === 'FOLHA' ? 'FS12' : b.fonte.fonteId ? 'DOCUMENTAL' : 'MANUAL'},${json(b.fonte)}::jsonb,${b.natureza === 'FOLHA' ? b.fonte.revisaoId : null},${autor},${correlacao}::uuid,${hash(b.fonte)})`;
+        ${json(b.cobertura)}::jsonb,${b.valor}::bigint,'CONFIRMADA',${b.natureza === 'FOLHA' ? 'FS12' : b.fonte.fonteId ? 'DOCUMENTAL' : 'MANUAL'},${json(b.fonte)}::jsonb,${b.natureza === 'FOLHA' ? b.fonte.revisaoId : null},${autor},${correlacao}::uuid,${b.hashFonte})`;
     }
     bases.push({ ...b, id });
   }

@@ -1,5 +1,6 @@
 import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
-import { exigirGrupoEstabelecimentos } from '../../../../composition/grupoEstabelecimentosPgdas.js';
+import { exigirGrupoEstabelecimentos, persistenciaSnAtiva } from '../../../../composition/grupoEstabelecimentosPgdas.js';
+import { contextoSerproAtual } from '../../../fiscal/serpro/serproCallContext.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { prisma } from '../../../../infrastructure/db/prisma.js';
 import { hashCalculo, erroCalculoObsoleto } from './CalculoConfirmado.js';
@@ -17,10 +18,29 @@ export const comPreparacaoAutomatica = (value, run) => scope.run(clone(value), r
 
 // Uma visão PostgreSQL, sem escrita/cache/rede. O DTO de tela e o estado do cálculo
 // não são uma prova fiscal: projetamos somente os insumos efetivamente utilizados.
-export async function prepararSimplesConsistente(args, options = {}) { return comDocumentosRbt12(() => prepararComDocumentos(args, options)); }
+export async function prepararSimplesConsistente(args, options = {}) {
+  const autorId = args.autorId || contextoSerproAtual().userId;
+  return comDocumentosRbt12(() => prepararComDocumentos({ ...args, autorId }, options));
+}
 async function prepararComDocumentos(args, { db = prisma, getDados, contexto = contextoOrigemCalculo, lerInputs, resolverIdentidade, transacaoExistente = false } = {}) {
-  // Este preparador ainda não possui distribuição multiestabelecimento comprovada.
-  await exigirGrupoEstabelecimentos({portalClientId:args.portalClientId,competencia:args.competencia,autorId:args.autorId},db);
+  if (!args.autorId) throw Object.assign(new Error('Cálculo automático sem operador autorizado. Confira a autorização antes de preparar.'), { code: 'SN_AUTOMATICO_AUTORIZACAO_AUSENTE', status: 403 });
+  const ator = await db.user.findUnique({ where: { id: args.autorId }, select: { status: true, role: true, accountType: true } });
+  if (ator?.status !== 'active' || ator.accountType === 'CLIENT' || !(ator.role === 'admin' || ator.accountType === 'FIRM'))
+    throw Object.assign(new Error('Operador interno não autorizado.'), { code: 'SN_AUTOMATICO_ACESSO_NEGADO', status: 403 });
+  if (ator.role !== 'admin') {
+    const acesso = await db.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId: args.portalClientId, userId: args.autorId } } });
+    if (acesso?.status !== 'ACTIVE' || !['ACCOUNTANT', 'FIRM_ADMIN'].includes(acesso.role))
+      throw Object.assign(new Error('Operador sem autorização vigente para esta empresa.'), { code: 'SN_AUTOMATICO_ACESSO_NEGADO', status: 403 });
+  }
+  // Sem distribuição automática comprovada, manter o grupo manual intacto.
+  let grupo;
+  try { grupo = await exigirGrupoEstabelecimentos({ ...args, grupoEstabelecimentos: args.grupoEstabelecimentos }, db); }
+  catch (error) {
+    if (String(error.code || '').startsWith('GRUPO_') && error.status !== 403)
+      throw Object.assign(new Error('Calcule o grupo com a distribuição manual confirmada.'), { code: 'GRUPO_PREPARO_AUTOMATICO_NAO_COMPROVADO', status: 409 });
+    throw error;
+  }
+  if (grupo) throw Object.assign(new Error('Calcule o grupo com a distribuição manual confirmada.'), { code: 'GRUPO_PREPARO_AUTOMATICO_NAO_COMPROVADO', status: 409 });
   if (!transacaoExistente) {
     if (typeof db.$transaction !== 'function') throw erroCalculoObsoleto();
     await getRbt12({ ...args, db, persistir: false });
@@ -62,7 +82,7 @@ async function prepararComDocumentos(args, { db = prisma, getDados, contexto = c
   };
   if (transacaoExistente) return read(db);
   if (typeof db.$transaction !== 'function') throw erroCalculoObsoleto();
-  return db.$transaction(read, { isolationLevel: 'RepeatableRead' });
+  return db.$transaction(read, { isolationLevel: persistenciaSnAtiva() ? 'Serializable' : 'RepeatableRead' });
 }
 
 export async function conferirProvaAutomatica(snapshot, args, { db = prisma, transacaoExistente = false } = {}) {

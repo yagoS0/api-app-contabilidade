@@ -238,7 +238,8 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
       const proof = item.calculationProof.preparacaoAutomatica;
       const attempt = await read(database, `ciclo_simples:${item.companyId}:${batch.competencia}`);
       if (attempt?.token !== proof.attemptId || attempt.revision !== proof.revision || attempt.calculo?.calculoId !== item.calculoId) throw fail('Tentativa automática alterada.');
-      const prepared = await prepararSimplesConsistente({ portalClientId: item.companyId, competencia: batch.competencia }, { db });
+      const prepared = await prepararSimplesConsistente({ portalClientId: item.companyId, competencia: batch.competencia, autorId: batch.userId,
+        grupoEstabelecimentos: item.calculationProof.formulario?.grupoEstabelecimentos }, { db });
       const actual = copy(prepared.prova), expected = copy(proof.prova);
       if (despachoDocumental && documentaryEvidence?.contextoDocumental) {
         const bridge = documentaryEvidence.contextoDocumental;
