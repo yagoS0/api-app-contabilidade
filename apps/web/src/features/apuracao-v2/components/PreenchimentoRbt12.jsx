@@ -14,7 +14,7 @@ const campos = composicao => composicao.meses.map(m => ({ pa: m.pa,
   documental: !!m.fonteId, conflito: m.situacao === 'CONFLITO', origem: m.origem,
 }));
 
-export const PreenchimentoRbt12 = forwardRef(function PreenchimentoRbt12({ api, companyId, competencia, disabled, onEdit, onResumo, onInvalid }, ref) {
+export const PreenchimentoRbt12 = forwardRef(function PreenchimentoRbt12({ api, companyId, competencia, disabled, salvarDisabled = disabled, onEdit, onResumo, onInvalid }, ref) {
   const contexto = `${companyId}:${competencia}`;
   const atual = useRef(contexto); atual.current = contexto;
   const geracao = useRef(0), operacao = useRef(false), pedido = useRef(null), primeiroCampo = useRef(null);
@@ -49,7 +49,7 @@ export const PreenchimentoRbt12 = forwardRef(function PreenchimentoRbt12({ api, 
   useEffect(() => { callbacks.current.onResumo?.({ total, editada: sujo, carregando: busy }); }, [total, busy, sujo]);
   useImperativeHandle(ref, () => ({
     async salvar() {
-      if (operacao.current || !dados || disabled) throw Error('Aguarde a consulta da composição RBT12.');
+      if (operacao.current || !dados || salvarDisabled) throw Error('Aguarde a consulta da composição RBT12.');
       if (!sujo) return dados.manifesto;
       const serie = [];
       for (const l of linhas) {

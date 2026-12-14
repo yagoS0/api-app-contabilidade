@@ -27,7 +27,7 @@ export function classificarResultadoPgdas(raw, { indicadorTransmissao, contribui
     if (depth > 30) { malformado = true; return; }
     if (!value || typeof value !== 'object') return;
     for (const [key, item] of Object.entries(value)) {
-      if (/^(idDeclaracao|numeroDeclaracao|protocolo|numeroProtocolo|recibo)$/i.test(key) && item != null && item !== '') contradicao = true;
+      if (/^(idDeclaracao|numeroDeclaracao|protocolo|numeroProtocolo|recibo|dataHoraTransmissao)$/i.test(key) && item != null && item !== '') contradicao = true;
       if (key === 'cnpjCompleto' && item != null && String(item).replace(/\D/g, '') !== cnpj) identidadeDivergente = true;
       if (key === 'pa' && item != null && String(item) !== pa) identidadeDivergente = true;
       if (key === 'dados' || key === 'dadosSaida') {

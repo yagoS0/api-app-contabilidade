@@ -816,7 +816,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
             </div>}
             {individual && <p aria-label="Fator R das bases">Fator R · {percentualApuracao(referenciaFatorVigente?.fatorR)}{referenciaFatorVigente && ' · Referência das bases salvas'}</p>}
             {individual && <div hidden={baseAberta !== 'rbt12'} className="ap-ind-base-content"><PreenchimentoRbt12 key={contexto} ref={preenchimentoRbt12} api={api} companyId={portalClientId} competencia={competencia}
-              disabled={disabled || acting || fs12Busy} onEdit={invalidarCalculo} onResumo={setRbt12Resumo} onInvalid={() => setBaseAberta('rbt12')} /></div>}
+              disabled={disabled || acting || fs12Busy} salvarDisabled={disabled || fs12Busy} onEdit={invalidarCalculo} onResumo={setRbt12Resumo} onInvalid={() => setBaseAberta('rbt12')} /></div>}
 
             {/* Disparidades */}
             {Array.isArray(dados.disparidades) && dados.disparidades.length > 0 && (

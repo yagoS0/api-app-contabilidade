@@ -89,6 +89,44 @@ test('fechamento distingue PDF ausente de autorização e mantém dados legítim
     erroDocumentoDeclaracao: 'PDF_AUSENTE', extratoSalvo: { dados: { receitaBruta: 987654 } } });
 });
 
+test.each([
+  ['pgdasDeclaracaoFileId', false], ['pgdasReciboFileId', false],
+  ['pgdasDeclaracaoFileId', true], ['pgdasReciboFileId', true],
+])('versão autorizada não libera chave divergente %s, sem I/O=%s', async (campo, semIo) => {
+  const db = fixture();
+  const circular = await db.companyMonthlyCircular.findUnique();
+  db.companyMonthlyCircular.findUnique.mockResolvedValue({ ...circular, [campo]: 'outra-versao.pdf',
+    metadata: { declaracao: 'metadado-restrito' } });
+  if (semIo) delete db.$transaction;
+  const r = await getDadosFechamento({ ...entrada, db });
+  expect(r).toMatchObject({ estado: 'indisponivel', entregaPgdas: { extratoSalvo: null, numeroDeclaracaoRfb: null } });
+  expect(JSON.stringify(r)).not.toMatch(/outra-versao|metadado-restrito|987654|7654|permitida/);
+});
+
+test('recibo opcional ausente preserva referência autorizada mesmo sem ler storage', async () => {
+  const db = fixture();
+  delete db.$transaction;
+  const r = await getDadosFechamento({ ...entrada, db });
+  expect(r.entregaPgdas).toMatchObject({ numeroDeclaracaoRfb: 'permitida', temPdfDaDeclaracao: null,
+    extratoSalvo: { files: { declaracaoFileId: 'local.pdf', reciboFileId: null } } });
+});
+
+test('chave de declaração autorizada não pode ser exposta como recibo', async () => {
+  const db = fixture();
+  const circular = await db.companyMonthlyCircular.findUnique();
+  db.companyMonthlyCircular.findUnique.mockResolvedValue({ ...circular, pgdasReciboFileId: 'local.pdf' });
+  const r = await getDadosFechamento({ ...entrada, db });
+  expect(r).toMatchObject({ estado: 'indisponivel', entregaPgdas: { extratoSalvo: null } });
+  expect(JSON.stringify(r)).not.toMatch(/local\.pdf|987654|7654|permitida/);
+});
+
+test('recusa de custódia por hash após leitura não vira disponibilidade desconhecida', async () => {
+  GuideStorageService.create.mockReturnValue({ downloadBuffer: jest.fn(async () => Buffer.from('%PDF-1.4 outro conteúdo')) });
+  const r = await getDadosFechamento({ ...entrada, db: fixture() });
+  expect(r).toMatchObject({ estado: 'indisponivel', entregaPgdas: { extratoSalvo: null } });
+  expect(JSON.stringify(r)).not.toMatch(/local\.pdf|987654|7654|permitida/);
+});
+
 test('fechamento revalida depois do último I/O, mesmo após disponibilidade válida', async () => {
   const db = fixture();
   derivarFolha12m.mockImplementationOnce(async () => { db.$queryRaw.mockRejectedValue(new Error('SN_LEITURA_NEGADA')); return null; });

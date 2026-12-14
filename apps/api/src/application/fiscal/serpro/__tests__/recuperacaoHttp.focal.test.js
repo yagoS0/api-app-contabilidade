@@ -16,6 +16,29 @@ const recusa = { mensagens: [{ codigo: 'EntradaIncorreta-PGDASD-MSG_ISN_023', te
 const httpError = (status, details) => Object.assign(new Error(mensagem), { code: 'SERPRO_BUSINESS_ERROR', status, details });
 const entrada = { ...parametros, folhasSalario: [{ pa: '2025-07', valor: 1 }] };
 
+test.each([['dados', false], ['dados', true], ['dadosSaida', false], ['dadosSaida', true]])('HTTP 422 com data de transmissão em %s, JSON=%s, não autoriza ajuste', async (campo, json) => {
+  const evidencia = { dataHoraTransmissao: '20261020123000' };
+  const body = { mensagens: [{ codigo: 'Erro-PGDASD-MSG_ISN_023', texto: mensagem }],
+    [campo]: json ? JSON.stringify(evidencia) : evidencia };
+  const transmitirDeclaracao = jest.fn().mockRejectedValue(httpError(422, body));
+  const sim = new PgdasSimulacaoService({ pgdasService: { transmitirDeclaracao } });
+  const gravar = jest.fn();
+  await expect(executarComAjusteDePeriodos(p => sim.transmitir(p), entrada, { onPeriodoRemovido: gravar }))
+    .rejects.toMatchObject({ desfecho: { estado: 'RESULTADO_INCERTO', code: 'PGDAS_RESPOSTA_CONTRADITORIA', confirmada: false } });
+  expect(transmitirDeclaracao).toHaveBeenCalledTimes(1);
+  expect(gravar).not.toHaveBeenCalled();
+});
+
+test.each(['simular', 'transmitir'])('%s preserva identidade do erro local simples sem ajuste por texto', async metodo => {
+  const parada = new Error(mensagem);
+  const transmitirDeclaracao = jest.fn().mockRejectedValue(parada);
+  const sim = new PgdasSimulacaoService({ pgdasService: { transmitirDeclaracao } });
+  const gravar = jest.fn();
+  await expect(executarComAjusteDePeriodos(p => sim[metodo](p), entrada, { onPeriodoRemovido: gravar })).rejects.toBe(parada);
+  expect(transmitirDeclaracao).toHaveBeenCalledTimes(1);
+  expect(gravar).not.toHaveBeenCalled();
+});
+
 test.each([400, 422])('HTTP %s fiscal comprovado atravessa serviço e ajuste, sem perder prova', async status => {
   const transmitirDeclaracao = jest.fn().mockRejectedValueOnce(httpError(status, recusa)).mockResolvedValueOnce(retornoTransmitido);
   const sim = new PgdasSimulacaoService({ pgdasService: { transmitirDeclaracao } });

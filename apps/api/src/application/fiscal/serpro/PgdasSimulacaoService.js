@@ -252,6 +252,11 @@ export class PgdasSimulacaoService {
       declaracao,
     }); } catch (error) {
       if (error.recusaAntesDespacho === true) throw error;
+      // A local Error has no HTTP/transport evidence to classify. Preserve its
+      // identity; free text alone never proves a fiscal refusal.
+      if (error.constructor === Error && error.name === 'Error' && error.status == null && error.details == null
+        && error.code == null && error.response == null && error.request == null
+        && error.body == null && error.cause == null && error.isAxiosError !== true) throw error;
       const body = error.details;
       const valido = Number.isInteger(error.status) && body && typeof body === 'object' && !Array.isArray(body)
         && (body.status == null || Number(body.status) === Number(error.status));

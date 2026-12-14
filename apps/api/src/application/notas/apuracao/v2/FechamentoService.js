@@ -410,7 +410,17 @@ export async function getDadosFechamento(args) {
     try {
       if ((fonte?.portalClientId != null && fonte.portalClientId !== args.portalClientId)
         || (fonte?.competencia != null && fonte.competencia !== args.competencia)) throw new Error('SN_CUSTODIA_INCOMPATIVEL');
-      const prova = JSON.stringify(await autorizarHistoricoSn(entrada, db));
+      const custodia = await autorizarHistoricoSn(entrada, db);
+      if (custodia && fonte) {
+        for (const [campo, tipo] of [['pgdasDeclaracaoFileId', 'DECLARACAO'], ['pgdasReciboFileId', 'RECIBO']]) {
+          const chave = fonte[campo];
+          if (chave != null && chave !== ''
+            && custodia.documentos.filter(d => d.tipo === tipo && d.storageKey === chave).length !== 1) {
+            throw new Error('SN_CUSTODIA_INCOMPATIVEL');
+          }
+        }
+      }
+      const prova = JSON.stringify(custodia);
       if (provas.has(numeroDeclaracao) && provas.get(numeroDeclaracao) !== prova) throw new Error('SN_CUSTODIA_INCOMPATIVEL');
       provas.set(numeroDeclaracao, prova);
       return true;
@@ -419,7 +429,8 @@ export async function getDadosFechamento(args) {
       return false;
     }
   };
-  const dados = await comDocumentosRbt12(() => getDadosFechamentoComDocumentos({ ...args, autorId, conferirHistorico }));
+  const invalidarHistorico = () => { historicoIndisponivel = true; };
+  const dados = await comDocumentosRbt12(() => getDadosFechamentoComDocumentos({ ...args, autorId, conferirHistorico, invalidarHistorico }));
   // Sugestão somente para conferência humana. Lotes/rotinas não a consomem como
   // formulário confirmado, nem extraem PDF sob a transação de preparação.
   if (!args.preparacaoAutomatica) {
@@ -441,7 +452,7 @@ export async function getDadosFechamento(args) {
   }
   return dados;
 }
-async function getDadosFechamentoComDocumentos({ portalClientId, competencia, autorId, conferirHistorico, db = prisma, preparacaoAutomatica = false, provaReceitaAtual = null }) {
+async function getDadosFechamentoComDocumentos({ portalClientId, competencia, autorId, conferirHistorico, invalidarHistorico, db = prisma, preparacaoAutomatica = false, provaReceitaAtual = null }) {
   const portal = await db.portalClient.findUnique({
     where: { id: portalClientId },
     select: { cnpj: true, razao: true, companyId: true, empresaZerada: true },
@@ -483,10 +494,13 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, au
   const disponibilidadePgdas = preparacaoAutomatica || typeof db.$transaction !== 'function'
     ? { declaracao: { ok: null, erro: 'DISPONIBILIDADE_NAO_CONFERIDA' } }
     : await conferirDisponibilidadePgdas(circularDoMes, { ...portal, id: portalClientId }, competencia,
-      undefined, { autorId: autorId || contextoSerproAtual().userId, db }).catch(() => ({
-        declaracao: { ok: null, erro: 'DISPONIBILIDADE_NAO_CONFERIDA' },
-        recibo: { ok: null, erro: 'DISPONIBILIDADE_NAO_CONFERIDA' },
-      }));
+      undefined, { autorId: autorId || contextoSerproAtual().userId, db }).catch(error => {
+        if (error.status === 403 || ['GRUPO_ACESSO_NEGADO', 'SN_CUSTODIA_INCOMPATIVEL', 'SN_LEITURA_SEM_PROVA'].includes(error.code)) invalidarHistorico();
+        return {
+          declaracao: { ok: null, erro: 'DISPONIBILIDADE_NAO_CONFERIDA' },
+          recibo: { ok: null, erro: 'DISPONIBILIDADE_NAO_CONFERIDA' },
+        };
+      });
   const entregaExterna = await lerEntregaExternaPgdas({ portalClientId, competencia, db, strict: preparacaoAutomatica });
   const { receitaPorTipoMercado: rtm, receitaPorTipo, semClassificacao } =
     await receitaPorTipoMercado({ portalClientId, competencia, db });

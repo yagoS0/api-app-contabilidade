@@ -197,6 +197,86 @@ const catalogo = [
   { idAtividade: 3, descricao: 'Comércio exterior', mercado: 'EXTERNO', anexoImplicito: 'I' },
 ];
 
+async function montarCalculoRbt12Focal() {
+  const membro = { portalClientId: 'p', companyId: 'c', cnpj: '12345678000100' };
+  const grupo = { opcoes: [membro], composicao: null, exigeConfirmacao: false, revisao: 0, manifesto: 'grupo-unico' };
+  let composicao = { portalClientId: 'p', competencia: '2026-10', revisaoManual: 1, manifesto: 'rbt-salvo',
+    meses: [{ pa: '2026-09', origem: 'MANUAL_APURACAO', manual: { valorInternoCentavos: 10000, valorExternoCentavos: 0 } }] };
+  const api = {
+    getFechamento: jest.fn(async () => ({ dados: { cadastroCompleto: true, cnpj: membro.cnpj,
+      regimeApuracao: 'COMPETENCIA', faturamento: { interno: 200, externo: 0 }, atividades: formulario.atividades } })),
+    listAtividadesPgdasd: jest.fn(async () => ({ atividades: catalogo })),
+    getGrupoEstabelecimentosFechamento: jest.fn(async () => ({ ok: true, grupo })),
+    getComposicaoRbt12: jest.fn(async () => ({ ok: true, composicao })),
+    salvarComposicaoRbt12: jest.fn(async (_p, _c, payload) => {
+      composicao = { ...composicao, revisaoManual: 2, manifesto: 'rbt-editado',
+        meses: payload.serie.map(m => ({ pa: m.pa, origem: 'MANUAL_APURACAO', manual: m })) };
+      return { ok: true, manual: { portalClientId: 'p', competencia: '2026-10', revisao: 2 } };
+    }),
+    calcularFechamento: jest.fn(async () => ({ ok: true, result: { calculoId: 'novo', dasValor: 8 } })),
+  };
+  const props = { api, individual: true, portalClientId: 'p', competencia: '2026-10' };
+  const tela = render(<FechamentoModal {...props} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Abrir preenchimento RBT12' }));
+  const campo = await screen.findByLabelText('RBT12 2026-09 interno');
+  await waitFor(() => expect(campo).toBeEnabled());
+  return { ...tela, api, props, grupo, campo };
+}
+
+test.each([false, true])('cálculo único após grupo assíncrono preserva RBT12, editado=%s', async editado => {
+  const { api, grupo, campo } = await montarCalculoRbt12Focal();
+  Object.defineProperty(global.crypto, 'randomUUID', { configurable: true, value: jest.fn(() => 'rbt-chave-focal') });
+  if (editado) fireEvent.change(campo, { target: { value: '123,45' } });
+  let resolverGrupo;
+  api.getGrupoEstabelecimentosFechamento.mockImplementationOnce(() => new Promise(resolve => { resolverGrupo = resolve; }));
+  const calcular = screen.getByRole('button', { name: /Calcular \(simulação\)/ });
+  await waitFor(() => expect(calcular).toBeEnabled());
+  fireEvent.click(calcular);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar cálculo' }));
+  await waitFor(() => expect(resolverGrupo).toBeDefined());
+  expect(campo).toBeDisabled();
+  expect(calcular).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Consultar RBT12' })).toBeDisabled();
+  fireEvent.click(calcular);
+  expect(api.calcularFechamento).not.toHaveBeenCalled();
+  await act(async () => resolverGrupo({ ok: true, grupo }));
+  await waitFor(() => expect(api.calcularFechamento).toHaveBeenCalledTimes(1));
+  expect(api.calcularFechamento).toHaveBeenCalledWith('p', '2026-10', expect.objectContaining({
+    rbt12ManifestoEsperado: editado ? 'rbt-editado' : 'rbt-salvo',
+  }));
+  expect(api.salvarComposicaoRbt12).toHaveBeenCalledTimes(editado ? 1 : 0);
+  if (editado) expect(api.salvarComposicaoRbt12).toHaveBeenCalledWith('p', '2026-10', expect.objectContaining({
+    revisaoEsperada: 1, manifestoEsperado: 'rbt-salvo',
+    serie: [{ pa: '2026-09', valorInternoCentavos: 12345, valorExternoCentavos: 0 }],
+  }));
+});
+
+test('erro assíncrono do grupo impede salvar RBT12 e calcular', async () => {
+  const { api, campo } = await montarCalculoRbt12Focal();
+  fireEvent.change(campo, { target: { value: '123,45' } });
+  let rejeitarGrupo;
+  api.getGrupoEstabelecimentosFechamento.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejeitarGrupo = reject; }));
+  fireEvent.click(screen.getByRole('button', { name: /Calcular \(simulação\)/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar cálculo' }));
+  await waitFor(() => expect(campo).toBeDisabled());
+  await act(async () => rejeitarGrupo(new Error('Grupo focal indisponível')));
+  expect(campo).toHaveValue('123,45');
+  expect(api.salvarComposicaoRbt12).not.toHaveBeenCalled();
+  expect(api.calcularFechamento).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+});
+
+test('bloqueio externo mantém cálculo e edição RBT12 desabilitados', async () => {
+  const { api, props, rerender, campo } = await montarCalculoRbt12Focal();
+  rerender(<FechamentoModal {...props} disabled />);
+  expect(campo).toBeDisabled();
+  const calcular = screen.getByRole('button', { name: /Calcular \(simulação\)/ });
+  expect(calcular).toBeDisabled();
+  fireEvent.click(calcular);
+  expect(api.salvarComposicaoRbt12).not.toHaveBeenCalled();
+  expect(api.calcularFechamento).not.toHaveBeenCalled();
+});
+
 test('sugestão distribui centavos por mercado apenas após confirmação e sem chamada fiscal', async () => {
   const { api } = montar('calcular', 'calculada', {}, catalogo);
   await screen.findByRole('spinbutton', { name: 'Faturamento interno' });
