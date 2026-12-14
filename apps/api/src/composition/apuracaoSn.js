@@ -1,12 +1,16 @@
 import { prisma } from '../infrastructure/db/prisma.js';
 import { persistenciaSnAtiva } from '../modules/fiscal/infrastructure/prisma/persistenciaSn.js';
-import { prepararApuracaoSn, persistirApuracaoSn, conferirReplayApuracaoSn } from '../modules/fiscal/infrastructure/prisma/apuracaoSn.js';
+import { prepararApuracaoSn, persistirApuracaoSn, conferirReplayApuracaoSn, cifrarPreparacaoSn } from '../modules/fiscal/infrastructure/prisma/apuracaoSn.js';
 import { recusarSn } from '../modules/fiscal/domain/insumosSn.js';
 
 export function exigirViaCalculoSn(entrada) {
-  // O commit FS12 mora em aplicacaoRespostaFs12, fora deste incremento.
-  // Bloquear antes da rede; nunca completar a escrita com uma segunda transação.
-  if (persistenciaSnAtiva() && entrada.competencia >= '2026-11') recusarSn('SN_COMMIT_FS12_PENDENTE');
+  // Valida a configuração; as guardas fiscais/FS12 continuam nos seus donos.
+  persistenciaSnAtiva();
+}
+export async function congelarCalculoSn(entrada, prova, snapshotAnterior) {
+  if (!persistenciaSnAtiva()) return null;
+  if (!prova || !entrada.calculoId) recusarSn('SN_PREPARO_AUSENTE');
+  return cifrarPreparacaoSn(entrada, prova, snapshotAnterior);
 }
 export async function prepararCalculoSn(entrada, db = prisma) {
   if (!persistenciaSnAtiva()) return null;
@@ -17,7 +21,7 @@ export async function conferirReplaySn(entrada, snapshot) {
   if (!persistenciaSnAtiva()) return;
   const calculo = snapshot.simulacaoSerpro?._portalCalculo;
   return conferirReplayApuracaoSn(prisma, { ...entrada, ...calculo?.formulario,
-    semMovimento: snapshot.simulacaoSerpro?._snSemMovimento === true, folhas: calculo?.folhasSalario || [] }, snapshot);
+    semMovimento: snapshot.simulacaoSerpro?._snSemMovimento === true, folhas: calculo?.folhasSalario || [], fs12: calculo?.fs12 }, snapshot);
 }
 export async function gravarCalculoSn(tx, entrada, prova, snapshot, estado = 'RASCUNHO') {
   if (!persistenciaSnAtiva()) return;
@@ -29,7 +33,7 @@ export async function fecharCalculoSn(tx, entrada, snapshot) {
   const rbt = snapshot.simulacaoSerpro?._rbt12Base || calculo?.rbt12Base;
   if (!calculo || !rbt) recusarSn('SN_PROVA_CALCULO_AUSENTE');
   const dados = { ...entrada, ...calculo.formulario, rbt, semMovimento: snapshot.simulacaoSerpro?._snSemMovimento === true,
-    folhas: calculo.folhasSalario || [], calculoId: calculo.calculoId };
+    folhas: calculo.folhasSalario || [], fs12: calculo.fs12, calculoId: calculo.calculoId };
   const prova = await prepararApuracaoSn(tx, dados);
   return persistirApuracaoSn(tx, dados, prova, snapshot, 'FECHADA');
 }

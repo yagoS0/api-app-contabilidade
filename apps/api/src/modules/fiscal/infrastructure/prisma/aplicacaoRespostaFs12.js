@@ -5,6 +5,8 @@ import { prepararFs12ParaNovoCalculo, vincularFs12AoCalculo } from '../../applic
 import { criarPersistenciaFs12DoCalculo } from './fs12DoCalculo.js';
 import { erroFs12 } from '../../domain/serieManualFs12.js';
 import { classificarResultadoPgdas } from '../../domain/resultadoPgdas.js';
+import { persistenciaSnAtiva } from './persistenciaSn.js';
+import { lerPreparacaoSn, persistirApuracaoSn, conferirReplayApuracaoSn } from './apuracaoSn.js';
 const fail = () => { throw erroFs12('FS12_RESULTADO_NAO_PROMOVIVEL', 'Resposta preservada. A revisão ou os dados mudaram; nenhuma nova chamada foi realizada.', 409); };
 const scope = c => ({ portalClientId:c.portalClientId, competencia:c.competencia });
 const whereSnapshot = c => ({ portalClientId_competencia:scope(c) });
@@ -47,12 +49,18 @@ export function criarAplicacaoRespostaFs12({ db, custodia, cifra, hash, validarS
     if (!recebido) return { ok:true, confirmada:false, estado:'DESCONHECIDA', motivo:'Resposta ainda não recuperada; não reenviar.' };
     const prep = comando.esperado.preparacao;
     if (!prep || hash(prep) !== comando.esperado.preparoHash) fail();
+    const estruturada = persistenciaSnAtiva();
+    const sn = comando.intencao === 'SIMULAR' && (estruturada || prep.snPreparacaoCifrada)
+      ? await lerPreparacaoSn(prep.snPreparacaoCifrada, comando, prep) : null;
+    if (sn && !estruturada) fail();
     return transacaoCoordenadaFs12(db,{...scope(comando),autorId},async tx => {
       await comPortasB31NaTransacao(tx,p=>p.autorizar({...scope(comando),autorId}));
       const prior = await tx.fs12ComandoCalculo.findUnique({where:{comandoId}});
       if (prior) {
         if (prior.respostaId !== recebido.resposta.id) fail();
         const snapshot=await tx.apuracaoSnapshot.findUnique({where:whereSnapshot(comando)});
+        if (sn && snapshot?.idempotencyKey === prep.calculoId)
+          await conferirReplayApuracaoSn(tx, { ...sn.entrada, autorId }, snapshot);
         return { ok:true, recuperado:true, confirmada:recebido.desfecho.confirmada, calculoId:prep.calculoId, dasValor:parseRetorno(recebido.raw).dasValor, rbt12:prep.snapshotDados?.rbt12,
           mensagens:recebido.desfecho.mensagens||[], transmissao:recebido.desfecho, snapshot:snapshot?.idempotencyKey===prep.calculoId?snapshot:null,
           historico: snapshot?.idempotencyKey!==prep.calculoId };
@@ -83,13 +91,16 @@ export function criarAplicacaoRespostaFs12({ db, custodia, cifra, hash, validarS
         const calculo = prep.calculoConfirmado;
         if (!calculo || calculo.calculoId !== prep.calculoId || calculo.fs12?.revisao !== comando.revisaoFs12) fail();
         const data = {...prep.snapshotDados, estado:'calculada', idempotencyKey:prep.calculoId,
-          dasSimuladoSerpro:parsed.dasValor, simulacaoSerpro:{raw:recebido.raw,_portalCalculo:calculo},erroMensagem:null};
+          dasSimuladoSerpro:parsed.dasValor, simulacaoSerpro:{raw:recebido.raw,_portalCalculo:calculo,
+            ...(sn ? { _snSemMovimento: sn.entrada.semMovimento === true } : {})},erroMensagem:null};
         snapshot = current ? await tx.apuracaoSnapshot.update({where:{id:current.id},data})
           : await tx.apuracaoSnapshot.create({data:{...data,...scope(comando)}});
         const out = await vincularFs12AoCalculo({...scope(comando),autorId,calculoId:prep.calculoId,
           revisaoEsperada:comando.revisaoFs12,contextoHash:comando.contextoHash},
           criarPersistenciaFs12DoCalculo({db,tx,validarSnapshot}));
         vinculo = out.vinculo;
+        // Snapshot, vínculo FS12 e composição estruturada confirmam na mesma tx.
+        if (sn) await persistirApuracaoSn(tx, { ...sn.entrada, autorId }, sn.prova, snapshot, 'RASCUNHO');
       } else {
         vinculo = await tx.apuracaoFs12Calculo.findUnique({where:{id:comando.vinculoOrigemId}});
         if (!vinculo || vinculo.calculoId !== prep.calculoId) fail();

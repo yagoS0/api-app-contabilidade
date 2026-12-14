@@ -1,4 +1,5 @@
 import { erroGrupo, montarEstabelecimentosGrupo } from './grupoEstabelecimentosPgdas.js';
+import { politicaCalculoSimples } from './politicaCalculoSimples.js';
 
 export const recusarSn = (code = 'SN_INSUMOS_INCOMPATIVEIS') => { throw erroGrupo(code, 'Confira a composição, as fontes e a revisão fiscal antes de calcular.'); };
 export function centavosSn(valor) {
@@ -9,16 +10,26 @@ export function centavosSn(valor) {
 }
 
 // A janela vem do motor vigente; este contrato não cria outra regra fiscal.
-export function insumosMensaisSn({ rbt, folhas = [] }) {
+export function insumosMensaisSn({ rbt, folhas = [], competencia, portalClientId, provaFs12 }) {
   if (!rbt?.elegivelCalculo || !rbt.manifesto || !Array.isArray(rbt.politica?.competencias)
     || !Array.isArray(rbt.detalhePorMes) || !Array.isArray(folhas)) recusarSn('SN_JANELA_NAO_COMPROVADA');
   const meses = rbt.politica.competencias;
+  if (competencia) {
+    const inicioAtividade = rbt.evidencia?.contextoTributario?.inicioAtividade;
+    if (!inicioAtividade || rbt.evidencia?.competencia !== competencia || rbt.evidencia?.portalClientId !== portalClientId) recusarSn('SN_JANELA_NAO_COMPROVADA');
+    const politica = politicaCalculoSimples({ competencia, inicioAtividade });
+    if (politica.versao !== rbt.politica.versao || JSON.stringify(politica.competencias) !== JSON.stringify(meses)) recusarSn('SN_JANELA_NAO_COMPROVADA');
+    if (provaFs12 && (folhas.length !== meses.length || provaFs12.serie.length !== meses.length
+      || meses.some(m => !provaFs12.serie.some(f => f.mes === m)))) recusarSn('SN_FS12_JANELA_INCOMPATIVEL');
+  }
   if (new Set(meses).size !== meses.length || rbt.detalhePorMes.length !== meses.length) recusarSn();
   const linhas = [];
   for (const mes of meses) {
     const encontrados = rbt.detalhePorMes.filter(m => m.pa === mes);
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes) || encontrados.length !== 1) recusarSn();
-    const fonte = rbt.evidencia?.meses?.find(m => m.pa === mes);
+    const evidencia = rbt.evidencia?.meses?.find(m => m.pa === mes);
+    const fonte = evidencia && rbt.politica.fase === 'PRIMEIRO_PERIODO'
+      ? { ...evidencia, receitaAtual: rbt.evidencia.receitaAtual } : evidencia;
     if (!fonte || (fonte.motivos || []).length || (!fonte.fonteId && !fonte.manual?.autorId && !rbt.evidencia?.receitaAtual)) recusarSn('SN_FONTE_NAO_COMPROVADA');
     for (const [mercado, campo] of [['INTERNO', 'valorInterno'], ['EXTERNO', 'valorExterno']]) {
       linhas.push({ mes, natureza: 'RECEITA', mercado, valor: centavosSn(encontrados[0][campo]), fonte });
@@ -26,8 +37,13 @@ export function insumosMensaisSn({ rbt, folhas = [] }) {
   }
   for (const folha of folhas) {
     const mes = String(folha.pa);
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes) || linhas.some(l => l.mes === mes && l.natureza === 'FOLHA')) recusarSn();
-    linhas.push({ mes, natureza: 'FOLHA', mercado: 'NAO_APLICAVEL', valor: centavosSn(folha.valor), fonte: folha });
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes) || !meses.includes(mes) || linhas.some(l => l.mes === mes && l.natureza === 'FOLHA')) recusarSn();
+    const valor = centavosSn(folha.valor);
+    if (provaFs12 && provaFs12.serie.find(f => f.mes === mes)?.valorCentavos !== valor) recusarSn('SN_FS12_OBSOLETA');
+    const fonte = provaFs12 ? { ...folha, origem: 'MANUAL_APURACAO', portalClientId: provaFs12.portalClientId,
+      companyId: provaFs12.companyId, competencia: provaFs12.competencia, revisaoId: provaFs12.revisaoFs12Id,
+      revisao: provaFs12.revisaoFs12, contextoHash: provaFs12.contextoHash, politicaVersao: provaFs12.politicaVersao } : folha;
+    linhas.push({ mes, natureza: 'FOLHA', mercado: 'NAO_APLICAVEL', valor, fonte });
   }
   return linhas;
 }

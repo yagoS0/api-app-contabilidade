@@ -1,5 +1,5 @@
 import { validarAtividadesTributariasPgdas } from '../../../../modules/fiscal/publicPgdas.js';
-import { prepararCalculoSn, gravarCalculoSn, fecharCalculoSn, exigirViaCalculoSn, conferirReplaySn } from '../../../../composition/apuracaoSn.js';
+import { prepararCalculoSn, gravarCalculoSn, fecharCalculoSn, exigirViaCalculoSn, conferirReplaySn, congelarCalculoSn } from '../../../../composition/apuracaoSn.js';
 import { autorizarLeituraGrupo, exigirGrupoEstabelecimentos, montarEstabelecimentosGrupo } from '../../../../composition/grupoEstabelecimentosPgdas.js';
 import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../../../../composition/documentosPgdas.js';
 import { compararVersoesPgdas, identificarDeclaracaoNoIndice } from '../../../../modules/fiscal/domain/evidenciaDocumentalPgdas.js';
@@ -947,7 +947,9 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   const folhasIniciais = provaFs12 ? folhasSalario : podar(folhasSalario, aceitos?.folhas);
 
   const entradaSn = { portalClientId, competencia, autorId, grupoEstabelecimentos, atividades,
-    totaisEstabelecimentos, totaisConsolidados, semMovimento, rbt, folhas: folhasSalario || [] };
+    totaisEstabelecimentos, totaisConsolidados, semMovimento, rbt, folhas: folhasSalario || [],
+    ...(provaFs12 ? { fs12: { revisaoId: provaFs12.revisaoFs12Id, revisao: provaFs12.revisaoFs12,
+      contextoHash: provaFs12.contextoHash, politicaVersao: provaFs12.politicaVersao } } : {}) };
   const provaSn = await prepararCalculoSn(entradaSn);
 
   const executar = async p => {
@@ -970,11 +972,14 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
       folhasSalario:folhasIniciais,contribuinteCnpj,contratanteCnpj,contextoOrigem,fs12,rbt12Base:rbt,
       ...(anterior?.estado==='aberta' && String(anterior.idempotencyKey).startsWith('reaberta:') ? {reaberturaReferencia:anterior.idempotencyKey} : anterior?.simulacaoSerpro?._portalCalculo?.reaberturaReferencia ? {reaberturaReferencia:anterior.simulacaoSerpro._portalCalculo.reaberturaReferencia} : {})};
     const calculoId=`fech:v1:${randomUUID()}:${hashCalculo(dadosCalculo)}`;
+    const snapshotAnterior = anterior ? { id: anterior.id, estado: anterior.estado, idempotencyKey: anterior.idempotencyKey } : null;
+    const snPreparacaoCifrada = await congelarCalculoSn({ ...entradaSn, calculoId }, provaSn, snapshotAnterior);
     const receitaPorTipo=(await receitaPorTipoMercado({portalClientId,competencia})).receitaPorTipo;
     await manualOperation?.verify?.();
     return executarFiscalFs12({portalClientId,competencia,autorId,intencao:'SIMULAR',
       fs12RevisaoEsperada,fs12ContextoRevisao,chaveIdempotencia,despachar:executar,
-      provaPreparacao:{versao:1,pedidoHash,operationsRequestId:manualOperation?.requestId||null,snapshotAnterior:anterior?{id:anterior.id,estado:anterior.estado,idempotencyKey:anterior.idempotencyKey}:null,
+      provaPreparacao:{versao:1,pedidoHash,operationsRequestId:manualOperation?.requestId||null,snapshotAnterior,
+        ...(snPreparacaoCifrada ? { snPreparacaoCifrada } : {}),
         contextoOrigem,formulario,fs12,parametros:params,calculoId,calculoConfirmado:{...dadosCalculo,calculoId},
         snapshotDados:{rbt12:round2(rbt.rbt12),rbt12Extrato:rbt.origem === 'EXTRATO_PGDAS' ? round2(rbt.rbt12) : null,atividadesEscolhidas:atividades,
           folhaMensal12,receitaInterna:round2(atividades.reduce((a,b)=>a+Number(b.valorInterno||0),0)),

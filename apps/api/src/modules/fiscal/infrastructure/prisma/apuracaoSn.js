@@ -1,11 +1,31 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { contextoSn, prepararGruposSn, lerGrupoSn, transacaoSn } from './persistenciaSn.js';
 import { insumosMensaisSn, parcelasLocaisSn, conferirBaseSn, recusarSn } from '../../domain/insumosSn.js';
+import { comPortasB31NaTransacao } from './comandoFs12.js';
+import { prepararFs12ParaNovoCalculo } from '../../application/vincularFs12AoCalculo.js';
+import { encryptSecret, decryptSecret } from '../../../../utils/crypto.js';
 
 const canonico = v => Array.isArray(v) ? v.map(canonico) : v && typeof v === 'object'
   ? Object.fromEntries(Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => [k, canonico(v[k])])) : v;
 const hash = v => createHash('sha256').update(JSON.stringify(canonico(v))).digest('hex');
 const json = v => JSON.stringify(v);
+
+// Somente a preparação interna carrega esta prova; nunca faz parte do snapshot público.
+export async function cifrarPreparacaoSn(entrada, prova, snapshotAnterior) {
+  return encryptSecret(json({ finalidade: 'SN_SIMULAR_V1', entrada, prova, snapshotAnterior }));
+}
+export async function lerPreparacaoSn(cifrada, comando, preparacao) {
+  if (typeof cifrada !== 'string' || !/^(kms-v1|v1):/.test(cifrada)) recusarSn('SN_PREPARO_AUSENTE');
+  let dados;
+  try { dados = JSON.parse(await decryptSecret(cifrada)); } catch { recusarSn('SN_PREPARO_INVALIDO'); }
+  const e = dados?.entrada;
+  if (dados?.finalidade !== 'SN_SIMULAR_V1' || !e || e.portalClientId !== comando.portalClientId
+    || e.competencia !== comando.competencia || e.autorId !== comando.autorId
+    || e.calculoId !== preparacao.calculoId || hash(dados.snapshotAnterior) !== hash(preparacao.snapshotAnterior)
+    || hash(e.folhas) !== hash(preparacao.parametros.folhasSalario)
+    || hash(e.rbt) !== hash(preparacao.calculoConfirmado.rbt12Base)) recusarSn('SN_PREPARO_INVALIDO');
+  return dados;
+}
 
 export async function prepararApuracaoSn(db, entrada) {
   return transacaoSn(db, async tx => {
@@ -33,25 +53,36 @@ export async function prepararApuracaoSn(db, entrada) {
     if (!grupo && !atividades.length && entrada.semMovimento !== true) recusarSn('SN_ZERO_NAO_CONFIRMADO');
     const locais = parcelasLocaisSn({ ...entrada, grupoEstabelecimentos: distribuicao, atividades,
       totaisEstabelecimentos: totais, totaisConsolidados: grupo ? entrada.totaisConsolidados : totais[0] });
-    const insumos = insumosMensaisSn(entrada);
+    let provaFs12 = null;
+    if (entrada.competencia >= '2026-11') {
+      provaFs12 = await comPortasB31NaTransacao(tx, p => prepararFs12ParaNovoCalculo(entrada, { transacionar: fn => fn(p) }));
+      if (entrada.fs12?.revisaoId !== provaFs12.revisaoFs12Id || entrada.fs12?.revisao !== provaFs12.revisaoFs12
+        || entrada.fs12?.contextoHash !== provaFs12.contextoHash || entrada.fs12?.politicaVersao !== provaFs12.politicaVersao
+        || hash(entrada.folhas) !== hash(provaFs12.serie.map(m => ({ pa: m.mes, valor: m.valorCentavos / 100 })))) recusarSn('SN_FS12_OBSOLETA');
+    }
+    const insumos = insumosMensaisSn({ ...entrada, provaFs12 });
     const bases = [];
     for (const insumo of insumos) {
       const vigentes = await tx.$queryRaw`SELECT id::text FROM public.sn_vinculo WHERE org_id=${orgId}::uuid AND carteira_id=${carteiraId}::uuid
         AND situacao='ATIVO' AND daterange(inicio,fim,'[)') @> ${insumo.mes + '-01'}::date ORDER BY id`;
-      const [base] = await tx.$queryRaw`SELECT id::text,rev::text,valor::text,estado,cobertura,hash_fonte
+      const [base] = await tx.$queryRaw`SELECT id::text,rev::text,valor::text,estado,cobertura,hash_fonte,fs12_id
         FROM public.sn_base_mensal WHERE org_id=${orgId}::uuid AND carteira_id=${carteiraId}::uuid
         AND mes=${insumo.mes + '-01'}::date AND natureza=${insumo.natureza} AND mercado=${insumo.mercado} ORDER BY rev DESC LIMIT 1`;
-      if (base) {
+      const matrizUnica = vigentes.length === 1 && vigentes[0].id === matriz.id && membros.length === 1;
+      const novaFolha = insumo.natureza === 'FOLHA' && provaFs12
+        && (base?.hash_fonte !== hash(insumo.fonte) || base?.fs12_id !== provaFs12.revisaoFs12Id);
+      if (base && !novaFolha) {
         conferirBaseSn(base, insumo, vigentes);
         bases.push({ ...insumo, base });
       } else {
         // Uma fonte da matriz não comprova a cobertura histórica de uma PJ com filiais.
-        if (vigentes.length !== 1 || vigentes[0].id !== matriz.id || membros.length !== 1 || insumo.natureza === 'FOLHA') recusarSn('SN_BASE_PJ_NAO_CONFIRMADA');
-        bases.push({ ...insumo, base: null, cobertura: [{ vinculo_id: matriz.id, valor: insumo.valor, hash: hash(insumo.fonte) }] });
+        if (!matrizUnica || (insumo.natureza === 'FOLHA' && !provaFs12)) recusarSn('SN_BASE_PJ_NAO_CONFIRMADA');
+        bases.push({ ...insumo, base: null, anterior: base ? { id: base.id, rev: base.rev } : null,
+          cobertura: [{ vinculo_id: matriz.id, valor: insumo.valor, hash: hash(insumo.fonte) }] });
       }
     }
     const prova = { ctx, grupo, membros, locais, bases, politica: entrada.rbt.politica, manifestoRbt: entrada.rbt.manifesto };
-    const conteudo = { ...prova, bases: bases.map(({ base, cobertura, ...b }) => ({ ...b, cobertura: base?.cobertura || cobertura })) };
+    const conteudo = { ...prova, bases: bases.map(({ base, anterior, cobertura, ...b }) => ({ ...b, cobertura: base?.cobertura || cobertura })) };
     return { ...prova, hash: hash(prova), conteudoHash: hash(conteudo) };
   });
 }
@@ -98,9 +129,9 @@ export async function persistirApuracaoSn(tx, entrada, esperado, snapshot, estad
     if (!id) {
       id = randomUUID();
       await tx.$executeRaw`INSERT INTO public.sn_base_mensal
-        (id,org_id,carteira_id,mes,natureza,mercado,rev,cobertura,valor,estado,fonte,memoria_fontes,autor_id,correlacao,hash_fonte)
-        VALUES (${id}::uuid,${orgId}::uuid,${carteiraId}::uuid,${b.mes + '-01'}::date,${b.natureza},${b.mercado},1,
-        ${json(b.cobertura)}::jsonb,${b.valor}::bigint,'CONFIRMADA',${b.fonte.fonteId ? 'DOCUMENTAL' : 'MANUAL'},${json(b.fonte)}::jsonb,${autor},${correlacao}::uuid,${hash(b.fonte)})`;
+        (id,org_id,carteira_id,mes,natureza,mercado,rev,anterior_id,cobertura,valor,estado,fonte,memoria_fontes,fs12_id,autor_id,correlacao,hash_fonte)
+        VALUES (${id}::uuid,${orgId}::uuid,${carteiraId}::uuid,${b.mes + '-01'}::date,${b.natureza},${b.mercado},${String(BigInt(b.anterior?.rev || 0) + 1n)}::bigint,${b.anterior?.id || null}::uuid,
+        ${json(b.cobertura)}::jsonb,${b.valor}::bigint,'CONFIRMADA',${b.natureza === 'FOLHA' ? 'FS12' : b.fonte.fonteId ? 'DOCUMENTAL' : 'MANUAL'},${json(b.fonte)}::jsonb,${b.natureza === 'FOLHA' ? b.fonte.revisaoId : null},${autor},${correlacao}::uuid,${hash(b.fonte)})`;
     }
     bases.push({ ...b, id });
   }

@@ -1,4 +1,5 @@
 import { comporConferenciaRegimeCompetencia } from '../../composition/conferenciaRegimeCompetencia.js';
+import { persistenciaSnAtiva } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { comDocumentosAutomaticosRbt12 } from '../../composition/composicaoRbt12.js';
 import { lerRegimeDaCompetencia } from '../../application/operacoes/OperationsEligibility.js';
 import { criarHandlerPendenciasDas446 } from './pendenciasDas446Http.js';
@@ -32,7 +33,7 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
   router.get('/operacoes/consultas', run(async req => listarErrosConsultas(prisma, await empresasVisiveis(req), req.query.competencia)));
   router.get('/operacoes/evidencias', run(async req => {
     const ids = await empresasVisiveis(req);
-    return comDocumentosAutomaticosRbt12(prisma, ids, req.query.competencia, () => prisma.$transaction(tx => listarEvidenciasOperacoes(tx, ids, req.query.competencia, { rootDb: prisma, autorId: req.auth.user.id }), { isolationLevel: 'RepeatableRead', timeout: 20000 }), { autorId: req.auth.user.id, consulta: true });
+    return comDocumentosAutomaticosRbt12(prisma, ids, req.query.competencia, () => prisma.$transaction(tx => listarEvidenciasOperacoes(tx, ids, req.query.competencia, { rootDb: prisma, autorId: req.auth.user.id }), { isolationLevel: persistenciaSnAtiva() ? 'Serializable' : 'RepeatableRead', timeout: 20000 }), { autorId: req.auth.user.id, consulta: true });
   }));
   router.get('/operacoes/lotes', run(req => batches().list({ userId: req.auth.user.id, competencia: req.query.competencia })));
   router.post('/operacoes/lotes/previa', run(async req => ({ preview: await batches().preview({ userId: req.auth.user.id, competencia: req.body?.competencia, batchId: req.body?.batchId || null }) })));
@@ -120,7 +121,7 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
     ]);
     return { items, total, offset };
   }));
-  router.get(base, requireFirmCompanyAccess(), run(req => prisma.$transaction(tx => lerOperacao(tx, req.params.companyId, req.params.competencia, { rootDb: prisma, autorId: req.auth.user.id }), { isolationLevel: 'RepeatableRead', timeout: 20000 })));
+  router.get(base, requireFirmCompanyAccess(), run(req => prisma.$transaction(tx => lerOperacao(tx, req.params.companyId, req.params.competencia, { rootDb: prisma, autorId: req.auth.user.id }), { isolationLevel: persistenciaSnAtiva() ? 'Serializable' : 'RepeatableRead', timeout: 20000 })));
   router.put(base, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), run(req => salvarOperacao(prisma, req.params.companyId, req.params.competencia, req.auth.user.id, req.body, { isAdmin: String(req.auth.user.role).toLowerCase() === 'admin' })));
   router.post(`${base}/executar`, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), backgroundRoute('operacoes-execucao', run(async req => {
     if (req.body?.confirmCompetencia !== req.params.competencia) throw Object.assign(new Error('Confirme a competência antes de executar a liberação.'), { status: 422 });
