@@ -6,6 +6,7 @@ import { criarPersistenciaFs12DoCalculo } from './fs12DoCalculo.js';
 import { erroFs12 } from '../../domain/serieManualFs12.js';
 import { classificarResultadoPgdas } from '../../domain/resultadoPgdas.js';
 import { persistenciaSnAtiva } from './persistenciaSn.js';
+import { confirmarDespachoSn, temDespachoSn } from './despachoSn.js';
 import { lerPreparacaoSn, persistirApuracaoSn, conferirReplayApuracaoSn } from './apuracaoSn.js';
 const fail = () => { throw erroFs12('FS12_RESULTADO_NAO_PROMOVIVEL', 'Resposta preservada. A revisão ou os dados mudaram; nenhuma nova chamada foi realizada.', 409); };
 const scope = c => ({ portalClientId:c.portalClientId, competencia:c.competencia });
@@ -53,6 +54,17 @@ export function criarAplicacaoRespostaFs12({ db, custodia, cifra, hash, validarS
     const sn = comando.intencao === 'SIMULAR' && (estruturada || prep.snPreparacaoCifrada)
       ? await lerPreparacaoSn(prep.snPreparacaoCifrada, comando, prep) : null;
     if (sn && !estruturada) fail();
+    // A fiscal fact survives failure to promote a stale local snapshot. Its proof
+    // is read from authenticated custody above; no response body from the caller.
+    // Encryption and the independent ledger transaction finish before T3b.
+    if (estruturada && comando.intencao !== 'SIMULAR' && recebido.desfecho.confirmada) {
+      const entradaSn = { ...scope(comando), autorId, calculoId:prep.calculoId,
+        comandoId:comando.id, chave:comando.id };
+      const historico = await db.fs12ComandoCalculo.findUnique({where:{comandoId:comando.id}});
+      if (!historico || await temDespachoSn(db, entradaSn))
+        await confirmarDespachoSn(db, entradaSn, recebido.desfecho,
+          { respostaId:recebido.resposta.id, corpoHash:recebido.resposta.corpoHash });
+    }
     return transacaoCoordenadaFs12(db,{...scope(comando),autorId},async tx => {
       await comPortasB31NaTransacao(tx,p=>p.autorizar({...scope(comando),autorId}));
       const prior = await tx.fs12ComandoCalculo.findUnique({where:{comandoId}});

@@ -1,4 +1,5 @@
 import { validarAtividadesTributariasPgdas } from '../../../../modules/fiscal/publicPgdas.js';
+import { despacharSn } from '../../../../composition/despachoSn.js';
 import { prepararCalculoSn, gravarCalculoSn, fecharCalculoSn, exigirViaCalculoSn, conferirReplaySn, congelarCalculoSn } from '../../../../composition/apuracaoSn.js';
 import { autorizarLeituraGrupo, exigirGrupoEstabelecimentos, montarEstabelecimentosGrupo } from '../../../../composition/grupoEstabelecimentosPgdas.js';
 import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../../../../composition/documentosPgdas.js';
@@ -1379,7 +1380,7 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
     const sim=new PgdasSimulacaoService();
     const resultado=await executarFiscalFs12({portalClientId,competencia,autorId:userId,intencao:retificar?'RETIFICAR':'TRANSMITIR',
       fs12RevisaoEsperada:fs12Vinculo.revisaoFs12,fs12ContextoRevisao:fs12Vinculo.contextoHash,chaveIdempotencia,
-      despachar:async p=>{await antesDeTransmitir?.();await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos});await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar});return sim.transmitir(p);},
+      despachar:async p=>{await antesDeTransmitir?.();await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos});await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar});return despacharSn({portalClientId,competencia,autorId:userId,calculoId,retificar},p,q=>sim.transmitir(q));},
       provaPreparacao:{versao:1,pedidoHash,snapshotAnterior:{id:snapshot.id,estado:snapshot.estado,idempotencyKey:snapshot.idempotencyKey},
         contextoOrigem,formulario:vinculo.formulario,fs12:vinculo.fs12,parametros:params,calculoId,calculoConfirmado:vinculo}});
     // Fiscal commit already succeeded. Document failure cannot turn it uncertain.
@@ -1485,7 +1486,7 @@ async function transmitirSnapshotConfirmado({ portalClientId, competencia, userI
     // desnecessário" ocorre ANTES de a declaração ser aceita, então re-tentar com a lista corrigida
     // é seguro. O cache já convergido pelo Calcular torna o retry raro.
     const exec = await executarComAjusteDePeriodos(
-      async (p) => { await antesDeTransmitir?.(); await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos}); await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar,indice}); iniciarEnvio(); return sim.transmitir(p); },
+      async (p) => { await antesDeTransmitir?.(); await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos}); await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar,indice}); return despacharSn({portalClientId,competencia,autorId:userId,calculoId:snapshot.idempotencyKey,retificar},p,q=>sim.transmitir(q),iniciarEnvio); },
       {
         ...vinculo.formulario, contratanteCnpj, contribuinteCnpj, competencia,
         regimeApuracao: vinculo.formulario.regimeApuracao,

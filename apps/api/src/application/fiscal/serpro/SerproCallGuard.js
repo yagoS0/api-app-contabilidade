@@ -2,6 +2,7 @@ import {prepararTransporteComandoFs12,identidadeComandoFs12Atual,associarReserva
   registrarReservaFs12,revalidarFs12NaTx,registrarMarcadorFs12} from '../../../modules/fiscal/publicComandosFs12.js';
 import { conferirModoConsultaDespacho } from './ConsultaPagamentoAutomaticaService.js';
 import crypto from "node:crypto";
+import { persistenciaSnAtiva } from '../../../modules/fiscal/infrastructure/prisma/persistenciaSn.js';
 import { conferirContextoCicloFiscal, conferirTentativaAutomaticaDespacho, tentativaAutomaticaSemDespacho, marcarDespachoTentativaAutomatica } from '../automacaoCicloFiscalContext.js';
 import { bloquearCicloFiscal, AutomacaoCicloFiscalError } from '../AutomacaoCicloFiscalService.js';
 import { prisma } from "../../../infrastructure/db/prisma.js";
@@ -128,7 +129,7 @@ export async function autorizarChamada({ payload, rota }, client = prisma) {
       // Same transaction: failed association rolls back the new ledger reservation.
       if(fs12) await associarReservaFs12NaTx(tx,{reserva,payload,rota});
       return { autorizacao: { id: reserva.id, inicio: Date.now(), forcado } };
-    }, { maxWait: 10000, timeout: 15000, isolationLevel: "ReadCommitted" });
+    }, { maxWait: 10000, timeout: 15000, isolationLevel: fs12 && persistenciaSnAtiva() ? 'Serializable' : 'ReadCommitted' });
   } catch (e) { if (e instanceof SerproGuardError || e instanceof AutomacaoCicloFiscalError || e.code?.startsWith('AUTOMACAO_EMPRESA_') || e.code?.startsWith('FS12_') || (fs12 && [400,403,404,409,422].includes(e.status))) throw e; throw medicaoIndisponivel(); }
   if (desfecho.recusa) throw desfecho.recusa;
   if(fs12) registrarReservaFs12(desfecho.autorizacao);
@@ -167,7 +168,7 @@ export async function autorizarDespacho(autorizacao, client = prisma) {
       await tx.appSetting.create({ data: { key, value: fs12Marker } });
       return {fs12Marker:reserva.idSistema==='PGDASD'&&reserva.idServico==='TRANSDECLARACAO11'
         && identidadeComandoFs12Atual() ? fs12Marker : null};
-    }, { maxWait: 10000, timeout: 15000, isolationLevel: 'ReadCommitted' });
+    }, { maxWait: 10000, timeout: 15000, isolationLevel: identidadeComandoFs12Atual() && persistenciaSnAtiva() ? 'Serializable' : 'ReadCommitted' });
   } catch (error) { if (error instanceof SerproGuardError || error.code?.startsWith('FS12_')) throw error; throw medicaoIndisponivel(); }
   if (desfecho.recusa) throw desfecho.recusa;
   if(desfecho.fs12Marker) registrarMarcadorFs12(autorizacao,desfecho.fs12Marker);
