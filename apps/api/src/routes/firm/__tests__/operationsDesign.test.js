@@ -140,7 +140,25 @@ test('ZIP rechecks the same ACL for each identity and returns no denied PDF', as
   expect(response.status).toBe(200); expect(response.headers['content-type']).toContain('application/zip');
   expect(storage.downloadBuffer).toHaveBeenCalledTimes(1);
   expect(GuideStorageService.create).not.toHaveBeenCalled();
-  expect(accessDb.companyFirmAccess.findUnique.mock.calls.map(([args]) => args.where.companyId_userId.companyId)).toEqual(['a', 'a', 'denied']);
+  expect(accessDb.companyFirmAccess.findUnique.mock.calls.map(([args]) => args.where.companyId_userId.companyId)).toEqual(['a', 'a', 'denied', 'a']);
+  expect(executarOperacao).not.toHaveBeenCalled();
+});
+
+test('ZIP refuses held PDF bytes when access is revoked while preparing later identities', async () => {
+  let revoked = false;
+  accessDb.companyFirmAccess.findUnique.mockImplementation(async ({ where }) => {
+    if (where.companyId_userId.companyId === 'denied') { revoked = true; return null; }
+    return revoked ? null : { role: 'STAFF', status: 'ACTIVE' };
+  });
+  const response = await request(app).post('/operacoes/transmission-documents/zip').send({ items: [selection, { ...selection, companyId: 'denied' }] });
+  expect(response.status).toBe(403);
+  expect(response.headers['content-type']).toContain('application/json');
+  expect(response.headers['cache-control']).toBe('private, no-store');
+  expect(response.body).toEqual({ ok: false, message: 'Seu acesso à empresa mudou.' });
+  expect(response.text).not.toContain('%PDF');
+  expect(storage.downloadBuffer).toHaveBeenCalledTimes(1);
+  expect(accessDb.companyFirmAccess.findUnique.mock.calls.map(([args]) => args.where.companyId_userId.companyId)).toEqual(['a', 'a', 'denied', 'a']);
+  expect(GuideStorageService.create).not.toHaveBeenCalled();
   expect(executarOperacao).not.toHaveBeenCalled();
 });
 test('changed version, wrong period and corrupt storage do not return a PDF', async () => {

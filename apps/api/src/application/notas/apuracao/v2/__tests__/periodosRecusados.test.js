@@ -13,7 +13,7 @@ const params = {
 };
 const ctx = { portalClientId: 'empresa1', competencia: params.competencia, ajustarPeriodos: executarComAjusteDePeriodos };
 const mensagem = pa => `SN-Entregar: Foi enviada receita bruta de um período desnecessário: ${pa.slice(5)}/${pa.slice(0, 4)}. Remova este período e tente novamente.`;
-const recusar = pa => Object.assign(new Error(mensagem(pa)), { code: 'SERPRO_BUSINESS_ERROR', status: 400 });
+const recusar = pa => Object.assign(new Error(mensagem(pa)), { code: 'SERPRO_BUSINESS_ERROR', status: 400, desfecho: { estado: 'ERRO_VALIDACAO', recusaComprovada: true } });
 function banco() {
   const rows = new Map(); const ledger = new Map();
   return { rows, ledger, db: {

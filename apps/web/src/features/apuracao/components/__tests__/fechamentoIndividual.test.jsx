@@ -70,10 +70,18 @@ test('alterar membros do grupo bloqueia cálculo até restaurar seleção confir
     getGrupoEstabelecimentosFechamento: jest.fn(async () => ({ ok: true, grupo: { opcoes: membros, composicao: comp, revisao: 1, manifesto: 'm', exigeConfirmacao: true } })), calcularFechamento: jest.fn() };
   render(<FechamentoModal api={api} individual portalClientId="p" competencia="2026-10" />);
   const calcular = await screen.findByRole('button', { name: /Calcular \(simulação\)/ });
+  const semMovimentoFilial = await screen.findByRole('checkbox', { name: `Sem movimento de ${membros[1].cnpj}` });
+  expect(semMovimentoFilial).not.toBeChecked();
+  expect(calcular).toBeDisabled();
+  fireEvent.click(semMovimentoFilial);
+  expect(semMovimentoFilial).toBeChecked();
   await waitFor(() => expect(calcular).toBeEnabled());
   fireEvent.click(screen.getByLabelText(/Filial sintética/));
+  expect(screen.getByLabelText(/Filial sintética/)).not.toBeChecked();
   expect(calcular).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Restaurar composição confirmada' }));
+  expect(screen.getByLabelText(/Filial sintética/)).toBeChecked();
+  expect(semMovimentoFilial).toBeChecked();
   await waitFor(() => expect(calcular).toBeEnabled());
   expect(api.calcularFechamento).not.toHaveBeenCalled();
 });

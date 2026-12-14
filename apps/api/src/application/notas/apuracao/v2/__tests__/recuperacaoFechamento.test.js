@@ -111,7 +111,7 @@ test.each(['sucesso', 'base', 'selecao', 'recusa'])('R2A preparo real, snapshot 
     getRbt12.mockResolvedValue(mockBaseRbt(args));
     if (scenario === 'recusa') {
       getRbt12.mockResolvedValue(mockBaseRbt(args, true));
-      mockSimular.mockRejectedValueOnce(Object.assign(new Error('Foi enviada receita bruta de um período desnecessário: 09/2026.'), { code: 'SERPRO_BUSINESS_ERROR', status: 400 }));
+      mockSimular.mockRejectedValueOnce(Object.assign(new Error('Foi enviada receita bruta de um período desnecessário: 09/2026.'), { code: 'SERPRO_BUSINESS_ERROR', status: 400, desfecho: { estado: 'ERRO_VALIDACAO', recusaComprovada: true } }));
     }
     const rows = new Map([['ciclo_simples_config:p1', { enabled: true, fontes: ['NFSE'] }]]);
     rows.set('opcao_apuracao:p1:2026-10', opcaoSintetica);

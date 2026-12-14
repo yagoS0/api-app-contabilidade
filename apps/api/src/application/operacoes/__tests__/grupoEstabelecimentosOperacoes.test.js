@@ -1,4 +1,4 @@
-jest.mock('../../../composition/grupoEstabelecimentosPgdas.js',()=>({exigirGrupoEstabelecimentos:jest.fn()}));
+jest.mock('../../../composition/grupoEstabelecimentosPgdas.js',()=>({exigirGrupoEstabelecimentos:jest.fn(),persistenciaSnAtiva:jest.fn(()=>false)}));
 import {exigirGrupoEstabelecimentos} from '../../../composition/grupoEstabelecimentosPgdas.js';
 import {conferirExecucao} from '../OperationsExecution.js';
 import {prepararSimplesConsistente} from '../../notas/apuracao/v2/PreparacaoAutomaticaSimples.js';
