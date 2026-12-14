@@ -24,7 +24,7 @@ export async function mudarDespachoSn(db, reserva, estado) {
   return transacaoSn(db, async tx => {
     await contextoSn(tx, reserva);
     await tx.$queryRaw`SELECT public.sn_mudar_despacho(${reserva.portalClientId},${reserva.autorId},
-      ${reserva.competencia + '-01'}::date,${reserva.envioId}::uuid,${reserva.calculoId},${reserva.hash},${estado})`;
+      ${reserva.competencia + '-01'}::date,${reserva.envioId}::uuid,${reserva.calculoId},${reserva.hash},${estado})::text`;
   });
 }
 
@@ -41,7 +41,23 @@ export async function confirmarDespachoSn(db, entrada, desfecho, referencia) {
     await contextoSn(tx, entrada);
     await tx.$queryRaw`SELECT public.sn_confirmar_despacho(${entrada.portalClientId},${entrada.autorId},
       ${entrada.competencia + '-01'}::date,${entrada.chave},${entrada.calculoId},${entrada.comandoId || null},
-      ${e.contribuinteCnpj},${hashDespachoSn(e.numeroDeclaracao)},${protegido},${prova})`;
+      ${e.contribuinteCnpj},${hashDespachoSn(e.numeroDeclaracao)},${protegido},${prova})::text`;
+  });
+}
+
+// Only the authenticated custody reader or the server transport classifier calls
+// this port. A timeout, missing response or contradictory result is not a refusal.
+export async function rejeitarDespachoSn(db, entrada, desfecho, referencia) {
+  if (desfecho?.estado !== 'ERRO_VALIDACAO' || desfecho.confirmada !== false
+    || !referencia || !entrada.contribuinteCnpj) recusarSn('SN_PROVA_OFICIAL_AUSENTE');
+  const prova = hashDespachoSn({ referencia, desfecho, calculoId: entrada.calculoId });
+  const protegido = await encryptSecret(JSON.stringify({ finalidade: 'SN_REJEICAO_V1', desfecho, referencia }));
+  if (typeof protegido !== 'string' || !/^(kms-v1|v1):/.test(protegido)) recusarSn('SN_PROTOCOLO_DESPROTEGIDO');
+  return transacaoSn(db, async tx => {
+    await contextoSn(tx, entrada);
+    await tx.$queryRaw`SELECT public.sn_rejeitar_despacho(${entrada.portalClientId},${entrada.autorId},
+      ${entrada.competencia + '-01'}::date,${entrada.chave},${entrada.calculoId},${entrada.comandoId || null},
+      ${entrada.contribuinteCnpj},${protegido},${prova})::text`;
   });
 }
 

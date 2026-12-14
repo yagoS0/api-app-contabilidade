@@ -1,5 +1,5 @@
 import { validarAtividadesTributariasPgdas } from '../../../../modules/fiscal/publicPgdas.js';
-import { despacharSn } from '../../../../composition/despachoSn.js';
+import { despacharSn, modoPersistenciaSn, conferirModoComandoSn } from '../../../../composition/despachoSn.js';
 import { prepararCalculoSn, gravarCalculoSn, fecharCalculoSn, exigirViaCalculoSn, conferirReplaySn, congelarCalculoSn } from '../../../../composition/apuracaoSn.js';
 import { autorizarLeituraGrupo, exigirGrupoEstabelecimentos, montarEstabelecimentosGrupo } from '../../../../composition/grupoEstabelecimentosPgdas.js';
 import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../../../../composition/documentosPgdas.js';
@@ -952,6 +952,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
     ...(provaFs12 ? { fs12: { revisaoId: provaFs12.revisaoFs12Id, revisao: provaFs12.revisaoFs12,
       contextoHash: provaFs12.contextoHash, politicaVersao: provaFs12.politicaVersao } } : {}) };
   const provaSn = await prepararCalculoSn(entradaSn);
+  const snModo = modoPersistenciaSn();
 
   const executar = async p => {
     lease.assertActive();
@@ -960,6 +961,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
     await manualOperation?.beforeDispatch?.();
     await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId,grupoEstabelecimentos});
     if (provaSn && (await prepararCalculoSn(entradaSn)).hash !== provaSn.hash) throw erroCalculoObsoleto();
+    if (await conferirModoComandoSn() !== snModo) throw erroCalculoObsoleto();
     return sim.simular(p);
   };
   const params = { contratanteCnpj, contribuinteCnpj, competencia, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados,
@@ -979,7 +981,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
     await manualOperation?.verify?.();
     return executarFiscalFs12({portalClientId,competencia,autorId,intencao:'SIMULAR',
       fs12RevisaoEsperada,fs12ContextoRevisao,chaveIdempotencia,despachar:executar,
-      provaPreparacao:{versao:1,pedidoHash,operationsRequestId:manualOperation?.requestId||null,snapshotAnterior,
+      provaPreparacao:{versao:1,pedidoHash,snModo,operationsRequestId:manualOperation?.requestId||null,snapshotAnterior,
         ...(snPreparacaoCifrada ? { snPreparacaoCifrada } : {}),
         contextoOrigem,formulario,fs12,parametros:params,calculoId,calculoConfirmado:{...dadosCalculo,calculoId},
         snapshotDados:{rbt12:round2(rbt.rbt12),rbt12Extrato:rbt.origem === 'EXTRATO_PGDAS' ? round2(rbt.rbt12) : null,atividadesEscolhidas:atividades,
@@ -1381,7 +1383,7 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
     const resultado=await executarFiscalFs12({portalClientId,competencia,autorId:userId,intencao:retificar?'RETIFICAR':'TRANSMITIR',
       fs12RevisaoEsperada:fs12Vinculo.revisaoFs12,fs12ContextoRevisao:fs12Vinculo.contextoHash,chaveIdempotencia,
       despachar:async p=>{await antesDeTransmitir?.();await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos});await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar});return despacharSn({portalClientId,competencia,autorId:userId,calculoId,retificar},p,q=>sim.transmitir(q));},
-      provaPreparacao:{versao:1,pedidoHash,snapshotAnterior:{id:snapshot.id,estado:snapshot.estado,idempotencyKey:snapshot.idempotencyKey},
+      provaPreparacao:{versao:1,pedidoHash,snModo:modoPersistenciaSn(),snapshotAnterior:{id:snapshot.id,estado:snapshot.estado,idempotencyKey:snapshot.idempotencyKey},
         contextoOrigem,formulario:vinculo.formulario,fs12:vinculo.fs12,parametros:params,calculoId,calculoConfirmado:vinculo}});
     // Fiscal commit already succeeded. Document failure cannot turn it uncertain.
     let posTransmissao;

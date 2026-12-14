@@ -6,8 +6,8 @@ import { criarPersistenciaFs12DoCalculo } from './fs12DoCalculo.js';
 import { erroFs12 } from '../../domain/serieManualFs12.js';
 import { classificarResultadoPgdas } from '../../domain/resultadoPgdas.js';
 import { persistenciaSnAtiva } from './persistenciaSn.js';
-import { confirmarDespachoSn, temDespachoSn } from './despachoSn.js';
-import { lerPreparacaoSn, persistirApuracaoSn, conferirReplayApuracaoSn } from './apuracaoSn.js';
+import { confirmarDespachoSn, rejeitarDespachoSn } from './despachoSn.js';
+import { lerPreparacaoSn, persistirApuracaoSn } from './apuracaoSn.js';
 const fail = () => { throw erroFs12('FS12_RESULTADO_NAO_PROMOVIVEL', 'Resposta preservada. A revisão ou os dados mudaram; nenhuma nova chamada foi realizada.', 409); };
 const scope = c => ({ portalClientId:c.portalClientId, competencia:c.competencia });
 const whereSnapshot = c => ({ portalClientId_competencia:scope(c) });
@@ -50,7 +50,35 @@ export function criarAplicacaoRespostaFs12({ db, custodia, cifra, hash, validarS
     if (!recebido) return { ok:true, confirmada:false, estado:'DESCONHECIDA', motivo:'Resposta ainda não recuperada; não reenviar.' };
     const prep = comando.esperado.preparacao;
     if (!prep || hash(prep) !== comando.esperado.preparoHash) fail();
+    // Authenticate the exact historical association before requiring a preparation
+    // format that did not exist when it was applied. This branch never promotes,
+    // reconciles or backfills a fiscal fact, even after a mode change.
+    const historico = await transacaoCoordenadaFs12(db,{...scope(comando),autorId},async tx => {
+      await comPortasB31NaTransacao(tx,p=>p.autorizar({...scope(comando),autorId}));
+      const prior = await tx.fs12ComandoCalculo.findUnique({where:{comandoId}});
+      if (!prior) return null;
+      if (prior.respostaId !== recebido.resposta.id || prior.intencao !== comando.intencao) fail();
+      const vinculo = await tx.apuracaoFs12Calculo.findUnique({where:{id:prior.vinculoId}});
+      for (const field of ['portalClientId','companyId','competencia','revisaoFs12'])
+        if (prior[field] !== comando[field] || vinculo?.[field] !== comando[field]) fail();
+      if (vinculo.calculoId !== prep.calculoId || vinculo.contextoHash !== comando.contextoHash
+        || (comando.intencao !== 'SIMULAR' && prior.vinculoId !== comando.vinculoOrigemId)) fail();
+      const snapshot = await tx.apuracaoSnapshot.findUnique({where:whereSnapshot(comando)});
+      return { ok:true, recuperado:true, somenteLeitura:true, autorizaEfeitoFiscal:false,
+        confirmada:recebido.desfecho.confirmada, calculoId:prep.calculoId,
+        dasValor:parseRetorno(recebido.raw).dasValor, rbt12:prep.snapshotDados?.rbt12,
+        mensagens:recebido.desfecho.mensagens||[], transmissao:recebido.desfecho,
+        snapshot:snapshot?.idempotencyKey===prep.calculoId?snapshot:null,
+        historico:snapshot?.idempotencyKey!==prep.calculoId };
+    });
+    if (historico) return historico;
     const estruturada = persistenciaSnAtiva();
+    const modoPreparado = prep.snModo ?? (prep.snPreparacaoCifrada ? 'estruturada'
+      : comando.intencao === 'SIMULAR' ? 'legado' : null);
+    const conferirModo = () => {
+      if (modoPreparado !== (persistenciaSnAtiva() ? 'estruturada' : 'legado')) fail();
+    };
+    conferirModo();
     const sn = comando.intencao === 'SIMULAR' && (estruturada || prep.snPreparacaoCifrada)
       ? await lerPreparacaoSn(prep.snPreparacaoCifrada, comando, prep) : null;
     if (sn && !estruturada) fail();
@@ -60,24 +88,27 @@ export function criarAplicacaoRespostaFs12({ db, custodia, cifra, hash, validarS
     if (estruturada && comando.intencao !== 'SIMULAR' && recebido.desfecho.confirmada) {
       const entradaSn = { ...scope(comando), autorId, calculoId:prep.calculoId,
         comandoId:comando.id, chave:comando.id };
-      const historico = await db.fs12ComandoCalculo.findUnique({where:{comandoId:comando.id}});
-      if (!historico || await temDespachoSn(db, entradaSn))
-        await confirmarDespachoSn(db, entradaSn, recebido.desfecho,
-          { respostaId:recebido.resposta.id, corpoHash:recebido.resposta.corpoHash });
+      conferirModo();
+      await confirmarDespachoSn(db, entradaSn, recebido.desfecho,
+        { respostaId:recebido.resposta.id, corpoHash:recebido.resposta.corpoHash });
     }
     return transacaoCoordenadaFs12(db,{...scope(comando),autorId},async tx => {
       await comPortasB31NaTransacao(tx,p=>p.autorizar({...scope(comando),autorId}));
+      conferirModo();
       const prior = await tx.fs12ComandoCalculo.findUnique({where:{comandoId}});
       if (prior) {
         if (prior.respostaId !== recebido.resposta.id) fail();
         const snapshot=await tx.apuracaoSnapshot.findUnique({where:whereSnapshot(comando)});
-        if (sn && snapshot?.idempotencyKey === prep.calculoId)
-          await conferirReplayApuracaoSn(tx, { ...sn.entrada, autorId }, snapshot);
         return { ok:true, recuperado:true, confirmada:recebido.desfecho.confirmada, calculoId:prep.calculoId, dasValor:parseRetorno(recebido.raw).dasValor, rbt12:prep.snapshotDados?.rbt12,
           mensagens:recebido.desfecho.mensagens||[], transmissao:recebido.desfecho, snapshot:snapshot?.idempotencyKey===prep.calculoId?snapshot:null,
           historico: snapshot?.idempotencyKey!==prep.calculoId };
       }
       if (recebido.desfecho.estado === 'ERRO_VALIDACAO') {
+        if (estruturada && comando.intencao !== 'SIMULAR') {
+          await rejeitarDespachoSn(tx, { ...scope(comando), autorId, calculoId:prep.calculoId,
+            comandoId:comando.id, chave:comando.id, contribuinteCnpj:comando.cnpj }, recebido.desfecho,
+          { respostaId:recebido.resposta.id, corpoHash:recebido.resposta.corpoHash });
+        }
         await conciliarLedger(tx,comando,recebido.resposta,'erro');
         const atual=await tx.apuracaoSnapshot.findUnique({where:whereSnapshot(comando)});
         if (comando.intencao !== 'SIMULAR' && atual?.simulacaoSerpro?._portalTransmissao?.comandoId===comando.id
@@ -98,6 +129,7 @@ export function criarAplicacaoRespostaFs12({ db, custodia, cifra, hash, validarS
         return {ok:true, estado:'DESCONHECIDA', confirmada:false, motivo:'Retorno preservado sem prova fiscal suficiente.'};
       const parsed = parseRetorno(recebido.raw);
       if (typeof parsed.dasValor !== 'number' || !Number.isFinite(parsed.dasValor) || parsed.dasValor < 0) fail();
+      conferirModo();
       let vinculo, snapshot;
       if (comando.intencao === 'SIMULAR') {
         const calculo = prep.calculoConfirmado;
