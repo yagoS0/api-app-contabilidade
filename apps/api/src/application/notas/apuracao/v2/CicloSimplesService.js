@@ -8,6 +8,7 @@ import { aplicarRegimeRotinas } from '../../../fiscal/serpro/CompanyRoutineAppli
 
 import { prepararSimplesConsistente, comPreparacaoAutomatica } from './PreparacaoAutomaticaSimples.js';
 import { contextoSerproAtual } from '../../../fiscal/serpro/serproCallContext.js';
+import { persistenciaSnAtiva } from '../../../../composition/grupoEstabelecimentosPgdas.js';
 
 const keyFor = (id, pa) => `ciclo_simples:${id}:${pa}`;
 const fail = (code, message, status = 409) => Object.assign(new Error(message), { code, status });
@@ -124,7 +125,7 @@ export async function revisarCicloSimples(args, dependencies = {}) {
 export async function executarCicloSimples(args, dependencies = {}) {
   identity(args);
   const d = { ...defaults, ...dependencies }, { portalClientId, competencia } = args;
-  const autorId = args.autorId || contextoSerproAtual().userId;
+  const autoria = persistenciaSnAtiva() ? { autorId: args.autorId || contextoSerproAtual().userId } : {};
   const at = new Date(args.scheduledAt), now = d.now();
   if (!Number.isFinite(at.getTime())) throw fail('CICLO_AGENDA_INVALIDA', 'Horário agendado obrigatório.');
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
@@ -171,7 +172,7 @@ export async function executarCicloSimples(args, dependencies = {}) {
     // Coleta documental não é despacho PGDAS; a guarda precede o preparo fiscal.
     exigirDespachoPgdasFs12Permitido({ competencia });
     const captureDeps = { db: d.db, getDados: d.getDados, contexto: d.contexto, resolverIdentidade: d.resolverIdentidade, lerInputs: tx => currentInputs(tx, portalClientId, competencia) };
-    const preparo = await prepararSimplesConsistente({ portalClientId, competencia, autorId }, captureDeps);
+    const preparo = await prepararSimplesConsistente({ portalClientId, competencia, ...autoria }, captureDeps);
     if (hashCalculo(preparo.inputs) !== configHash) throw fail('CICLO_CONFIGURACAO_ALTERADA', 'A seleção mudou durante o preparo.');
     const formulario = validateCalculation(preparo.dados, preparo.inputs.cadastro, claim.value.revision);
     const contexto = preparo.contexto;
@@ -182,14 +183,14 @@ export async function executarCicloSimples(args, dependencies = {}) {
       if (!state || state.token !== token || state.revision !== claim.value.revision || state.status !== 'CALCULANDO') throw fail('AUTOMACAO_EMPRESA_TENTATIVA_ALTERADA', 'A tentativa automática mudou. Confira a revisão.');
       if (hashCalculo(await currentInputs(db, portalClientId, competencia)) !== configHash) throw fail('AUTOMACAO_EMPRESA_SELECAO_ALTERADA', 'A seleção mudou antes do despacho.');
       // A guarda usa ReadCommitted: a prova fiscal abre sua própria captura RR curta.
-      const atual = await prepararSimplesConsistente({ portalClientId, competencia, autorId }, captureDeps);
+      const atual = await prepararSimplesConsistente({ portalClientId, competencia, ...autoria }, captureDeps);
       if (hashCalculo(atual.inputs) !== configHash) throw fail('AUTOMACAO_EMPRESA_SELECAO_ALTERADA', 'A seleção ou configuração mudou. Nenhuma simulação foi autorizada.');
       if (atual.hash !== preparo.hash || hashCalculo(atual.periodosAceitos) !== hashCalculo(preparo.periodosAceitos)) throw fail('AUTOMACAO_EMPRESA_BASE_ALTERADA', 'A base fiscal mudou. Confira antes de simular.');
     };
     await finish({ status: 'CALCULANDO', reason: 'Cálculo reservado. Se o processo for interrompido, confira o resultado salvo antes de qualquer nova tentativa.', contextoHash: hashCalculo(contexto), preparacaoHash: preparo.hash, calculo: { reservedAt: d.now().toISOString(), attemptId: token } });
     reserved = true;
     const automatico = { ...preparo, formulario, attemptId: token, revision: claim.value.revision };
-    const result = await d.envolverTentativa({ portalClientId, competencia, verificar: conferirTentativa }, () => comPreparacaoAutomatica(automatico, () => d.calcular({ portalClientId, competencia, autorId, ...formulario, expectedAutomaticContextHash: hashCalculo(contexto) })));
+    const result = await d.envolverTentativa({ portalClientId, competencia, verificar: conferirTentativa }, () => comPreparacaoAutomatica(automatico, () => d.calcular({ portalClientId, competencia, ...autoria, ...formulario, expectedAutomaticContextHash: hashCalculo(contexto) })));
     if (result?.ok !== true || !result.calculoId || result.dasValor == null || !Number.isFinite(Number(result.dasValor))) throw fail('CICLO_RESULTADO_INCONCLUSIVO', 'O cálculo não retornou resultado comprovado. Confira a tentativa antes de repetir.');
     return publicState(await finish({ status: 'CALCULADO', reason: 'Cálculo disponível para conferência do contador. Não houve transmissão.', calculo: { attemptId: token, calculoId: result.calculoId, dasValor: String(result.dasValor), completedAt: d.now().toISOString() } }));
   } catch (error) {

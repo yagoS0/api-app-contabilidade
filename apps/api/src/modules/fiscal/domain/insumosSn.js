@@ -1,7 +1,37 @@
 import { erroGrupo, montarEstabelecimentosGrupo } from './grupoEstabelecimentosPgdas.js';
-import { politicaCalculoSimples } from './politicaCalculoSimples.js';
+import { politicaCalculoSimples, calcularFatorRContextual } from './politicaCalculoSimples.js';
 
 export const recusarSn = (code = 'SN_INSUMOS_INCOMPATIVEIS') => { throw erroGrupo(code, 'Confira a composição, as fontes e a revisão fiscal antes de calcular.'); };
+// Catálogo vigente lido pelo adaptador; o formulário não decide o anexo.
+export function resolverAnexosSn({ atividades, catalogo, insumos, rbt, competencia }) {
+  const numero = a => ({ I: 1, II: 2, III: 3, IV: 4, V: 5 })[a] ?? Number(a);
+  return atividades.map(a => {
+    const vigente = catalogo.find(c => String(c.idAtividade) === String(a.idAtividade));
+    if (!vigente || !['INTERNO', 'EXTERNO'].includes(vigente.mercado)) recusarSn('SN_ATIVIDADE_NAO_COMPROVADA');
+    if ((a.mercado != null && a.mercado !== vigente.mercado)
+      || (a.sujeitoFatorR != null && a.sujeitoFatorR !== vigente.sujeitoFatorR)
+      || (a.anexoImplicito != null && a.anexoImplicito !== vigente.anexoImplicito)) recusarSn('SN_ATIVIDADE_DIVERGENTE');
+    const outro = vigente.mercado === 'INTERNO' ? 'valorExterno' : 'valorInterno';
+    if (a[outro] !== undefined && centavosSn(a[outro]) !== 0) recusarSn('SN_MERCADO_DIVERGENTE');
+    let anexo = vigente.anexoImplicito;
+    if (vigente.sujeitoFatorR) {
+      const meses = rbt?.politica?.competencias;
+      const inicioAtividade = rbt?.evidencia?.contextoTributario?.inicioAtividade;
+      const folhas = insumos.filter(i => i.natureza === 'FOLHA');
+      if (!inicioAtividade || !meses?.length || folhas.length !== meses.length
+        || meses.some(m => folhas.filter(f => f.mes === m).length !== 1)) recusarSn('SN_FATOR_R_BASE_NAO_COMPROVADA');
+      const soma = natureza => {
+        const total = insumos.filter(i => i.natureza === natureza).reduce((s, i) => s + i.valor, 0);
+        if (!Number.isSafeInteger(total)) recusarSn('SN_TOTAL_FORA_DO_LIMITE');
+        return total / 100;
+      };
+      anexo = calcularFatorRContextual({ folha12m: soma('FOLHA'), rbt12: soma('RECEITA'), competencia, inicioAtividade }).anexoDecidido;
+    }
+    if (![1, 2, 3, 4, 5].includes(numero(anexo))) recusarSn('SN_ANEXO_NAO_COMPROVADO');
+    if (a.anexo != null && numero(a.anexo) !== numero(anexo)) recusarSn('SN_ANEXO_DIVERGENTE');
+    return { ...a, mercado: vigente.mercado, sujeitoFatorR: vigente.sujeitoFatorR, anexoImplicito: vigente.anexoImplicito, anexo };
+  });
+}
 export function centavosSn(valor) {
   if (!['number', 'string'].includes(typeof valor) || String(valor).trim() === '') recusarSn();
   const n = Number(valor), c = Math.round(n * 100);

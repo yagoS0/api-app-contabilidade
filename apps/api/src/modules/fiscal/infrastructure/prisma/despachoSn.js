@@ -14,7 +14,7 @@ export async function reservarDespachoSn(db, entrada, parametros) {
     let chave = entrada.chave;
     if (entrada.rejeicaoAnterior) {
       if (entrada.comandoId) recusarSn('SN_CORRECAO_INCOMPATIVEL');
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'sn_arbitro:' + contexto.identidadeFiscal},0))`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'sn_arbitro:' + contexto.identidadeFiscal},0))::text`;
       const anteriores = await tx.$queryRaw`SELECT e.id::text, e.chave, e.hash_payload AS hash,
         e.estado, e.prova_conciliacao AS prova, e.recibo_tecnico AS recibo,
         e.composicao_id::text AS composicao
@@ -26,8 +26,7 @@ export async function reservarDespachoSn(db, entrada, parametros) {
           AND c.matriz_id=${contexto.vinculoId}::uuid AND e.tipo=${entrada.retificar ? 'RETIFICADORA' : 'ORIGINAL'}
           AND e.comando_fs12_id IS NULL
           AND c.id=(SELECT id FROM public.sn_composicao WHERE org_id=e.org_id AND carteira_id=e.carteira_id AND pa=e.pa ORDER BY rev DESC LIMIT 1)
-          AND tstzrange(m.exec_inicio,least(m.exec_fim,m.revogado_em),'[)') @> transaction_timestamp()
-          FOR UPDATE OF e`;
+          AND tstzrange(m.exec_inicio,least(m.exec_fim,m.revogado_em),'[)') @> transaction_timestamp()`;
       chave = chaveCorrecaoDespachoSn(entrada, hash, anteriores);
     }
     const [r] = await tx.$queryRaw`SELECT public.sn_reservar_despacho(

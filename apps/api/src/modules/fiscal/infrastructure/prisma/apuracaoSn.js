@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { contextoSn, prepararGruposSn, lerGrupoSn, transacaoSn } from './persistenciaSn.js';
-import { insumosMensaisSn, parcelasLocaisSn, conferirBaseSn, consolidarParcelasBaseSn, revisaoBaseSn, recusarBaseSn, recusarSn, centavosSn } from '../../domain/insumosSn.js';
+import { insumosMensaisSn, parcelasLocaisSn, resolverAnexosSn, conferirBaseSn, consolidarParcelasBaseSn, revisaoBaseSn, recusarBaseSn, recusarSn, centavosSn } from '../../domain/insumosSn.js';
 import { comPortasB31NaTransacao } from './comandoFs12.js';
 import { prepararFs12ParaNovoCalculo } from '../../application/vincularFs12AoCalculo.js';
 import { encryptSecret, decryptSecret } from '../../../../utils/crypto.js';
@@ -52,8 +52,6 @@ export async function prepararApuracaoSn(db, entrada) {
       valorInterno: atividades.reduce((s,a) => s + centavosSn(a.valorInterno === undefined ? 0 : a.valorInterno), 0) / 100,
       valorExterno: atividades.reduce((s,a) => s + centavosSn(a.valorExterno === undefined ? 0 : a.valorExterno), 0) / 100 }];
     if (!grupo && !atividades.length && entrada.semMovimento !== true) recusarSn('SN_ZERO_NAO_CONFIRMADO');
-    const locais = parcelasLocaisSn({ ...entrada, grupoEstabelecimentos: distribuicao, atividades,
-      totaisEstabelecimentos: totais, totaisConsolidados: grupo ? entrada.totaisConsolidados : totais[0] });
     let provaFs12 = null;
     if (entrada.competencia >= '2026-11') {
       provaFs12 = await comPortasB31NaTransacao(tx, p => prepararFs12ParaNovoCalculo(entrada, { transacionar: fn => fn(p) }));
@@ -62,6 +60,16 @@ export async function prepararApuracaoSn(db, entrada) {
         || hash(entrada.folhas) !== hash(provaFs12.serie.map(m => ({ pa: m.mes, valor: m.valorCentavos / 100 })))) recusarSn('SN_FS12_OBSOLETA');
     }
     const insumos = insumosMensaisSn({ ...entrada, provaFs12 });
+    const dataReferencia = new Date(`${entrada.competencia}-01T00:00:00.000Z`);
+    const catalogo = atividades.length ? await tx.atividadePgdasd.findMany({
+      where: { idAtividade: { in: [...new Set(atividades.map(a => Number(a.idAtividade)))] },
+        vigenciaInicio: { lte: dataReferencia },
+        OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: dataReferencia } }] },
+      orderBy: { vigenciaInicio: 'desc' },
+    }) : [];
+    const resolvidas = resolverAnexosSn({ atividades, catalogo, insumos, rbt: entrada.rbt, competencia: entrada.competencia });
+    const locais = parcelasLocaisSn({ ...entrada, grupoEstabelecimentos: distribuicao, atividades: resolvidas,
+      totaisEstabelecimentos: totais, totaisConsolidados: grupo ? entrada.totaisConsolidados : totais[0] });
     const bases = [];
     for (const insumo of insumos) {
       const vigentes = await tx.$queryRaw`SELECT id::text,portal_id,papel FROM public.sn_vinculo WHERE org_id=${orgId}::uuid AND carteira_id=${carteiraId}::uuid

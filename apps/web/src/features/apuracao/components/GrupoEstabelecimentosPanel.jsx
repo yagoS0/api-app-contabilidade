@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
-import { selecaoGrupoPendente } from './grupoEstabelecimentos';
+import { selecaoGrupoPendente, centavosGrupo } from './grupoEstabelecimentos';
+
+export const estabelecimentoZerado = total => centavosGrupo(total?.valorInterno) === 0 && centavosGrupo(total?.valorExterno) === 0;
 
 export function GrupoEstabelecimentosPanel({ grupo, composicao, totais, erro, busy, onConfirmar, onRevalidar, onTotais, onPendenciaChange }) {
   const [matriz, setMatriz] = useState('');
@@ -32,6 +34,11 @@ export function GrupoEstabelecimentosPanel({ grupo, composicao, totais, erro, bu
       <Button variant="secondary" disabled={!matriz || !ids.includes(matriz)} onClick={() => onConfirmar({ matrizPortalClientId: matriz, estabelecimentos: ids })}>Confirmar estabelecimentos</Button>
     </fieldset>}
     <Button variant="secondary" disabled={busy} onClick={onRevalidar}>Revalidar estabelecimentos</Button>
-    {composicao && <div className="ap-ind-scroll" tabIndex={0} role="region" aria-label="Receitas por estabelecimento"><table className="ap-ind-table"><caption>Receitas por estabelecimento · valores em reais</caption><thead><tr><th>CNPJ</th><th>Interno</th><th>Externo</th></tr></thead><tbody>{membrosAutorizados.map(e => <tr key={e.cnpj}><th>{e.cnpj}{e.portalClientId === composicao.matrizPortalClientId ? ' · Matriz' : ' · Filial'}</th>{['valorInterno', 'valorExterno'].map(campo => <td key={campo}><input type="number" min="0" step="0.01" aria-label={`${campo === 'valorInterno' ? 'Interno' : 'Externo'} de ${e.cnpj}`} value={totais.find(t => t.cnpj === e.cnpj)?.[campo] ?? ''} onChange={event => onTotais(e.cnpj, campo, event.target.value)} /></td>)}</tr>)}</tbody></table></div>}
+    {composicao && <div className="ap-ind-scroll" tabIndex={0} role="region" aria-label="Receitas por estabelecimento"><table className="ap-ind-table"><caption>Receitas por estabelecimento · valores em reais</caption><thead><tr><th>CNPJ</th><th>Interno</th><th>Externo</th></tr></thead><tbody>{membrosAutorizados.map(e => {
+      const total = totais.find(t => t.cnpj === e.cnpj);
+      return <tr key={e.cnpj}><th>{e.cnpj}{e.portalClientId === composicao.matrizPortalClientId ? ' · Matriz' : ' · Filial'}
+        {estabelecimentoZerado(total) && <label><input type="checkbox" aria-label={`Sem movimento de ${e.cnpj}`} checked={total.semMovimento === true} disabled={busy} onChange={event => onTotais(e.cnpj, 'semMovimento', event.target.checked)} />Sem movimento</label>}
+      </th>{['valorInterno', 'valorExterno'].map(campo => <td key={campo}><input type="number" min="0" step="0.01" aria-label={`${campo === 'valorInterno' ? 'Interno' : 'Externo'} de ${e.cnpj}`} value={total?.[campo] ?? ''} onChange={event => onTotais(e.cnpj, campo, event.target.value)} /></td>)}</tr>;
+    })}</tbody></table></div>}
   </section>;
 }

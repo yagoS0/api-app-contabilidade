@@ -52,7 +52,7 @@ export function ResumoIndividual({ dados, competencia, das, loading, erro, desat
     <div className="ap-ind-etapas">
       {[
         ['calcular', 'Calcular', bloqueado, calculo ? 'Cálculo salvo' : 'Preparar dados'],
-        ['revisar', 'Revisar / Fechar', bloqueado || !calculo?.calculoId || desatualizado, estado === 'fechada' ? 'Apuração confirmada' : 'Conferir cálculo'],
+        ['revisar', 'Revisar / Fechar', bloqueado || !calculo?.calculoId || desatualizado, estado === 'fechada' || somenteTransmitida ? 'Apuração confirmada' : 'Conferir cálculo'],
         ['transmitir', 'Transmitir', bloqueado || !calculo?.calculoId || estado !== 'fechada' || desatualizado, incerto ? 'Resultado a conferir' : transmitida ? 'Transmitida' : 'Entrega à Receita'],
       ].map(([id, label, disabled, situacao], i) => <div className="ap-ind-etapa" key={id}>
         <span aria-hidden="true">{i + 1}</span><div><Button variant="secondary" disabled={disabled} onClick={() => onEtapa(id)}>{label}</Button><small>{situacao}</small></div>
