@@ -107,7 +107,8 @@ async function seedRealBase({id,companyId,cnpj}) {
 }
 
 // Complemento do par III existente: persistência real; somente seleção de
-// atividade/tratamento e retorno fiscal são sintéticos, não uma homologação.
+// atividade/tratamento, conferência da base zero e retorno fiscal são sintéticos,
+// não uma homologação da auditoria automática de uma competência sem notas.
 test.each([
  {nome:'IV',idAtividade:17,anexo:'IV',tipo:'SERVICO_ANEXO_IV'},
  {nome:'ISS retido',idAtividade:15,anexo:'III',tipo:'SERVICO_ANEXO_III',retido:true},
@@ -141,10 +142,35 @@ test.each([
     if (caso.zero && coletaCompleta) {
      expect(await pg.portalInvoice.count({where:{clientId:id}})).toBe(0);
      expect(dados.faturamento.total).toBe(0);
+     expect(dados.semClassificacao).toBe(0);
+     expect(dados.disparidades).toEqual([]);
+     expect(dados.rbt12).toBe(1200);
      semMovimentoDisponivel = true;
     }
-    return {...dados,...(caso.zero ? {semMovimentoDisponivel} : {}),atividades:caso.zero?[]:[{idAtividade:caso.idAtividade,valorInterno:dados.faturamento.total,valorExterno:0,sujeitoFatorR:false,
+    // Seleção explícita de base zero após coleta completa, sem tratar uma
+    // distribuição ainda desconhecida como ausência de receita comprovada.
+    return {...dados,...(caso.zero ? {semMovimentoDisponivel,
+     ...(semMovimentoDisponivel ? {prefillValor:{total:0,indefinido:false,motivo:null,mercadoAplicado:null,origem:'sem_movimento_confirmado'}} : {})} : {}),atividades:caso.zero?[]:[{idAtividade:caso.idAtividade,valorInterno:dados.faturamento.total,valorExterno:0,sujeitoFatorR:false,
      ...(caso.retido?{qualificacoesTributarias:[{codigoTributo:1010,id:11}]}:{})}]};
+   };
+   const audit=async (args,options)=>{
+    const real=await auditarCompetencia(args,options);
+    if(!caso.zero || !coletaCompleta) return real;
+    expect(real.empresa.portalClientId).toBe(id);
+    expect(real.competencia).toBe('2026-10');
+    expect(await pg.portalInvoice.count({where:{clientId:id}})).toBe(0);
+    expect(real.totalAchados).toBe(0);
+    expect(real.foraDaConferencia.total).toBe(0);
+    expect(real.manutencao.notasNaoLidas).toBe(0);
+    expect(real.perguntas).toHaveLength(3);
+    // SEM_NOTAS real não é conferência. Este par fornece explicitamente a
+    // conferência sintética da base zero, sem remover bloqueios do produto.
+    return {...real,perguntas:real.perguntas.map(pergunta=>{
+     expect(pergunta.motivo).toBe('SEM_NOTAS');
+     expect(pergunta.achados).toEqual([]);
+     expect(pergunta.naoAvaliadas).toEqual([]);
+     return {...pergunta,situacao:'CONFERIDA',motivo:null};
+    })};
    };
    let calculoId;
    if(via==='individual'){
@@ -154,11 +180,12 @@ test.each([
      regimeApuracao:'COMPETENCIA',atividades:dados.atividades,folhaMensal12:[],semMovimento:!!caso.zero});
     expect(result).toMatchObject({ok:true,dasValor:imposto});calculoId=result.calculoId;
    }else{
-    const deps={collect,getDados};
+    const deps={collect,getDados,audit};
     const previa=await prepararCalculoOperacoes(pg,id,'2026-10',deps);
     const args={companyId:id,competencia:'2026-10',userId,requestId:randomUUID(),expectedRevision:previa.revision,
      confirmCompetencia:'2026-10',confirmSemMovimento:!!caso.zero};
     const result=await executarCalculoOperacoes(pg,args,deps);
+    expect(result.reason).toBeNull();
     expect(result).toMatchObject({status:'CALCULATED',calculation:{receita:caso.zero?0:100,imposto}});
     calculoId=result.calculation.calculoId;
     expect((await executarCalculoOperacoes(pg,args,deps)).calculation.calculoId).toBe(calculoId);

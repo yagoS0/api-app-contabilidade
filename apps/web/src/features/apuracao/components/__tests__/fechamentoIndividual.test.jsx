@@ -125,7 +125,9 @@ test.each(['revisao', 'intencao', 'incerto'])('mudança de %s após abrir a conf
     calculoRecuperavel: { ...recuperavel, ...(mudanca === 'revisao' ? { calculoId: 'outra' } : mudanca === 'intencao' ? { intencao: 'RETIFICACAO' } : {}) } } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Competência para confirmar' }), { target: { value: '2026-10' } });
   fireEvent.click(screen.getByRole('button', { name: 'Transmitir apuração' }));
-  await screen.findByText(/A revisão ou intenção da apuração mudou/);
+  await screen.findByText(mudanca === 'incerto'
+    ? 'Transmissão aguardando confirmação.'
+    : /A revisão ou intenção da apuração mudou/);
   expect(tela.api.transmitirFechamento).not.toHaveBeenCalled();
   expect(tela.api.retificarFechamento).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Transmitir apuração' })).toBeDisabled();

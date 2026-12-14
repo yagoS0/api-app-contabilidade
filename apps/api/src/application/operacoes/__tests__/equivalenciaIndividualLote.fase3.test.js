@@ -6,11 +6,11 @@ jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: {} }));
 // the November fixture they retain their real implementations.
 jest.mock('../../../composition/execucaoFs12.js', () => {
   const actual = jest.requireActual('../../../composition/execucaoFs12.js');
-  return { ...actual, avaliarAptidaoFiscalOperacoes: jest.fn(actual.avaliarAptidaoFiscalOperacoes) };
+  return { __esModule: true, ...actual, avaliarAptidaoFiscalOperacoes: jest.fn(actual.avaliarAptidaoFiscalOperacoes) };
 });
 jest.mock('../../notas/auditoria/AuditoriaNotasService.js', () => {
   const actual = jest.requireActual('../../notas/auditoria/AuditoriaNotasService.js');
-  return { ...actual, auditarCompetencia: jest.fn(actual.auditarCompetencia) };
+  return { __esModule: true, ...actual, auditarCompetencia: jest.fn(actual.auditarCompetencia) };
 });
 const mockTransport = jest.fn();
 jest.mock('../../fiscal/serpro/SerproPgdasdService.js', () => ({
@@ -381,6 +381,16 @@ test.each([28, 27.99, 0])('FS12 manual legada %s por mês: série preservada, lo
 // Complemento ao ensaio externo: preparação real, até a fronteira de custódia.
 // A confirmação FS12 e a persistência abaixo são sintéticas. Não atesta B32,
 // transporte, alíquota nem determinação oficial III/V pela razão dos insumos.
+let executarRuntimeDaFixture;
+beforeAll(() => execucaoFs12.registrarRuntimeFs12({
+ buscarReplay: async () => null,
+ executar: entrada => {
+  if (!executarRuntimeDaFixture) throw new Error('Runtime fora da fixture FS12');
+  return executarRuntimeDaFixture(entrada);
+ },
+ recuperar: async () => { throw new Error('Recuperação fora do escopo da prova'); },
+ projetar: async () => { throw new Error('Projeção fora do escopo da prova'); },
+}));
 test.each([2800,2799,0])('FS12 vigente %s centavos/mês: individual e OperationsExecution preservam a mesma preparação original', async mensal => {
  const resultados=[];
  for(const via of ['individual','operacoes']){
@@ -406,10 +416,8 @@ test.each([2800,2799,0])('FS12 vigente %s centavos/mês: individual e Operations
    spy(fs12DoCalculo,'validarUsoFs12DoCalculo',async e=>{
     expect(e.calculoId).toBe(simulacao.calculoId);return {vinculo:proof};
    });
-   spy(execucaoFs12,'exigirRuntimeFs12',()=>({}));
-   spy(execucaoFs12,'recuperarPedidoFiscalFs12',async()=>null);
    f.deps.fiscal=execucaoFs12.avaliarAptidaoFiscalOperacoes.mockImplementation(async()=>({fs12:{exigida:true,situacao:'CONFIRMADA',revisao:2,contextoRevisao:proof.contextoHash,serie:proof.serie},capacidades:{calcular:true,transmitir:true},impedimentos:[]}));
-   const executar=spy(execucaoFs12,'executarFiscalFs12',async e=>{
+   const executar=jest.fn(async e=>{
     expect(e).toMatchObject({portalClientId:'a',competencia,autorId:'user',fs12RevisaoEsperada:2,fs12ContextoRevisao:proof.contextoHash});
     if(e.intencao!=='SIMULAR'){expect(e.intencao).toBe('TRANSMITIR');entrega=structuredClone(e.provaPreparacao);throw stop;}
     expect(simulacao).toBeUndefined();simulacao=structuredClone(e.provaPreparacao);
@@ -417,6 +425,7 @@ test.each([2800,2799,0])('FS12 vigente %s centavos/mês: individual e Operations
      idempotencyKey:simulacao.calculoId,dasSimuladoSerpro:6,simulacaoSerpro:{_portalCalculo:simulacao.calculoConfirmado}});
     return {ok:true,calculoId:simulacao.calculoId,dasValor:6};
    });
+   executarRuntimeDaFixture=executar;
    f.db.apuracaoSnapshot.update=jest.fn(async({data})=>{f.setSnapshot({...f.getSnapshot(),...data});return f.getSnapshot();});
    f.db.pendenciaPosFechamento={findMany:async()=>[],count:async()=>0};
    f.db.appSetting.update=jest.fn(async({where,data})=>{f.settings.set(where.key,data.value);return data;});
@@ -444,7 +453,7 @@ test.each([2800,2799,0])('FS12 vigente %s centavos/mês: individual e Operations
    expect(payload.declaracao.estabelecimentos[0].atividades[0]).toMatchObject({idAtividade:11,valorAtividade:100});
    resultados.push({payload,parametros:entrega.parametros,fs12:entrega.fs12,snapshotDados:simulacao.snapshotDados});
    expect(mockTransport).not.toHaveBeenCalled();
-  }finally{spies.reverse().forEach(s=>s.mockRestore());}
+  }finally{executarRuntimeDaFixture=undefined;spies.reverse().forEach(s=>s.mockRestore());}
  }
  expect(resultados[0]).toEqual(resultados[1]);
 });

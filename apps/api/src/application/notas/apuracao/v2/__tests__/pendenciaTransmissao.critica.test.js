@@ -174,8 +174,12 @@ test.each(['transmitindo', 'erro_transmissao'])('declaração anterior não conf
   current.simulacaoSerpro._portalTransmissao = { retificar: true };
   mockIndice.mockResolvedValue({ dados: { numeroDeclaracao: 'ANTERIOR', periodoApuracao: '202610' } });
   const before = structuredClone(current);
-  await expect(conferirTransmissaoFechamento(args)).resolves.toMatchObject({ confirmada: false, declaracaoLocalizada: true });
-  expect(current).toEqual(before); expect(mockIndice).toHaveBeenCalledTimes(1); expect(mockTransmitir).not.toHaveBeenCalled();
+  const resultado = await conferirTransmissaoFechamento(args);
+  expect(resultado).toMatchObject({ confirmada: false, mensagem: expect.stringContaining('Transmissão aguardando confirmação') });
+  expect(resultado).not.toHaveProperty('declaracaoLocalizada');
+  expect(current).toEqual(before); expect(mockIndice).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled();
+  expect(getResolvedSerproCredentials).not.toHaveBeenCalled();
+  expect(mockSimular).not.toHaveBeenCalled();
 });
 
 test('consulta inconclusiva preserva reserva', async () => {

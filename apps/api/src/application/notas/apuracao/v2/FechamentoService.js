@@ -1681,10 +1681,10 @@ export async function conferirTransmissaoFechamento({ portalClientId, competenci
   if (competencia >= '2026-11') return recuperarFiscalFs12({portalClientId,competencia,autorId,encerrarSemDespacho:encerrarSemDespacho===true});
   const snapshot = await prisma.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } });
   if (!['erro_transmissao', 'transmitindo'].includes(snapshot?.estado)) throw new FechamentoError('ESTADO_INVALIDO', 'A conferência está disponível para transmissões sem confirmação.');
+  if (snapshot.simulacaoSerpro?._portalTransmissao?.retificar || snapshot.numeroDeclaracao) return { ok: true, confirmada: false, mensagem: 'Transmissão aguardando confirmação. O índice não comprova a retificadora. Confira os documentos da retificação; a declaração anterior e o bloqueio de envio permanecem preservados.' };
   const cnpjs = await resolverCnpjs(portalClientId);
   const indice = await new SerproPgdasdService().consultarDeclaracaoIndice({ ...cnpjs, periodoApuracao: competencia }).catch(err => reconhecerAusenciaDeclaracao(err, competencia));
   if (!detectarDeclaracaoExistente(indice, competencia)) return { ok: true, confirmada: false, mensagem: 'A entrega ainda não consta no índice. O envio permanece bloqueado para evitar duplicidade. Confira o recibo no portal oficial antes de qualquer nova transmissão.' };
-  if (snapshot.simulacaoSerpro?._portalTransmissao?.retificar || snapshot.numeroDeclaracao) return { ok: true, confirmada: false, declaracaoLocalizada: true, mensagem: 'Transmissão aguardando confirmação. O índice não comprova a retificadora. Confira os documentos da retificação; a declaração anterior e o bloqueio de envio permanecem preservados.' };
   // O índice pode representar entrega externa posterior ao timeout. Sem resposta
   // correlacionada à tentativa, conserva a incerteza e o bloqueio local.
   return { ok: true, confirmada: false, declaracaoLocalizada: true,
