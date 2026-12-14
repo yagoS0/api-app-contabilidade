@@ -1,4 +1,5 @@
-import { lerDownloadDocumentoPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas } from '../../composition/documentosPgdas.js';
+import { lerDownloadDocumentoPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas, restringirEntregaPgdas } from '../../composition/documentosPgdas.js';
+import { autorizarLeituraGrupo } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { lerDocumentoCustodiadoSn, autorizarHistoricoSn } from '../../composition/custodiaSn.js';
 import { prepararAtualizacaoRegimeHistorico, aplicarAtualizacaoRegimeHistorico } from '../../composition/atualizacaoRegimeHistorico.js';
 import { lerAgendaEventosGlobal, salvarAgendaEventosGlobal } from '../../application/fiscal/serpro/AgendaEventosService.js';
@@ -5698,12 +5699,15 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     const byPc = new Map(circulars.map((c) => [c.portalClientId, c]));
 
     const disponibilidadePorEmpresa = new Map();
-    try {
-      for (const company of companies) disponibilidadePorEmpresa.set(company.id, await conferirDisponibilidadePgdas(
-        byPc.get(company.id), company, competencia, undefined, { autorId: req.auth?.user?.id }));
-    } catch (error) {
-      if (error.status === 403) return res.status(403).json({ error: 'GRUPO_ACESSO_NEGADO' });
-      throw error;
+    const entregasIndisponiveis = new Set();
+    for (const company of companies) {
+      try {
+        await autorizarLeituraGrupo({ portalClientId: company.id, competencia, autorId: req.auth?.user?.id });
+        disponibilidadePorEmpresa.set(company.id, await conferirDisponibilidadePgdas(
+          byPc.get(company.id), company, competencia, undefined, { autorId: req.auth?.user?.id }));
+      } catch {
+        entregasIndisponiveis.add(company.id);
+      }
     }
 
     // Range do mês pra contar notas/somar receita
@@ -5788,17 +5792,18 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
 
     const documentados = await anexarDocumentosMonitoramento(items, prisma, competencia);
     const monitorados = await anexarAlertasMonitoramento(documentados, attachSerproStatusToCompaniesList, competencia);
-    try {
-      for (const company of companies) {
+    for (const company of companies) {
+      try {
+        await autorizarLeituraGrupo({ portalClientId: company.id, competencia, autorId: req.auth?.user?.id });
         const numeros = new Set([byPc.get(company.id)?.pgdasNumeroDeclaracao, snapByPc.get(company.id)?.numeroDeclaracao].filter(Boolean));
         for (const numeroDeclaracao of numeros) await autorizarHistoricoSn({ portalClientId: company.id,
           competencia, numeroDeclaracao, autorId: req.auth?.user?.id });
+      } catch {
+        entregasIndisponiveis.add(company.id);
       }
-    } catch (error) {
-      if (error.status === 403) return res.status(403).json({ error: 'GRUPO_ACESSO_NEGADO' });
-      throw error;
     }
-    return res.json({ ok: true, competencia, items: monitorados });
+    return res.json({ ok: true, competencia, items: monitorados.map(item => entregasIndisponiveis.has(item.portalClientId)
+      ? restringirEntregaPgdas(items.find(local => local.portalClientId === item.portalClientId)) : item) });
   });
 
   // Q15.6: fila de transmissão em lote ao SERPRO

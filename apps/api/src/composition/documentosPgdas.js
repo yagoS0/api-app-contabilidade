@@ -2,6 +2,17 @@ import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import { createHash } from 'node:crypto';
 const hash = value => createHash('sha256').update(value).digest('hex');
 const dinheiro = value => value == null || !Number.isFinite(Number(value)) ? null : Number(value);
+// Keep only independently authorized local facts when consolidated custody fails.
+export function restringirEntregaPgdas(item) {
+  const local = {};
+  for (const campo of ['portalClientId', 'razao', 'cnpj', 'regime', 'totalNotas', 'receitaEmitida',
+    'comprasRecebidas', 'nfeCount', 'nfseCount', 'pendenciasAbertas', 'dfeLastSyncAt', 'adnLastSyncAt'])
+    if (Object.hasOwn(item, campo)) local[campo] = item[campo];
+  return { ...local, estado: 'indisponivel', dasCalculado: null, dasSimulado: null,
+    dasTransmitido: null, numeroDeclaracao: null, rbt12: null, fatorR: null, fechadaEm: null,
+    entregaPgdas: { temPdfDaDeclaracao: false, temRecibo: false, dasDispensado: false,
+      erro: 'ENTREGA_CONSOLIDADA_INDISPONIVEL' } };
+}
 export function versaoPgdas(circular, companyId, competencia, hashes = null) {
   if (!circular?.pgdasNumeroDeclaracao) return null;
   const dados = {
@@ -29,6 +40,20 @@ export const lerDownloadDocumentoPgdas = criarLeitorDownloadDocumentoPgdas(entra
 export const lerDocumentoPgdas = criarLeituraDocumentoPgdas({
   downloadBuffer: entrada => GuideStorageService.create().downloadBuffer(entrada), parsePdf: pdfParse,
 });
+export async function lerFolhaDocumentalCustodiadaPgdas(entrada, fonte, opcoes, ler = lerDocumentoPgdas) {
+  if (!fonte.numeroDeclaracao || fonte.portalClientId !== entrada.portalClientId)
+    throw new Error('VERSAO_FISCAL_NAO_COMPROVADA');
+  const { autorizarHistoricoSn, lerDocumentoCustodiadoSn } = await import('./custodiaSn.js');
+  const acesso = { portalClientId: entrada.portalClientId, competencia: fonte.competencia,
+    numeroDeclaracao: fonte.numeroDeclaracao, autorId: entrada.autorId };
+  const prova = await autorizarHistoricoSn(acesso);
+  const resultado = await lerDocumentoCustodiadoSn(acesso,
+    prova ? { ...fonte, rawText: null, metadata: null } : fonte,
+    'declaracao', (f, tipo) => ler(f, { ...opcoes, ...tipo }));
+  if (JSON.stringify(await autorizarHistoricoSn(acesso)) !== JSON.stringify(prova))
+    throw new Error('SN_CUSTODIA_INCOMPATIVEL');
+  return resultado;
+}
 export const fonteDocumentoPgdas = (circular, company, competencia, tipo = 'declaracao') => ({
   contextoIncompativel: Boolean((circular?.portalClientId && circular.portalClientId !== company?.id)
     || (circular?.competencia && circular.competencia !== competencia)),
@@ -37,6 +62,10 @@ export const fonteDocumentoPgdas = (circular, company, competencia, tipo = 'decl
   storageKey: tipo === 'recibo' ? circular?.pgdasReciboFileId : circular?.pgdasDeclaracaoFileId,
 });
 export async function conferirDisponibilidadePgdas(circular, company, competencia, ler = lerDownloadDocumentoPgdas, { autorId = contextoSerproAtual().userId, db } = {}) {
+  if (!circular?.pgdasNumeroDeclaracao) return {
+    declaracao: { ok: null, erro: 'VERSAO_FISCAL_NAO_COMPROVADA', versao: null, hash: null },
+    recibo: { ok: null, erro: 'VERSAO_FISCAL_NAO_COMPROVADA', versao: null, hash: null },
+  };
   // Shared boundary also covers indirect callers. Missing authenticated context
   // in structured mode is a denial, never permission to use the legacy reader.
   const { lerDocumentoCustodiadoSn, autorizarHistoricoSn } = await import('./custodiaSn.js');

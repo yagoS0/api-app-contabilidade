@@ -3,7 +3,7 @@ import { criarPersistenciaFs12 } from '../modules/fiscal/infrastructure/prisma/f
 import { consultarFolhaDocumentalPgdas } from '../modules/fiscal/publicPgdas.js';
 import { lerFontesRbt12 } from '../modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js';
 import { prisma } from '../infrastructure/db/prisma.js';
-import { lerDocumentoPgdas } from './documentosPgdas.js';
+import { lerFolhaDocumentalCustodiadaPgdas } from './documentosPgdas.js';
 import { lerRecolhimentosFolhaFiscal } from '../modules/guides/public.js';
 import { lerFatosFolhaFiscal } from '../modules/accounting/public.js';
 import { parseTributosPgdas } from '../application/fiscal/serpro/parseTributosPgdas.js';
@@ -21,7 +21,10 @@ async function consultarSeriePreparada(entrada) {
   try {
     documental = out.politica?.janela?.competencias?.length ? await consultarFolhaDocumentalPgdas({ ...entrada, meses: out.politica.janela.competencias }, {
       lerFontes: e => lerFontesRbt12(prisma, e),
-      lerDocumento: async (f, opcoes) => { const d = await lerDocumentoPgdas(f, opcoes); return d.erro ? d : { ...d, tributos: parseTributosPgdas(d.rawText) }; },
+      lerDocumento: async (f, opcoes) => {
+        const d = await lerFolhaDocumentalCustodiadaPgdas(entrada, f, opcoes);
+        return d.erro ? d : { ...d, tributos: parseTributosPgdas(d.rawText) };
+      },
       lerRecolhimentos: e => lerRecolhimentosFolhaFiscal(prisma, e),
       lerFatosContabeis: e => lerFatosFolhaFiscal(prisma, e),
     }) : { origem: 'DOCUMENTO_PGDAS', confirmada: false, evidencias: [] };

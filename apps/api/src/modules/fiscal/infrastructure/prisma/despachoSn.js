@@ -10,14 +10,43 @@ export const hashDespachoSn = v => createHash('sha256').update(JSON.stringify(ca
 export async function reservarDespachoSn(db, entrada, parametros) {
   const hash = hashDespachoSn(parametros);
   return transacaoSn(db, async tx => {
-    await contextoSn(tx, entrada);
+    const contexto = await contextoSn(tx, entrada);
+    let chave = entrada.chave;
+    if (entrada.rejeicaoAnterior) {
+      if (entrada.comandoId) recusarSn('SN_CORRECAO_INCOMPATIVEL');
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'sn_arbitro:' + contexto.identidadeFiscal},0))`;
+      const anteriores = await tx.$queryRaw`SELECT e.id::text, e.chave, e.hash_payload AS hash,
+        e.estado, e.prova_conciliacao AS prova, e.recibo_tecnico AS recibo,
+        e.composicao_id::text AS composicao
+        FROM public.sn_envio e JOIN public.sn_composicao c ON c.id=e.composicao_id
+        JOIN public.sn_mandato m ON m.id=e.mandato_id
+        WHERE e.org_id=${contexto.orgId}::uuid AND e.carteira_id=${contexto.carteiraId}::uuid
+          AND e.pa=${entrada.competencia + '-01'}::date AND c.manifesto->>'calculoId'=${entrada.calculoId}
+          AND e.autor_id=${entrada.autorId}
+          AND c.matriz_id=${contexto.vinculoId}::uuid AND e.tipo=${entrada.retificar ? 'RETIFICADORA' : 'ORIGINAL'}
+          AND e.comando_fs12_id IS NULL
+          AND c.id=(SELECT id FROM public.sn_composicao WHERE org_id=e.org_id AND carteira_id=e.carteira_id AND pa=e.pa ORDER BY rev DESC LIMIT 1)
+          AND tstzrange(m.exec_inicio,least(m.exec_fim,m.revogado_em),'[)') @> transaction_timestamp()
+          FOR UPDATE OF e`;
+      chave = chaveCorrecaoDespachoSn(entrada, hash, anteriores);
+    }
     const [r] = await tx.$queryRaw`SELECT public.sn_reservar_despacho(
       ${entrada.portalClientId},${entrada.autorId},${entrada.competencia + '-01'}::date,
       ${entrada.calculoId},${entrada.retificar ? 'RETIFICADORA' : 'ORIGINAL'},
-      ${entrada.chave},${hash},${entrada.comandoId || null})::text AS id`;
+      ${chave},${hash},${entrada.comandoId || null})::text AS id`;
     if (!r?.id) recusarSn('SN_RESERVA_AUSENTE');
-    return { ...entrada, envioId: r.id, hash };
+    return { ...entrada, chave, envioId: r.id, hash };
   });
+}
+
+export function chaveCorrecaoDespachoSn(entrada, hash, anteriores) {
+  const ref = entrada.rejeicaoAnterior;
+  const anterior = anteriores.find(e => e.id === ref?.envioId && e.hash === ref.hash);
+  if (!anterior || anterior.estado !== 'REJEITADO' || !/^[a-f0-9]{64}$/.test(anterior.prova || '')
+    || !/^(kms-v1|v1):/.test(anterior.recibo?.rejeicaoProtegida || '')
+    || anteriores.some(e => e.hash === hash || e.estado !== 'REJEITADO')) recusarSn('SN_CORRECAO_SEM_REJEICAO_COMPROVADA');
+  return `correcao:${hashDespachoSn({ anterior: anterior.id, prova: anterior.prova,
+    composicao: anterior.composicao, calculoId: entrada.calculoId, tipo: entrada.retificar ? 'RETIFICADORA' : 'ORIGINAL', hash })}`;
 }
 
 export async function mudarDespachoSn(db, reserva, estado) {

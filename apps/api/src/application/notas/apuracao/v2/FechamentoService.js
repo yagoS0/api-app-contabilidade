@@ -443,7 +443,11 @@ async function getDadosFechamentoComDocumentos({ portalClientId, competencia, au
   // Não ler storage nem extrair PDFs sob os locks da preparação transacional.
   const disponibilidadePgdas = preparacaoAutomatica || typeof db.$transaction !== 'function'
     ? { declaracao: { ok: null, erro: 'DISPONIBILIDADE_NAO_CONFERIDA' } }
-    : await conferirDisponibilidadePgdas(circularDoMes, { ...portal, id: portalClientId }, competencia);
+    : await conferirDisponibilidadePgdas(circularDoMes, { ...portal, id: portalClientId }, competencia,
+      undefined, { autorId: autorId || contextoSerproAtual().userId, db }).catch(() => ({
+        declaracao: { ok: null, erro: 'DISPONIBILIDADE_NAO_CONFERIDA' },
+        recibo: { ok: null, erro: 'DISPONIBILIDADE_NAO_CONFERIDA' },
+      }));
   const entregaExterna = await lerEntregaExternaPgdas({ portalClientId, competencia, db, strict: preparacaoAutomatica });
   const { receitaPorTipoMercado: rtm, receitaPorTipo, semClassificacao } =
     await receitaPorTipoMercado({ portalClientId, competencia, db });
@@ -1483,12 +1487,19 @@ async function transmitirSnapshotConfirmado({ portalClientId, competencia, userI
   }
   const sim = new PgdasSimulacaoService();
   let resultado;
+  let rejeicaoAnterior;
   try {
     // Auto-ajuste dos períodos anteriores (receita bruta E folha) também aqui: a rejeição "período
     // desnecessário" ocorre ANTES de a declaração ser aceita, então re-tentar com a lista corrigida
     // é seguro. O cache já convergido pelo Calcular torna o retry raro.
     const exec = await executarComAjusteDePeriodos(
-      async (p) => { await antesDeTransmitir?.(); await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos}); await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar,indice}); return despacharSn({portalClientId,competencia,autorId:userId,calculoId:snapshot.idempotencyKey,retificar},p,q=>sim.transmitir(q),iniciarEnvio); },
+      async (p) => {
+        await antesDeTransmitir?.();
+        await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:vinculo.formulario.grupoEstabelecimentos});
+        await conferirReferenciaRetificacao({portalClientId,competencia,snapshot,vinculo,retificar,indice});
+        try { return await despacharSn({portalClientId,competencia,autorId:userId,calculoId:snapshot.idempotencyKey,retificar,rejeicaoAnterior},p,q=>sim.transmitir(q),iniciarEnvio); }
+        catch (error) { rejeicaoAnterior = error.snRejeicao; throw error; }
+      },
       {
         ...vinculo.formulario, contratanteCnpj, contribuinteCnpj, competencia,
         regimeApuracao: vinculo.formulario.regimeApuracao,

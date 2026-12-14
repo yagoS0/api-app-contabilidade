@@ -5,12 +5,42 @@ import { prepararFs12ParaNovoCalculo, vincularFs12AoCalculo } from '../../applic
 import { criarPersistenciaFs12DoCalculo } from './fs12DoCalculo.js';
 import { erroFs12 } from '../../domain/serieManualFs12.js';
 import { classificarResultadoPgdas } from '../../domain/resultadoPgdas.js';
-import { persistenciaSnAtiva } from './persistenciaSn.js';
+import { persistenciaSnAtiva, contextoSn, transacaoSn } from './persistenciaSn.js';
 import { confirmarDespachoSn, rejeitarDespachoSn } from './despachoSn.js';
 import { lerPreparacaoSn, persistirApuracaoSn } from './apuracaoSn.js';
 const fail = () => { throw erroFs12('FS12_RESULTADO_NAO_PROMOVIVEL', 'Resposta preservada. A revisão ou os dados mudaram; nenhuma nova chamada foi realizada.', 409); };
 const scope = c => ({ portalClientId:c.portalClientId, competencia:c.competencia });
 const whereSnapshot = c => ({ portalClientId_competencia:scope(c) });
+
+export async function resolverModoRespostaFs12(db, comando, prep, resposta, autorId) {
+  if (prep.snModo) return prep.snModo;
+  if (prep.snPreparacaoCifrada) return 'estruturada';
+  // Missing metadata is not evidence of a legacy dispatch. A structured send
+  // is positive durable evidence, scoped to this command and authenticated reply.
+  if (persistenciaSnAtiva() && comando.intencao !== 'SIMULAR') {
+    const comprovado = await transacaoSn(db, async tx => {
+      const ctx = await contextoSn(tx, { ...scope(comando), autorId });
+      const rows = await tx.$queryRaw`SELECT e.id FROM public.sn_envio e
+        JOIN public.sn_composicao c ON c.id=e.composicao_id
+        JOIN public.fs12_comandos f ON f.id=e.comando_fs12_id
+        JOIN public.fs12_comando_reservas r ON r."comandoId"=f.id
+        JOIN public.fs12_comando_respostas resposta ON resposta."comandoId"=f.id
+          AND resposta."reservaId"=r."reservaId"
+        WHERE e.org_id=${ctx.orgId}::uuid AND e.carteira_id=${ctx.carteiraId}::uuid
+          AND e.pa=${comando.competencia + '-01'}::date AND e.comando_fs12_id=${comando.id}
+          AND e.chave=${comando.id} AND c.manifesto->>'calculoId'=${prep.calculoId}
+          AND c.matriz_id=${ctx.vinculoId}::uuid AND f."autorId"=${comando.autorId}
+          AND f."portalClientId"=${comando.portalClientId} AND f."companyId"=${comando.companyId}
+          AND f.esperado->'custodia'->>'respostaId'=${resposta.id}
+          AND resposta.id=${resposta.id}
+          AND e.tipo=${comando.intencao === 'RETIFICAR' ? 'RETIFICADORA' : 'ORIGINAL'}
+          AND e.estado IN ('ENVIADO','INCERTO','CONFIRMADO','REJEITADO')`;
+      return rows.length === 1;
+    });
+    if (comprovado) return 'estruturada';
+  }
+  throw erroFs12('FS12_MODO_ORIGINAL_NAO_COMPROVADO', 'Resposta preservada. O modo original exige conciliação; nenhum transporte foi iniciado.', 409);
+}
 
 // T3b operates ONLY on an authenticated T3a record. All retries are local DB
 // transactions; there is no transport or key allocation in this adapter.
@@ -73,8 +103,7 @@ export function criarAplicacaoRespostaFs12({ db, custodia, cifra, hash, validarS
     });
     if (historico) return historico;
     const estruturada = persistenciaSnAtiva();
-    const modoPreparado = prep.snModo ?? (prep.snPreparacaoCifrada ? 'estruturada'
-      : comando.intencao === 'SIMULAR' ? 'legado' : null);
+    const modoPreparado = await resolverModoRespostaFs12(db, comando, prep, recebido.resposta, autorId);
     const conferirModo = () => {
       if (modoPreparado !== (persistenciaSnAtiva() ? 'estruturada' : 'legado')) fail();
     };

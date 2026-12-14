@@ -34,12 +34,13 @@ export async function despacharSn(entrada, parametros, transportar, iniciar = ()
     if (await conferirModoComandoSn() !== modo) recusarSn('SN_MODO_INCOMPATIVEL');
     iniciar();
     const resultado = await transportar(parametros);
-    if (!comandoId) await confirmarDespachoSn(prisma, comando, resultado?.desfecho, hashDespachoSn(resultado));
+    if (!comandoId) await confirmarDespachoSn(prisma, reserva, resultado?.desfecho, hashDespachoSn(resultado));
     // FS12 confirms from authenticated custody before promoting its local snapshot.
     return resultado;
   } catch (error) {
     if (!comandoId && error.desfecho?.estado === 'ERRO_VALIDACAO') {
-      await rejeitarDespachoSn(prisma, comando, error.desfecho, { envioId: reserva.envioId, hash: reserva.hash });
+      await rejeitarDespachoSn(prisma, reserva, error.desfecho, { envioId: reserva.envioId, hash: reserva.hash });
+      error.snRejeicao = { envioId: reserva.envioId, hash: reserva.hash };
       throw error;
     }
     try { await mudarDespachoSn(prisma, reserva, 'INCERTO'); }
