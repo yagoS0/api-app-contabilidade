@@ -753,6 +753,7 @@ export async function executarComAjusteDePeriodos(executar, { receitasBrutasAnte
   let receitas = [...(receitasBrutasAnteriores || [])];
   let folhas = [...(folhasSalario || [])];
   const removidos = { receitas: [], folhas: [] };
+  let ultimaRecusa;
   // Cada recusa precisa eliminar um período presente; nunca há repetição automática por rede.
   const limite = Math.min(25, Math.max(1, Math.trunc(Number(maxTentativas) || 3)));
   for (let tentativa = 0; tentativa < limite; tentativa += 1) {
@@ -763,7 +764,8 @@ export async function executarComAjusteDePeriodos(executar, { receitasBrutasAnte
     } catch (err) {
       const msg = String(err?.message || "");
       const comSujeito = msg.match(RE_PERIODO_DESNECESSARIO);
-      if (!comSujeito || (onPeriodoRemovido && err?.code !== 'SERPRO_BUSINESS_ERROR')) throw err;
+      if (!comSujeito || err?.desfecho?.estado !== 'ERRO_VALIDACAO' || err.desfecho.recusaComprovada !== true) throw err;
+      ultimaRecusa = err.desfecho;
 
       const ehFolha = /folha/i.test(comSujeito[1]);
       const [mes, ano] = [comSujeito[2], comSujeito[3]];
@@ -783,7 +785,7 @@ export async function executarComAjusteDePeriodos(executar, { receitasBrutasAnte
     onPeriodoRemovido
       ? "A simulação atingiu o limite de ajustes de períodos. Os períodos explicitamente recusados foram salvos e não serão reenviados com os mesmos dados. O cálculo ainda não foi concluído; confira a configuração antes de continuar."
       : "A simulação atingiu o limite de ajustes de períodos e não foi concluída. Confira os períodos recusados antes de continuar.",
-    { detalhe: {
+    { desfecho: ultimaRecusa, detalhe: {
       tentativas: limite,
       periodosRemovidos: removidos,
       acao: "REVISAR_PERIODOS_ANTERIORES",
@@ -1464,7 +1466,7 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
   try {
     return await transmitirSnapshotConfirmado({ portalClientId, competencia, userId, retificar, snapshot, vinculo, antesDeTransmitir, somenteDocumentosFaltantes, iniciarEnvio: () => { envioIniciado = true; } });
   } catch (err) {
-    const recusaConhecida = ['SERPRO_BUSINESS_ERROR', 'RECEITAS_ANTERIORES_NAO_CONVERGIU'].includes(err?.code);
+    const recusaConhecida = err?.desfecho?.estado === 'ERRO_VALIDACAO' && err.desfecho.recusaComprovada === true;
     const incerto = envioIniciado && !recusaConhecida;
     await prisma.apuracaoSnapshot.updateMany({ where: { id: snapshot.id, idempotencyKey: calculoId, estado: 'transmitindo' }, data: {
       estado: incerto ? 'erro_transmissao' : snapshot.estado, erroMensagem: String(err?.message || 'Falha na transmissão'),

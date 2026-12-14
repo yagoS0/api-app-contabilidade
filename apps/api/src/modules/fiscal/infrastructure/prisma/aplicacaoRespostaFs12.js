@@ -13,7 +13,9 @@ const scope = c => ({ portalClientId:c.portalClientId, competencia:c.competencia
 const whereSnapshot = c => ({ portalClientId_competencia:scope(c) });
 
 export async function resolverModoRespostaFs12(db, comando, prep, resposta, autorId) {
-  if (prep.snModo) return prep.snModo;
+  if (['legado', 'estruturada'].includes(prep.snModo)
+    && !(prep.snModo === 'legado' && prep.snPreparacaoCifrada)) return prep.snModo;
+  if (prep.snModo != null) throw erroFs12('FS12_MODO_ORIGINAL_NAO_COMPROVADO', 'Metadados do modo original incompatíveis; resposta preservada.', 409);
   if (prep.snPreparacaoCifrada) return 'estruturada';
   // Missing metadata is not evidence of a legacy dispatch. A structured send
   // is positive durable evidence, scoped to this command and authenticated reply.
@@ -49,13 +51,14 @@ export function criarAplicacaoRespostaFs12({ db, custodia, cifra, hash, validarS
     const resposta = await db.fs12ComandoResposta.findUnique({ where:{ id:comando.esperado.custodia.respostaId } });
     if (!resposta) return null;
     const reserva=await db.fs12ComandoReserva.findUnique({where:{comandoId:comando.id}});
-    if(!reserva || reserva.reservaId!==resposta.reservaId || typeof validarEnvelope!=='function') fail();
+    if(!reserva || reserva.reservaId!==resposta.reservaId || resposta.comandoId!==comando.id || typeof validarEnvelope!=='function') fail();
     await validarEnvelope(comando,reserva);
     const origin = await custodia.resolveOrigin({ stageId:hashBytes(Buffer.from(resposta.id)), respostaId:resposta.id,
       comandoId:comando.id, tentativaId:comando.tentativaId, reservaId:resposta.reservaId });
     const contexto = { ...origin, corpoHash:resposta.corpoHash, httpStatus:resposta.httpStatus, recebidoEm:resposta.recebidoEm.toISOString() };
     const bytes = await cifra.decifrar({ envelope:resposta.corpoCifrado, contexto });
     try {
+      if (hashBytes(bytes) !== resposta.corpoHash) fail();
       let raw; try { raw = JSON.parse(bytes.toString('utf8')); } catch { return { resposta, desfecho:{estado:'RESULTADO_INCERTO',confirmada:false}, raw:null }; }
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { resposta, desfecho:{estado:'RESULTADO_INCERTO',confirmada:false}, raw:null };
       // Authenticated HTTP status cannot be hidden by a conflicting body status.
@@ -91,8 +94,12 @@ export function criarAplicacaoRespostaFs12({ db, custodia, cifra, hash, validarS
       const vinculo = await tx.apuracaoFs12Calculo.findUnique({where:{id:prior.vinculoId}});
       for (const field of ['portalClientId','companyId','competencia','revisaoFs12'])
         if (prior[field] !== comando[field] || vinculo?.[field] !== comando[field]) fail();
-      if (vinculo.calculoId !== prep.calculoId || vinculo.contextoHash !== comando.contextoHash
+      if (!prior.autorId || !comando.autorId || !vinculo.calculoConfirmado
+        || hash(vinculo.calculoConfirmado) !== vinculo.calculoHash
+        || hash(prep.calculoConfirmado) !== vinculo.calculoHash
+        || vinculo.calculoId !== prep.calculoId || vinculo.contextoHash !== comando.contextoHash
         || (comando.intencao !== 'SIMULAR' && prior.vinculoId !== comando.vinculoOrigemId)) fail();
+      if (comando.intencao === 'SIMULAR' ? recebido.desfecho.estado !== 'SIMULACAO_CONCLUIDA' : recebido.desfecho.confirmada !== true) fail();
       const snapshot = await tx.apuracaoSnapshot.findUnique({where:whereSnapshot(comando)});
       return { ok:true, recuperado:true, somenteLeitura:true, autorizaEfeitoFiscal:false,
         confirmada:recebido.desfecho.confirmada, calculoId:prep.calculoId,

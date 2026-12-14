@@ -244,12 +244,24 @@ export class PgdasSimulacaoService {
       valorFixo: opts.valorFixo || {}, grupoEstabelecimentos:opts.grupoEstabelecimentos, totaisEstabelecimentos:opts.totaisEstabelecimentos, totaisConsolidados:opts.totaisConsolidados,
     });
 
-    const raw = await this.pgdas.transmitirDeclaracao({
+    let raw;
+    try { raw = await this.pgdas.transmitirDeclaracao({
       contratanteCnpj: opts.contratanteCnpj,
       contribuinteCnpj: opts.contribuinteCnpj,
       periodoApuracao: competencia,
       declaracao,
-    });
+    }); } catch (error) {
+      if (error.recusaAntesDespacho === true) throw error;
+      const body = error.details;
+      const valido = Number.isInteger(error.status) && body && typeof body === 'object' && !Array.isArray(body)
+        && (body.status == null || Number(body.status) === Number(error.status));
+      const desfecho = classificarResultadoPgdas(valido ? { ...body, status: error.status } : null, { ...opts, competencia });
+      // Preserve transport diagnostics while attaching the operation-specific proof.
+      // In particular, timeout remains timeout, but never a conclusive refusal.
+      throw new PgdasSimulacaoError(desfecho.recusaComprovada ? desfecho.code : (error.code === 'SERPRO_BUSINESS_ERROR' ? desfecho.code : error.code),
+        desfecho.recusaComprovada ? desfecho.mensagem : error.message,
+        { cause: error, status: error.status, details: body, desfecho, mensagens: desfecho.mensagens });
+    }
 
     const desfecho = classificarResultadoPgdas(raw, { ...opts, competencia });
     if (!['TRANSMITIDA', 'SIMULACAO_CONCLUIDA'].includes(desfecho.estado)) {

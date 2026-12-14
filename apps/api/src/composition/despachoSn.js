@@ -16,7 +16,7 @@ export async function conferirModoComandoSn() {
   if (!prep || hashDespachoSn(prep) !== c.esperado.preparoHash
     || c.portalClientId !== identidade.portalClientId || c.autorId !== identidade.autorId
     || c.competencia !== identidade.competencia
-    || (prep.snModo ?? (prep.snPreparacaoCifrada ? 'estruturada' : c.intencao === 'SIMULAR' ? 'legado' : null)) !== modo)
+    || (prep.snModo ?? (prep.snPreparacaoCifrada ? 'estruturada' : null)) !== modo)
     recusarSn('SN_MODO_INCOMPATIVEL');
   return modo;
 }
@@ -38,7 +38,7 @@ export async function despacharSn(entrada, parametros, transportar, iniciar = ()
     // FS12 confirms from authenticated custody before promoting its local snapshot.
     return resultado;
   } catch (error) {
-    if (!comandoId && error.desfecho?.estado === 'ERRO_VALIDACAO') {
+    if (!comandoId && error.desfecho?.estado === 'ERRO_VALIDACAO' && error.desfecho.recusaComprovada === true) {
       await rejeitarDespachoSn(prisma, reserva, error.desfecho, { envioId: reserva.envioId, hash: reserva.hash });
       error.snRejeicao = { envioId: reserva.envioId, hash: reserva.hash };
       throw error;
