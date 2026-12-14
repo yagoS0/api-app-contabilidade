@@ -133,13 +133,13 @@ export async function prepararLeituraGrupoResumo(adapter, entrada, db, registros
 }
 
 // Leitura autoriza todos os membros antes de devolver qualquer valor consolidado.
-export async function autorizarLeituraGrupo(entrada,db=prisma,adapter) {
-  await lerRegistrosOperacaoAutorizados(entrada, db, adapter);
+export async function autorizarLeituraGrupo(entrada,db=prisma,adapter,criarErroIdentidadeDivergente) {
+  await lerRegistrosOperacaoAutorizados(entrada, db, adapter, criarErroIdentidadeDivergente);
 }
 
 // Uso interno de Operações: consome a mesma versão que passou pela ACL,
 // inclusive na prévia sem transação. O wrapper público conserva retorno void.
-export async function lerRegistrosOperacaoAutorizados(entrada,db=prisma,adapter) {
+export async function lerRegistrosOperacaoAutorizados(entrada,db=prisma,adapter,criarErroIdentidadeDivergente) {
   const resumo = adapter && leiturasResumo.get(adapter);
   if (resumo) {
     leiturasResumo.delete(adapter);
@@ -150,13 +150,19 @@ export async function lerRegistrosOperacaoAutorizados(entrada,db=prisma,adapter)
     return resumo.registros;
   }
   const negar = () => { throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Composição não autorizada.', 403); };
+  // Factory interna do fechamento: somente divergência explícita de identidade
+  // retornada por chave. Ausência de dados e recusas de ACL mantêm seus erros.
+  const negarIdentidadeDivergente = () => {
+    if (criarErroIdentidadeDivergente) throw criarErroIdentidadeDivergente();
+    negar();
+  };
   if (typeof db?.apuracaoSnapshot?.findUnique !== 'function') {
     throw erroGrupo('GRUPO_ACESSO_NEGADO', 'Identidade de leitura indisponível.', 403);
   }
   // O caller já autoriza a leitura individual. Descobrir composição não exige
   // promover adaptadores locais legados a clientes completos de autorização.
   const portal = await db.portalClient?.findUnique?.({ where: { id: entrada.portalClientId }, select: { id: true, companyId: true, cnpj: true } });
-  if (portal?.id != null && portal.id !== entrada.portalClientId) negar();
+  if (portal?.id != null && portal.id !== entrada.portalClientId) negarIdentidadeDivergente();
   const cnpj = String(portal?.cnpj || '').replace(/\D/g, '');
   const key = `pgdas_grupo:${cnpj.slice(0, 8)}:${entrada.competencia}`;
   const atual = cnpj.length === 14 ? await db.appSetting?.findUnique?.({ where: { key } }) : null;
@@ -176,7 +182,7 @@ export async function lerRegistrosOperacaoAutorizados(entrada,db=prisma,adapter)
   }
   const snapshot = copiarRegistros(await db.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:entrada.portalClientId,competencia:entrada.competencia}}}));
   if ((snapshot?.portalClientId != null && snapshot.portalClientId !== entrada.portalClientId)
-    || (snapshot?.competencia != null && snapshot.competencia !== entrada.competencia)) negar();
+    || (snapshot?.competencia != null && snapshot.competencia !== entrada.competencia)) negarIdentidadeDivergente();
   const settings = await Promise.all(['operations_calculation', 'operations:v1'].map(async prefix => {
     const key = `${prefix}:${entrada.portalClientId}:${entrada.competencia}`;
     const setting = await db.appSetting?.findUnique?.({ where: { key } });

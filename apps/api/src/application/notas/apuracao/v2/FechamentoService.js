@@ -1337,7 +1337,7 @@ export async function conferirReferenciaRetificacao({ portalClientId, competenci
 async function transmitirFechamentoReservado({ portalClientId, competencia, userId, retificar = false, calculoId, antesDeTransmitir, somenteDocumentosFaltantes = false, chaveIdempotencia, transmissaoInterativa = false }) {
   if (competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({competencia});
   if (competencia >= '2026-11') {
-    await autorizarLeituraGrupo({portalClientId,competencia,autorId:userId});
+    await autorizarLeituraGrupo({portalClientId,competencia,autorId:userId}, prisma, undefined, erroCalculoObsoleto);
     const anterior=await prisma.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId,competencia}}});
     const formularioGrupo=anterior?.simulacaoSerpro?._portalCalculo?.formulario;
     await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId:userId,grupoEstabelecimentos:formularioGrupo?.grupoEstabelecimentos});
@@ -1371,7 +1371,7 @@ async function transmitirFechamentoReservado({ portalClientId, competencia, user
     catch(error){posTransmissao={ok:false,pendente:true,motivo:error.code||'DOCUMENTOS_PENDENTES'};}
     return {...resultado,posTransmissao};
   }
-  await autorizarLeituraGrupo({portalClientId,competencia,autorId:userId});
+  await autorizarLeituraGrupo({portalClientId,competencia,autorId:userId}, prisma, undefined, erroCalculoObsoleto);
   await antesDeTransmitir?.();
   const snapshot = await prisma.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } });
   exigirEstadoLivre(snapshot);
