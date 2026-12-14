@@ -39,6 +39,12 @@ export async function readTransmissionDocuments(db, companyId, competencia, { ve
       continue;
     }
     const version = matches[0];
+    try { await autorizarHistoricoSn({ portalClientId: companyId, competencia, autorId, numeroDeclaracao: version.numeroDeclaracao }, db); }
+    catch (error) {
+      if (error.code !== 'SN_LEITURA_SEM_PROVA') throw error;
+      unavailable.push({ estado: 'INDISPONIVEL', motivo: 'Versão sem prova documental autorizável.' });
+      continue;
+    }
     items.push({ companyId, competencia, releaseId: proof.releaseId, calculoId: proof.calculoId, proofHash: proof.proofHash,
       versionId: version.id, numeroDeclaracao: version.numeroDeclaracao, receitaBruta: money(version.receitaBruta), dasTotal: money(version.dasTotal),
       registradaEm: proof.recordedAt || null, estadoExecucao: execution.status || null,
@@ -63,6 +69,8 @@ export async function readTransmissionDocuments(db, companyId, competencia, { ve
     documentos: { extrato: v.temDeclaracao ?? null, recibo: v.temRecibo ?? null },
     podeAbrirDocumentos: { extrato: (v.podeAbrirDeclaracao ?? v.temDeclaracao) === true, recibo: (v.podeAbrirRecibo ?? v.temRecibo) === true },
   }));
+  for (const item of [...items, ...historicalItems]) await autorizarHistoricoSn({
+    portalClientId: companyId, competencia, autorId, numeroDeclaracao: item.numeroDeclaracao }, db);
   return { companyId, competencia, items, historicalItems, unavailable, confirmation,
     limitado: executions.length > 100 || history.length > 500 || confirmations.length > 100 || historical.limitado };
 }
@@ -109,7 +117,10 @@ export async function prepareTransmissionArchive(db, storage, selections, author
       files.push({ name, buffer }); bytes += buffer.length;
       included.push({ selection, item, buffer });
       results.push({ ...identity, status: 'INCLUIDO', arquivo: name });
-    } catch { results.push({ ...identity, status: 'INDISPONIVEL', motivo: 'Arquivo, vínculo ou limite de tamanho indisponível.' }); }
+    } catch (error) {
+      if (error.status === 403) throw fail('Acesso documental não autorizado.', 403);
+      results.push({ ...identity, status: 'INDISPONIVEL', motivo: 'Arquivo, vínculo ou limite de tamanho indisponível.' });
+    }
   }
   // Earlier files may have lost access while later files were being prepared.
   // Recheck the exact version and the already-held bytes, without a second download.

@@ -35,18 +35,35 @@ export async function listarHistoricoPgdas(companyId, competencia, db = prisma, 
     db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } }),
     db.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } }, select: { estado: true, numeroDeclaracao: true } }),
   ]);
-  const atual = versaoPgdas(circular, companyId, competencia);
-  const versoes = registros.slice(0, 500).reverse().map(r => r.value).filter(v => v?.companyId === companyId && v?.competencia === competencia);
+  let atual = versaoPgdas(circular, companyId, competencia);
+  let versoes = registros.slice(0, 500).reverse().map(r => r.value).filter(v => v?.companyId === companyId && v?.competencia === competencia);
   if (atual && !versoes.some(v => v.id === atual.id)) versoes.push({ ...atual, legado: true, observadaEm: null, consultadaEm: circular.serproLastSyncAt || null, origem: "REGISTRO_ATUAL" });
   const custodias = new Map();
-  for (const v of versoes) custodias.set(v.id, await autorizarHistoricoSn({ ...acesso, numeroDeclaracao: v.numeroDeclaracao }, db));
+  let versoesSemProva = false;
+  for (const v of versoes) {
+    try { custodias.set(v.id, await autorizarHistoricoSn({ ...acesso, numeroDeclaracao: v.numeroDeclaracao }, db)); }
+    catch (error) {
+      if (error.code !== 'SN_LEITURA_SEM_PROVA') throw error;
+      versoesSemProva = true;
+    }
+  }
+  versoes = versoes.filter(v => custodias.has(v.id));
+  if (atual && !custodias.has(atual.id)) atual = null;
   const podeAbrir = (v, tipo) => {
     const custodia = custodias.get(v.id);
     const key = tipo === 'recibo' ? v.reciboFileId : v.declaracaoFileId;
     return custodia ? custodia.documentos.some(d => d.tipo === (tipo === 'recibo' ? 'RECIBO' : 'DECLARACAO') && d.storageKey === key)
       : Boolean(key || (v.id === atual?.id && (circular?.metadata?.dados || circular?.metadata?.rawPayload)));
   };
-  if (snapshot?.numeroDeclaracao) await autorizarHistoricoSn({ ...acesso, numeroDeclaracao: snapshot.numeroDeclaracao }, db);
+  let snapshotAutorizado = snapshot;
+  if (snapshot?.numeroDeclaracao) {
+    try { await autorizarHistoricoSn({ ...acesso, numeroDeclaracao: snapshot.numeroDeclaracao }, db); }
+    catch (error) {
+      if (error.code !== 'SN_LEITURA_SEM_PROVA') throw error;
+      snapshotAutorizado = null;
+      versoesSemProva = true;
+    }
+  }
   const numeros = [...new Set(versoes.map(v => v.numeroDeclaracao))];
   const company = await db.portalClient.findUnique({ where: { id: companyId }, select: { id: true, cnpj: true } });
   const disponibilidade = new Map();
@@ -56,15 +73,22 @@ export async function listarHistoricoPgdas(companyId, competencia, db = prisma, 
       portalClientId: companyId, competencia, pgdasNumeroDeclaracao: v.numeroDeclaracao,
       pgdasDeclaracaoFileId: v.declaracaoFileId, pgdasReciboFileId: v.reciboFileId,
       metadata: v.id === atual?.id && String(v.numeroDeclaracao) === String(circular?.pgdasNumeroDeclaracao) ? circular.metadata : null,
-    }, company, competencia, (fonte, { tipo }) => lerDocumentoCustodiadoSn(
-      { ...acesso, numeroDeclaracao: v.numeroDeclaracao }, fonte, tipo, lerDownloadDocumentoPgdas, db)));
+    }, company, competencia, lerDownloadDocumentoPgdas, { autorId, db }));
   }
   await autorizarHistoricoSn(acesso, db);
+  for (const v of versoes) {
+    const prova = await autorizarHistoricoSn({ ...acesso, numeroDeclaracao: v.numeroDeclaracao }, db);
+    if (JSON.stringify(prova) !== JSON.stringify(custodias.get(v.id))) {
+      throw Object.assign(new Error('Acesso documental alterado.'), { status: 403, code: 'GRUPO_ACESSO_NEGADO' });
+    }
+  }
+  if (snapshotAutorizado?.numeroDeclaracao) await autorizarHistoricoSn({ ...acesso, numeroDeclaracao: snapshotAutorizado.numeroDeclaracao }, db);
   return { competencia, atualId: atual?.id || null, mudancaDetectada: numeros.length > 1,
-    estadoInterno: snapshot?.estado || "aberta", numeroDeclaracaoInterna: snapshot?.numeroDeclaracao || null,
+    versoesSemProva,
+    estadoInterno: snapshotAutorizado?.estado || (versoesSemProva ? null : "aberta"), numeroDeclaracaoInterna: snapshotAutorizado?.numeroDeclaracao || null,
     entregaSemTransmissaoInterna: !!atual && !snapshot?.numeroDeclaracao,
-    declaracaoDiferenteDaInterna: !!atual && !!snapshot?.numeroDeclaracao && String(snapshot.numeroDeclaracao) !== atual.numeroDeclaracao,
-    ultimaConsultaEm: circular?.serproLastSyncAt || null, ultimaConsultaStatus: circular?.serproSyncStatus || null,
+    declaracaoDiferenteDaInterna: !!atual && !!snapshotAutorizado?.numeroDeclaracao && String(snapshotAutorizado.numeroDeclaracao) !== atual.numeroDeclaracao,
+    ultimaConsultaEm: atual ? circular?.serproLastSyncAt || null : null, ultimaConsultaStatus: atual ? circular?.serproSyncStatus || null : null,
     limitado: registros.length > 500,
     versoes: versoes.map(v => ({ id: v.id, numeroDeclaracao: v.numeroDeclaracao, receitaBruta: v.receitaBruta, dasTotal: v.dasTotal,
       observadaEm: v.observadaEm, consultadaEm: v.consultadaEm, legado: v.legado, origem: v.origem,

@@ -20,12 +20,16 @@ export async function autorizarLeituraCustodiaSn(db, entrada) {
         ${entrada.portalClientId},${entrada.autorId},${entrada.competencia + '-01'}::date,${digest})`;
     });
   } catch (error) {
+    if (/SN_LEITURA_SEM_PROVA/.test(error.message || '')) {
+      throw Object.assign(new Error('Versão sem prova documental autorizável.'), { code: 'SN_LEITURA_SEM_PROVA', status: 403 });
+    }
     if (error.status === 403 || /SN_|GRUPO_|no rows|more than one row/i.test(error.message || '')) negarLeituraSn();
     throw error;
   }
   if (!Array.isArray(rows) || (digest && (!rows.length || rows.some(r => r.digest !== digest)))) negarLeituraSn();
   if (!digest) return null;
-  if (new Set(rows.map(r => r.declaracaoId)).size !== 1 || rows.some(r => !r.posicaoId || !r.declaracaoId)) negarLeituraSn();
+  if (new Set(rows.map(r => r.declaracaoId)).size !== 1 || new Set(rows.map(r => r.posicaoId)).size !== 1
+    || rows.some(r => !r.posicaoId || !r.declaracaoId)) negarLeituraSn();
   const documentos = [];
   for (const row of rows) {
     if (!row.documentoId) continue;

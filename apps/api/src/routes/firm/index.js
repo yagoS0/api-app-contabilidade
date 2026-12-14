@@ -1,4 +1,5 @@
 import { lerDownloadDocumentoPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas } from '../../composition/documentosPgdas.js';
+import { lerDocumentoCustodiadoSn, autorizarHistoricoSn } from '../../composition/custodiaSn.js';
 import { prepararAtualizacaoRegimeHistorico, aplicarAtualizacaoRegimeHistorico } from '../../composition/atualizacaoRegimeHistorico.js';
 import { lerAgendaEventosGlobal, salvarAgendaEventosGlobal } from '../../application/fiscal/serpro/AgendaEventosService.js';
 import { createSolicitacoesRouter } from './solicitacoes.js';
@@ -4979,13 +4980,16 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           prisma.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: portalCompanyId, competencia } } }),
           prisma.portalClient.findUnique({ where: { id: portalCompanyId }, select: { id: true, cnpj: true } }),
         ]);
-        const documento = await lerDownloadDocumentoPgdas(fonteDocumentoPgdas(circular, company, competencia, tipo), { tipo });
+        const documento = await lerDocumentoCustodiadoSn({ portalClientId: portalCompanyId, competencia,
+          numeroDeclaracao: circular?.pgdasNumeroDeclaracao, autorId: req.auth?.user?.id },
+        fonteDocumentoPgdas(circular, company, competencia, tipo), tipo);
         if (documento.erro) return res.status(documento.erro === 'PDF_AUSENTE' ? 404 : 409).json({ error: documento.erro });
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `inline; filename="pgdas-${tipo}-${competencia}.pdf"`);
         res.setHeader('Cache-Control', 'private, no-store');
         return res.send(documento.buffer);
-      } catch {
+      } catch (error) {
+        if (error.status === 403) return res.status(403).json({ error: 'GRUPO_ACESSO_NEGADO' });
         return res.status(503).json({ error: 'PGDAS_LEITURA_INDISPONIVEL' });
       }    }
   );
@@ -5694,7 +5698,13 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     const byPc = new Map(circulars.map((c) => [c.portalClientId, c]));
 
     const disponibilidadePorEmpresa = new Map();
-    for (const company of companies) disponibilidadePorEmpresa.set(company.id, await conferirDisponibilidadePgdas(byPc.get(company.id), company, competencia));
+    try {
+      for (const company of companies) disponibilidadePorEmpresa.set(company.id, await conferirDisponibilidadePgdas(
+        byPc.get(company.id), company, competencia, undefined, { autorId: req.auth?.user?.id }));
+    } catch (error) {
+      if (error.status === 403) return res.status(403).json({ error: 'GRUPO_ACESSO_NEGADO' });
+      throw error;
+    }
 
     // Range do mês pra contar notas/somar receita
     const [yy, mm] = competencia.split("-").map(Number);
@@ -5778,6 +5788,16 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
 
     const documentados = await anexarDocumentosMonitoramento(items, prisma, competencia);
     const monitorados = await anexarAlertasMonitoramento(documentados, attachSerproStatusToCompaniesList, competencia);
+    try {
+      for (const company of companies) {
+        const numeros = new Set([byPc.get(company.id)?.pgdasNumeroDeclaracao, snapByPc.get(company.id)?.numeroDeclaracao].filter(Boolean));
+        for (const numeroDeclaracao of numeros) await autorizarHistoricoSn({ portalClientId: company.id,
+          competencia, numeroDeclaracao, autorId: req.auth?.user?.id });
+      }
+    } catch (error) {
+      if (error.status === 403) return res.status(403).json({ error: 'GRUPO_ACESSO_NEGADO' });
+      throw error;
+    }
     return res.json({ ok: true, competencia, items: monitorados });
   });
 

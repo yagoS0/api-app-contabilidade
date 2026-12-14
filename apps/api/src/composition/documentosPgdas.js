@@ -21,6 +21,7 @@ export function versaoPgdas(circular, companyId, competencia, hashes = null) {
 import { GuideStorageService } from '../application/guides/GuideStorageService.js';
 import { criarLeituraDocumentoPgdas } from '../modules/fiscal/infrastructure/documentos/leituraDocumentoPgdas.js';
 import { documentosPgdas } from '../modules/fiscal/publicPgdas.js';
+import { contextoSerproAtual } from '../application/fiscal/serpro/serproCallContext.js';
 
 export const criarLeitorDocumentoPgdas = (downloadBuffer, parsePdfImpl = pdfParse) => criarLeituraDocumentoPgdas({ downloadBuffer, parsePdf: parsePdfImpl });
 export const criarLeitorDownloadDocumentoPgdas = (downloadBuffer, parsePdfImpl = pdfParse) => criarLeituraDocumentoPgdas({ downloadBuffer, parsePdf: parsePdfImpl, finalidade: 'DOWNLOAD' });
@@ -35,13 +36,23 @@ export const fonteDocumentoPgdas = (circular, company, competencia, tipo = 'decl
   numeroDeclaracao: circular?.pgdasNumeroDeclaracao, metadata: circular?.metadata,
   storageKey: tipo === 'recibo' ? circular?.pgdasReciboFileId : circular?.pgdasDeclaracaoFileId,
 });
-export async function conferirDisponibilidadePgdas(circular, company, competencia, ler = lerDownloadDocumentoPgdas) {
+export async function conferirDisponibilidadePgdas(circular, company, competencia, ler = lerDownloadDocumentoPgdas, { autorId = contextoSerproAtual().userId, db } = {}) {
+  // Shared boundary also covers indirect callers. Missing authenticated context
+  // in structured mode is a denial, never permission to use the legacy reader.
+  const { lerDocumentoCustodiadoSn, autorizarHistoricoSn } = await import('./custodiaSn.js');
+  const acesso = { portalClientId: company?.id, competencia, autorId, numeroDeclaracao: circular?.pgdasNumeroDeclaracao };
+  const prova = await autorizarHistoricoSn(acesso, db);
   const disponibilidade = {};
   for (const tipo of ['declaracao', 'recibo']) {
-    const r = await ler(fonteDocumentoPgdas(circular, company, competencia, tipo), { tipo });
+    const fonte = fonteDocumentoPgdas(circular, company, competencia, tipo);
+    const r = await lerDocumentoCustodiadoSn(acesso, fonte, tipo, ler, db);
     disponibilidade[tipo] = { ok: !r.erro, erro: r.erro, meio: r.meio,
       versao: versaoPgdas(circular, company?.id, competencia)?.id || null,
       hash: r.erro ? null : (r.buffer ? hash(r.buffer) : null) };
+  }
+  if (prova && JSON.stringify(await autorizarHistoricoSn(acesso, db)) !== JSON.stringify(prova)) {
+    const { negarLeituraSn } = await import('../modules/fiscal/infrastructure/prisma/custodiaSn.js');
+    negarLeituraSn();
   }
   return disponibilidade;
 }

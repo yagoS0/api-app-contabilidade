@@ -14,7 +14,7 @@ export async function autorizarHistoricoSn(entrada, db = prisma) {
 export async function lerDocumentoCustodiadoSn(entrada, fonte, tipo, ler = lerDownloadDocumentoPgdas, db = prisma) {
   const prova = await autorizarHistoricoSn(entrada, db);
   if (!prova) return ler(fonte, { tipo });
-  if (!['recibo', 'declaracao'].includes(tipo) || fonte.portalClientId !== entrada.portalClientId
+  if (!['recibo', 'declaracao'].includes(tipo) || fonte.contextoIncompativel || fonte.portalClientId !== entrada.portalClientId
     || fonte.competencia !== entrada.competencia || String(fonte.numeroDeclaracao) !== String(entrada.numeroDeclaracao)) negarLeituraSn();
   if (!fonte.storageKey) return { erro: 'PDF_AUSENTE' };
   const documentos = prova.documentos.filter(d => d.tipo === (tipo === 'recibo' ? 'RECIBO' : 'DECLARACAO') && d.storageKey === fonte.storageKey);
@@ -22,10 +22,10 @@ export async function lerDocumentoCustodiadoSn(entrada, fonte, tipo, ler = lerDo
   const documento = documentos[0];
   // Never recover another PDF from circular metadata after custody validation.
   const resultado = await ler({ ...fonte, metadata: null }, { tipo });
-  if (resultado.erro) return resultado;
-  if (!Buffer.isBuffer(resultado.buffer) || createHash('sha256').update(resultado.buffer).digest('hex') !== documento.hash) negarLeituraSn();
   const atual = await autorizarHistoricoSn(entrada, db);
   if (JSON.stringify(atual) !== JSON.stringify(prova)) negarLeituraSn();
+  if (resultado.erro) return resultado;
+  if (!Buffer.isBuffer(resultado.buffer) || createHash('sha256').update(resultado.buffer).digest('hex') !== documento.hash) negarLeituraSn();
   return resultado;
 }
 
