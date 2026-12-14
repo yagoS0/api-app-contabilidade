@@ -7,6 +7,20 @@ import { getResolvedSerproCredentials } from "./SerproRuntimeSettings.js";
 import { autorizarChamada, autorizarDespacho, concluirChamada } from "./SerproCallGuard.js";
 import { lerResposta, guardarResposta } from "./SerproRespostaCache.js";
 
+const SERVICOS_PGDAS_CONCLUSIVOS = new Set(['TRANSDECLARACAO11', 'CONSDECLARACAO13', 'CONSULTIMADECREC14']);
+
+function erroRespostaPgdasInconclusiva(response) {
+  const status = Number(response.status);
+  const statusCorpo = response.data?.status;
+  // 202 significa retorno incompleto. O corpo não pode promover o HTTP real
+  // a sucesso ou recusa, inclusive quando contém uma mensagem ajustável.
+  if (!(status >= 200 && status < 300 && status !== 200)
+    && !(statusCorpo != null && Number(statusCorpo) !== status)) return null;
+  return Object.assign(new Error('O retorno PGDAS-D está incompleto ou diverge do status HTTP. Confira a tentativa antes de repetir.'), {
+    code: 'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA', status, details: response.data, retryable: false,
+  });
+}
+
 export class SerproHttpClient {
   constructor(options = {}) {
     this.config = options.config || null;
@@ -23,10 +37,18 @@ export class SerproHttpClient {
 
   async request({ method = "POST", path = "", data, headers = {}, params, raw = false, validateStatus }) {
     const fs12=prepararTransporteComandoFs12({payload:data,rota:path,method,params});
+    // Raw e FS12 preservam seus contratos próprios de transporte e custódia.
+    const conferirPgdas = !raw && !fs12 && data?.pedidoDados?.idSistema === 'PGDASD'
+      && SERVICOS_PGDAS_CONCLUSIVOS.has(data?.pedidoDados?.idServico);
     await conferirContextoCicloFiscal();
     await conferirContribuinteCicloFiscal(data?.contribuinte?.numero);
     const salva = fs12 ? null : await lerResposta(data, path);
-    if (salva !== null) return raw ? { status: 200, data: salva, headers: {} } : salva;
+    if (salva !== null) {
+      // O cache admite somente HTTP 200; corpo conflitante não autoriza nova chamada.
+      const erro = conferirPgdas ? erroRespostaPgdasInconclusiva({ status: 200, data: salva }) : null;
+      if (erro) throw erro;
+      return raw ? { status: 200, data: salva, headers: {} } : salva;
+    }
     // GUARDA DE CUSTO — antes de qualquer coisa, inclusive antes de autenticar. Este é o único
     // ponto central dos consumidores deste client, e a identificação (CNPJ + idServiço) sai do
     // próprio envelope `pedidoDados`: nenhuma chamada nova escapa por esquecimento do chamador.
@@ -92,7 +114,8 @@ export class SerproHttpClient {
           erroMensagem: error.response.status >= 400 ? "Resposta HTTP de erro do provedor." : null });
         return { status: error.response.status, data: error.response.data, headers: error.response.headers };
       }
-      const mapeado = mapSerproError(error);
+      const mapeado = (conferirPgdas && error?.response
+        ? erroRespostaPgdasInconclusiva(error.response) : null) || mapSerproError(error);
       // Erros também contam preventivamente para o teto; cobrança depende do extrato do provedor.
       await concluirChamada(autorizacao, {
         httpStatus: error?.response?.status ?? null,
@@ -106,7 +129,8 @@ export class SerproHttpClient {
     }
     // Persistir antes de liberar a reserva e antes de interpretar PDF/gerar lançamentos.
     // Se falhar, a reserva permanece em aberto e impede uma repetição silenciosa.
-    try { if(fs12) response=await observe(response); else await guardarResposta(data, path, response); }
+    const erroPgdas = conferirPgdas ? erroRespostaPgdasInconclusiva(response) : null;
+    try { if(fs12) response=await observe(response); else if (!erroPgdas) await guardarResposta(data, path, response); }
     catch (cause) {
       if(fs12)throw cause;
       const erro = new Error("A resposta SERPRO não pôde ser guardada. Confira a tentativa anterior antes de repetir.");
@@ -117,6 +141,7 @@ export class SerproHttpClient {
     await concluirChamada(autorizacao, { httpStatus: response.status,
       erroCodigo: response.status >= 400 ? `HTTP_${response.status}` : null,
       erroMensagem: response.status >= 400 ? "Resposta HTTP de erro do provedor." : null });
+    if (erroPgdas) throw erroPgdas;
     return raw ? { status: response.status, data: response.data, headers: response.headers } : response.data;
   }
 
