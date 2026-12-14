@@ -4,6 +4,19 @@ import { Modal } from '../../../components/ui/Modal';
 import { PANEL } from '../../notas/components/notasStyles.shared.js';
 import { entregaPgdasDoFechamento, CORES_TOM } from '../lib/entregaPgdas';
 
+// Presentation of persisted uncertainty; never authorizes another fiscal attempt.
+export function transmissaoPendente(value) {
+  if (!value) return false;
+  const t = value.transmissao || value.fluxoPgdas?.transmissao;
+  const codes = ['TRANSMISSAO_RESULTADO_INCERTO', 'TRANSMISSAO_PENDENTE_CONFERENCIA'];
+  const states = ['transmitindo', 'erro_transmissao', 'DESCONHECIDA', 'EM_PROCESSAMENTO', 'RESULTADO_INCERTO', 'INCERTA'];
+  return [value.error, value.code, value.payload?.error, value.erroCodigo].some(code => codes.includes(code))
+    || codes.some(code => String(value.erroMensagem || '').startsWith(`[${code}]`))
+    || [value.estado, value.snapshot?.estado, t?.estado].some(state => states.includes(state))
+    || t?.tentativaLocalIncerta === true
+    || Boolean(value.result && transmissaoPendente(value.result));
+}
+
 export function rotuloDocumentoPgdas(documento) {
   if (documento?.estado === 'DISPONIVEL') return 'disponível';
   if (documento?.estado === 'NAO_DEVIDO') return 'sem valor a recolher comprovado';
@@ -34,9 +47,7 @@ export function FluxoPgdasPanel({ api, dados, companyId, competencia, razao, onC
   const fluxo = dados?.fluxoPgdas;
   const guia = fluxo?.documentos?.guia;
   const extrato = fluxo?.documentos?.extrato;
-  const incerto = ['transmitindo', 'erro_transmissao'].includes(dados?.estado)
-    || fluxo?.transmissao?.tentativaLocalIncerta === true
-    || ['RESULTADO_INCERTO', 'INCERTA', 'EM_PROCESSAMENTO'].includes(fluxo?.transmissao?.estado);
+  const incerto = transmissaoPendente(dados);
   async function registrar() {
     if (operacao.current || ocupado || incerto) return;
     operacao.current = true; setSalvando(true); setErro(null);
@@ -69,8 +80,8 @@ export function FluxoPgdasPanel({ api, dados, companyId, competencia, razao, onC
   }
   return <section aria-label="Situação fiscal e documentos" style={{ display: 'grid', gap: 10, minWidth: 0, overflowWrap: 'anywhere' }}>
     <div style={{ padding: 12, background: cores.fundo, border: `1px solid ${cores.cor}`, borderRadius: 8 }}>
-      <strong style={{ color: cores.cor }}>{entrega.rotulo}</strong>
-      <p style={{ margin: '6px 0 0', color: PANEL.muted }}>{entrega.detalhe}</p>
+      <strong style={{ color: cores.cor }}>{incerto ? 'Transmissão aguardando confirmação.' : entrega.rotulo}</strong>
+      <p style={{ margin: '6px 0 0', color: PANEL.muted }}>{incerto ? 'Confira a situação da transmissão. Não repita o envio enquanto o resultado estiver pendente.' : entrega.detalhe}</p>
     </div>
     {incerto && entrega.provada && <p role="alert" style={{ color: 'var(--state-warn)', margin: 0 }}>Há uma tentativa local com resultado incerto. A declaração localizada não comprova o resultado dessa tentativa nem autoriza retransmissão. Confira o recibo e a revisão antes de prosseguir.</p>}
     {fluxo && <div role="status" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>

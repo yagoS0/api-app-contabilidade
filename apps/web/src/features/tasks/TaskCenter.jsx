@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { transmissaoPendente } from "../apuracao/components/FluxoPgdasPanel";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
@@ -18,8 +19,15 @@ function Resultado({ result, tipo, descricao }) {
   if (tipo === 'apuracao-calculo' && data.calculoId && data.dasValor != null) {
     return <div className="task-center__result"><p>Simulação concluída. DAS estimado: {Number(data.dasValor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.</p><p>Este resultado não confirma a transmissão da declaração.</p></div>;
   }
-  if (['apuracao-transmissao', 'apuracao-retificacao'].includes(tipo) && (data.numeroDeclaracao || data.snapshot?.numeroDeclaracao)) {
-    return <div className="task-center__result"><p>Declaração confirmada: {data.numeroDeclaracao || data.snapshot.numeroDeclaracao}.</p>
+  const fiscal = ['apuracao-transmissao', 'apuracao-retificacao'].includes(tipo);
+  const transmissao = data.transmissao || data.fluxoPgdas?.transmissao;
+  const rejeitada = data.estado === 'REJEITADA' || (data.desfecho?.estado === 'ERRO_VALIDACAO' && data.desfecho.recusaComprovada === true);
+  if (fiscal && (transmissaoPendente(data) || (!rejeitada && (data.confirmada === false || transmissao?.confirmada === false)))) return <div className="task-center__result"><p>Transmissão aguardando confirmação.</p><p>Confira a situação da transmissão. Não repita o envio enquanto o resultado estiver pendente.</p></div>;
+  const confirmada = data.confirmada !== false && transmissao?.declaracaoAnterior !== true
+    && (transmissao?.confirmada === true || (data.confirmada === true && data.snapshot?.estado === 'transmitida'));
+  const numero = transmissao?.evidencia?.numeroDeclaracao || transmissao?.numeroDeclaracao || data.numeroDeclaracao || data.snapshot?.numeroDeclaracao;
+  if (fiscal && confirmada && numero) {
+    return <div className="task-center__result"><p>Declaração confirmada: {numero}.</p>
       {Object.entries(data.posTransmissao || {}).filter(([, value]) => value?.skipped || value?.ok === false).map(([key]) => <p key={key}>{key === 'guia' ? 'Guia' : 'Extrato'} pendente. Consulte o documento sem retransmitir a declaração.</p>)}
     </div>;
   }

@@ -205,7 +205,7 @@ async function montarCalculoRbt12Focal() {
   const api = {
     getFechamento: jest.fn(async () => ({ dados: { cadastroCompleto: true, cnpj: membro.cnpj,
       regimeApuracao: 'COMPETENCIA', faturamento: { interno: 200, externo: 0 }, atividades: formulario.atividades } })),
-    listAtividadesPgdasd: jest.fn(async () => ({ atividades: catalogo })),
+    listAtividadesPgdasd: jest.fn(async () => ({ atividades: catalogo.map(a => a.idAtividade === 1 ? { ...a, tratamentos: { vigente: true, competencia: '2026-10', mercado: 'INTERNO', tributos: [], destino: { codigoOutroMunicipio: 'PROIBIDO' } } } : a) })),
     getGrupoEstabelecimentosFechamento: jest.fn(async () => ({ ok: true, grupo })),
     getComposicaoRbt12: jest.fn(async () => ({ ok: true, composicao })),
     salvarComposicaoRbt12: jest.fn(async (_p, _c, payload) => {
@@ -440,4 +440,35 @@ test('recarregar histórico após conflito FS12 também exige preservar ou subst
   expect(campo).toHaveValue('12,34');
   expect(api.getFs12Confirmacoes).toHaveBeenCalledTimes(chamadas);
   expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+});
+
+
+test.each(['out', 'code', 'payload'])('pendência %s relê o servidor e bloqueia retificação após reabrir', async origem => {
+  const anterior = { confirmada: true, declaracaoAnterior: true, numeroDeclaracao: 'anterior' };
+  const salvo = { ...recuperavel, intencao: 'RETIFICACAO' };
+  const tela = montar('transmitir', 'fechada', { calculoRecuperavel: salvo, fluxoPgdas: { transmissao: anterior } });
+  const persistido = { estado: 'erro_transmissao', snapshot: { estado: 'erro_transmissao', numeroDeclaracao: 'anterior' },
+    calculoRecuperavel: salvo, fluxoPgdas: { transmissao: { ...anterior, estado: 'DESCONHECIDA' } } };
+  tela.api.retificarFechamento = jest.fn(async () => {
+    tela.api.getFechamento.mockResolvedValue({ dados: persistido });
+    if (origem === 'out') return { ok: false, error: 'TRANSMISSAO_RESULTADO_INCERTO' };
+    throw Object.assign(new Error('Resposta fiscal pendente'), origem === 'code'
+      ? { code: 'TRANSMISSAO_PENDENTE_CONFERENCIA' } : { payload: { error: 'TRANSMISSAO_RESULTADO_INCERTO' } });
+  });
+  await screen.findByText('Apuração confirmada');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Competência para confirmar' }), { target: { value: '2026-10' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Transmitir retificadora' }));
+  await waitFor(() => expect(tela.api.getFechamento).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Competência para confirmar' })).toHaveValue(''));
+  expect(screen.getAllByText('Transmissão aguardando confirmação.').length).toBeGreaterThan(0);
+  expect(tela.api.retificarFechamento).toHaveBeenCalledTimes(1);
+  tela.unmount();
+  render(<FechamentoModal {...tela.props} />);
+  await screen.findAllByText('Transmissão aguardando confirmação.');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Competência para confirmar' }), { target: { value: '2026-10' } });
+  const transmitir = screen.getByRole('button', { name: 'Transmitir retificadora' });
+  expect(transmitir).toBeDisabled();
+  fireEvent.click(transmitir);
+  expect(tela.api.retificarFechamento).toHaveBeenCalledTimes(1);
+  expect(tela.api.transmitirFechamento).not.toHaveBeenCalled();
 });

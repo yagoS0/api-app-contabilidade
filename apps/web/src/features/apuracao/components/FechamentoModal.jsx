@@ -11,6 +11,7 @@ import { CadastroFiscalForm } from "../../apuracao-v2/components/CadastroFiscalF
 import { RelatorioFaturamentoPanel } from "../../apuracao-v2/components/RelatorioFaturamentoPanel";
 import { PANEL, fmtMoney } from '../../notas/components/notasStyles.shared.js';
 import { EmpresaZeradaPanel } from "./EmpresaZeradaPanel";
+import { transmissaoPendente } from "./FluxoPgdasPanel";
 import { Fs12DeclaratoriaPanel } from './Fs12DeclaratoriaPanel';
 import { RevisaoIndividual, TratamentosDaAtividade, moedaApuracao, percentualApuracao } from '../../apuracao-v2/components/ApuracaoIndividualViews';
 import { PreenchimentoRbt12 } from '../../apuracao-v2/components/PreenchimentoRbt12';
@@ -47,7 +48,7 @@ function EditorClassificacao({ individual, atividade, children }) {
 // into confirmation. Legacy flat responses retain their explicit confirmation.
 export function transmissaoConfirmadaDoResultado(result, {portalClientId,competencia,calculoId}) {
   const t = result?.transmissao || result?.fluxoPgdas?.transmissao;
-  if (t?.confirmada !== true) return null;
+  if (t?.confirmada !== true || result?.confirmada === false || t.declaracaoAnterior === true || transmissaoPendente(result)) return null;
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(competencia)) return null;
   const e2 = ['2026-11','2026-12'].includes(competencia);
   if (competencia > '2026-12') return null;
@@ -374,7 +375,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       ? "As atividades somam R$ 0,00. Marque \"Declarar SEM MOVIMENTO\" se o mês não teve receita."
       : `A empresa tem faturamento de ${fmtMoney(dados?.faturamento?.total)} na competência — preencha os valores das atividades antes de calcular.`));
 
-  const motivoTransmitirBloqueado = erroGrupo || erroDistribuicaoGrupo || (individual && !formularioRecuperado ? 'Revisão salva indisponível. Recarregue antes de transmitir.' : individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : individual && !intencaoIndividual ? 'Confira a intenção e a revisão salva antes de transmitir.' : novaApresentacaoFs12 && aptidao?.capacidades?.transmitir !== true ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Transmissão não autorizada para este cálculo. Recarregue a aptidão.' : '');
+  const motivoTransmitirBloqueado = (transmissaoPendente(dados) ? 'Transmissão aguardando confirmação.' : '') || erroGrupo || erroDistribuicaoGrupo || (individual && !formularioRecuperado ? 'Revisão salva indisponível. Recarregue antes de transmitir.' : individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : individual && !intencaoIndividual ? 'Confira a intenção e a revisão salva antes de transmitir.' : novaApresentacaoFs12 && aptidao?.capacidades?.transmitir !== true ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Transmissão não autorizada para este cálculo. Recarregue a aptidão.' : '');
 
   // Conferência da folha: o backend deriva dos lançamentos contábeis (FolhaDerivadaService).
   // Serve para COMPARAR com o que é digitado — o Fator R decide Anexo III ou V e, até aqui, esse
@@ -665,9 +666,10 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
           || d.divergenciaVersoes?.divergente === true
           || d.calculoRecuperavel?.calculoId !== resultado.calculoId
           || d.calculoRecuperavel?.intencao !== intencaoIndividual
-          || d.fluxoPgdas?.transmissao?.tentativaLocalIncerta === true
+          || transmissaoPendente(d)
           || (d.fluxoPgdas?.transmissao?.confirmada === true && d.fluxoPgdas.transmissao.declaracaoAnterior !== true)) {
           setConfirmComp('');
+          if (transmissaoPendente(d)) setDados(d);
           throw new Error('A revisão ou intenção da apuração mudou. Reabra a etapa e confira o cálculo vigente.');
         }
       }
@@ -675,13 +677,17 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
         ? await api.retificarFechamento(portalClientId, competencia, confirmComp, resultado.calculoId)
         : await api.transmitirFechamento(portalClientId, competencia, confirmComp, resultado.calculoId);
       if (contextoAtual.current !== contexto) return;
-      if (!out?.ok) throw new Error(out?.message || out?.error || "Falha");
+      if (transmissaoPendente(out)) throw Object.assign(new Error('Transmissão aguardando confirmação.'), { code: 'TRANSMISSAO_RESULTADO_INCERTO' });
+      if (!out?.ok) throw Object.assign(new Error(out?.message || out?.error || 'Falha'), { code: out?.error });
       const r = out.result || {};
       const transmissao = transmissaoConfirmadaDoResultado(r, {portalClientId,competencia,calculoId:resultado.calculoId});
       if (!transmissao) {
         setResultado(null);
         setShowTransmit(false);
         if (!individual) onChanged?.();
+        if (!r.jaDeclarado && r.estado !== 'REJEITADA' && !(r.desfecho?.estado === 'ERRO_VALIDACAO' && r.desfecho.recusaComprovada === true)) {
+          throw Object.assign(new Error('Transmissão aguardando confirmação.'), { code: 'TRANSMISSAO_RESULTADO_INCERTO' });
+        }
         throw new Error(r.jaDeclarado
           ? 'PA já declarado — não retransmitido. Consulte a situação fiscal e os documentos na apuração da empresa para conferir a comprovação.'
           : 'Resultado fiscal não confirmado. Confira o envio na apuração da empresa antes de qualquer nova tentativa.');
@@ -710,8 +716,14 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       onClose?.();
     } catch (err) {
       if (contextoAtual.current === contexto) {
-        if (individual) { setResultado(null); onChanged?.(); }
-        avisarErro(err, "Erro na transmissão");
+        setConfirmComp(''); setShowTransmit(false); setResultado(null);
+        if (transmissaoPendente(err)) {
+          await load();
+          if (contextoAtual.current !== contexto) return;
+          setResultado(null); setConfirmComp(''); setShowTransmit(false);
+          avisarErro(null, 'Transmissão aguardando confirmação.');
+        } else avisarErro(err, 'Erro na transmissão');
+        onChanged?.();
       }
     } finally { operacao.current = false; if (contextoAtual.current === contexto) setActing(false); }
   }
@@ -734,7 +746,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   if (individual && etapa !== 'calcular') {
     const transmitir = etapa === 'transmitir';
     const bloqueada = !!erroGrupo || !!erroDistribuicaoGrupo || !formularioRecuperado || dados?.divergenciaVersoes?.divergente === true || disabled || acting || loading || fs12Busy || !resultado?.calculoId
-      || ['transmitida', 'transmitindo', 'erro_transmissao'].includes(dados?.estado);
+      || transmissaoPendente(dados) || ['transmitida', 'transmitindo', 'erro_transmissao'].includes(dados?.estado);
     return <FechamentoContainer embedded={embedded} titulo={`${transmitir ? 'Transmitir' : 'Revisar / Fechar'} · ${razao || 'Empresa'} · ${competencia}`}
       tamanho="lg" className="ap-ind-modal" ocupado={acting || fs12Busy} fecharAoEscape={false} aoFechar={onClose}
       rodape={<>
@@ -749,7 +761,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       {erroGrupo && <p role="alert">{erroGrupo}</p>}
       {!loading && !resultado?.calculoId && <p role="status">Não há cálculo vigente recuperável para esta etapa. Reabra a apuração para conferir o estado antes de continuar.</p>}
       {resultado?.calculoId && <>
-        <p>{dados?.estado === 'fechada' ? 'Apuração confirmada' : 'Cálculo salvo — confirmação pendente'}</p>
+        <p>{transmissaoPendente(dados) ? 'Transmissão aguardando confirmação.' : dados?.estado === 'fechada' ? 'Apuração confirmada' : 'Cálculo salvo — confirmação pendente'}</p>
         {!erroGrupo && formularioRecuperado && <RevisaoIndividual resultado={resultado} formulario={formularioRecuperado} dados={dados} transmitir={transmitir} />}
         {transmitir && <section className="fechamento-secao">
           <p>{intencaoRetificar ? 'A retificadora substitui a declaração anterior.' : 'Esta ação transmite a declaração à Receita Federal.'} Não confirma pagamento nem envio ao cliente.</p>

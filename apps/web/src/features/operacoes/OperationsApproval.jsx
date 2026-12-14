@@ -1,3 +1,4 @@
+import { transmissaoPendente } from "../apuracao/components/FluxoPgdasPanel";
 import { ConferenciaRegimeCompetencia } from '../apuracao-v2/components/ConferenciaRegimeCompetencia';
 import { OperationsStageContext } from './OperationsStageModal';
 import { OperationsFiscalWorkspace } from './OperationsFiscalWorkspace';
@@ -221,7 +222,8 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
           if (!writable.current.has(item.companyId)) throw Error('Seu acesso mudou. Confira a liberação salva antes de continuar.');
           const execution = await api.executeCompanyOperation(item.companyId, competencia, value.revision);
           if (context.current !== origin) return;
-          if (execution?.ok !== true) throw Error('Resultado da execução não confirmado. Confira Tarefas antes de repetir.');
+          if (transmissaoPendente(execution)) throw Object.assign(Error('Transmissão aguardando confirmação.'), { code: 'TRANSMISSAO_RESULTADO_INCERTO' });
+          if (execution?.ok !== true) throw Error('Resultado da execução não confirmado. Confira a situação em Tarefas; não repita o envio pendente.');
           value = await api.getCompanyOperation(item.companyId, competencia);
           if (context.current !== origin) return;
         }
@@ -243,7 +245,7 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
       onChanged?.();
     } catch (e) {
       if (context.current !== origin) return;
-      setError(`${count ? `${count} alteração(ões) salva(s). ` : ''}${e.message || 'Resultado não confirmado.'} Atualize os dados antes de tentar novamente.`);
+      setError(`${count ? `${count} alteração(ões) salva(s). ` : ''}${transmissaoPendente(e) ? 'Transmissão aguardando confirmação.' : e.message || 'Resultado não confirmado.'} Atualize os dados e confira a situação da transmissão. Não repita um envio com resultado pendente.`);
       // Não reenviar depois de timeout; a leitura recupera o resultado persistido.
       setData({});
     } finally { lock.current = false; setBusy(false); if (context.current === origin) { setBatch(null); setSelected(null); setChecked({}); setConfirmCompetencia(''); } }
@@ -364,7 +366,7 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
       <ul aria-label="Consequências da transmissão">
         <li>Pode transmitir declarações e buscar documentos faltantes. DAS e extratos completos serão reutilizados.</li>
         <li>Dados alterados, notas pendentes ou procuração inválida bloqueiam a execução. Não faz retificação automática.</li>
-        <li>Não envia guias ao cliente nem importa lançamentos no ERP. Tentativa anterior sem documento ou com resultado incerto exige conferir Tarefas e a apuração antes de repetir; esta ação não é uma recuperação documental independente.</li>
+        <li>Não envia guias ao cliente nem importa lançamentos no ERP. Documento pendente exige recuperação documental. Transmissão com resultado incerto aguarda confirmação e não deve ser repetida; confira Tarefas e a apuração; esta ação não é uma recuperação documental independente.</li>
       </ul>
       <div className="operacoes-programacao"><label>Digite a competência {competencia} para executar<input value={confirmCompetencia} disabled={busy} onChange={e => setConfirmCompetencia(e.target.value)} placeholder="AAAA-MM" /></label></div>
     </ApprovalDialog>}

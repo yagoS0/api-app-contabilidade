@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { transmissaoPendente } from '../../apuracao/components/FluxoPgdasPanel';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
 import { tabelaDoAnexo } from '../lib/anexoDaEmpresa';
@@ -25,10 +26,8 @@ export function ResumoIndividual({ dados, competencia, das, loading, erro, desat
   const divergente = versaoLocalDivergente(dados);
   const calculo = !desatualizado && !divergente ? dados?.calculoRecuperavel : null;
   const estado = dados?.estado;
-  const incerto = ['transmitindo', 'erro_transmissao'].includes(estado)
-    || dados?.fluxoPgdas?.transmissao?.tentativaLocalIncerta === true
-    || ['RESULTADO_INCERTO', 'INCERTA', 'EM_PROCESSAMENTO'].includes(dados?.fluxoPgdas?.transmissao?.estado);
-  const transmitida = dados?.fluxoPgdas?.transmissao?.confirmada === true
+  const incerto = transmissaoPendente(dados);
+  const transmitida = !incerto && dados?.fluxoPgdas?.transmissao?.confirmada === true
     && dados?.fluxoPgdas?.transmissao?.declaracaoAnterior !== true;
   const somenteTransmitida = estado === 'transmitida' || transmitida;
   const formularioTransmitido = !divergente && !desatualizado && !loading && !erro && estado === 'transmitida'
@@ -53,7 +52,7 @@ export function ResumoIndividual({ dados, competencia, das, loading, erro, desat
       {[
         ['calcular', 'Calcular', bloqueado, calculo ? 'Cálculo salvo' : 'Preparar dados'],
         ['revisar', 'Revisar / Fechar', bloqueado || !calculo?.calculoId || desatualizado, estado === 'fechada' || somenteTransmitida ? 'Apuração confirmada' : 'Conferir cálculo'],
-        ['transmitir', 'Transmitir', bloqueado || !calculo?.calculoId || estado !== 'fechada' || desatualizado, incerto ? 'Resultado a conferir' : transmitida ? 'Transmitida' : 'Entrega à Receita'],
+        ['transmitir', 'Transmitir', bloqueado || !calculo?.calculoId || estado !== 'fechada' || desatualizado, incerto ? 'Transmissão aguardando confirmação.' : transmitida ? 'Transmitida' : 'Entrega à Receita'],
       ].map(([id, label, disabled, situacao], i) => <div className="ap-ind-etapa" key={id}>
         <span aria-hidden="true">{i + 1}</span><div><Button variant="secondary" disabled={disabled} onClick={() => onEtapa(id)}>{label}</Button><small>{situacao}</small></div>
       </div>)}
