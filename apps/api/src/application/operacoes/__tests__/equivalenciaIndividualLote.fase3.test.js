@@ -30,6 +30,14 @@ import { getRbt12 } from '../../notas/apuracao/v2/RbtExtratoService.js';
 import { prepararCalculoOperacoes, executarCalculoOperacoes, conferirCalculoManualOperacoes } from '../OperationsCalculationService.js';
 import { confirmarGrupoEstabelecimentos, consultarGrupoEstabelecimentos } from '../../../composition/grupoEstabelecimentosPgdas.js';
 import { selecionarSerieDeclaratoriaFs12 } from '../../../modules/fiscal/domain/selecionarSerieDeclaratoriaFs12.js';
+import * as execucaoFs12 from '../../../composition/execucaoFs12.js';
+import * as fs12DoCalculo from '../../../composition/fs12DoCalculo.js';
+import * as fontesFs12 from '../../../composition/fontesConferenciaFs12.js';
+import * as documentosRbt12 from '../../../composition/composicaoRbt12.js';
+import { salvarFechamento } from '../../notas/apuracao/v2/FechamentoService.js';
+import { buildDeclaracaoPayload } from '../../fiscal/serpro/PgdasSimulacaoService.js';
+import { executarOperacao } from '../OperationsExecution.js';
+import { lerOperacao, salvarOperacao } from '../OperationsService.js';
 
 const cnpj = '11222333000181', pa = '2026-10';
 const origem = { versao: 1, hash: 'a'.repeat(64), manifestoRbt12: 'd'.repeat(64), contribuinteCnpj: cnpj, regimeApuracao: 'COMPETENCIA' };
@@ -357,4 +365,70 @@ test.each([28, 27.99, 0])('FS12 manual legada %s por mês: série preservada, lo
   await expect(conferirCalculoManualOperacoes(f.db, 'a', pa, f.deps)).resolves.toBeUndefined();
   expect(f.getSnapshot()).toEqual(snapshot);
   expect(mockTransport).toHaveBeenCalledTimes(1);
+});
+
+// Complemento ao ensaio externo: preparação real, até a fronteira de custódia.
+// A confirmação FS12 e a persistência abaixo são sintéticas. Não atesta B32,
+// transporte, alíquota nem determinação oficial III/V pela razão dos insumos.
+test.each([2800,2799,0])('FS12 vigente %s centavos/mês: individual e OperationsExecution preservam a mesma preparação original', async mensal => {
+ const resultados=[];
+ for(const via of ['individual','operacoes']){
+  const atividades=[linha(11,{sujeitoFatorR:true})], competencia='2026-11';
+  const f=fixture({atividades});f.audit.competencia=competencia;
+  f.base.detalhePorMes=Array.from({length:12},(_,i)=>({pa:new Date(Date.UTC(2025,10+i,1)).toISOString().slice(0,7),valorInterno:100,valorExterno:0}));
+  const proof={competencia,revisaoFs12:2,revisaoFs12Id:'fs12-sintetica-2',contextoHash:'c'.repeat(64),politicaVersao:'2026',
+   serie:f.base.detalhePorMes.map(m=>({mes:m.pa,valorCentavos:mensal}))};
+  const folha=proof.serie.map(m=>({pa:m.mes,valor:m.valorCentavos/100}));
+  let simulacao,entrega;
+  const stop=new Error('Limite da prova: antes do despacho fiscal');
+  const spies=[];
+  const spy=(mod,key,impl)=>{const s=jest.spyOn(mod,key).mockImplementation(impl);spies.push(s);return s;};
+  try {
+   spy(fontesFs12,'comFontesDaRevisaoFs12',(_e,_o,run)=>run());
+   spy(documentosRbt12,'comDocumentosAutomaticosRbt12',(_db,_ids,_pa,run)=>run());
+   spy(fs12DoCalculo,'validarFs12ParaNovoCalculo',async()=>proof);
+   spy(fs12DoCalculo,'validarUsoFs12DoCalculo',async e=>{
+    expect(e.calculoId).toBe(simulacao.calculoId);return {vinculo:proof};
+   });
+   spy(execucaoFs12,'exigirRuntimeFs12',()=>({}));
+   spy(execucaoFs12,'recuperarPedidoFiscalFs12',async()=>null);
+   spy(execucaoFs12,'avaliarAptidaoFiscalOperacoes',async()=>({fs12:{exigida:true,situacao:'CONFIRMADA',revisao:2,contextoRevisao:proof.contextoHash,serie:proof.serie},capacidades:{calcular:true,transmitir:true},impedimentos:[]}));
+   const executar=spy(execucaoFs12,'executarFiscalFs12',async e=>{
+    expect(e).toMatchObject({portalClientId:'a',competencia,autorId:'user',fs12RevisaoEsperada:2,fs12ContextoRevisao:proof.contextoHash});
+    if(e.intencao!=='SIMULAR'){expect(e.intencao).toBe('TRANSMITIR');entrega=structuredClone(e.provaPreparacao);throw stop;}
+    expect(simulacao).toBeUndefined();simulacao=structuredClone(e.provaPreparacao);
+    f.setSnapshot({...simulacao.snapshotDados,id:'snapshot',portalClientId:'a',competencia,estado:'calculada',
+     idempotencyKey:simulacao.calculoId,dasSimuladoSerpro:6,simulacaoSerpro:{_portalCalculo:simulacao.calculoConfirmado}});
+    return {ok:true,calculoId:simulacao.calculoId,dasValor:6};
+   });
+   f.db.apuracaoSnapshot.update=jest.fn(async({data})=>{f.setSnapshot({...f.getSnapshot(),...data});return f.getSnapshot();});
+   f.db.pendenciaPosFechamento={findMany:async()=>[],count:async()=>0};
+   f.db.appSetting.update=jest.fn(async({where,data})=>{f.settings.set(where.key,data.value);return data;});
+   f.settings.set('serpro_procuration_status:a',{status:'ATIVA',systems:['PGDAS-D'],checkedAt:new Date().toISOString(),validUntil:new Date(Date.now()+86400000).toISOString(),cnpj,procuradorCnpj:'11111111000191'});
+   const args={portalClientId:'a',competencia,userId:'user',autorId:'user',regimeApuracao:'COMPETENCIA',atividades};
+   if(via==='individual') expect((await calcularFechamento({...args,folhaMensal12:[],fs12RevisaoEsperada:2,fs12ContextoRevisao:proof.contextoHash})).ok).toBe(true);
+   else expect(await executarCalculoOperacoes(f.db,await comando(f,competencia),f.deps)).toMatchObject({status:'CALCULATED',calculation:{receita:100,imposto:6}});
+   const calculoId=simulacao.calculoId;
+   expect(simulacao.calculoConfirmado.folhasSalario).toEqual(folha);
+   expect(simulacao.calculoConfirmado.fs12).toMatchObject({revisao:2,contextoHash:proof.contextoHash});
+   expect(simulacao.parametros.receitasBrutasAnteriores).toEqual(f.base.detalhePorMes);
+   await salvarFechamento({...args,calculoId});expect(f.getSnapshot().estado).toBe('fechada');
+   if(via==='operacoes'){
+    let state=await lerOperacao(f.db,'a',competencia,{autorId:'user'});
+    for(const action of ['confirm','release']) state=await salvarOperacao(f.db,'a',competencia,'user',
+     {action,expectedRevision:state.revision,requestId:`qa-fs12-${action}`},{isAdmin:true});
+    expect(state.status).toBe('RELEASED');
+    await expect(executarOperacao(f.db,{companyId:'a',competencia,userId:'user',revision:state.revision,isAdmin:true})).rejects.toBe(stop);
+   }else await expect(transmitirFechamento({...args,calculoId})).rejects.toBe(stop);
+   expect(executar).toHaveBeenCalledTimes(2);
+   expect(entrega.calculoId).toBe(calculoId);expect(entrega.calculoConfirmado).toEqual(simulacao.calculoConfirmado);
+   const payload=buildDeclaracaoPayload({...entrega.parametros,indicadorTransmissao:true});
+   expect(payload).toMatchObject({cnpjCompleto:cnpj,pa:202611,indicadorTransmissao:true,declaracao:{tipoDeclaracao:1,receitaPaCompetenciaInterno:100}});
+   expect(payload.declaracao.folhasSalario).toEqual(folha.map(m=>({pa:Number(m.pa.replace('-','')),valor:m.valor})));
+   expect(payload.declaracao.estabelecimentos[0].atividades[0]).toMatchObject({idAtividade:11,valorAtividade:100});
+   resultados.push({payload,parametros:entrega.parametros,fs12:entrega.fs12,snapshotDados:simulacao.snapshotDados});
+   expect(mockTransport).not.toHaveBeenCalled();
+  }finally{spies.reverse().forEach(s=>s.mockRestore());}
+ }
+ expect(resultados[0]).toEqual(resultados[1]);
 });

@@ -106,6 +106,86 @@ async function seedRealBase({id,companyId,cnpj}) {
  return {activityId,collect};
 }
 
+// Complemento do par III existente: persistência real; somente seleção de
+// atividade/tratamento e retorno fiscal são sintéticos, não uma homologação.
+test.each([
+ {nome:'IV',idAtividade:17,anexo:'IV',tipo:'SERVICO_ANEXO_IV'},
+ {nome:'ISS retido',idAtividade:15,anexo:'III',tipo:'SERVICO_ANEXO_III',retido:true},
+ {nome:'sem movimento confirmado',idAtividade:14,anexo:'III',tipo:'SERVICO_ANEXO_III',zero:true},
+])('$nome: par independente relê bases, classificação de entrada e tributos no PostgreSQL', async caso => {
+ const pares=[];
+ const tributos=[{codigoTributo:1001,valor:caso.zero?0:1.23},{codigoTributo:1002,valor:caso.zero?0:2.34},
+  {codigoTributo:1010,valor:caso.zero||caso.retido?0:3.45}];
+ const imposto=caso.zero?0:caso.retido?3.57:7.02;
+ for(const via of ['individual','operacoes']) await fixture('SIMPLES',async({id,userId,companyId,cnpj})=>{
+  const seed=await seedRealBase({id,companyId,cnpj});
+  mockSimular.mockClear();
+  mockSimular.mockResolvedValue({dasValor:imposto,raw:{synthetic:true,valoresDevidos:tributos}});
+  try {
+   await pg.atividadePgdasd.update({where:{id:seed.activityId},data:{idAtividade:caso.idAtividade,anexoImplicito:caso.anexo,tipoReceita:caso.tipo}});
+   const collect=jest.fn(async()=>{
+    if(!caso.zero){
+     await seed.collect();
+     await pg.notaItem.updateMany({where:{nota:{clientId:id}},data:{tipoReceita:caso.tipo}});
+    }
+    return {ok:true,complete:true,partial:false,cnpj};
+   });
+   // Escolha explícita do formulário, com valores vindos da base relida.
+   // Não presume que a coleta descubra retenção nem altera o resolvedor real.
+   const getDados=async args=>{
+    const dados=await getDadosFechamento(args);
+    if(collect.mock.calls.length) expect(dados.faturamento.total).toBe(caso.zero?0:100);
+    return {...dados,atividades:caso.zero?[]:[{idAtividade:caso.idAtividade,valorInterno:dados.faturamento.total,valorExterno:0,sujeitoFatorR:false,
+     ...(caso.retido?{qualificacoesTributarias:[{codigoTributo:1010,id:11}]}:{})}]};
+   };
+   let calculoId;
+   if(via==='individual'){
+    await collect();
+    const dados=await getDados({portalClientId:id,competencia:'2026-10',autorId:userId});
+    const result=await calcularFechamento({portalClientId:id,competencia:'2026-10',autorId:userId,
+     regimeApuracao:'COMPETENCIA',atividades:dados.atividades,folhaMensal12:[],semMovimento:!!caso.zero});
+    expect(result).toMatchObject({ok:true,dasValor:imposto});calculoId=result.calculoId;
+   }else{
+    const deps={collect,getDados};
+    const previa=await prepararCalculoOperacoes(pg,id,'2026-10',deps);
+    const args={companyId:id,competencia:'2026-10',userId,requestId:randomUUID(),expectedRevision:previa.revision,
+     confirmCompetencia:'2026-10',confirmSemMovimento:!!caso.zero};
+    const result=await executarCalculoOperacoes(pg,args,deps);
+    expect(result).toMatchObject({status:'CALCULATED',calculation:{receita:caso.zero?0:100,imposto}});
+    calculoId=result.calculation.calculoId;
+    expect((await executarCalculoOperacoes(pg,args,deps)).calculation.calculoId).toBe(calculoId);
+   }
+   expect(collect).toHaveBeenCalledTimes(1);expect(mockSimular).toHaveBeenCalledTimes(1);
+   const snapshot=await pg.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:id,competencia:'2026-10'}}});
+   expect(snapshot).toMatchObject({portalClientId:id,competencia:'2026-10',estado:'calculada',idempotencyKey:calculoId});
+   const prova=validarCalculoConfirmado(snapshot,{portalClientId:id,competencia:'2026-10',calculoId});
+   expect(prova.contribuinteCnpj).toBe(cnpj);
+   expect(prova.formulario.atividades).toEqual(caso.zero?[]:[{idAtividade:caso.idAtividade,valorInterno:100,valorExterno:0,sujeitoFatorR:false,
+    ...(caso.retido?{qualificacoesTributarias:[{codigoTributo:1010,id:11}]}:{})}]);
+   expect(prova.formulario.folhaMensal12).toEqual([]);
+   expect(prova.receitasBrutasAnteriores).toEqual(Array.from({length:12},(_,i)=>({
+    pa:new Date(Date.UTC(2025,9+i,1)).toISOString().slice(0,7),valorInterno:100,valorExterno:0})));
+   expect(Number(snapshot.rbt12)).toBe(1200);expect(Number(snapshot.receitaInterna)).toBe(caso.zero?0:100);
+   expect(Number(snapshot.receitaExterna)).toBe(0);expect(Number(snapshot.dasSimuladoSerpro)).toBe(imposto);
+   expect(snapshot.simulacaoSerpro.raw.valoresDevidos).toEqual(tributos);
+   expect(await pg.atividadePgdasd.findUnique({where:{id:seed.activityId}})).toMatchObject({idAtividade:caso.idAtividade,anexoImplicito:caso.anexo,sujeitoFatorR:false});
+   expect((await getDadosFechamento({portalClientId:id,competencia:'2026-10',autorId:userId})).calculoRecuperavel.calculoId).toBe(calculoId);
+   const {contribuinteCnpj,...parametros}=structuredClone(mockSimular.mock.calls[0][0]);
+   expect(contribuinteCnpj).toBe(cnpj);
+   pares.push({id,calculoId,parametros,formulario:prova.formulario,meses:prova.receitasBrutasAnteriores,
+    tributos:snapshot.simulacaoSerpro.raw.valoresDevidos,receitaPorTipo:snapshot.receitaPorTipo});
+  }finally{
+   mockSimular.mockImplementation(async()=>({dasValor:6,raw:{synthetic:true}}));
+   await pg.portalInvoice.deleteMany({where:{clientId:id}});
+   await pg.guideIngestionLock.deleteMany({where:{id:{contains:id}}});
+   await pg.atividadePgdasd.delete({where:{id:seed.activityId}});
+  }
+ });
+ expect(pares[0].id).not.toBe(pares[1].id);expect(pares[0].calculoId).not.toBe(pares[1].calculoId);
+ const [{id:a,calculoId:ca,...individual},{id:b,calculoId:cb,...operacoes}]=pares;
+ expect(individual).toEqual(operacoes);
+},120000);
+
 test('equivalência fiscal persistida: individual e Operações calculam bases independentes e recuperam a própria prova', async () => {
  const resultados = [];
  const meses = Array.from({length:12}, (_,i) => ({

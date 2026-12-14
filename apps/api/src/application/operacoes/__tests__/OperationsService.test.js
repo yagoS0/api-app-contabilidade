@@ -169,6 +169,7 @@ test('historical calculation is not promoted for another snapshot/company/PA or 
  expect(unknown.blockingForNewActionOnly).toBe(false);expect(unknown.calculation?.somenteLeitura).not.toBe(true);
 });
 import { criarAplicacaoRespostaFs12 } from '../../../modules/fiscal/infrastructure/prisma/aplicacaoRespostaFs12.js';
+import { createHash } from 'node:crypto';
 import { hashCalculo, validarCalculoConfirmado } from '../../notas/apuracao/v2/CalculoConfirmado.js';
 // Real projector and snapshot validator; persistence/custody are unit fixtures.
 // This does not claim PG, encryption, ACL integration or fiscal authorization.
@@ -184,7 +185,11 @@ test('causal historical DTO requires exact B33/B32, immutable calculation and cu
  const snapshot={portalClientId:'a',competencia:'2026-12',estado:'transmitida',idempotencyKey:calculo.calculoId,numeroDeclaracao:'declaration',dasRetornadoSerpro:0,atividadesEscolhidas:[],folhaMensal12:[],simulacaoSerpro:{_portalCalculo:calculo,_portalTransmissao:{comandoId:'cmd'}}};
  const db={portalClient:{findUnique:async()=>({companyId:'legacy'})},fs12Comando:{findMany:async()=>[command]},appSetting:{findUnique:async()=>null},fs12ComandoResposta:{findUnique:async()=>response},fs12ComandoReserva:{findUnique:async()=>({reservaId:'reserve'})},fs12ComandoCalculo:{findUnique:jest.fn(async()=>b33)},apuracaoFs12Calculo:{findUnique:async()=>b32},apuracaoSnapshot:{findUnique:async()=>snapshot}};
  const raw={status:200,dados:JSON.stringify([{idDeclaracao:'declaration',indicadorTransmissao:true,cnpjCompleto:command.cnpj,pa:202612}])};
- const app=criarAplicacaoRespostaFs12({db,hash:hashCalculo,validarSnapshot:validarCalculoConfirmado,validarEnvelope:async()=>{},custodia:{resolveOrigin:async()=>({})},cifra:{decifrar:async()=>Buffer.from(JSON.stringify(raw))},parseRetorno:()=>({dasValor:0})});
+ const bytes=Buffer.from(JSON.stringify(raw));
+ response.corpoHash=createHash('sha256').update(bytes).digest('hex');
+ // A implementação apaga o buffer lido; cada leitura recebe uma cópia íntegra.
+ const decifrar=jest.fn(async()=>Buffer.from(bytes));
+ const app=criarAplicacaoRespostaFs12({db,hash:hashCalculo,validarSnapshot:validarCalculoConfirmado,validarEnvelope:async()=>{},custodia:{resolveOrigin:async()=>({})},cifra:{decifrar},parseRetorno:()=>({dasValor:0})});
  const read=()=>app.projetar({portalClientId:'a',competencia:'2026-12'});
  expect((await read()).calculoHistorico).toMatchObject({calculoId:calculo.calculoId,dasValor:0,somenteLeitura:true,autorizaEfeitoFiscal:false});
  db.fs12ComandoCalculo.findUnique.mockResolvedValueOnce(null);
@@ -193,4 +198,10 @@ test('causal historical DTO requires exact B33/B32, immutable calculation and cu
   const old=target[key];target[key]=value;
   expect(await read()).toMatchObject({estado:'CONFIRMADA',calculoHistorico:null});target[key]=old;
  }
+ const adulterados=Buffer.from(bytes);
+ adulterados[0]^=1;
+ decifrar.mockResolvedValueOnce(adulterados);
+ await expect(read()).rejects.toMatchObject({code:'FS12_RESULTADO_NAO_PROMOVIVEL'});
+ expect(adulterados.every(byte=>byte===0)).toBe(true);
+ expect((await read()).calculoHistorico).toMatchObject({calculoId:calculo.calculoId,dasValor:0});
 });
