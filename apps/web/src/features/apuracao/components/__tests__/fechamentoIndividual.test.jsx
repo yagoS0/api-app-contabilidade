@@ -282,9 +282,9 @@ test('bloqueio externo mantém cálculo e edição RBT12 desabilitados', async (
 test('sugestão distribui centavos por mercado apenas após confirmação e sem chamada fiscal', async () => {
   const { api } = montar('calcular', 'calculada', {}, catalogo);
   await screen.findByRole('spinbutton', { name: 'Faturamento interno' });
-  fireEvent.click(screen.getByRole('button', { name: '+ atividade' }));
-  fireEvent.click(screen.getByRole('button', { name: '+ atividade' }));
-  fireEvent.click(screen.getAllByText(/Editar classificação/)[2]);
+  fireEvent.click(screen.getByRole('button', { name: '+ Atividade' }));
+  fireEvent.click(screen.getByRole('button', { name: '+ Atividade' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Editar classificação da atividade 3' }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Atividade 3' }), { target: { value: '3' } });
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Faturamento interno' }), { target: { value: '200.01' } });
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Faturamento externo' }), { target: { value: '0.03' } });
@@ -299,25 +299,26 @@ test('sugestão distribui centavos por mercado apenas após confirmação e sem 
   expect(api.salvarFechamento).not.toHaveBeenCalled();
 });
 
-test('troca de valores descarta sugestão; remover exige confirmação', async () => {
+test('troca de valores descarta sugestão; remover última atividade é imediato e conserva vazio', async () => {
   montar('calcular', 'calculada', {}, catalogo);
   await screen.findByRole('spinbutton', { name: 'Faturamento interno' });
   fireEvent.click(screen.getByRole('button', { name: 'Sugerir distribuição' }));
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Faturamento interno' }), { target: { value: '201' } });
   expect(screen.queryByRole('button', { name: 'Aplicar distribuição' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Remover atividade 1' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Manter classificação' }));
-  expect(screen.getByRole('spinbutton', { name: 'Receita interna da atividade 1' })).toHaveValue(200);
-  fireEvent.click(screen.getByRole('button', { name: 'Remover atividade 1' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Remover classificação' }));
   expect(screen.queryByRole('spinbutton', { name: 'Receita interna da atividade 1' })).toBeNull();
+  expect(screen.getByRole('button', { name: '+ Atividade' })).toHaveFocus();
+  expect(screen.queryByRole('group', { name: 'Confirmar remoção da classificação' })).toBeNull();
+  expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Faturamento interno' }), { target: { value: '202' } });
+  expect(screen.queryByRole('button', { name: 'Remover atividade 1' })).toBeNull();
 });
 
 test('tratamentos preservados impedem troca silenciosa e filial não recebe sugestão incompatível', async () => {
   const atividades = [{ ...formulario.atividades[0], cnpjEstabelecimento: '22222222000122',
     reducoes: [{ tributo: 'ISS', percentual: 10, referencia: 'Lei municipal sintética' }] }];
   montar('calcular', 'calculada', { cnpj: '11111111000111', calculoRecuperavel: { ...recuperavel, formulario: { ...formulario, atividades } } }, catalogo);
-  fireEvent.click(await screen.findByText(/Editar classificação/));
+  fireEvent.click(await screen.findByRole('button', { name: 'Editar classificação da atividade 1' }));
   const seletor = screen.getByRole('combobox', { name: 'Atividade 1' });
   fireEvent.change(seletor, { target: { value: '3' } });
   expect(seletor).toHaveValue('1');
@@ -516,4 +517,19 @@ test('pendência detectada antes do comando apresenta espera, sem erro de revis�
   expect(screen.getByRole('button', { name: 'Transmitir apuração' })).toBeDisabled();
   expect(tela.api.getFechamento).toHaveBeenCalledTimes(3);
   expect(tela.api.transmitirFechamento).not.toHaveBeenCalled();
+});
+
+test('editor individual ocupa todas as colunas e mantém expansão acessível separada da exclusão', async () => {
+  montar('calcular', 'calculada', {}, catalogo);
+  const abrir = await screen.findByRole('button', { name: 'Editar classificação da atividade 1' });
+  abrir.focus();
+  fireEvent.click(abrir);
+  expect(abrir).toHaveFocus();
+  expect(abrir).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('combobox', { name: 'Atividade 1' }).closest('td')).toHaveAttribute('colspan', '6');
+  expect(screen.queryByRole('button', { name: 'Classificar notas' })).toBeNull();
+  expect(screen.queryByLabelText('Totais classificados do rascunho')).toBeNull();
+  fireEvent.click(abrir);
+  expect(abrir).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('combobox', { name: 'Atividade 1' })).toBeNull();
 });

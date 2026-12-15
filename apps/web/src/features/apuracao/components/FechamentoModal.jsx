@@ -2,7 +2,7 @@ import { PendenciasPeriodoBanner } from "../../notas/components/PendenciasPeriod
 // Q15.7 — Modal de fechamento da apuração.
 // Faturamento (read-only, das notas), folha 12m (grade), atividades (editável),
 // aviso de disparidade, alíquota/DAS calculado. Botões: Calcular | Salvar | Transmitir.
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Aviso } from "../../../components/ui/Aviso";
 import { Button } from "../../../components/ui/Button";
 import { Modal } from "../../../components/ui/Modal";
@@ -36,13 +36,6 @@ function FechamentoContainer({ embedded, titulo, children, ...props }) {
 }
 function ComposicaoFolha({ individual, aberta, children }) {
   return individual ? <details open={aberta} className="ap-ind-folha"><summary hidden>Composição FS12</summary>{children}</details> : <>{children}</>;
-}
-function EditorClassificacao({ individual, atividade, children }) {
-  if (!individual) return children;
-  return <details className="ap-ind-editor"><summary>{atividade.descricao || `Atividade ${atividade.idAtividade}`} · Editar classificação</summary>
-    {children}
-    <TratamentosDaAtividade atividade={atividade} />
-  </details>;
 }
 // Translate the causal E2 response without turning a declaration number alone
 // into confirmation. Legacy flat responses retain their explicit confirmation.
@@ -191,7 +184,8 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   function folhaConfirmada() { invalidarCalculo(); void lerAptidao(); }
   const [atividades, setAtividades] = useState([]);
   const [distribuicao, setDistribuicao] = useState(null);
-  const [removerIndice, setRemoverIndice] = useState(null);
+  const [atividadeAberta, setAtividadeAberta] = useState(null);
+  const adicionarAtividadeRef = useRef(null);
   const [atividadeOpcoes, setAtividadeOpcoes] = useState([]); // Q19: catálogo PGDAS-D p/ dropdown
   const [folha, setFolha] = useState({}); // { pa: valor }
   const [resultado, setResultado] = useState(null);
@@ -460,6 +454,8 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   function removeAtividade(idx) {
     invalidarCalculo();
     setAtividades((prev) => prev.filter((_, i) => i !== idx));
+    setAtividadeAberta(null);
+    if (individual) adicionarAtividadeRef.current?.querySelector("button")?.focus();
   }
 
   function sugerirDistribuicao() {
@@ -851,14 +847,10 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
             <section className="fechamento-secao" aria-label="Atividades e receitas">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
                 <div style={{ fontSize: "0.9rem", fontWeight: 600 }}>Atividades e receitas</div>
-                <Button variant="secondary" onClick={addAtividade} disabled={atividadeOpcoes.length === 0}>+ atividade</Button>
+                <div className="ap-ind-atividades-acoes" ref={adicionarAtividadeRef}><Button variant="secondary" onClick={addAtividade} disabled={atividadeOpcoes.length === 0}>+ Atividade</Button>
                 {individual && <Button variant="secondary" onClick={sugerirDistribuicao}>Sugerir distribuição</Button>}
-                {individual && onClassificar && <Button variant="secondary" onClick={onClassificar}>Classificar notas</Button>}
+                </div>
               </div>
-              {individual && <p aria-label="Totais classificados do rascunho">Classificado (rascunho) · {['interno', 'externo'].map(m => {
-                const soma = somaMercado(atividades, m === 'interno' ? 'valorInterno' : 'valorExterno');
-                return `${m === 'interno' ? 'Interno' : 'Externo'} ${moedaApuracao(soma == null ? null : soma / 100)} / Receita ${moedaApuracao(receitas[m])}`;
-              }).join(' · ')}</p>}
               {individual && distribuicao && <section role="group" aria-label="Sugestão de distribuição">
                 <p>Divisão igual por mercado, separadamente em cada estabelecimento. Confira antes de aplicar; esta sugestão não determina a classificação fiscal.</p>
                 <ul>{distribuicao.linhas.map((a, i) => <li key={i}>{a.cnpjEstabelecimento || dados.cnpj} · {a.descricao || `Atividade ${a.idAtividade}`} · {a.mercado}: {moedaApuracao(a.valorInterno + a.valorExterno)}</li>)}</ul>
@@ -868,11 +860,6 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                   const linhas = distribuicao.linhas;
                   invalidarCalculo(); setAtividades(linhas); setDistribuicao(null);
                 }}>Aplicar distribuição</Button>
-              </section>}
-              {individual && removerIndice !== null && <section role="group" aria-label="Confirmar remoção da classificação">
-                <p>Remover a atividade {removerIndice + 1}, seus valores e tratamentos deste rascunho? O cálculo atual será invalidado.</p>
-                <Button variant="secondary" onClick={() => setRemoverIndice(null)}>Manter classificação</Button>
-                <Button variant="danger" onClick={() => { removeAtividade(removerIndice); setRemoverIndice(null); }}>Remover classificação</Button>
               </section>}
               {dados.sugestaoAtividades && (
                 <details style={{ marginBottom: 10, fontSize: "0.875rem", overflowWrap: "anywhere" }}>
@@ -905,17 +892,8 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                     <th style={{ padding: 4, width: 52 }}><span className="sr-only">Ações</span></th>
                   </tr></thead>
                   <tbody>
-                    {atividades.map((a, idx) => (
-                      <tr key={idx} style={{ borderTop: `1px solid ${PANEL.border}` }}>
-                        <td data-label="Atividade" style={{ padding: 4 }}>
-                          {/* ⚠ `title` no PRÓPRIO select, não só nas opções. A descrição da
-                              atividade é longa e o `<select>` nativo corta no fim da caixa sem
-                              reticências e SEM hover recuperável — a opção fechada não é um
-                              elemento que responda a `title` de `<option>`. Sem isto, duas
-                              atividades que só divergem no fim ("...prestados em domicílio" ×
-                              "...prestados em estabelecimento") ficam idênticas na tela, e é o
-                              anexo que muda. */}
-                          <EditorClassificacao individual={individual} atividade={a}>{atividadeOpcoes.length > 0 ? (
+                    {atividades.map((a, idx) => {
+ const editor = (                          <>{atividadeOpcoes.length > 0 ? (
                             <select value={a.idAtividade} onChange={(e) => setAtvAtividade(idx, e.target.value)}
                               aria-label={`Atividade ${idx + 1}`} title={tituloAtividade(a)}
                               style={{ ...inputS, width: "100%", colorScheme: "normal" }}>
@@ -933,7 +911,18 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                           {individual && <TratamentosTributariosEditor atividade={a} parcela={idx + 1} competencia={competencia}
                             opcoes={atividadeOpcoes.find(o => String(o.idAtividade) === String(a.idAtividade))?.tratamentos}
                             disabled={!!erroGrupo} onChange={nova => { invalidarCalculo(); setAtividades(prev => prev.map((linha, i) => i === idx ? nova : linha)); }} />}
-                          </EditorClassificacao>
+                          </>);
+ return (<Fragment key={idx}>
+                      <tr style={{ borderTop: `1px solid ${PANEL.border}` }}>
+                        <td data-label="Atividade" style={{ padding: 4 }}>
+                          {/* ⚠ `title` no PRÓPRIO select, não só nas opções. A descrição da
+                              atividade é longa e o `<select>` nativo corta no fim da caixa sem
+                              reticências e SEM hover recuperável — a opção fechada não é um
+                              elemento que responda a `title` de `<option>`. Sem isto, duas
+                              atividades que só divergem no fim ("...prestados em domicílio" ×
+                              "...prestados em estabelecimento") ficam idênticas na tela, e é o
+                              anexo que muda. */}
+{individual ? <button type="button" className="ap-ind-atividade-expandir" aria-label={`Editar classificação da atividade ${idx + 1}`} aria-expanded={atividadeAberta === idx} aria-controls={`atividade-editor-${idx}`} onClick={() => setAtividadeAberta(atividadeAberta === idx ? null : idx)}><span aria-hidden="true">{atividadeAberta === idx ? '▾' : '▸'}</span> {a.descricao || `Atividade ${a.idAtividade}`}</button> : editor}
                         </td>
                         {individual && <td data-label="Mercado / estabelecimento" style={{ padding: 4 }}>
                           {atividadeOpcoes.find(o => String(o.idAtividade) === String(a.idAtividade))?.mercado || a.mercado || 'Mercado a conferir'}
@@ -954,10 +943,11 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                           <input type="number" step="0.01" aria-label={`Receita externa da atividade ${idx + 1}`} placeholder="—" value={a.valorExterno ?? ""} onChange={(e) => setAtvValor(idx, "valorExterno", e.target.value)} style={{ ...inputS, width: 110, textAlign: "right" }} />
                         </td>
                         <td style={{ padding: 4, textAlign: "center" }}>
-                          <Button variant="secondary" onClick={() => individual ? setRemoverIndice(idx) : removeAtividade(idx)} aria-label={`Remover atividade ${idx + 1}`} title="Remover atividade">×</Button>
+                          <Button variant="secondary" onClick={event => { event.stopPropagation(); removeAtividade(idx); }} aria-label={`Remover atividade ${idx + 1}`} title="Remover atividade">×</Button>
                         </td>
                       </tr>
-                    ))}
+{individual && atividadeAberta === idx && <tr className="ap-ind-atividade-detalhe" id={`atividade-editor-${idx}`}><td colSpan={6}><div className="ap-ind-atividade-editor">{editor}<TratamentosDaAtividade atividade={a} /></div></td></tr>}
+</Fragment>); })}
                   </tbody>
                 </table></div>
               )}

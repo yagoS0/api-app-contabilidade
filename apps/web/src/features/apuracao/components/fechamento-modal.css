@@ -68,3 +68,17 @@
   .fs12-acoes > button { width: 100%; }
   .fs12-confirmacao .fs12-conferencia { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 }
+/* Editor expandido apenas na apuração individual. */
+.ap-ind-atividades-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.ap-ind-atividade-expandir { display: flex; gap: 6px; width: 100%; padding: 6px 0; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow-wrap: normal; }
+.ap-ind-atividade-expandir:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.ap-ind-atividade-editor { min-width: 0; padding: 12px 0; }
+.ap-ind-atividade-editor > select { width: 100%; }
+.ap-ind-atividade-editor .ap-ind-tratamentos { border: 0; padding: 0; }
+.ap-ind-atividade-editor .ap-ind-tratamentos-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+@media (max-width: 600px) {
+  .fechamento-atividades .ap-ind-atividade-detalhe { display: block; }
+  .fechamento-atividades .ap-ind-atividade-detalhe > td { display: block; width: 100%; }
+  .ap-ind-atividade-editor .ap-ind-tratamentos-grid { grid-template-columns: minmax(0, 1fr); }
+  .ap-ind-atividade-expandir { min-height: 44px; }
+}
