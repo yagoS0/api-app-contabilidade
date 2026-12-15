@@ -4,13 +4,13 @@ import { consultarRevisaoLocalSn as consultar, confirmarRevisaoLocalSn as confir
 import { erroGrupo } from '../modules/fiscal/domain/grupoEstabelecimentosPgdas.js';
 import { prepararConsolidacaoLocalSn } from '../modules/fiscal/infrastructure/prisma/consolidacaoLocalSn.js';
 
-export async function prepararCalculoLocalSn(e, db = prisma) {
+export async function prepararCalculoLocalSn(e, db = prisma, opcoes = {}) {
   if (!persistenciaSnAtiva()) return e;
   validar(e);
   const local = await consultar(db, e);
   if (local.papel !== 'MATRIZ') throw erroGrupo('SN_MATRIZ_OBRIGATORIA', 'Calcule a declaração na matriz.');
   if (!local.grupo) return e;
-  const consolidado = await prepararConsolidacaoLocalSn(db, e);
+  const consolidado = await prepararConsolidacaoLocalSn(db, e, opcoes);
   if (!consolidado) throw erroGrupo('SN_REVISAO_LOCAL_PENDENTE', 'Há apurações locais pendentes.');
   return { ...e, ...consolidado };
 }

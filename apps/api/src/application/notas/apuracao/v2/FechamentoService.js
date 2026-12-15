@@ -857,22 +857,30 @@ export function traduzirRecusaDeclaracaoZerada(err, declaracaoZerada) {
  * [Calcular] — simulação oficial SERPRO (não transmite). Verdade do preview.
  * Persiste snapshot estado "calculada" + grava RBT12 da simulação no cache.
  */
+function provaComposicaoPedido(grupo) {
+  if (!grupo?.revisoesLocais) return grupo;
+  const { revisao, autorId, confirmadoEm, ...conteudo } = grupo;
+  return conteudo;
+}
 export async function calcularFechamento(params) {
   params = { ...params, autorId: params.autorId || contextoSerproAtual().userId };
   exigirViaCalculoSn(params);
   const ciclo = await conferirContextoCicloFiscal(undefined, { requireCompany: true, portalClientId: params.portalClientId });
-  if (!ciclo) params = await prepararCalculoLocalSn(params);
   exigirRegimeSuportado(params.regimeApuracao);
   // Calendar policy precedes runtime availability and replay lookup.
   if (params.competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({competencia:params.competencia});
+  const opcaoServidor = await exigirOpcaoDaCompetencia(params, prisma, params.regimeApuracao);
+  params.regimeApuracao = opcaoServidor.valor;
+  if (!ciclo) params = await prepararCalculoLocalSn(params, prisma, { persistir: false });
   if(params.competencia>='2026-11') {
     params={...params,autorId:params.autorId||contextoSerproAtual().userId};
     params.pedidoHash=hashCalculo({intencao:'SIMULAR',atividades:params.atividades||[],regimeApuracao:params.regimeApuracao||'COMPETENCIA',
-      semMovimento:Boolean(params.semMovimento),revisao:params.fs12RevisaoEsperada,contexto:params.fs12ContextoRevisao,operationsRequestId:params.manualOperation?.requestId||null,...(params.rbt12ManifestoEsperado ? {rbt12ManifestoEsperado:params.rbt12ManifestoEsperado} : {}),...(params.grupoEstabelecimentos?{grupoEstabelecimentos:params.grupoEstabelecimentos,totaisEstabelecimentos:params.totaisEstabelecimentos,totaisConsolidados:params.totaisConsolidados}:{})});
+      semMovimento:Boolean(params.semMovimento),revisao:params.fs12RevisaoEsperada,contexto:params.fs12ContextoRevisao,operationsRequestId:params.manualOperation?.requestId||null,...(params.rbt12ManifestoEsperado ? {rbt12ManifestoEsperado:params.rbt12ManifestoEsperado} : {}),...(params.grupoEstabelecimentos?{grupoEstabelecimentos:provaComposicaoPedido(params.grupoEstabelecimentos),totaisEstabelecimentos:params.totaisEstabelecimentos,totaisConsolidados:params.totaisConsolidados}:{})});
     const replay=params.chaveIdempotencia ? await recuperarPedidoFiscalFs12({...params,intencao:'SIMULAR'}) : null;
     // buscarReplay autoriza a prova e os membros do grupo ORIGINAL.
     if(replay) return replay;
   }
+  if (!ciclo) params = await prepararCalculoLocalSn(params);
   return comFontesDaRevisaoFs12(params, {}, () => comDocumentosRbt12(() => calcularFechamentoComDocumentos(params)));
 }
 async function calcularFechamentoComDocumentos(params) {
@@ -1022,7 +1030,7 @@ async function calcularFechamentoReservado({ portalClientId, competencia, ativid
   const receitasIniciais = provaFs12 ? receitasAnteriores : preparo ? preparo.receitasBrutasAnteriores : podar(receitasAnteriores, aceitos?.receitas);
   const folhasIniciais = provaFs12 ? folhasSalario : podar(folhasSalario, aceitos?.folhas);
 
-  const entradaSn = { portalClientId, competencia, autorId, grupoEstabelecimentos, atividades,
+  const entradaSn = { portalClientId, competencia, autorId, grupoEstabelecimentos, atividades, regimeApuracao,
     totaisEstabelecimentos, totaisConsolidados, semMovimento, rbt, folhas: folhasSalario || [],
     ...(provaFs12 ? { fs12: { revisaoId: provaFs12.revisaoFs12Id, revisao: provaFs12.revisaoFs12,
       contextoHash: provaFs12.contextoHash, politicaVersao: provaFs12.politicaVersao } } : {}) };

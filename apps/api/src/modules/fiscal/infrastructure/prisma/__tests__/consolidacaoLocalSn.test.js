@@ -17,6 +17,22 @@ function fixture(valores) {
   return locais;
 }
 beforeEach(() => jest.clearAllMocks());
+test('prévia determinística não cria composição e gravação preserva conteúdo', async () => {
+  fixture([60,40]);
+  const previa = await prepararConsolidacaoLocalSn({}, entrada, { persistir: false });
+  expect(await prepararConsolidacaoLocalSn({}, entrada, { persistir: false })).toEqual(previa);
+  expect(gravarGrupoSn).not.toHaveBeenCalled();
+  const salvo = await prepararConsolidacaoLocalSn({}, { ...entrada, ...previa });
+  expect(salvo.grupoEstabelecimentos).toMatchObject(previa.grupoEstabelecimentos);
+  expect(salvo.atividades).toEqual(previa.atividades);
+});
+test.each([undefined, 'CAIXA'])('regime ausente ou divergente retorna erro de domínio: %s', async regimeApuracao => {
+  fixture([60,40]);
+  const r = await prepararConsolidacaoLocalSn({}, entrada);
+  consultarGrupo.mockResolvedValue({ opcoes: membros, manifesto: 'manifesto', revisao: 1, composicao: r.grupoEstabelecimentos });
+  await expect(verificarConsolidacaoLocalSn({}, { ...entrada, ...r, regimeApuracao }))
+    .rejects.toMatchObject({ code: 'SN_CONSOLIDACAO_DESATUALIZADA' });
+});
 test.each([[60,40],[100,0]])('compõe %s/%s sem duplicar receita', async (a,b) => {
   fixture([a,b]);
   const r = await prepararConsolidacaoLocalSn({}, entrada);

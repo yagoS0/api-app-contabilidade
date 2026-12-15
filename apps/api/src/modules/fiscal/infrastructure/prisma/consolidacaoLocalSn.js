@@ -48,16 +48,20 @@ function compor({ locais, atual }, entrada) {
 const atuaisOrdenados = membros => [...membros].sort((a,b) => a.cnpj.localeCompare(b.cnpj));
 const conteudo = ({ revisao, autorId, confirmadoEm, ...g }) => g;
 
-export async function prepararConsolidacaoLocalSn(db, entrada) {
+export async function prepararConsolidacaoLocalSn(db, entrada, { persistir = true } = {}) {
   if (!persistenciaSnAtiva()) return null;
   return transacaoSn(db, async tx => {
     const dados = await ler(tx, entrada);
     if (!dados) return null;
     const resultado = compor(dados, entrada), anterior = dados.atual.composicao;
+    if (entrada.regimeApuracao !== undefined && entrada.regimeApuracao !== resultado.regimeApuracao) negar();
+    if (entrada.grupoEstabelecimentos?.revisoesLocais
+      && dados.p.hash(conteudo(entrada.grupoEstabelecimentos)) !== dados.p.hash(resultado.grupoEstabelecimentos)) negar();
     if (anterior && dados.p.hash(conteudo(anterior)) === dados.p.hash(resultado.grupoEstabelecimentos)) {
       return { ...resultado, grupoEstabelecimentos: anterior };
     }
     await dados.p.conferirDisponibilidade(entrada, dados.atual.opcoes);
+    if (!persistir) return resultado;
     resultado.grupoEstabelecimentos = { ...resultado.grupoEstabelecimentos, revisao: dados.atual.revisao + 1,
       autorId: entrada.autorId, confirmadoEm: new Date().toISOString() };
     await gravarGrupoSn(tx, { ...entrada, revisaoEsperada: dados.atual.revisao }, resultado.grupoEstabelecimentos);
@@ -73,7 +77,7 @@ export async function verificarConsolidacaoLocalSn(tx, entrada) {
     || dados.p.hash(conteudo(prova)) !== dados.p.hash(esperado.grupoEstabelecimentos)) negar();
   if (entrada.atividades !== undefined) {
     for (const campo of ['atividades', 'totaisEstabelecimentos', 'totaisConsolidados', 'regimeApuracao', 'semMovimento']) {
-      if (dados.p.hash(entrada[campo]) !== dados.p.hash(esperado[campo])) negar();
+      if (entrada[campo] === undefined || dados.p.hash(entrada[campo]) !== dados.p.hash(esperado[campo])) negar();
     }
   }
   return { ...esperado, grupoEstabelecimentos: prova };
