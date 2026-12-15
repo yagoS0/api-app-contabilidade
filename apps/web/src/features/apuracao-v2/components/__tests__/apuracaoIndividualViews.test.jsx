@@ -155,7 +155,7 @@ test('revisão usa formulário salvo; composições são independentes e somente
   expect(screen.getByRole('region', { name: 'FS12 do cálculo salvo' })).toHaveTextContent('R$ 0,00');
   fireEvent.click(screen.getByRole('button', { name: /^RBT12/ }));
   expect(screen.queryByRole('region', { name: 'FS12 do cálculo salvo' })).toBeNull();
-  expect(screen.getByRole('region', { name: 'RBT12 do cálculo salvo' })).toHaveTextContent('R$ 300,00');
+  expect(screen.getByRole('dialog', { name: 'Composição da RBT12' })).toHaveTextContent('R$ 300,00');
   expect(screen.queryByRole('spinbutton')).toBeNull();
   expect(screen.getByText('Repartição dos tributos')).toBeVisible();
   expect(screen.getByText(/nenhum valor foi estimado/)).toBeVisible();
