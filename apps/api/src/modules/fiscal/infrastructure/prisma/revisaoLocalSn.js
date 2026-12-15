@@ -39,13 +39,17 @@ export async function listarRevisoesSn(tx,e) {
   return { membros,pendencias,revisoes };
 }
 async function resposta(tx,c,e,r) {
-  let pendencias = [];
+  let pendencias = [], grupo = true;
   if (c.papel === 'MATRIZ') {
     const [acl] = await tx.$queryRaw`SELECT public.sn_acesso_carteira(${c.orgId}::uuid,${c.carteiraId}::uuid,true) AS ok`;
-    if (acl?.ok) pendencias = (await listarRevisoesSn(tx,e)).pendencias;
+    if (acl?.ok) {
+      const resultado = await listarRevisoesSn(tx,e);
+      pendencias = resultado.pendencias;
+      grupo = !(resultado.membros.length === 1 && resultado.membros[0].vinculoId === c.vinculoId && resultado.membros[0].papel === 'MATRIZ');
+    } else pendencias = [{ motivo: 'CONSOLIDACAO_ACESSO_INCOMPLETO' }];
   }
   return { papel:c.papel, portalClientId:e.portalClientId, competencia:e.competencia, cnpj:c.cnpj,
-    revisao:Number(r?.rev || 0), formulario:formularioLocalEmReais(r?.memoria?.formulario), grupo:true, pendencias };
+    revisao:Number(r?.rev || 0), formulario:formularioLocalEmReais(r?.memoria?.formulario), grupo, pendencias };
 }
 export async function consultarRevisaoLocalSn(db,e) {
   return transacaoSn(db,async tx => { const c = await contexto(tx,e); return resposta(tx,c,e,await ultima(tx,c,e)); });
@@ -53,7 +57,7 @@ export async function consultarRevisaoLocalSn(db,e) {
 // autorId é capacidade do chamador autenticado no servidor, jamais extraído do formulário.
 export async function confirmarRevisaoLocalSn(db,e) {
   return transacaoSn(db,async tx => {
-    const c = await contexto(tx,e), formulario = normalizarRevisaoLocalSn(e.formulario,c.cnpj);
+    const c = await contexto(tx,e), formulario = normalizarRevisaoLocalSn(e.formulario,c.cnpj,e.competencia);
     const atual = await ultima(tx,c,e), digest = hash(formulario);
     if (!Number.isSafeInteger(e.revisaoEsperada) || e.revisaoEsperada < 0) negar('SN_REVISAO_CONFLITO');
     if (atual?.hash_fonte === digest && [Number(atual.rev),Number(atual.memoria.revisaoEsperada)].includes(e.revisaoEsperada)) return resposta(tx,c,e,atual);

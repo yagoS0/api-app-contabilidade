@@ -2,6 +2,16 @@ jest.mock('../persistenciaSn.js',()=>({ persistenciaSnAtiva:jest.fn(()=>true),tr
 import { consultarRevisaoLocalSn, confirmarRevisaoLocalSn, listarRevisoesSn } from '../revisaoLocalSn.js';
 const e={portalClientId:'portal',autorId:'autenticado',competencia:'2026-11'};
 const membro={vinculoId:'local',portalClientId:'portal',papel:'FILIAL',cnpj:'12345678000199'};
+test('matriz sem acesso integral não expõe membros nem presume empresa única',async()=>{
+  const db={$queryRaw:jest.fn().mockResolvedValueOnce([{...membro,papel:'MATRIZ'}]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ok:false}])};
+  expect(await consultarRevisaoLocalSn(db,e)).toMatchObject({grupo:true,pendencias:[{motivo:'CONSOLIDACAO_ACESSO_INCOMPLETO'}]});
+  expect(db.$queryRaw).toHaveBeenCalledTimes(3);
+});
+test('matriz comprovadamente única retorna grupo false',async()=>{
+  const matriz={...membro,papel:'MATRIZ'};
+  const db={$queryRaw:jest.fn().mockResolvedValueOnce([matriz]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ok:true}]).mockResolvedValueOnce([matriz]).mockResolvedValueOnce([{ok:true}]).mockResolvedValueOnce([matriz]).mockResolvedValueOnce([])};
+  expect(await consultarRevisaoLocalSn(db,e)).toMatchObject({grupo:false});
+});
 test('consulta filial não lê formulários alheios',async()=>{
   const db={$queryRaw:jest.fn().mockResolvedValueOnce([membro]).mockResolvedValueOnce([])};
   expect(await consultarRevisaoLocalSn(db,e)).toMatchObject({formulario:null,revisao:0,pendencias:[]});

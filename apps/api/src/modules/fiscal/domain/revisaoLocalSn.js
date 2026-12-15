@@ -1,4 +1,5 @@
 import { erroGrupo } from './grupoEstabelecimentosPgdas.js';
+import { validarTratamentosPgdas } from './tratamentosTributariosPgdas.js';
 
 export const POLITICA_ENTRADA_LOCAL_SN = 'SN_ENTRADA_LOCAL_V1';
 const negar = () => { throw erroGrupo('SN_FORMULARIO_LOCAL_INVALIDO', 'Confira os valores e a identidade do estabelecimento.'); };
@@ -8,7 +9,7 @@ function centavos(v) {
   return Math.round(v * 100);
 }
 // Lista positiva: nenhum resultado tributário enviado pelo cliente é persistido.
-export function normalizarRevisaoLocalSn(f, cnpj) {
+export function normalizarRevisaoLocalSn(f, cnpj, competencia) {
   if (!f || !/^\d{14}$/.test(cnpj) || !Array.isArray(f.atividades)
     || !['CAIXA', 'COMPETENCIA'].includes(f.regimeApuracao) || typeof f.semMovimento !== 'boolean') negar();
   const identidade = obj => {
@@ -20,8 +21,10 @@ export function normalizarRevisaoLocalSn(f, cnpj) {
   identidade(f);
   const atividades = f.atividades.map(a => {
     if (!a || !Number.isSafeInteger(Number(a.idAtividade)) || Number(a.idAtividade) <= 0) negar();
-    return { idAtividade: Number(a.idAtividade), cnpjEstabelecimento: cnpj,
-      valorInterno: centavos(a.valorInterno), valorExterno: centavos(a.valorExterno) };
+    const tratamentos = validarTratamentosPgdas({ ...a, idAtividade: Number(a.idAtividade) }, { competencia });
+    return { idAtividade: Number(a.idAtividade), cnpjEstabelecimento: cnpj, ...tratamentos,
+      ...(a.referenciasTributarias ? { referenciasTributarias: a.referenciasTributarias.map(r => ({ ...r })) } : {}),
+      valorInterno: centavos(a.valorInterno === undefined ? 0 : a.valorInterno), valorExterno: centavos(a.valorExterno === undefined ? 0 : a.valorExterno) };
   });
   const valorInterno = centavos(f.valorInterno), valorExterno = centavos(f.valorExterno);
   for (const campo of ['valorInterno','valorExterno']) {
