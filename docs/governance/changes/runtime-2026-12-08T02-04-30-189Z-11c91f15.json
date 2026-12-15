@@ -1,0 +1,65 @@
+{
+  "summary": "Preparação consolidada Simples11/2026 autorizada07/12. Primeiro incremento independente: vigências das16empresas bloqueadas. Base10e438d. Permitir consulta e conferência consolidada na Apuração usando registros e documentos internos existentes, classificador histórico/parser/fluxos cadastro/perfil existentes. Não presumir continuidade: PGDAS de outro PA comprova somente período coberto, não novembro. Identidade/versão/período verificados, fontes/cobertura/lacunas visíveis. Leitura não grava nem consulta provedor. Se necessário preparar decisão auditada no fluxo existente: fontes, período,motivo,autoria,revisão,histórico,ACL/concorrência; preservar IDs e vigências. Lote isola falhas/empresas; seleção não é elegibilidade. Não criar motor paralelo, estado fiscal presumido ou confirmação automática. Entrega pequena frontend/backend, componentes/designs aprovados, teclado/foco/mobile, testes sintéticos focais antesCI. Risco alto; R01/R02/R07/R19/R20/seção43 preservados. Sem regra fiscal nova.\nDiagnóstico já concluído:27empresas,11abrem preparo,16 bloqueiam Regime a conferir. Bloqueadas ALTAN,ARENA,AVANZZA,CDA,ELEVARE,ELITES,FADINI,GL,INDAX,KAIZEN,LIFAT,MEDITERRANEO,PHAOS,TALBOT,VAGALO,VERANO. Não presumir causa específica. Evidências em C:/Users/yagoa/Documents/ChatGPT/ALTAN/output/d068-preparacao-bases.txt; ler somente trecho final se necessário. Não acessar produção/segredos, não repetir auditoria geral. Reutilizar contratos e rastrear somente consumidores afetados.\nComposição FS12 Contabilidade/Guias/Pagamentos e resolução auditada conflitoRBT12 também autorizadas, mas entregas seguintes independentes; NÃO incluir agora. Não infraestrutura/dependências/worktrees/instalações,banco/regressão local integral,alteração governança,consultas pagas,escritas produtivas,cálculo/transmissão/merge/deploy. Proprietário faz merge manual após aprovação. Não exigir manual de dado recuperável. Preservar produção/automações. Não alterar2027.\nPrincipal executará focais após implementação e CI para catálogo, pareceres finais apósCI. Ler AGENTS/CLAUDE descendentes. Não documentação redundante.\r\n\nRevisão final da candidata9853c77: CI47960577419 aprovada. Correção do consumidor real OperationsStageModal elimina modais aninhados, preserva foco/seleção/competência. Evidência independente delimitada em test-evidence/d068/vigencias-independent-visual.json; evidência visual principal em vigencias-visual-evidence.json. Capturas observadas na conversa, não alegar arquivos de imagem inexistentes. Reutilizar resultados válidos. Orçamento acumulado10/40chamadas,2rodadas focais; não reiniciar tetos. Revisão anterior rejeitou modal aninhado e foi interrompida para corrigir; nenhum parecer final favorável ainda. Não repetir testes locais ou modificar implementação sem achado efetivo.\r\n",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "operationalImpact": "Implementation reviewed against the requested behavior and operational reference; see independent findings and source evidence in run 2026-12-08T02-04-30-189Z-11c91f15",
+  "tests": [
+    "governance-engine: passed against cd3782fb996c1e59b48cdf69045a9529dfbab79c497e4a890510a926c5c40b39; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47960577419-1\\.altan-governance\\remote\\governance-engine",
+    "api-regression: passed against cd3782fb996c1e59b48cdf69045a9529dfbab79c497e4a890510a926c5c40b39; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47960577419-1\\.altan-governance\\remote\\api-regression",
+    "web-regression: passed against cd3782fb996c1e59b48cdf69045a9529dfbab79c497e4a890510a926c5c40b39; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47960577419-1\\.altan-governance\\remote\\web-regression",
+    "portal-regression: passed against cd3782fb996c1e59b48cdf69045a9529dfbab79c497e4a890510a926c5c40b39; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47960577419-1\\.altan-governance\\remote\\portal-regression",
+    "web-build: passed against cd3782fb996c1e59b48cdf69045a9529dfbab79c497e4a890510a926c5c40b39; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47960577419-1\\.altan-governance\\remote\\web-build",
+    "portal-build: passed against cd3782fb996c1e59b48cdf69045a9529dfbab79c497e4a890510a926c5c40b39; logs C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\worktrees\\apuracao-e2-integracao-20261125\\.altan-governance\\verified\\47960577419-1\\.altan-governance\\remote\\portal-build"
+  ],
+  "rollback": "Revert only the recorded source delta using baseline-sources in run 2026-12-08T02-04-30-189Z-11c91f15; preserve unrelated preexisting changes.",
+  "humanDecisions": [
+    "Review final integration diff and mandatory CI checks before merge or publication; technical approval does not authorize external actions."
+  ],
+  "sourceFingerprint": "cd3782fb996c1e59b48cdf69045a9529dfbab79c497e4a890510a926c5c40b39",
+  "sourcePaths": [
+    "apps/api/src/composition/conferenciaRegimeCompetencia.js",
+    "apps/api/src/modules/company/application/__tests__/conferirRegimeCompetencia.test.js",
+    "apps/api/src/modules/company/application/conferirRegimeCompetencia.js",
+    "apps/api/src/modules/company/domain/__tests__/evidenciasRegimeCompetencia.test.js",
+    "apps/api/src/modules/company/domain/evidenciasRegimeCompetencia.js",
+    "apps/api/src/modules/company/infrastructure/prisma/conferenciaRegimeCompetencia.js",
+    "apps/api/src/modules/company/public.js",
+    "apps/api/src/routes/firm/__tests__/conferenciaRegimeCompetencia.postgres.test.js",
+    "apps/api/src/routes/firm/__tests__/conferenciaRegimeCompetencia.test.js",
+    "apps/api/src/routes/firm/operacoes.js",
+    "apps/web/src/api/real/realApi.js",
+    "apps/web/src/features/apuracao-v2/components/ConferenciaRegimeCompetencia.jsx",
+    "apps/web/src/features/apuracao-v2/components/__tests__/ConferenciaRegimeCompetencia.test.jsx",
+    "apps/web/src/features/apuracao-v2/components/conferencia-regime-competencia.css",
+    "apps/web/src/features/companies/detail/__tests__/apuracaoCompetenciaRegime.test.jsx",
+    "apps/web/src/features/companies/detail/pages/renderCompanyDetailPage.jsx",
+    "apps/web/src/features/operacoes/OperationsApproval.jsx",
+    "apps/web/src/features/operacoes/OperationsStageModal.jsx",
+    "apps/web/src/features/operacoes/__tests__/OperationsRegimePreparation.test.jsx"
+  ],
+  "runId": "2026-12-08T02-04-30-189Z-11c91f15",
+  "remoteEvidence": {
+    "repository": "yagoS0/api-app-contabilidade",
+    "runId": "47960577419",
+    "attempt": 1,
+    "artifactId": 16125175372,
+    "digest": "sha256:5d76047ba15099de27de7c5a7f50d8300058b3a05378c18aad75ec4462257b80",
+    "trustedGovernance": "10e438dfd4b546499cc419d48eae6bece1d2d2f8",
+    "head": "9853c77b4970c740956d5779b03dbae755ef2e6d",
+    "tree": "e87ae4302c0d9fbd959d404b4ed24e0cad6f7f93",
+    "base": "10e438dfd4b546499cc419d48eae6bece1d2d2f8",
+    "prNumber": 332,
+    "workflowSha": "c7f3c1ef8cea380423d1fcb63242f79c2a71386a"
+  },
+  "recordNotice": "This record was generated after verification. The tested/reviewed commit and tree are remoteEvidence.head/tree; the metadata commit is not claimed as tested."
+}
