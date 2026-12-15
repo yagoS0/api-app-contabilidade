@@ -246,3 +246,11 @@ it('filtro tem rascunho, aplicação explícita e retorno de foco sem alterar co
  render(<OperationsPage companies={companies} competencia="2026-10"/>);fireEvent.click(screen.getByRole('button',{name:/^Pago /}));const trigger=screen.getByRole('button',{name:'Filtros 0'});fireEvent.click(trigger);
  expect(screen.getByRole('heading',{name:'Filtros'})).toHaveFocus();fireEvent.change(screen.getByLabelText('Situação da etapa'),{target:{value:'unknown'}});fireEvent.click(screen.getByRole('button',{name:'Voltar'}));await waitFor(()=>expect(trigger).toHaveFocus());expect(trigger).toHaveTextContent('Filtros 0');fireEvent.click(trigger);expect(screen.getByLabelText('Situação da etapa')).toHaveValue('all');fireEvent.change(screen.getByLabelText('Situação da etapa'),{target:{value:'pending'}});fireEvent.click(screen.getByRole('button',{name:'Aplicar'}));expect(screen.getByRole('button',{name:'Filtros 1'})).toBeInTheDocument();expect(screen.queryByRole('combobox',{name:'Situação da etapa'})).not.toBeInTheDocument();
 });
+
+test('estado local distingue ausência, zero confirmado e restrição', () => {
+  const { estadoLocalCalculado } = require('../OperationsPage');
+  expect(estadoLocalCalculado(null)).toBe('Sem dados locais comprovados');
+  expect(estadoLocalCalculado({ formulario: { semMovimento: true } })).toBe('Sem movimento confirmado');
+  expect(estadoLocalCalculado({ formulario: {} })).not.toBe('Sem movimento confirmado');
+  expect(estadoLocalCalculado({ pendencias: [{ motivo: 'CONSOLIDACAO_ACESSO_INCOMPLETO' }] })).toBe('Acesso incompleto');
+});

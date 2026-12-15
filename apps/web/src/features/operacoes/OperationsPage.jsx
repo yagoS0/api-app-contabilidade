@@ -29,6 +29,13 @@ const quadros = [['apuracoes', 'Apurações pendentes', 'empresas'], ['faltantes
 const nome = c => c.razao || c.razaoSocial || c.nome || c.cnpj;
 const regime = row => ({SIMPLES:'Simples Nacional',PRESUMIDO:'Lucro Presumido',REAL:'Lucro Real'})[row.operation?.regime] || 'Regime a conferir';
 const EMPTY_COMPANIES = [];
+export function estadoLocalCalculado(local) {
+  if (!local) return 'Sem dados locais comprovados';
+  if (local.pendencias?.some(p => p.motivo === 'CONSOLIDACAO_ACESSO_INCOMPLETO')) return 'Acesso incompleto';
+  if (local.pendencias?.length) return 'Revisão local pendente';
+  if (local.formulario?.semMovimento === true) return 'Sem movimento confirmado';
+  return local.revisao ? 'Revisão local registrada' : 'Sem dados locais comprovados';
+}
 const continuationStage = operation => (operation?.regime === 'PRESUMIDO' ? operation.externalSummary?.apurar?.concluida === true : ['CONFIRMED','RELEASED','EXECUTED','ATTENTION','INVALIDATED'].includes(operation?.status)) ? 'confirmado' : 'calculado';
 const panelNames = { apurar: 'Apurar', guias: 'Guias', contabilizacao: 'Contabilização', concluido: 'Concluído', calculado: 'Calculado', confirmado: 'Confirmado', transmitido: 'Transmitido', disponivel: 'Disponível', enviado: 'Enviado', pago: 'Pago', ...Object.fromEntries(CHECKLIST_OPERACOES) };
 
@@ -178,7 +185,7 @@ export function OperationsPage({ api, companies = EMPTY_COMPANIES, competencia, 
           {row.operation?.execution?.message && <p>{row.operation.execution.message}</p>}
         </>}</th>
         {compactCalculationPanel && <td className="operacoes-acao-curta"><Button size="sm" variant="secondary" aria-label={`Ver evidências de ${nome(row.company)}`} onClick={e => { calculationTrigger.current = e.currentTarget; setCalculationRow(row); }}>Detalhes</Button></td>}
-        {compactCalculationPanel ? <td>{statusText(row.axes[panel.key])}</td> : accountingPanel ? CHECKLIST_OPERACOES.map(([key]) => <td key={key}>{statusText(row.axes[key])}{row.fluxo.contabilizacao?.checklistAutomatico?.[key] ? ' · automática' : ''}</td>) : ['calculado','confirmado','transmitido'].map(key => <td key={key}>{statusText(row.axes[key])}</td>)}
+        {compactCalculationPanel ? <td>{statusText(row.axes[panel.key])}{panel.key === 'calculado' && <small>{estadoLocalCalculado(row.revisaoLocalSn)}</small>}</td> : accountingPanel ? CHECKLIST_OPERACOES.map(([key]) => <td key={key}>{statusText(row.axes[key])}{row.fluxo.contabilizacao?.checklistAutomatico?.[key] ? ' · automática' : ''}</td>) : ['calculado','confirmado','transmitido'].map(key => <td key={key}>{statusText(row.axes[key])}</td>)}
 
         {!compactCalculationPanel && <td>{accountingPanel ? <>{row.fluxo.contabilizacao?.conferenciaDesatualizada && <p role="status">Conferência desatualizada · revise a correção do mês fechado.</p>}</> : <><p>Revisão: {row.operation?.revision || 'A verificar'}</p>{row.operation?.blocked && <p role="alert">{row.operation.blocked}</p>}{row.operation?.execution?.message && <p>{row.operation.execution.message}</p>}<Button size="sm" variant="secondary" onClick={e => { calculationTrigger.current = e.currentTarget; setCalculationRow(row); }}>Ver evidências de {nome(row.company)}</Button></>}
           {!accountingPanel && <details><summary>Subetapas e evidências</summary><ul>{(row.fluxo.tarefas || []).map(t => <li key={t.chave}>{t.titulo} · {t.concluida ? 'Concluída' : 'Pendente'}{t.revisar ? ' · Revisar dados alterados' : ''}</li>)}</ul></details>}

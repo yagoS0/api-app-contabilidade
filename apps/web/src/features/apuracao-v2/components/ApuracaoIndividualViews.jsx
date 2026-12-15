@@ -24,7 +24,9 @@ export function versaoLocalDivergente(dados) {
   return dados?.divergenciaVersoes?.divergente === true || Boolean(t?.numeroDeclaracao && dados?.snapshot?.numeroDeclaracao && t.numeroDeclaracao !== dados.snapshot.numeroDeclaracao);
 }
 
-export function ResumoIndividual({ dados, competencia, das, loading, erro, desatualizado, onEtapa }) {
+export function ResumoIndividual({ dados, competencia, das, loading, erro, desatualizado, onEtapa, local, localBloqueado = false }) {
+  const filial = local?.grupo === true && local.papel === 'FILIAL';
+  const receitaLocal = local ? receitasDoFormulario(local.formulario) : null;
   const entrega = entregaPgdasDoFechamento(dados);
   const divergente = versaoLocalDivergente(dados);
   const calculo = !desatualizado && !divergente ? dados?.calculoRecuperavel : null;
@@ -44,25 +46,26 @@ export function ResumoIndividual({ dados, competencia, das, loading, erro, desat
   const receitas = divergente ? { interno: null, externo: null } : somenteTransmitida ? receitasDoFormulario(formularioTransmitido?.formulario)
     : calculo?.calculoId ? receitasDoFormulario(calculo.formulario) : desatualizado
       ? { interno: null, externo: null } : dados?.faturamento;
-  const bloqueado = divergente || loading || !!erro || !dados || incerto || estado === 'transmitida' || transmitida;
+  const bloqueado = localBloqueado || divergente || loading || !!erro || !dados || incerto || estado === 'transmitida' || transmitida;
   return <section className="ap-ind-card" aria-label="Resumo e ações da competência" aria-busy={loading}>
     <div className="ap-ind-contexto">Competência <strong>{competencia}</strong>{loading && ' · Carregando…'}</div>
     <dl className="ap-ind-resumo">
-      <div><dt>Receita interna</dt><dd>{moedaApuracao(receitas?.interno)}</dd></div>
-      <div><dt>Receita externa</dt><dd>{moedaApuracao(receitas?.externo)}</dd></div>
+      <div><dt>Receita interna</dt><dd>{moedaApuracao(receitaLocal ? receitaLocal.interno : receitas?.interno)}</dd></div>
+      <div><dt>Receita externa</dt><dd>{moedaApuracao(receitaLocal ? receitaLocal.externo : receitas?.externo)}</dd></div>
       <div><dt>Receita acumulada RBT12</dt><dd>{moedaApuracao(divergente || desatualizado ? null : somenteTransmitida ? formularioTransmitido?.rbt12 : calculo ? calculo.rbt12 : dados?.rbt12)}</dd></div>
     </dl>
     {somenteTransmitida && !formularioTransmitido && <p role="status">Formulário transmitido indisponível: identidade ou revisão não comprovada.</p>}
+    {local?.grupo && <p>Receitas do estabelecimento · {local.cnpj}{!filial && " · RBT12 e DAS consolidados da pessoa jurídica"}</p>}
     <div className="ap-ind-etapas">
       {[
         ['calcular', 'Calcular', bloqueado, calculo ? 'Cálculo salvo' : 'Preparar dados'],
-        ['revisar', 'Revisar / Fechar', bloqueado || !calculo?.calculoId || desatualizado, estado === 'fechada' || somenteTransmitida ? 'Apuração confirmada' : 'Conferir cálculo'],
-        ['transmitir', 'Transmitir', bloqueado || !calculo?.calculoId || estado !== 'fechada' || desatualizado, incerto ? 'Transmissão aguardando confirmação.' : transmitida ? 'Transmitida' : 'Entrega à Receita'],
+        ['revisar', 'Revisar / Fechar', filial || bloqueado || !calculo?.calculoId || desatualizado, estado === 'fechada' || somenteTransmitida ? 'Apuração confirmada' : 'Conferir cálculo'],
+        ['transmitir', 'Transmitir', filial || bloqueado || !calculo?.calculoId || estado !== 'fechada' || desatualizado, incerto ? 'Transmissão aguardando confirmação.' : transmitida ? 'Transmitida' : 'Entrega à Receita'],
       ].map(([id, label, disabled, situacao], i) => <div className="ap-ind-etapa" key={id}>
         <span aria-hidden="true">{i + 1}</span><div><Button variant="secondary" disabled={disabled} onClick={() => onEtapa(id)}>{label}</Button><small>{id === 'transmitir' && dados ? <><span aria-hidden="true">ⓘ </span>{entrega.rotulo}<br />{<span role={incerto && entrega.provada ? 'alert' : undefined}>{detalheEntrega}</span>}{incerto && <><br />Transmissão aguardando confirmação.</>}</> : situacao}</small></div>
       </div>)}
     </div>
-    <div className="ap-ind-das"><span>{divergente ? 'DAS local histórico · conferir versão oficial' : desatualizado ? 'DAS salvo · revisar base' : das.label}</span><strong>{divergente ? '—' : moedaApuracao(das.valor)}</strong></div>
+    {!filial && <div className="ap-ind-das"><span>{divergente ? 'DAS local histórico · conferir versão oficial' : desatualizado ? 'DAS salvo · revisar base' : das.label}</span><strong>{divergente ? '—' : moedaApuracao(das.valor)}</strong></div>}
   </section>;
 }
 

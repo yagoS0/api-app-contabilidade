@@ -100,8 +100,40 @@ export function ApuracaoV2Tab({
   const [relatorioGerando, setRelatorioGerando] = useState(false);
   const [relatorioErro, setRelatorioErro] = useState(null);
 
+  const [localState, setLocalState] = useState(null);
+  const localSeq = useRef(0);
+  const consultarLocal = useCallback(async () => {
+    if (typeof api?.getRevisaoLocalSn !== 'function') return { ok: true, local: null };
+    const seq = ++localSeq.current;
+    setLocalState({ contexto, loading: true });
+    try {
+      const out = await api.getRevisaoLocalSn(companyId, competencia);
+      if (contextoAtual.current !== contexto || seq !== localSeq.current) return null;
+      if (out?.ok !== true || !Object.prototype.hasOwnProperty.call(out, 'local')) throw new Error();
+      if (out.local && (out.local.portalClientId !== companyId || out.local.competencia !== competencia || !['MATRIZ', 'FILIAL'].includes(out.local.papel))) throw new Error();
+      setLocalState({ contexto, ...out });
+      return out;
+    } catch {
+      if (contextoAtual.current === contexto && seq === localSeq.current) setLocalState({ contexto, erro: true });
+      return null;
+    }
+  }, [api, companyId, competencia, contexto]);
+  const localAtual = localState?.contexto === contexto ? localState : null;
+  const local = localAtual?.local;
+  const localBloqueado = typeof api?.getRevisaoLocalSn === 'function' && (!localAtual || localAtual.loading || localAtual.erro);
+  const filial = local?.grupo === true && local.papel === 'FILIAL';
+  async function abrirEtapa(etapa) {
+    if (localBloqueado || (filial && etapa !== 'calcular')) return;
+    if (etapa === 'transmitir') {
+      const out = await consultarLocal();
+      if (!out || contextoAtual.current !== contexto || out.local?.papel === 'FILIAL' || out.local?.pendencias?.length) return;
+    }
+    setFechando({ retificar: !filial && fechDados?.calculoRecuperavel?.intencao === 'RETIFICACAO', etapa });
+  }
+
   const carregarApuracao = useCallback(async () => {
     if (!api || !companyId || !/^\d{4}-\d{2}$/.test(competencia)) return;
+    void consultarLocal();
     const leitura = ++leituraApuracao.current;
     setFechLoading(true);
     try {
@@ -146,7 +178,7 @@ export function ApuracaoV2Tab({
     } finally {
       if (contextoAtual.current === contexto && leitura === leituraApuracao.current) setFechLoading(false);
     }
-  }, [api, companyId, competencia, contexto, feedback]);
+  }, [api, companyId, competencia, contexto, feedback, consultarLocal]);
 
   // ⚠ LER NÃO GERA. Abrir a aba mostra a FOTO SALVA (ou o vazio, com o botão) — um GET que gerasse
   // recalcularia a competência inteira a cada visita, e o relatório tem data de geração impressa.
@@ -345,9 +377,12 @@ export function ApuracaoV2Tab({
 
   return (
     <div className="ap-individual">
-      <ResumoIndividual dados={fechDados} competencia={competencia} das={das}
+      <ResumoIndividual dados={fechDados} local={local} localBloqueado={localBloqueado} competencia={competencia} das={das}
         loading={fechLoading || aguardandoReleitura} erro={fechErro}
-        desatualizado={calculoDesatualizado} onEtapa={etapa => setFechando({ retificar: fechDados?.calculoRecuperavel?.intencao === 'RETIFICACAO', etapa })} />
+        desatualizado={calculoDesatualizado} onEtapa={abrirEtapa} />
+      {localBloqueado && <p role="status">Revisão local indisponível ou em consulta. <a href={companyTabPath(companyId, 'perfilFiscal')}>Conferir cadastro fiscal</a></p>}
+      {filial && <p>Transmissão, retificação e DAS consolidados pela matriz.</p>}
+      {!!local?.pendencias?.length && <section aria-label="Pendências da consolidação"><h3>Pendências da consolidação</h3>{local.pendencias.map((p, i) => <p key={i}>{p.motivo === 'CONSOLIDACAO_ACESSO_INCOMPLETO' ? 'Acesso incompleto à consolidação.' : <>{p.identificacao} · {p.motivo === 'VIGENCIA_A_CONFERIR' ? 'Vigência a conferir' : 'Revisão local pendente'} {p.portalClientId && <a href={companyTabPath(encodeURIComponent(p.portalClientId), 'cadastroFiscal') + '?competencia=' + encodeURIComponent(competencia)}>Abrir apuração</a>}</>}</p>)}</section>}
       {divergencia && <Aviso tom="atencao" titulo="Declaração oficial diferente da versão local">
         <p>{fechDados?.divergenciaVersoes?.mensagem || 'Confira a versão conhecida na Receita. Os valores locais anteriores permanecem no histórico.'}</p>
         <Button variant="secondary" disabled={extratoLoading || fechLoading} onClick={() => setConfirmarDocumentos(contexto)}>Conferir e sincronizar documentos</Button>
@@ -373,11 +408,11 @@ export function ApuracaoV2Tab({
           <h3>Documentos fiscais</h3>
           <ComposicaoRbt12 key={`rbt12:${companyId}:${competencia}`} api={api} companyId={companyId}
             competencia={competencia} baseConsumida={fechDados?.rbt12Consumido} onChanged={carregarApuracao} />
-          {fechDados && <FluxoPgdasPanel individual key={`fluxo:${companyId}:${competencia}`} api={api} dados={fechDados}
+          {!filial && !localBloqueado && fechDados && <FluxoPgdasPanel individual key={`fluxo:${companyId}:${competencia}`} api={api} dados={fechDados}
             companyId={companyId} competencia={competencia} razao={razao} onChanged={carregarApuracao}
             ocupado={fechLoading || extratoLoading} onAbrirExtrato={abrirExtratoPdf}
             acaoRetificar={estado === 'transmitida' && <Button variant="secondary" onClick={() => { setMotivoRetificacao(''); setConfirmarRetificacao(true); }} disabled={divergencia || reabrindo || fechLoading || aguardandoReleitura}>Retificar</Button>} />}
-          {fechDados && typeof api?.recuperarDocumentosPgdas === 'function' && !divergencia && (['PENDENTE', 'ERRO'].includes(fechDados.fluxoPgdas?.documentos?.guia?.estado)
+          {!filial && !localBloqueado && fechDados && typeof api?.recuperarDocumentosPgdas === 'function' && !divergencia && (['PENDENTE', 'ERRO'].includes(fechDados.fluxoPgdas?.documentos?.guia?.estado)
             || ['PENDENTE', 'ERRO'].includes(fechDados.fluxoPgdas?.documentos?.extrato?.estado)
             || fechDados.fluxoPgdas?.documentos?.extrato?.disponibilidade?.declaracao?.ok === false
             || fechDados.fluxoPgdas?.documentos?.extrato?.disponibilidade?.recibo?.ok === false) &&

@@ -317,3 +317,10 @@ test('consulta FS12 salva em diálogo sem campos de gravação', () => {
   fireEvent.keyDown(dialogo, { key: 'Escape' });
   expect(screen.queryByRole('dialog', { name: 'FS12' })).not.toBeInTheDocument();
 });
+
+test('filial preserva receita local e bloqueia ações centrais', () => {
+  const { container } = render(<ResumoIndividual competencia="2026-11" dados={{ estado: 'aberta', faturamento: { interno: 999, externo: 999 } }} local={{ grupo: true, papel: 'FILIAL', formulario: { semMovimento: true } }} das={{ label: 'DAS', valor: 999 }} onEtapa={jest.fn()} />);
+  expect(screen.getByRole('button', { name: 'Transmitir' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Revisar / Fechar' })).toBeDisabled();
+  expect(container.textContent).not.toContain('999');
+});
