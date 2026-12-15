@@ -1,8 +1,28 @@
 import { prisma } from '../infrastructure/db/prisma.js';
 import { persistenciaSnAtiva, transacaoSn, consultarGrupoEstabelecimentos } from './grupoEstabelecimentosPgdas.js';
-import { consultarRevisaoLocalSn as consultar, confirmarRevisaoLocalSn as confirmar } from '../modules/fiscal/infrastructure/prisma/revisaoLocalSn.js';
+import { isDeepStrictEqual } from 'node:util';
+import { normalizarRevisaoLocalSn } from '../modules/fiscal/domain/revisaoLocalSn.js';
+import { tokenRevisaoLocalSn, consultarRevisaoLocalSn as consultar, confirmarRevisaoLocalSn as confirmar } from '../modules/fiscal/infrastructure/prisma/revisaoLocalSn.js';
 import { erroGrupo } from '../modules/fiscal/domain/grupoEstabelecimentosPgdas.js';
 import { prepararConsolidacaoLocalSn } from '../modules/fiscal/infrastructure/prisma/consolidacaoLocalSn.js';
+
+function conferirConfirmacaoLocal(e, local, prova) {
+  if (!local.formulario || !Number.isSafeInteger(local.revisao) || local.revisao < 1
+    || !local.tokenRevisao || prova.revisaoLocalEsperada == null || !prova.tokenRevisaoLocalEsperado) {
+    throw erroGrupo('SN_REVISAO_LOCAL_PENDENTE', 'Confirme a revisão da matriz antes de calcular.');
+  }
+  const conflito = () => erroGrupo('SN_REVISAO_CONFLITO', 'Confira os dados da matriz e confirme a revisão vigente antes de calcular.');
+  if (prova.revisaoLocalEsperada !== local.revisao || prova.tokenRevisaoLocalEsperado !== local.tokenRevisao) throw conflito();
+  const salvo = normalizarRevisaoLocalSn(local.formulario, local.cnpj, e.competencia);
+  let informado;
+  try {
+    informado = normalizarRevisaoLocalSn({ ...prova, atividades: e.atividades, regimeApuracao: e.regimeApuracao }, local.cnpj, e.competencia);
+  } catch (err) {
+    if (['SN_FORMULARIO_LOCAL_INVALIDO', 'PGDAS_TRATAMENTO_INVALIDO'].includes(err.code)) throw conflito();
+    throw err;
+  }
+  if (!isDeepStrictEqual(informado, salvo)) throw conflito();
+}
 
 export async function prepararCalculoLocalSn(e, db = prisma, opcoes = {}) {
   if (!persistenciaSnAtiva()) return e;
@@ -10,11 +30,22 @@ export async function prepararCalculoLocalSn(e, db = prisma, opcoes = {}) {
   const local = await consultar(db, e);
   if (local.papel !== 'MATRIZ') throw erroGrupo('SN_MATRIZ_OBRIGATORIA', 'Calcule a declaração na matriz.');
   if (!local.grupo) {
-    if (opcoes.grupoEsperado) throw erroGrupo('SN_CONSOLIDACAO_DESATUALIZADA', 'Confira as revisões locais e a composição vigente.');
+    if (opcoes.grupoEsperado || opcoes.confirmacaoLocal?.tokenRevisaoLocalEsperado != null
+      || opcoes.confirmacaoLocal?.revisaoLocalEsperada != null) throw erroGrupo('SN_CONSOLIDACAO_DESATUALIZADA', 'Confira as revisões locais e a composição vigente.');
     return e;
   }
-  const consolidado = await prepararConsolidacaoLocalSn(db, e, opcoes);
+  // Somente o handler individual fornece a prova. O formulário ainda é o da matriz.
+  const { confirmacaoLocal, ...preparo } = opcoes;
+  if (confirmacaoLocal) conferirConfirmacaoLocal(e, local, confirmacaoLocal);
+  const consolidado = await prepararConsolidacaoLocalSn(db, e, preparo);
   if (!consolidado) throw erroGrupo('SN_REVISAO_LOCAL_PENDENTE', 'Há apurações locais pendentes.');
+  if (confirmacaoLocal) {
+    // A prévia tem outra leitura. A gravação posterior já compara o grupoEsperado completo.
+    const matriz = consolidado.grupoEstabelecimentos?.revisoesLocais?.find(r => r.portalClientId === e.portalClientId);
+    if (matriz?.revisao !== local.revisao || tokenRevisaoLocalSn(matriz.id) !== local.tokenRevisao) {
+      throw erroGrupo('SN_CONSOLIDACAO_DESATUALIZADA', 'Confira as revisões locais e a composição vigente.');
+    }
+  }
   return { ...e, ...consolidado };
 }
 

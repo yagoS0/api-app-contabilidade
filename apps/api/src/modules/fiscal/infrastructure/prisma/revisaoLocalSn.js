@@ -5,6 +5,7 @@ import { POLITICA_ENTRADA_LOCAL_SN as politica, normalizarRevisaoLocalSn, formul
 
 const negar = (code = 'SN_ACESSO_NEGADO') => { throw erroGrupo(code, 'Confira o contexto e a revisão local.'); };
 const hash = v => createHash('sha256').update(JSON.stringify(v)).digest('hex');
+export const tokenRevisaoLocalSn = id => id ? hash(['SN_ENTRADA_LOCAL', id]) : null;
 async function contexto(tx, e) {
   if (!persistenciaSnAtiva()) negar('SN_PERSISTENCIA_ESTRUTURADA_OBRIGATORIA');
   const c = await contextoSn(tx, e);
@@ -49,7 +50,7 @@ async function resposta(tx,c,e,r) {
     } else pendencias = [{ motivo: 'CONSOLIDACAO_ACESSO_INCOMPLETO' }];
   }
   return { papel:c.papel, portalClientId:e.portalClientId, competencia:e.competencia, cnpj:c.cnpj,
-    revisao:Number(r?.rev || 0), formulario:formularioLocalEmReais(r?.memoria?.formulario), grupo, pendencias };
+    revisao:Number(r?.rev || 0), ...(r?.id ? { tokenRevisao: tokenRevisaoLocalSn(r.id) } : {}), formulario:formularioLocalEmReais(r?.memoria?.formulario), grupo, pendencias };
 }
 export async function consultarRevisaoLocalSn(db,e) {
   return transacaoSn(db,async tx => { const c = await contexto(tx,e); return resposta(tx,c,e,await ultima(tx,c,e)); });
@@ -70,6 +71,6 @@ export async function confirmarRevisaoLocalSn(db,e) {
       VALUES (${id}::uuid,${c.orgId}::uuid,${c.carteiraId}::uuid,${c.vinculoId}::uuid,${e.competencia+'-01'}::date,${rev}::bigint,${pred?.id || null}::uuid,
       ${formulario.semMovimento ? 'SEM_MOVIMENTO' : 'COM_MOVIMENTO'},${formulario.semMovimento ? 'COMPLETA' : 'INCOMPLETA'},${formulario.semMovimento ? digest : null},${politica},${JSON.stringify(memoria)}::jsonb,
       ${formulario.valorInterno}::bigint,${formulario.valorExterno}::bigint,${digest},${e.autorId},${randomUUID()}::uuid,${digest})`;
-    return resposta(tx,c,e,{ rev,memoria });
+    return resposta(tx,c,e,{ id,rev,memoria });
   });
 }

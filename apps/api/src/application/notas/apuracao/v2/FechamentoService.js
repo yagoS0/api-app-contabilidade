@@ -862,14 +862,14 @@ function provaComposicaoPedido(grupo) {
   const { revisao, autorId, confirmadoEm, ...conteudo } = grupo;
   return conteudo;
 }
-export async function calcularFechamento(params) {
+export async function calcularFechamento(params, confirmacaoLocal) {
   params = { ...params, autorId: params.autorId || contextoSerproAtual().userId };
   exigirViaCalculoSn(params);
   const ciclo = await conferirContextoCicloFiscal(undefined, { requireCompany: true, portalClientId: params.portalClientId });
   exigirRegimeSuportado(params.regimeApuracao);
   // Calendar policy precedes runtime availability and replay lookup.
   if (params.competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({competencia:params.competencia});
-  const previa = !ciclo ? await prepararCalculoLocalSn(params, prisma, { persistir: false }) : params;
+  const previa = !ciclo ? await prepararCalculoLocalSn(params, prisma, { persistir: false, confirmacaoLocal }) : params;
   // Apenas a preparação autenticada cria outro objeto; payload HTTP não comprova grupo.
   const grupoLocal = previa !== params;
   params = previa;

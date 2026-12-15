@@ -21,6 +21,21 @@ test('listagem interna exige matriz mesmo com ACL integral',async()=>{
   const db={$queryRaw:jest.fn().mockResolvedValueOnce([membro]).mockResolvedValueOnce([{ok:true}])};
   await expect(listarRevisoesSn(db,e)).rejects.toThrow();
 });
+test('inserção, repetição idempotente e leitura compartilham token opaco da revisão', async () => {
+  const formulario = { atividades: [], valorInterno: 0, valorExterno: 0, semMovimento: true, regimeApuracao: 'COMPETENCIA' };
+  const pedido = { ...e, revisaoEsperada: 0, formulario };
+  const db = { $queryRaw: jest.fn().mockResolvedValueOnce([membro]).mockResolvedValueOnce([]).mockResolvedValueOnce([]), $executeRaw: jest.fn() };
+  const gravada = await confirmarRevisaoLocalSn(db, pedido);
+  const [, id, ...valores] = db.$executeRaw.mock.calls[0];
+  expect(gravada.tokenRevisao).toMatch(/^[0-9a-f]{64}$/);
+  expect(JSON.stringify(gravada)).not.toContain(id);
+  const registro = { id, rev: '1', hash_fonte: valores.at(-1), memoria: { formulario, revisaoEsperada: 0 } };
+  db.$queryRaw.mockResolvedValueOnce([membro]).mockResolvedValueOnce([registro])
+    .mockResolvedValueOnce([membro]).mockResolvedValueOnce([registro]);
+  expect(await confirmarRevisaoLocalSn(db, pedido)).toEqual(gravada);
+  expect(await consultarRevisaoLocalSn(db, e)).toEqual(gravada);
+  expect(db.$executeRaw).toHaveBeenCalledTimes(1);
+});
 test('conflito não grava',async()=>{
   const db={$queryRaw:jest.fn().mockResolvedValueOnce([membro]).mockResolvedValueOnce([]),$executeRaw:jest.fn()};
   await expect(confirmarRevisaoLocalSn(db,{...e,revisaoEsperada:1,formulario:{atividades:[],valorInterno:0,valorExterno:0,semMovimento:true,regimeApuracao:'CAIXA'}})).rejects.toThrow();

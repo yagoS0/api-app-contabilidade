@@ -86,7 +86,8 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   const usarLocal = individual && typeof api.getRevisaoLocalSn === 'function';
   const [localSn, setLocalSn] = useState(null);
   const [localMensagem, setLocalMensagem] = useState('');
-  const [localConfirmada, setLocalConfirmada] = useState(false);
+  const confirmacaoLocal = useRef(null);
+  const revalidarLocal = useRef(false);
   const usarGrupo = !usarLocal && individual && typeof api.getGrupoEstabelecimentosFechamento === 'function';
   async function lerGrupo() {
     if (!usarGrupo) return null;
@@ -281,7 +282,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       if (!vigente()) return;
       if (!out || out.ok === false) throw new Error(out?.message || 'Leitura da apuração indisponível.');
       const local = usarLocal ? validarRevisaoLocal(respostaLocal, portalClientId, competencia) : null;
-      setLocalSn(local); setLocalConfirmada(false); setLocalMensagem('');
+      setLocalSn(local); revalidarLocal.current = false;
       const d = out?.dados || out;
       // Somente o envelope validado pelo servidor pode recuperar um cálculo. Snapshot cru não habilita ações.
       const candidato = d?.calculoRecuperavel;
@@ -399,6 +400,12 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       ? "As atividades somam R$ 0,00. Marque \"Declarar SEM MOVIMENTO\" se o mês não teve receita."
       : `A empresa tem faturamento de ${fmtMoney(dados?.faturamento?.total)} na competência — preencha os valores das atividades antes de calcular.`));
 
+  function confirmacaoVigente() {
+    const atual = confirmacaoLocal.current;
+    return atual?.contexto === contexto && contextoAtual.current === contexto
+      && atual.versao === revisao.current && atual.local === localSn;
+  }
+  const localConfirmada = confirmacaoVigente();
   const motivoCalcularBloqueado = localSn && !localConfirmada ? (disabled ? 'Seu acesso permite somente consulta.' : erroReceitas || erroTratamentos || (declaracaoZerada && !semMovimento ? 'Confirme Sem movimento explicitamente.' : '')) : bloqueioCentral;
   const motivoTransmitirBloqueado = (contextoTransmissaoPendente === contexto || transmissaoPendente(dados) ? 'Transmissão aguardando confirmação.' : '') || erroGrupo || erroDistribuicaoGrupo || (individual && !formularioRecuperado ? 'Revisão salva indisponível. Recarregue antes de transmitir.' : individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : individual && !intencaoIndividual ? 'Confira a intenção e a revisão salva antes de transmitir.' : novaApresentacaoFs12 && aptidao?.capacidades?.transmitir !== true ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Transmissão não autorizada para este cálculo. Recarregue a aptidão.' : '');
 
@@ -438,9 +445,14 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   // backend deixa `null` de propósito quando não sabe o valor (memória com 2+ atividades: não existe
   // regra de rateio), e essa distinção morreria na primeira tecla. `null` some no envio: tanto
   // `somaAtividades` quanto `buildDeclaracaoPayload` leem `Number(v || 0)`.
+  function invalidarConfirmacao() {
+    confirmacaoLocal.current = null;
+    setConfirmarCalculo(false);
+    setLocalMensagem('');
+  }
   function invalidarCalculo() {
     revisao.current += 1;
-    setLocalConfirmada(false);
+    if (localSn) invalidarConfirmacao();
     setDistribuicao(null);
     setFormularioRecuperado(null);
     setResultado(null); setRelatorio(null); setRelatorioErro(null); setShowTransmit(false); setConfirmComp('');
@@ -581,27 +593,65 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     } finally { if (contextoAtual.current === contexto) setRelatorioGerando(false); }
   }
 
+  function revisarRespostaLocal(out, minima) {
+    const local = validarRevisaoLocal(out, portalClientId, competencia);
+    if (!local || local.cnpj !== localSn.cnpj || local.papel !== localSn.papel || local.grupo !== true
+      || !Number.isSafeInteger(local.revisao) || local.revisao < minima || !Array.isArray(local.pendencias)
+      || (local.revisao > 0 && !/^[a-f0-9]{64}$/.test(local.tokenRevisao))
+      || (local.revisao === localSn.revisao && local.tokenRevisao !== localSn.tokenRevisao)) {
+      throw Error('Revisão local não confirmada.');
+    }
+    return local;
+  }
+
+  async function atualizarRevisaoLocal(vigente) {
+    const out = await api.getRevisaoLocalSn(portalClientId, competencia);
+    if (!vigente()) return;
+    const local = revisarRespostaLocal(out, localSn.revisao);
+    // Atualiza a referência de concorrência sem hidratar o formulário sobre o rascunho.
+    setLocalSn(local);
+    revalidarLocal.current = false;
+    return local;
+  }
+
   async function confirmarLocal() {
     if (operacao.current || disabled || loading || fs12Busy || !localSn || motivoCalcularBloqueado) return;
     operacao.current = true; setActing(true);
+    invalidarConfirmacao();
+    setErroLocal(null);
     const versao = revisao.current;
+    const vigente = () => contextoAtual.current === contexto && revisao.current === versao;
     try {
-      const formulario = formularioLocalSn(localSn, atividades, receitas, dados?.regimeApuracao, semMovimento);
-      const out = await api.confirmarRevisaoLocalSn(portalClientId, competencia, { formulario, revisaoEsperada: localSn.revisao });
-      if (contextoAtual.current !== contexto || revisao.current !== versao) return;
-      const local = validarRevisaoLocal(out, portalClientId, competencia);
-      if (!local) throw Error('Revisão local não confirmada.');
+      const referencia = revalidarLocal.current ? await atualizarRevisaoLocal(vigente) : localSn;
+      if (!vigente()) return;
+      const formulario = formularioLocalSn(referencia, atividades, receitas, dados?.regimeApuracao, semMovimento);
+      const out = await api.confirmarRevisaoLocalSn(portalClientId, competencia, { formulario, revisaoEsperada: referencia.revisao });
+      if (!vigente()) return;
+      const local = revisarRespostaLocal(out, Math.max(1, referencia.revisao));
       setLocalSn(local);
       const pendencias = local.pendencias || [];
       setLocalMensagem(pendencias.length ? 'Revisão local confirmada. Pendências: ' + pendencias.map(p => [p.identificacao, p.mensagem || ({ REVISAO_LOCAL_PENDENTE: 'Apuração do estabelecimento pendente de confirmação.', VIGENCIA_A_CONFERIR: 'Confira a vigência do vínculo no cadastro do estabelecimento.' }[p.motivo]) || 'Confira a apuração e o cadastro do estabelecimento.'].filter(Boolean).join(': ')).join('; ') : 'Revisão local confirmada.');
       onChanged?.();
-      if (local.papel === 'MATRIZ' && !pendencias.length) { setLocalConfirmada(true); setConfirmarCalculo(!bloqueioCentral); }
-    } catch (err) { if (contextoAtual.current === contexto) avisarErro(err, 'Falha ao confirmar revisão local'); }
+      if (local.papel === 'MATRIZ' && !pendencias.length) { confirmacaoLocal.current = { contexto, versao, local, formulario }; setConfirmarCalculo(!bloqueioCentral); }
+    } catch (err) {
+      if (!vigente()) return;
+      avisarErro(err, 'Falha ao confirmar revisão local');
+      if (!revalidarLocal.current && (err.status === 409 || err.code === 'SN_LOCAL_409')) {
+        revalidarLocal.current = true;
+        try { await atualizarRevisaoLocal(vigente); }
+        catch (falha) { if (vigente()) avisarErro(falha, 'Revisão local indisponível.'); }
+      }
+    }
     finally { operacao.current = false; if (contextoAtual.current === contexto) setActing(false); }
   }
 
   async function handleCalcular() {
-    if (motivoCalcularBloqueado) return;
+    if (motivoCalcularBloqueado || (localSn && (!confirmarCalculo || !confirmacaoVigente()))) return;
+    const entradaLocal = localSn ? {
+      ...confirmacaoLocal.current.formulario,
+      revisaoLocalEsperada: localSn.revisao,
+      tokenRevisaoLocalEsperado: localSn.tokenRevisao,
+    } : undefined;
     if (operacao.current || fs12Busy || disabled) return;
     operacao.current = true;
     const anterior = { resultado, relatorio, relatorioErro, formularioRecuperado };
@@ -620,7 +670,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       }
       const rbt12ManifestoEsperado = individual ? await preenchimentoRbt12.current?.salvar() : undefined;
       if (!vigente()) return;
-      const assinatura = JSON.stringify({contexto,atividades,folhaSerie,semMovimento,regime:dados?.regimeApuracao,fs12:aptidao?.fs12,rbt12ManifestoEsperado,...payloadGrupo});
+      const assinatura = JSON.stringify({contexto,atividades,folhaSerie,semMovimento,regime:dados?.regimeApuracao,fs12:aptidao?.fs12,rbt12ManifestoEsperado,entradaLocal,...payloadGrupo});
       if (novaApresentacaoFs12 && pedidoSimulacao.current?.assinatura !== assinatura) pedidoSimulacao.current = { assinatura, chave: crypto.randomUUID() };
       const out = await api.calcularFechamento(portalClientId, competencia, {
         ...payloadGrupo,
@@ -632,6 +682,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
         ...(novaApresentacaoFs12 ? { fs12RevisaoEsperada: aptidao?.fs12?.revisao, fs12ContextoRevisao: aptidao?.fs12?.contextoRevisao } : {}),
         // Pela SOMA, não pelo comprimento — é o que o payload do PGDAS-D de fato leva.
         semMovimento: (composicao ? grupoSemMovimentoConfirmado : semMovimento) && declaracaoZerada,
+        ...entradaLocal,
       });
       if (contextoAtual.current !== contexto) return;
       if (!out?.ok) throw Object.assign(new Error(out?.message || out?.error || "Falha"), { code: out?.error, payload: out });
@@ -646,6 +697,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
           setFormularioRecuperado(anterior.formularioRecuperado);
           setResultado(anterior.resultado); setRelatorio(anterior.relatorio); setRelatorioErro(anterior.relatorioErro);
         }
+        if (localSn && (err.status === 409 || ['SN_REVISAO_CONFLITO', 'SN_CONSOLIDACAO_DESATUALIZADA', 'SN_REVISAO_LOCAL_PENDENTE'].includes(err.code))) revalidarLocal.current = true;
         avisarErro(err, "Erro no cálculo (SERPRO)");
       }
     } finally { operacao.current = false; if (contextoAtual.current === contexto) setActing(false); }
@@ -1279,10 +1331,10 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                 {retificar ? "🔄 Retransmitir (retificadora)" : "📤 Apurar/Transmitir"}
               </Button>}
             </div>
-            {individual && confirmarCalculo && <section className="fechamento-secao" aria-label="Confirmar cálculo">
+            {individual && confirmarCalculo && (!localSn || localConfirmada) && <section className="fechamento-secao" aria-label="Confirmar cálculo">
               <p>Calcular {razao || 'esta empresa'} · {competencia} consulta o SERPRO, com o custo aplicável. Não confirma a apuração nem transmite.</p>
               <Button variant="secondary" disabled={acting} onClick={() => setConfirmarCalculo(false)}>Cancelar cálculo</Button>
-              <Button disabled={acting || !!motivoCalcularBloqueado} onClick={() => { setConfirmarCalculo(false); handleCalcular(); }}>Confirmar cálculo</Button>
+              <Button disabled={acting || fs12Busy || !!motivoCalcularBloqueado} onClick={() => { setConfirmarCalculo(false); handleCalcular(); }}>Confirmar cálculo</Button>
             </section>}
 
             {/* Confirmação de transmissão individual.

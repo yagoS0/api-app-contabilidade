@@ -99,9 +99,21 @@ export function createApuracaoV2Router({ log } = {}) {
       const local = await (method === 'get' ? consultarRevisaoLocalSn : confirmarRevisaoLocalSn)(entrada);
       return res.json({ ok: true, local });
     } catch (e) {
-      const conflito = ['P2034', 'P2002'].includes(e.code);
+      const conflito = ['P2034', 'P2002'].includes(e.code)
+        || (method === 'post' && e.code === 'P2010' && e.meta?.code === '40001');
       const status = conflito ? 409 : [400, 403, 404, 409].includes(e.status) ? e.status : 503;
-      return res.status(status).json({ ok: false, error: `SN_LOCAL_${status}`, message: status === 409 ? 'Recarregue e confira a revisão local.' : 'Não foi possível acessar a revisão local. Confira o contexto e a autorização.' });
+      let motivo;
+      if (method === 'post' && status === 409) {
+        if (conflito) motivo = 'CONCORRENCIA';
+        else if (e.code === 'SN_REVISAO_CONFLITO') motivo = 'REVISAO_DESATUALIZADA';
+        else if (e.code === 'SN_REVISAO_LOCAL_INDISPONIVEL') motivo = 'CADASTRO';
+      }
+      let message = 'Não foi possível acessar a revisão local. Confira o contexto e a autorização.';
+      if (status === 503) message = 'Revisão local temporariamente indisponível. Tente novamente em instantes.';
+      if (status === 409) message = 'Recarregue e confira a revisão local.';
+      if (motivo === 'CONCORRENCIA') message = 'Houve outra gravação simultânea. Recarregue e confira os dados antes de confirmar.';
+      if (motivo === 'CADASTRO') message = 'Confira o vínculo e a vigência no cadastro fiscal.';
+      return res.status(status).json({ ok: false, error: `SN_LOCAL_${status}`, message, ...(motivo ? { motivo } : {}) });
     }
   });
 
@@ -873,13 +885,22 @@ export function createApuracaoV2Router({ log } = {}) {
         // As chamadas ao SERPRO daqui pra baixo são PAGAS. O contexto leva quem disparou (para o
         // registro) e o `forcar`, que só um ADMIN consegue pedir — é o escape do teto diário
         // quando o fechamento está em cima do prazo. Fica gravado quem forçou.
+        const { revisaoLocalEsperada, tokenRevisaoLocalEsperado, valorInterno, valorExterno } = req.body || {};
         const result = await comContextoSerpro(
           { origem: "fechamento:calcular", userId: req.auth?.user?.id, forcar: podeForcarSerpro(req) },
-          () => calcularFechamento({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento: Boolean(semMovimento), autorId:req.auth?.user?.id, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, rbt12ManifestoEsperado, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }),
+          () => calcularFechamento({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento: Boolean(semMovimento), autorId:req.auth?.user?.id, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, rbt12ManifestoEsperado, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados },
+            { revisaoLocalEsperada, tokenRevisaoLocalEsperado, valorInterno, valorExterno, semMovimento }),
         );
         return res.json({ ok: true, result });
       } catch (err) {
         log?.warn?.({ err: err?.message, portalClientId, competencia }, "Falha calcularFechamento");
+        if (['SN_ACESSO_NEGADO', 'GRUPO_ACESSO_NEGADO'].includes(err?.code)) {
+          return bad(res, 403, 'SN_ACESSO_NEGADO', 'Acesso não autorizado.');
+        }
+        if (['SN_REVISAO_LOCAL_PENDENTE', 'SN_REVISAO_CONFLITO', 'SN_CONSOLIDACAO_DESATUALIZADA',
+          'SN_MATRIZ_OBRIGATORIA', 'GRUPO_REVISAO_CONFLITO'].includes(err?.code)) {
+          return bad(res, 409, err.code, err.message);
+        }
         return bad(res, statusForFechamentoErr(err), err?.code || "calcular_failed", err?.message || "Erro", detalheFechamento(err));
       }
     }, "Simular apuração")

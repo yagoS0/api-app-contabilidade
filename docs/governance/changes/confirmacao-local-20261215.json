@@ -1,0 +1,31 @@
+{
+  "summary": "Correção focal a partir de 463744d. A confirmação do formulário local da matriz acompanha a revisão e a identidade de sua versão. O modal invalida o sucesso anterior em edição ou recusa. A API valida a prova do pedido individual e os valores salvos antes de calcular. Conflito de serialização identificado na gravação local recebe orientação própria.",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "data",
+    "documentation",
+    "fiscal",
+    "governance",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "operationalImpact": "Aplicação da seção 43.3 vigente. Sem nova regra tributária. O modal envia revisaoLocalEsperada, tokenRevisaoLocalEsperado e os valores do formulário confirmado no cálculo individual de matriz com grupo. A resposta local fornece tokenRevisao. SN_LOCAL_409 preservado com motivo quando identificado. A revisão protege Web, rota, serviço de fechamento e dados de entrada, mantendo lote e empresa sem grupo, motor, consolidação, esquema, documentos e transmissão.",
+  "rollback": "Suspender o cálculo afetado, preservar revisões e evidências. Reverter Web e API de forma coordenada apenas com autorização. A versão anterior permite confirmação obsoleta e não deve reabrir esse fluxo sem a proteção. Nenhuma migration ou reenvio.",
+  "tests": [
+    "Base 463744d, competências 2026-10 e 2026-11. O modal permitiu uma chamada de cálculo simulado após recusa. O roteador Express com PostgreSQL 16.15 em sessões serializáveis restritas reproduziu P2010 com SQLSTATE 40001 e HTTP 503.",
+    "Focais de Web e API para edição, rascunho, concorrência, versão e confirmação. Na prévia da correção as duas competências recusaram gravação concorrente com 409 e bloquearam cálculo sem prova válida. A prova correta alcançou a prévia consolidada em ensaio interrompido antes do provedor.",
+    "Conferir resultados finais no registro de execução e na CI do SHA resultante. Nenhuma aprovação de gate anterior é transferida."
+  ],
+  "humanDecisions": [
+    "Autorizados correção focal, validação, novo checkpoint, atualização do PR 335 em rascunho e CI após aprovação focal. Uma implementação com até duas rodadas de correção comprovada, testes focais, revisão independente e um catálogo local e remoto por candidato final. Nenhuma chamada do controlador. Quatro chamadas reservadas preservadas."
+  ],
+  "blockers": [
+    "Aprovação cumulativa independente e autorização do proprietário antes de integração ou publicação. Não reiniciar o controlador."
+  ]
+}
