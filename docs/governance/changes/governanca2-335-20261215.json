@@ -1,0 +1,26 @@
+{
+  "summary": "Acumulação autenticada de revisões independentes por contrato, catálogo cumulativo, retomada e invalidação seletiva; implementação isolada do produto.",
+  "risk": "high",
+  "domains": [
+    "documentation",
+    "governance"
+  ],
+  "operationalImpact": "Sem mudança de regra operacional de produto. Aplica a ordem definitiva de 15/12/2026: preserva cobertura, independência, integridade, orçamento e autorizações. Adoção restrita ao piloto DAS/custódia; massa bloqueada até prova real e adoção geral.",
+  "tests": [
+    "Runtime aab98463b4727ed6b6d8b25e1578e2da052c48a5: gate ampliado 129/129, exit0, log SHA256 c487c995e32b5353ab64a86e62b28ec4c5e2fec5c29cd5cf5c172da43b2edbcf.",
+    "Revisor independente /root/governanca2_review executou 24/24 testes focais, exit0, e aprovou somente pilot-only.",
+    "Conferência cumulativa: 233 arquivos alterados contemplados; 16 contratos, 24 unidades, 72 obrigações. Inclusão não certifica mérito.",
+    "Este incremento adiciona somente o registro de impacto exigido pela CI; não altera runtime, catálogo, gates ou pareceres."
+  ],
+  "rollback": "Suspender despachos, retirar adoção e preservar journals, recibos e âncoras. Não reiniciar automaticamente modelo monolítico. Sem remoção de provas ou dados.",
+  "humanDecisions": [
+    "Ordem definitiva de 15/12/2026 autoriza implementação, validação, commits, push aprovado e PRs; próprias6/6, remotas novas até24 após adoção, acumuladas28/52.",
+    "Adoção pilot-only registrada pelo coordenador após parecer independente; exige CI do produto antes do despacho.",
+    "Massa, integração e produção seguem critérios próprios; merge, deploy, migrations produtivas e atos fiscais não autorizados."
+  ],
+  "reviewedRuntime": "aab98463b4727ed6b6d8b25e1578e2da052c48a5",
+  "limitations": [
+    "Prova real do domínio complexo e revisões de produto ainda pendentes.",
+    "Assinatura da observação nativa é administrativa do coordenador, não assinatura da plataforma."
+  ]
+}
