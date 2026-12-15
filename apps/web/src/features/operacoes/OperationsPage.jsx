@@ -1,3 +1,5 @@
+import { useRevisoesLocais, receitaLocal } from './useRevisoesLocais';
+export { estadoLocalCalculado } from './useRevisoesLocais';
 import { OperationsStageModal } from './OperationsStageModal';
 import { OperationsTablePagination } from './OperationsContextualTable';
 import { useOperationsTableContext, orderOperationsRows } from './useOperationsTableContext';
@@ -29,34 +31,6 @@ const quadros = [['apuracoes', 'Apurações pendentes', 'empresas'], ['faltantes
 const nome = c => c.razao || c.razaoSocial || c.nome || c.cnpj;
 const regime = row => ({SIMPLES:'Simples Nacional',PRESUMIDO:'Lucro Presumido',REAL:'Lucro Real'})[row.operation?.regime] || 'Regime a conferir';
 const EMPTY_COMPANIES = [];
-export function estadoLocalCalculado(local) {
-  if (!local) return 'Sem dados locais comprovados';
-  if (local.revisao === 0) return 'Revisão local pendente';
-  if (!local.formulario && local.pendencias?.some(p => p.motivo === 'CONSOLIDACAO_ACESSO_INCOMPLETO')) return 'Acesso incompleto';
-  if (local.pendencias?.some(p => p.portalClientId === local.portalClientId) || local.revisao === 0) return 'Revisão local pendente';
-  if (receitaLocal(local) === '—') return 'Sem dados locais comprovados';
-  if (local.formulario?.semMovimento === true) return 'Sem movimento confirmado';
-  return local.revisao && local.formulario?.semMovimento === false ? 'Revisão local com movimento' : 'Sem dados locais comprovados';
-}
-function receitaLocal(local) {
-  const f = local?.formulario;
-  if (!Number.isSafeInteger(local?.revisao) || local.revisao <= 0 || !f || typeof f.semMovimento !== 'boolean') return '—';
-  const valores = [f.valorInterno, f.valorExterno];
-  const validos = valores.every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0
-    && Number.isSafeInteger(Math.round(v * 100)) && Math.abs(v * 100 - Math.round(v * 100)) < 0.000001);
-  if (!validos) return '—';
-  const centavos = valores.reduce((s, v) => s + Math.round(v * 100), 0);
-  if (!Number.isSafeInteger(centavos) || (f.semMovimento ? centavos !== 0 : centavos <= 0)) return '—';
-  return (centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-}
-function validarLocal(out, id, competencia) {
-  const l = out?.local;
-  return out?.ok === true && l && l.portalClientId === id && l.competencia === competencia
-    && typeof l.grupo === 'boolean' && ['MATRIZ', 'FILIAL'].includes(l.papel)
-    && Number.isSafeInteger(l.revisao) && l.revisao >= 0 && Array.isArray(l.pendencias)
-    && l.pendencias.every(p => p && typeof p.motivo === 'string')
-    && (l.formulario === null || (typeof l.formulario === 'object' && typeof l.formulario.semMovimento === 'boolean'));
-}
 const continuationStage = operation => (operation?.regime === 'PRESUMIDO' ? operation.externalSummary?.apurar?.concluida === true : ['CONFIRMED','RELEASED','EXECUTED','ATTENTION','INVALIDATED'].includes(operation?.status)) ? 'confirmado' : 'calculado';
 const panelNames = { apurar: 'Apurar', guias: 'Guias', contabilizacao: 'Contabilização', concluido: 'Concluído', calculado: 'Calculado', confirmado: 'Confirmado', transmitido: 'Transmitido', disponivel: 'Disponível', enviado: 'Enviado', pago: 'Pago', ...Object.fromEntries(CHECKLIST_OPERACOES) };
 
@@ -149,34 +123,10 @@ export function OperationsPage({ api, companies = EMPTY_COMPANIES, competencia, 
   const effectiveStageFilter = !stageFilterAvailable || stageFilter === 'error' && !attentionFilterAvailable ? 'all' : stageFilter;
   const filtered = sortedPanelRows.filter(r => `${nome(r.company)} ${r.company.cnpj || ''}`.toLocaleLowerCase('pt-BR').includes(query.toLocaleLowerCase('pt-BR'))).filter(r => effectiveStageFilter === 'all' || (effectiveStageFilter === 'done' ? r.axes[panel?.key] === true : effectiveStageFilter === 'pending' ? r.axes[panel?.key] === false : effectiveStageFilter === 'error' ? Boolean(r.operation?.blocked || r.operation?.execution?.status && r.operation.execution.status !== 'DONE') : r.axes[panel?.key] == null));
   const page = Math.min(tableContext.page, Math.max(0, Math.ceil(filtered.length / 30) - 1));
-  const localIds = JSON.stringify(stageOpen && panel.key === 'calculado' && !unavailable
+  const localIds = JSON.stringify(stageOpen && panel.key === 'calculado' && !(panel.mode === 'all' && api?.getCompanyOperation) && !unavailable
     ? filtered.slice(page * 30, page * 30 + 30).filter(row => (row.operation?.regime || row.company.regimeTributario) === 'SIMPLES').map(row => row.company.companyId) : []);
   const localContext = JSON.stringify([competencia, page, localIds]);
-  const [localStates, setLocalStates] = useState({});
-  useEffect(() => {
-    let cancelled = false;
-    setLocalStates({});
-    if (typeof api?.getRevisaoLocalSn !== 'function') return undefined;
-    const ids = JSON.parse(localIds);
-    let next = 0;
-    async function worker() {
-      while (!cancelled && next < ids.length) {
-        const id = ids[next++];
-        let text, local = null;
-        try {
-          const out = await api.getRevisaoLocalSn(id, competencia);
-          if (out?.status !== 403 && validarLocal(out, id, competencia)) local = out.local;
-          text = out?.status === 403 ? 'Sem acesso à revisão local' : out?.ok === true && out.local === null ? null
-            : validarLocal(out, id, competencia) ? estadoLocalCalculado(out.local) : 'Dados locais indisponíveis';
-        } catch (error) {
-          text = (error?.status || error?.response?.status) === 403 ? 'Sem acesso à revisão local' : 'Falha ao consultar revisão local';
-        }
-        if (!cancelled) setLocalStates(previous => ({ ...previous, [id]: { context: localContext, text, local } }));
-      }
-    }
-    void worker(); void worker();
-    return () => { cancelled = true; };
-  }, [api, competencia, localIds, localContext, companies]);
+  const { localStates, localContext } = useRevisoesLocais(api, competencia, localIds, companies);
   const approvalPanel = panel.mode === 'all' && (panel.key === 'confirmado' || panel.key === 'calculado' && api?.getCompanyOperation);
   const accountingPanel = panel && (CHECKLIST_OPERACOES.some(([k]) => k === panel.key) || panel.key === 'contabilizacao');
   const guidePanel = panel && ['guias', 'disponivel', 'enviado', 'pago'].includes(panel.key);

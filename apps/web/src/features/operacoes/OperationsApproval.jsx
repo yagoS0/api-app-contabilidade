@@ -1,3 +1,4 @@
+import { useRevisoesLocais, receitaLocal } from './useRevisoesLocais';
 import { transmissaoPendente } from "../apuracao/components/FluxoPgdasPanel";
 import { ConferenciaRegimeCompetencia } from '../apuracao-v2/components/ConferenciaRegimeCompetencia';
 import { OperationsStageContext } from './OperationsStageModal';
@@ -261,6 +262,8 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
   const orderedStageRows = orderOperationsRows(stageRows, compact ? localOrder : tableContext?.order || 'stage');
   const page = Math.min(tableContext?.page || 0, Math.max(0, Math.ceil(stageRows.length / 30) - 1));
   const visibleStageRows = contextual ? orderedStageRows.slice(page * 30, page * 30 + 30) : orderedStageRows;
+  const localIds = JSON.stringify(contextual && stage === 'calculado' && !unavailable ? visibleStageRows.filter(r => (r.operation?.regime || r.company.regimeTributario) === 'SIMPLES').map(r => r.company.companyId) : []);
+  const { localStates, localContext } = useRevisoesLocais(api, competencia, localIds);
   const visibleEligible = stageEligible.filter(d => stageRows.some(r => r.company.companyId === d.companyId));
   const stageChosen = stageEligible.filter(d => checked[d.companyId] === d.revision);
   const allStageChosen = stageChosen;
@@ -328,7 +331,13 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
         return <tr key={company.companyId}>
           <td className="operacoes-coluna-selecao"><label className="operacoes-selecao-alvo"><input type="checkbox" aria-label={`Selecionar ${name}`} checked={!!d&&checked[company.companyId]===d.revision} disabled={busy||commandsBlocked||!stageEligible.some(v=>v.companyId===company.companyId)} onChange={e=>{setConfirmPreview(null);setChecked(old=>({...old,[company.companyId]:e.target.checked?d.revision:null}));}}/></label></td>
           <th scope="row"><strong>{name}</strong>{!compact && <small>{d?.regime === 'SIMPLES' ? 'Simples Nacional' : d?.regime === 'PRESUMIDO' ? 'Lucro Presumido' : 'Regime a conferir'}{!modalStage && ` · ${d?.routine?.label || 'Rotina não comprovada'}`}</small>}<small>{company.cnpj || 'CNPJ não informado'}</small>{modalStage && stage === 'confirmado' && <small>{d?.routine?.label || 'Rotina não comprovada'}</small>}</th>
-          <td data-label="Receita">{money(c.receita)}</td>
+          <td data-label="Receita">{(() => {
+            const enabled = contextual && stage === 'calculado' && typeof api?.getRevisaoLocalSn === 'function' && (stageRow.operation?.regime || company.regimeTributario) === 'SIMPLES';
+            const state = localStates[company.companyId];
+            const current = state?.context === localContext ? state : null;
+            if (!enabled || current?.solo) return money(c.receita);
+            return <><span>{receitaLocal(current?.local)}</span><small>{current?.text || 'Consultando revisão local…'}</small>{current?.local?.papel === 'MATRIZ' && current.local.pendencias.some(p => p.motivo === 'CONSOLIDACAO_ACESSO_INCOMPLETO') && <small>Consolidação: acesso incompleto</small>}</>;
+          })()}</td>
           <td data-label="Impostos">{c.impostos.length ? c.impostos.map(t=><div key={t.nome}>{!compact && t.nome}<span className="operacoes-valor">{money(t.valor)}</span></div>) : '—'}</td>
           {stage === 'calculado' && <td data-label="Folha · 12 meses" title="Série manual vigente; confira a revisão no detalhe">{operationPayroll(d?.aptidaoFiscal?.fs12) ?? '—'}</td>}
           {stage === 'calculado' ? <td data-label="Situação"><span title={calculated && d?.status === 'PENDING' ? 'Cálculo salvo · aguarda conferência explícita' : undefined}>{d?.regime === 'PRESUMIDO' ? 'Conferência externa · Lucro Presumido' : !d ? 'Carregando evidências do cálculo' : calculated ? (d.status === 'PENDING' ? 'Calculada' : labels[d.status] || 'Cálculo salvo · conferir') : missingCalculation}</span>{c.errors.length > 0 && <p role="alert">{errorLabel}</p>}{!compact && calculated && <details><summary>Auditoria e avisos</summary>{warningLabel}</details>}{compact && c.warnings.length > 0 && <small>{c.warnings.join(' · ')}</small>}</td> : <td data-label="Confirmação">{d?.regime === 'PRESUMIDO' ? d.externalSummary?.transmitir?.concluida ? 'Entrega externa registrada' : 'Apuração externa concluída' : d ? labels[d.status] || 'A verificar' : reading ? 'Lendo…' : 'Leitura indisponível'}<small>{proof?.by || (d?.confirmationSummary?.status === 'INCOMPLETE' ? 'Histórico incompleto · conferir detalhe' : 'Autor não disponível')}</small><small>{operationInstant(proof?.at)}</small>{c.errors.length > 0 && <p role="alert">{c.errors.join(' · ')}</p>}</td>}

@@ -323,3 +323,31 @@ it('resposta local tardia não contamina outra competência', async () => {
   resolve(localResponse());
   await waitFor(()=>expect(screen.queryByText('Sem movimento confirmado')).not.toBeInTheDocument());
 });
+
+it('Calculado real usa revisão própria, distingue restrição e preserva empresa única', async () => {
+  const list = ['matriz','filial','ausente','solo'].map(id => ({...localCompany, companyId:id, razao:id}));
+  const items = list.map(c => ({companyId:c.companyId, competencia:'2026-10', revision:'r1', regime:'SIMPLES', status:'PENDING', pending:[], calculation:{receita:900, dasValor:10}}));
+  const api = {
+    getCompanyOperation:jest.fn(),
+    getOperationEvidence:jest.fn(async()=>({competencia:'2026-10',total:items.length,items})),
+    getRevisaoLocalSn:jest.fn(async id => id === 'solo' ? {ok:true,local:null} : localResponse({
+      portalClientId:id, papel:id === 'filial' ? 'FILIAL' : 'MATRIZ',
+      revisao:id === 'ausente' ? 0 : 1,
+      formulario:id === 'ausente' ? null : {semMovimento:id !== 'filial',valorInterno:id === 'filial' ? 100 : 0,valorExterno:id === 'filial' ? 20 : 0},
+      pendencias:id === 'matriz' ? [{motivo:'CONSOLIDACAO_ACESSO_INCOMPLETO'}] : [],
+    })),
+  };
+  render(<OperationsPage api={api} companies={list} competencia="2026-10"/>);
+  await waitFor(()=>expect(api.getOperationEvidence).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
+  await screen.findByText('Consolidação: acesso incompleto');
+  const row = name => screen.getByRole('rowheader',{name:new RegExp(name)}).closest('tr');
+  expect(row('matriz')).toHaveTextContent('R$ 0,00');
+  expect(row('matriz')).toHaveTextContent('Sem movimento confirmado');
+  await waitFor(()=>expect(row('filial')).toHaveTextContent('R$ 120,00'));
+  await waitFor(()=>expect(row('ausente')).toHaveTextContent('Revisão local pendente'));
+  expect(row('ausente').querySelector('[data-label="Receita"]')).toHaveTextContent('—');
+  await waitFor(()=>expect(api.getRevisaoLocalSn).toHaveBeenCalledTimes(4));
+  expect(row('solo')).not.toHaveTextContent('Sem dados locais comprovados');
+  expect(api.getRevisaoLocalSn.mock.calls.map(c=>c[0]).sort()).toEqual(['ausente','filial','matriz','solo']);
+});
