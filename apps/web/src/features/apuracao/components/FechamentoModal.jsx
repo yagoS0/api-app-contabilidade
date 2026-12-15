@@ -410,7 +410,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   // `somaAtividades` quanto `buildDeclaracaoPayload` leem `Number(v || 0)`.
   function invalidarCalculo() {
     revisao.current += 1;
-    setDistribuicao(null); setRemoverIndice(null);
+    setDistribuicao(null);
     setFormularioRecuperado(null);
     setResultado(null); setRelatorio(null); setRelatorioErro(null); setShowTransmit(false); setConfirmComp('');
   }
@@ -455,7 +455,11 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     invalidarCalculo();
     setAtividades((prev) => prev.filter((_, i) => i !== idx));
     setAtividadeAberta(null);
-    if (individual) adicionarAtividadeRef.current?.querySelector("button")?.focus();
+    if (individual) {
+      const acoes = adicionarAtividadeRef.current;
+      const adicionar = acoes?.querySelector("button");
+      (adicionar && !adicionar.matches(':disabled') ? adicionar : acoes)?.focus();
+    }
   }
 
   function sugerirDistribuicao() {
@@ -847,7 +851,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
             <section className="fechamento-secao" aria-label="Atividades e receitas">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
                 <div style={{ fontSize: "0.9rem", fontWeight: 600 }}>Atividades e receitas</div>
-                <div className="ap-ind-atividades-acoes" ref={adicionarAtividadeRef}><Button variant="secondary" onClick={addAtividade} disabled={atividadeOpcoes.length === 0}>+ Atividade</Button>
+                <div className="ap-ind-atividades-acoes" ref={adicionarAtividadeRef} tabIndex={-1} role="group" aria-label="Ações das atividades"><Button variant="secondary" onClick={addAtividade} disabled={atividadeOpcoes.length === 0}>+ Atividade</Button>
                 {individual && <Button variant="secondary" onClick={sugerirDistribuicao}>Sugerir distribuição</Button>}
                 </div>
               </div>
@@ -922,7 +926,15 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                               atividades que só divergem no fim ("...prestados em domicílio" ×
                               "...prestados em estabelecimento") ficam idênticas na tela, e é o
                               anexo que muda. */}
-{individual ? <button type="button" className="ap-ind-atividade-expandir" aria-label={`Editar classificação da atividade ${idx + 1}`} aria-expanded={atividadeAberta === idx} aria-controls={`atividade-editor-${idx}`} onClick={() => setAtividadeAberta(atividadeAberta === idx ? null : idx)}><span aria-hidden="true">{atividadeAberta === idx ? '▾' : '▸'}</span> {a.descricao || `Atividade ${a.idAtividade}`}</button> : editor}
+{individual ? <span role="button" tabIndex={0} className="ap-ind-atividade-expandir" aria-label={`Editar classificação da atividade ${idx + 1}`} aria-expanded={atividadeAberta === idx} aria-controls={`atividade-editor-${idx}`}
+  onClick={event => { event.stopPropagation(); setAtividadeAberta(atividadeAberta === idx ? null : idx); }}
+  onKeyDown={event => {
+    event.stopPropagation();
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!event.repeat) setAtividadeAberta(atividadeAberta === idx ? null : idx);
+    }
+  }} onKeyUp={event => event.stopPropagation()}><span aria-hidden="true">{atividadeAberta === idx ? '▾' : '▸'}</span> {a.descricao || `Atividade ${a.idAtividade}`}</span> : editor}
                         </td>
                         {individual && <td data-label="Mercado / estabelecimento" style={{ padding: 4 }}>
                           {atividadeOpcoes.find(o => String(o.idAtividade) === String(a.idAtividade))?.mercado || a.mercado || 'Mercado a conferir'}

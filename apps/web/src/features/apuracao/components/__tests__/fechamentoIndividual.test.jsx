@@ -3,6 +3,50 @@ import '@testing-library/jest-dom';
 import { FechamentoModal } from '../FechamentoModal';
 
 const formulario = { atividades: [{ idAtividade: 1, descricao: 'Comércio', anexoImplicito: 'I', valorInterno: 200, valorExterno: 0 }], folhaMensal12: [], regimeApuracao: 'COMPETENCIA' };
+
+test('exclusão sem catálogo mantém foco visível e invalida o cálculo recuperado', async () => {
+  const { api } = montar('calcular');
+  const remover = await screen.findByRole('button', { name: 'Remover atividade 1' });
+  expect(screen.getByRole('button', { name: '+ Atividade' })).toBeDisabled();
+  remover.focus();
+  fireEvent.click(remover);
+  expect(screen.getByRole('group', { name: 'Ações das atividades' })).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Remover atividade 1' })).toBeNull();
+  expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+  expect(api.calcularFechamento).not.toHaveBeenCalled();
+  expect(api.salvarFechamento).not.toHaveBeenCalled();
+});
+
+test('bloqueio permite consultar tratamentos pelo teclado sem propagação ou mutação', async () => {
+  const atividades = [{ ...formulario.atividades[0], reducoes: [{ tributo: 'ISS', percentual: 10, referencia: 'Lei histórica' }] }];
+  const tela = montar('calcular', 'calculada', { calculoRecuperavel: { ...recuperavel, formulario: { ...formulario, atividades } } }, catalogo);
+  const abrir = await screen.findByRole('button', { name: 'Editar classificação da atividade 1' });
+  tela.rerender(<FechamentoModal {...tela.props} disabled />);
+  const propagar = jest.fn();
+  // React delega eventos na raiz: verificar propagação acima dessa raiz.
+  document.addEventListener('keydown', propagar);
+  document.addEventListener('click', propagar);
+  try {
+    abrir.focus();
+    expect(abrir).toHaveFocus();
+    fireEvent.keyDown(abrir, { key: 'Enter' });
+    expect(abrir).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/referencia: Lei histórica/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Atividade 1' })).toBeDisabled();
+    expect(screen.getByRole('spinbutton', { name: 'Receita interna da atividade 1' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Remover atividade 1' })).toBeDisabled();
+    fireEvent.keyDown(abrir, { key: ' ' });
+    expect(abrir).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(abrir);
+    expect(abrir).toHaveAttribute('aria-expanded', 'true');
+    expect(propagar).not.toHaveBeenCalled();
+    expect(tela.api.calcularFechamento).not.toHaveBeenCalled();
+    expect(tela.api.salvarFechamento).not.toHaveBeenCalled();
+  } finally {
+    document.removeEventListener('keydown', propagar);
+    document.removeEventListener('click', propagar);
+  }
+});
 const recuperavel = { calculoId: 'calculo-vigente', intencao: 'ORIGINAL', rbt12: 2000, dasValor: 8, formulario };
 
 test('revisão individual fecha pelo X e conserva editar e confirmar sem Voltar redundante', async () => {
