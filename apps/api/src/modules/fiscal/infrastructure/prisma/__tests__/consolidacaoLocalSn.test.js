@@ -22,8 +22,19 @@ test.each([[60,40],[100,0]])('compõe %s/%s sem duplicar receita', async (a,b) =
   const r = await prepararConsolidacaoLocalSn({}, entrada);
   expect(r.totaisConsolidados).toEqual({ valorInterno: 100, valorExterno: 0 });
   expect(r.totaisEstabelecimentos.map(t => t.valorInterno)).toEqual([a,b]);
+  expect(r.totaisEstabelecimentos.map(t => t.semMovimento)).toEqual([a === 0,b === 0]);
   expect(r.grupoEstabelecimentos.revisoesLocais).toHaveLength(2);
   expect(gravarGrupoSn).toHaveBeenCalledTimes(1);
+});
+test('formulário consolidado deve corresponder às revisões do servidor', async () => {
+  fixture([60,40]);
+  const r = await prepararConsolidacaoLocalSn({}, entrada);
+  consultarGrupo.mockResolvedValue({ opcoes: membros, manifesto: 'manifesto', revisao: 1, composicao: r.grupoEstabelecimentos });
+  await expect(verificarConsolidacaoLocalSn({}, { ...entrada, ...r })).resolves.toEqual(r);
+  await expect(verificarConsolidacaoLocalSn({}, { ...entrada, ...r,
+    totaisConsolidados: { valorInterno: 999, valorExterno: 0 } })).rejects.toMatchObject({ code: 'SN_CONSOLIDACAO_DESATUALIZADA' });
+  await expect(verificarConsolidacaoLocalSn({}, { ...entrada, ...r,
+    atividades: [] })).rejects.toMatchObject({ code: 'SN_CONSOLIDACAO_DESATUALIZADA' });
 });
 test('pendência não vira zero', async () => {
   const l = fixture([60,40]); l.pendencias.push({ portalClientId: 'f', motivo: 'REVISAO_LOCAL_PENDENTE' });

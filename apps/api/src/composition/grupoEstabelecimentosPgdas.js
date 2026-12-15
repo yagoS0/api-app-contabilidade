@@ -1,5 +1,6 @@
 import { prisma } from '../infrastructure/db/prisma.js';
 import { Prisma } from '@prisma/client';
+import { verificarConsolidacaoLocalSn } from '../modules/fiscal/infrastructure/prisma/consolidacaoLocalSn.js';
 import { portasGrupoPgdas } from '../modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js';
 import { consultarGrupo, confirmarGrupo, exigirGrupo } from '../modules/fiscal/application/grupoEstabelecimentosPgdas.js';
 import { erroGrupo } from '../modules/fiscal/domain/grupoEstabelecimentosPgdas.js';
@@ -29,7 +30,11 @@ function portasDoContexto(db) {
   }};
 }
 export const exigirGrupoEstabelecimentos=(entrada,db=prisma)=>persistenciaSnAtiva()
-  ? transacaoSn(db, tx=>exigirGrupo(entrada,portasGrupoPgdas(tx))) : exigirGrupo(entrada,portasDoContexto(db));
+  ? transacaoSn(db, async tx=>{
+    const grupo = await exigirGrupo(entrada,portasGrupoPgdas(tx));
+    await verificarConsolidacaoLocalSn(tx, entrada);
+    return grupo;
+  }) : exigirGrupo(entrada,portasDoContexto(db));
 // Replay usa a prova original, não o snapshot nem a composição vigente.
 // A autorização individual é feita pelo runtime FS12 antes desta verificação.
 export async function autorizarProvaGrupo(entrada,db=prisma) {

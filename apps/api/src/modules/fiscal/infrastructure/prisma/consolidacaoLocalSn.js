@@ -35,7 +35,7 @@ function compor({ locais, atual }, entrada) {
     interno += f.valorInterno; externo += f.valorExterno;
     if (!Number.isSafeInteger(interno) || !Number.isSafeInteger(externo)) negar();
     atividades.push(...formularioLocalEmReais(f).atividades);
-    totaisEstabelecimentos.push({ cnpj: m.cnpj, valorInterno: f.valorInterno / 100, valorExterno: f.valorExterno / 100 });
+    totaisEstabelecimentos.push({ cnpj: m.cnpj, valorInterno: f.valorInterno / 100, valorExterno: f.valorExterno / 100, semMovimento: f.semMovimento === true });
     revisoesLocais.push({ portalClientId: m.portalClientId, vinculoId: m.vinculoId, id: r.id, revisao: r.revisao });
   }
   const grupoEstabelecimentos = { versao: 1, competencia: entrada.competencia, matrizPortalClientId: entrada.portalClientId,
@@ -71,5 +71,10 @@ export async function verificarConsolidacaoLocalSn(tx, entrada) {
   const esperado = compor(dados, entrada), prova = entrada.grupoEstabelecimentos;
   if (!prova || !dados.atual.composicao || dados.p.hash(prova) !== dados.p.hash(dados.atual.composicao)
     || dados.p.hash(conteudo(prova)) !== dados.p.hash(esperado.grupoEstabelecimentos)) negar();
+  if (entrada.atividades !== undefined) {
+    for (const campo of ['atividades', 'totaisEstabelecimentos', 'totaisConsolidados', 'regimeApuracao', 'semMovimento']) {
+      if (dados.p.hash(entrada[campo]) !== dados.p.hash(esperado[campo])) negar();
+    }
+  }
   return { ...esperado, grupoEstabelecimentos: prova };
 }

@@ -2,6 +2,7 @@ import { validarAtividadesTributariasPgdas } from '../../../../modules/fiscal/pu
 import { despacharSn, modoPersistenciaSn, conferirModoComandoSn } from '../../../../composition/despachoSn.js';
 import { prepararCalculoSn, gravarCalculoSn, fecharCalculoSn, exigirViaCalculoSn, conferirReplaySn, congelarCalculoSn } from '../../../../composition/apuracaoSn.js';
 import { autorizarLeituraGrupo, exigirGrupoEstabelecimentos, montarEstabelecimentosGrupo } from '../../../../composition/grupoEstabelecimentosPgdas.js';
+import { prepararCalculoLocalSn } from '../../../../composition/revisaoLocalSn.js';
 import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../../../../composition/documentosPgdas.js';
 import { compararVersoesPgdas, identificarDeclaracaoNoIndice } from '../../../../modules/fiscal/domain/evidenciaDocumentalPgdas.js';
 import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
@@ -859,6 +860,8 @@ export function traduzirRecusaDeclaracaoZerada(err, declaracaoZerada) {
 export async function calcularFechamento(params) {
   params = { ...params, autorId: params.autorId || contextoSerproAtual().userId };
   exigirViaCalculoSn(params);
+  const ciclo = await conferirContextoCicloFiscal(undefined, { requireCompany: true, portalClientId: params.portalClientId });
+  if (!ciclo) params = await prepararCalculoLocalSn(params);
   exigirRegimeSuportado(params.regimeApuracao);
   // Calendar policy precedes runtime availability and replay lookup.
   if (params.competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({competencia:params.competencia});
@@ -888,7 +891,7 @@ async function calcularFechamentoComDocumentos(params) {
 }
 
 async function calcularFechamentoReservado({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento = false, expectedAutomaticContextHash, manualOperation, autorId, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, pedidoHash, rbt12ManifestoEsperado, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }, lease, { automatico = false } = {}) {
-  grupoEstabelecimentos = await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId,grupoEstabelecimentos});
+  grupoEstabelecimentos = await exigirGrupoEstabelecimentos({portalClientId,competencia,autorId,grupoEstabelecimentos,atividades,totaisEstabelecimentos,totaisConsolidados,regimeApuracao,semMovimento});
   if (grupoEstabelecimentos) {
     if (automatico) throw new FechamentoError('GRUPO_PREPARO_AUTOMATICO_NAO_COMPROVADO','Calcule o grupo no fluxo manual com distribuição confirmada.');
     montarEstabelecimentosGrupo({grupoEstabelecimentos,atividades,totaisEstabelecimentos,totaisConsolidados,competencia});

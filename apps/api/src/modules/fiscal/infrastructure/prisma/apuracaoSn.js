@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { contextoSn, prepararGruposSn, lerGrupoSn, transacaoSn } from './persistenciaSn.js';
+import { verificarConsolidacaoLocalSn } from './consolidacaoLocalSn.js';
 import { insumosMensaisSn, parcelasLocaisSn, resolverAnexosSn, conferirBaseSn, consolidarParcelasBaseSn, revisaoBaseSn, recusarBaseSn, recusarSn, centavosSn } from '../../domain/insumosSn.js';
 import { comPortasB31NaTransacao } from './comandoFs12.js';
 import { prepararFs12ParaNovoCalculo } from '../../application/vincularFs12AoCalculo.js';
@@ -31,6 +32,7 @@ export async function prepararApuracaoSn(db, entrada) {
   return transacaoSn(db, async tx => {
     // Refazer a leitura também no commit, sem reutilizar cache de prévia.
     await prepararGruposSn(tx, [entrada]);
+    await verificarConsolidacaoLocalSn(tx, entrada);
     const ctx = await contextoSn(tx, entrada);
     const { orgId, carteiraId } = ctx;
     if (ctx.papel !== 'MATRIZ') recusarSn('SN_MATRIZ_OBRIGATORIA');
