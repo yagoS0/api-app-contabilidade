@@ -402,6 +402,7 @@ test('FS12 individual preserva rascunho entre bases e exige confirmação para c
   const campo = screen.getByLabelText('Folha 10/2026');
   expect(campo).toHaveValue('');
   fireEvent.change(campo, { target: { value: '123,45' } });
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'FS12' })).getByRole('button', { name: 'Fechar' }));
   fireEvent.click(screen.getByRole('button', { name: 'Abrir preenchimento RBT12' }));
   fireEvent.click(screen.getByRole('button', { name: 'Abrir preenchimento FS12' }));
   expect(campo).toHaveValue('123,45');
@@ -411,7 +412,9 @@ test('FS12 individual preserva rascunho entre bases e exige confirmação para c
   expect(api.getFs12Confirmacoes).toHaveBeenCalledTimes(chamadas);
   fireEvent.click(screen.getByRole('button', { name: 'Manter rascunho FS12' }));
   expect(campo).toHaveValue('123,45');
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'FS12' })).getByRole('button', { name: 'Fechar' }));
   expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir preenchimento FS12' }));
   fireEvent.click(screen.getByRole('button', { name: 'Consultar FS12' }));
   fireEvent.click(screen.getByRole('button', { name: 'Substituir rascunho FS12' }));
   await waitFor(() => expect(campo).toHaveValue(''));
@@ -458,11 +461,14 @@ test('FS12 individual confirma série explícita na revisão corrente sem calcul
   const { api } = await montarFs12();
   Object.defineProperty(global.crypto, 'randomUUID', { configurable: true, value: jest.fn(() => 'fs12-chave-sintetica') });
   fireEvent.change(screen.getByLabelText('Folha 10/2026'), { target: { value: '0' } });
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'FS12' })).getByRole('button', { name: 'Fechar' }));
   expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir preenchimento FS12' }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar valores da folha' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Conferi os meses e valores desta apuração.' }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar declaração manual' }));
-  await screen.findByText('Total confirmado:');
+  await waitFor(() => expect(api.confirmarFs12Fechamento).toHaveBeenCalled());
+  expect(within(screen.getByRole('table', { name: 'Valores FS12' })).getByText('Total FS12')).toBeInTheDocument();
   expect(api.confirmarFs12Fechamento).toHaveBeenCalledWith('p', '2026-11', expect.objectContaining({
     serie: [{ mes: '2026-10', valorCentavos: 0 }], revisaoEsperada: 0, contextoRevisao: contextoFs12,
   }));
@@ -486,7 +492,9 @@ test('recarregar histórico após conflito FS12 também exige preservar ou subst
   fireEvent.click(screen.getByRole('button', { name: 'Manter rascunho FS12' }));
   expect(campo).toHaveValue('12,34');
   expect(api.getFs12Confirmacoes).toHaveBeenCalledTimes(chamadas);
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'FS12' })).getByRole('button', { name: 'Fechar' }));
   expect(screen.getByRole('button', { name: /Calcular \(simulação\)/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir preenchimento FS12' }));
 });
 
 

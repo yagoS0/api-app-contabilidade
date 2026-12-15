@@ -231,11 +231,12 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
               : ' Recolhimento integral não comprovado ou leitura indisponível.'}
         </li>)}</ul>}
       </details>}
-      <p role="status" tabIndex={-1} ref={focoAcao}><strong>{estado}</strong> · {informados} de {meses.length} meses preenchidos</p>
-      {completa && <p><strong>{inalterada ? 'Total confirmado' : 'Total informado — ainda não confirmado'}:</strong> {dinheiro(totalCentavos)}</p>}
+      <p hidden={individual} role="status" tabIndex={-1} ref={focoAcao}><strong>{estado}</strong> · {informados} de {meses.length} meses preenchidos</p>
+      {!individual && completa && <p><strong>{inalterada ? 'Total confirmado' : 'Total informado — ainda não confirmado'}:</strong> {dinheiro(totalCentavos)}</p>}
       {!completa && informados === meses.length && <p role="alert">O total ultrapassa o limite permitido. Revise os valores antes de confirmar.</p>}
-      {confirmacao && <p>Última confirmação: revisão {confirmacao.revisao} · autor {confirmacao.autorNome || confirmacao.autorId} · {new Date(confirmacao.confirmadoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} (Brasília).</p>}
-      <div className="fs12-grade">
+      {!individual && confirmacao && <p>Última confirmação: revisão {confirmacao.revisao} · autor {confirmacao.autorNome || confirmacao.autorId} · {new Date(confirmacao.confirmadoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} (Brasília).</p>}
+      <div className={individual ? "fs12-tabela" : "fs12-grade"} role={individual ? "table" : undefined} aria-label={individual ? "Valores FS12" : undefined}>
+        {individual && <div role="row" className="fs12-linha"><span role="columnheader">Competência</span><span role="columnheader">Valor</span></div>}
         {[...meses].sort().map(mes => {
           const valor = rascunho[mes] ?? '';
           const informado = valorFolhaInformado(valor);
@@ -243,22 +244,25 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
           const anterior = referenciasFolha(referencia, mes);
           const documental = folhaDocumental(mes);
           const id = `fs12-${mes}`;
-          return <div className="fs12-mes" key={mes}>
-            <label htmlFor={id}>Folha {mesLegivel(mes)}</label>
-            <input id={id} type="text" inputMode="decimal" value={valor} placeholder="Não informado"
+          return <div className={individual ? "fs12-mes fs12-linha" : "fs12-mes"} role={individual ? "row" : undefined} key={mes}>
+            <label role={individual ? "rowheader" : undefined} htmlFor={id}>{individual ? mesLegivel(mes) : `Folha ${mesLegivel(mes)}`}</label>
+            <div role={individual ? "cell" : undefined}>
+            <input aria-label={`Folha ${mesLegivel(mes)}`} id={id} type="text" inputMode="decimal" value={valor} placeholder="Não informado"
               aria-invalid={invalido} aria-describedby={`${id}-estado`}
               disabled={disabled || gravando || confirmando || consultaBloqueada} onChange={e => { setRascunho(p => ({ ...p, [mes]: e.target.value })); setFontes(null); setFontesPendentes(false); setFontesPreparadas(null); setConferido(false); }} />
-            <span hidden={individual && informado !== null && !invalido} id={`${id}-estado`} className="fs12-situacao">{invalido ? 'Informe valor não negativo com até 2 casas.'
+            <span hidden={individual && !invalido} id={`${id}-estado`} className="fs12-situacao">{invalido ? 'Informe valor não negativo com até 2 casas.'
               : informado === null ? 'Ausente · informe a folha do mês.'
                 : inalterada ? 'Valor confirmado pelo contador.' : informado === 0 ? 'Zero explícito · não conferido.' : 'Digitado neste rascunho · não conferido.'}</span>
             {mesesDocumentais.some(m => m.mes === mes && m.situacao === 'CONFLITO') && <span className="fs12-pendencia">Documentos PGDAS com valores divergentes · confira as declarações antes de informar a folha.</span>}
             {anterior.situacao === 'DUPLICADA' && <span className="fs12-pendencia">Referências duplicadas · confira a origem.</span>}
             {documental && <span className="fs12-situacao">Documento PGDAS {mesLegivel(documental.competencia)} · declaração {documental.numeroDeclaracao}: {dinheiro(documental.valorCentavos)}. Evidência documental, não confirmada pelo contador.</span>}
             {anterior.situacao === 'INVALIDA' && <span className="fs12-pendencia">Referência histórica inválida · confira a origem.</span>}
-            {anterior.valor !== null && <span className="fs12-situacao">{recuperado ? 'No cálculo recuperado' : 'Memória anterior'}: {dinheiro(anterior.valor)} · referência sem comprovação mensal.
+            {anterior.valor !== null && (!individual || (informado !== null && informado !== anterior.valor)) && <span className="fs12-situacao">{recuperado ? 'No cálculo recuperado' : 'Memória anterior'}: {dinheiro(anterior.valor)} · referência sem comprovação mensal.
               {informado !== null && informado !== anterior.valor && ' Diverge do rascunho.'}</span>}
+            </div>
           </div>;
         })}
+        {individual && <div role="row" className="fs12-linha fs12-total"><strong role="rowheader">Total FS12</strong><strong role="cell">{completa ? dinheiro(totalCentavos) : "Não informado"}</strong></div>}
       </div>
       {erro && <Aviso tom="atencao" titulo="Confirmação indisponível">
         <p role="alert">{erro}</p>
@@ -279,7 +283,7 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
         </div>
       </div>}
     </>}
-    {!!leitura.dados?.historico?.length && <details className="fs12-historico">
+    {!individual && !!leitura.dados?.historico?.length && <details className="fs12-historico">
       <summary>Histórico de confirmações ({leitura.dados.historico.length})</summary>
       {leitura.dados.historico.map((r, i) => <details key={r.id}>
         <summary>{i ? 'Revisão anterior' : 'Última revisão confirmada'} · {r.revisao}</summary>

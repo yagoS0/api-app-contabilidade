@@ -37,18 +37,23 @@ function FechamentoContainer({ embedded, titulo, children, ...props }) {
   return embedded ? <section className="fechamento-modal" aria-label={titulo}>{children}</section> : <Modal titulo={titulo} {...props}>{children}</Modal>;
 }
 function ComposicaoFolha({ individual, aberta, aoFechar, ocupado, children }) {
-  const raiz = useRef(null);
+  const [destino] = useState(() => document.createElement('div'));
+  const estacionado = useRef(null);
+  const visivel = useRef(null);
   useEffect(() => {
-    if (!individual || !aberta) return;
-    const anterior = document.activeElement;
-    raiz.current?.querySelector('button:not(:disabled), input:not(:disabled)')?.focus();
-    return () => anterior?.focus?.();
-  }, [individual, aberta]);
-  return individual ? createPortal(<div ref={raiz} hidden={!aberta} className="fs12-dialogo">
-    <Modal titulo="FS12" tamanho="sm" suspenso={!aberta} ocupado={ocupado} aoFechar={aoFechar}>
-      {children}
-    </Modal>
-  </div>, document.body) : <>{children}</>;
+    if (!individual) return;
+    (aberta ? visivel.current : estacionado.current)?.appendChild(destino);
+    if (aberta) destino.querySelector('button:not(:disabled), input:not(:disabled)')?.focus();
+  }, [individual, aberta, destino]);
+  return individual ? <>
+    <div hidden ref={estacionado} />
+    {aberta && createPortal(<div className="fs12-dialogo">
+      <Modal titulo="FS12" tamanho="sm" ocupado={ocupado} aoFechar={aoFechar}>
+        <div ref={visivel} />
+      </Modal>
+    </div>, document.body)}
+    {createPortal(children, destino)}
+  </> : <>{children}</>;
 }
 // Translate the causal E2 response without turning a declaration number alone
 // into confirmation. Legacy flat responses retain their explicit confirmation.

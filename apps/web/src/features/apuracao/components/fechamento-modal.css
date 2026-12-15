@@ -89,3 +89,12 @@
 .fs12-dialogo .fs12-mes { display: grid; grid-template-columns: 1fr minmax(100px, 1fr); gap: 4px 12px; }
 .fs12-dialogo .fs12-mes input { text-align: right; min-width: 0; width: 100%; }
 .fs12-dialogo .fs12-mes span { grid-column: 1 / -1; }
+
+/* FS12 individual: tabela compacta preservando as variantes existentes. */
+.fs12-dialogo .fs12-tabela { width: 100%; }
+.fs12-dialogo .fs12-linha { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; padding: 4px 0; }
+.fs12-dialogo .fs12-linha input { width: 100%; min-width: 0; box-sizing: border-box; text-align: right; }
+.fs12-dialogo .fs12-linha > :last-child { text-align: right; }
+.fs12-dialogo .fs12-total { margin-top: 8px; font-weight: 600; }
+.fs12-dialogo .fs12-situacao, .fs12-dialogo .fs12-pendencia { overflow-wrap: anywhere; }
+.fs12-dialogo [hidden] { display: none !important; }
