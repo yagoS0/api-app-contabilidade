@@ -13,7 +13,9 @@
         "{governanceRoot}/scripts/governance/orchestrate.test.mjs",
         "{governanceRoot}/scripts/governance/bootstrap.test.mjs",
         "{governanceRoot}/scripts/governance/data-gate.test.mjs",
-        "{governanceRoot}/scripts/governance/run-jest-batches.test.mjs"
+        "{governanceRoot}/scripts/governance/run-jest-batches.test.mjs",
+        "{governanceRoot}/scripts/governance/review-units.test.mjs",
+        "{governanceRoot}/scripts/governance/review-units-run.test.mjs"
       ],
       "cwd": ".",
       "timeoutMs": 120000

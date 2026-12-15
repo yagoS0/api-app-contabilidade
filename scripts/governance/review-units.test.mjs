@@ -54,3 +54,28 @@ test('authenticated equivalence across SHAs preserves only unchanged unit',async
  assert.deepEqual(consolidateUnits(newer,[attested],options).approved,['capture']);
  await assert.rejects(()=>attestEquivalentUnit({...args,newInputs:{...inputs,capture:'4'.repeat(64)}}));
 });
+
+test('result must bind to one prior dispatch with exact context',async()=>{
+ const {validateUnitBindings}=await import('./review-units.mjs');
+ const r=receipt(catalog.units[0]);r.data.executionPrefix='p';
+ const dispatch={data:{type:'dispatch',prefix:'p',unit:r.data.unitId,context:r.data.context,base:r.data.base,candidate:r.data.candidate}};
+ const result={data:{type:'result',receipt:r}};
+ assert.throws(()=>validateUnitBindings([result]));
+ assert.equal(validateUnitBindings([dispatch]).length,1);
+ assert.equal(validateUnitBindings([dispatch,result]).length,0);
+ assert.throws(()=>validateUnitBindings([dispatch,result,result]));
+ assert.throws(()=>validateUnitBindings([{data:{...dispatch.data,context:'bad'}},result]));
+});
+
+test('human review requires actual identity, qualification, candidate and coverage',async()=>{
+ const {validateHumanReview}=await import('./review-units-human.mjs');
+ const unit=catalog.units[0];
+ const result={unitId:unit.id,verdict:'approved',summary:'Reviewed',findings:[],segments:[{contract:'capture',source:'capture:1',consumer:'route:1',evidence:'tests:1',assessment:'verified',verdict:'approved'}]};
+ const review={commit_id:catalog.candidate,state:'APPROVED',user:{login:'human'},submitted_at:new Date().toISOString(),html_url:'https://github.com/example/repo/pull/1#review-1',body:JSON.stringify(result)};
+ const args={candidate:catalog.candidate,reviewer:{login:'human',competences:['backend'],qualificationEvidence:'verified qualification record'},competence:'backend',authors:['author'],unit};
+ assert.equal(validateHumanReview(review,args).verdict,'approved');
+ assert.throws(()=>validateHumanReview({...review,commit_id:'d'.repeat(40)},args));
+ assert.throws(()=>validateHumanReview(review,{...args,authors:['human']}));
+ assert.throws(()=>validateHumanReview(review,{...args,reviewer:{...args.reviewer,competences:[]}}));
+ assert.throws(()=>validateHumanReview({...review,state:'COMMENTED'},args));
+});

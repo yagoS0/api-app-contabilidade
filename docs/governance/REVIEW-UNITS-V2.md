@@ -1,30 +1,39 @@
-# Governança incremental v2 — candidata de implementação
+# Revisões incrementais v2
 
-Estado: não adotada. Impacto exclusivamente na governança; produto e journals históricos intactos.
+Candidata técnica, ainda não adotada. Impacto apenas na governança; produto e journals históricos preservados. Fonte de autorização: ordem definitiva de15/12/2026 e seção39 canônica.
 
-A ordem de 15/12/2026 substitui a execução monolítica, sem remover cobertura. R1/R2/R3/R4 correspondem a baixo/moderado/alto/crítico. Catálogo aprovado deve derivar do diff cumulativo e consumidores reais; o gerador review-units-plan.mjs é somente rascunho verificável e não substitui análise de contratos. O agrupamento inicial não comprova capacidade de leitura.
+## Catálogo e execução
 
-O núcleo review-units.mjs valida catálogo, contratos obrigatórios, dependências acíclicas, identidade e assinatura dos resultados. Consolidação conserva aprovações independentes e distingue evidência insuficiente, defeito e falha ambiental. O journal é append-only e exige âncora em custódia externa. Sem âncora não há retomada. Resultados anteriores inconclusivos nunca são importados como aprovações.
+O catálogo atual é `catalog335-v2-final.json`, candidato64b66f2, base181ce1e. Conserva72obrigações em16contratos operacionais com subcontratos, interfaces, recortes cumulativos, consumidores, dependências e critérios.24unidades:12de domínio e12transversais. Cada transversal recebe conclusões autenticadas dos domínios e examina suas fronteiras pertinentes; não presume mérito por contagem de testes. Recortes são índice de leitura, não limite para examinar comportamento completo. Falta de prova ou escopo excessivo continua inconclusivo; orçamento não autoriza agrupar artificialmente nem omitir contratos. Drafts anteriores são históricos, não catálogo vigente.
 
-O runner review-units-run.mjs utiliza createCodexAdapter e a verificação GitHub existentes. Reserva despacho antes da chamada e limita a 24 reservas por journal. A adoção assinada é requisito; não é produzida pelo executor. O coordenador deve vincular seu orçamento acumulado 28/52 ao único journal desta fase. Nenhum novo journal renova orçamento. Receipts incluem base/candidato/política/escopo/revisor/competência/data/prova e riscos. Mudança de identidade atualmente exige nova atestação; reuso entre SHAs ainda não implementado.
+O plano é gerado sem despacho por `review-units-plan.mjs plan <produto> <base> <indice.tsv> <recortes> <saida> <consumidores.tsv>`. Deve ser revisado independentemente; mapa automatizado não prova cobertura. R1/R2/R3/R4 são baixo/moderado/alto/crítico; esta apuração conservaR4.
 
-## Adoção e reversão
+Entrada oficial: `node scripts/governance/review-units-cli.mjs review <SHA-runtime-revisado> <config.json> <ancora-externa>` na árvore limpa do runtime. CLI fixa chave pública histórica e carrega a correspondente privada viaDPAPI do coordenador. A API interna oferece portas para ensaios sintéticos; configuraçãoCLI não aceita adaptadores,verificadores ou chaves arbitrárias. Configuração vincula produto, catálogo, diretórios, autores, evidênciasCI e orçamento à adoção assinada. Âncora deCI e SHAdo runtime são identidades distintas explicitamente vinculadas.
 
-Antes de adotar: revisão independente do runtime e da política, catálogo real validado com os12domínios e cinco especialidades/72combinações, prova de domínio complexo com múltiplas revisões independentes reais, integridade das evidências e orçamento canônico. Registrar SHA da governança, catálogo/hash, prova e autor da adoção fora do produto. Código do produto não escolhe sua própria âncora.
+Journal append-only assinado, trava exclusiva, posição/encadeamento e âncora externa. Reserva antecede despacho e conta conservadoramente. Resultado deve corresponder à reserva única emunidade/contexto/base/candidato/prefixo. Interrupção sem resultado exige conciliação; não há redispatch automático. Cadaappend emite âncora para custódiaexterna. Umúnicojournal autorizado porfase; máximo24reservas e acumulado28/52, semrenovação por novasessão.
 
-Não há adoção automática pelo sucesso dos testes. A homologação humana e as autorizações de integração/publicação permanecem separadas. Revisão humana técnica precisa de identidade verificável, independência, competência, escopo, evidências e assinatura; autorização administrativa não substitui parecer. Ingestão humana ainda não implementada no runner.
+## Piloto e adoção geral
 
-Reversão: interromper novos despachos, conservar journal e âncora, retirar adoção do runtime e manter estado bloqueado. Não retornar ao ciclo monolítico sem nova decisão. Não apagar evidências ou transformar falhas em passes.
+Adoção `pilot-only`, assinada após revisão independente favorável do runtime, restringe execução às duasunidades do domínio operacionalDAS/custódia definido no catálogo: captura/contabilização e custódia/recuperação. Abrange identidade,versão,isolamento,recuperação e consumidores. Não aprova todo guides. Resultado completo fica `awaiting_adoption`; fixtures nunca substituem piloto real.
 
-## Limitações conhecidas que impedem adoção
+A adoção `adopted` exige provaassinada do piloto: escopo/unidades exatos, hashes dosreceipts reais, âncora de prefixo íntegro do journal e contextos vigentes. Aprovações são revalidadas emfonteCLI/GitHub e contrapostas ao catálogo. O prefixo pode ser anterior à âncora atual, permitindo retomada sem apagar prova. Parecer independente do runtime conserva conteúdo da execução nativa comidentidade,SHA,escopo,data,resumo ehash; assinatura do coordenador sela a evidência observada, não produz mérito.
 
-- Catálogo gerado é mapa de combinações, não decomposição final dos contratos concretos/consumidores.
-- Prova real de domínio complexo e revisões independentes pendentes.
-- Revalidação autenticada entre SHAs e CLI de despacho/gestão segura de chave pendentes.
-- Runner exige testes adicionais de integração, identidade do revisor e independência, reserva interrompida, orçamento global, autenticação de cobertura por contrato e pré-requisitos de adoção.
+O coordenador custodia assinatura/evidência sob integridade da conta ehost. Perfis não são sandbox individual. Autorizações administrativas não substituem pareceres independentes nem cobertura.
 
-Essas limitações são bloqueadores de entrega; não confundir este checkpoint com Governança2 pronta.
+## Revisão humana
 
-## Checkpoint técnico 15/12
+Admitida viaGitHub review real, APIautenticada existente, commitcandidato exato, estadoAPPROVED, identidade verificada, qualificação registrada na adoção e independência dosautores. CorpoJSON identificaunitId,verdict,summary,findings,segments e reviewedDomains. Cada segmento contémcontract,source,consumer,evidence,assessment,verdict. Mesmos contratos e critérios dasrevisõesCLI. Resultado remoto é reconsultado nareutilização; edição/revogação incompatível bloqueia. Nenhum parecerhumano real foi produzido neste desenvolvimento.
 
-O runner agora reconcilia identidade com thread.started do stdout oficial, exige segmentos com contrato/fonte/consumidor/evidência/avaliação/veredito e trava exclusiva por journal. Essas verificações ainda requerem testes de integração independentes. O estado continua não adotado. Não usar catálogo gerado para despacho oficial: ele ainda agrupa obrigações de domínio e não representa a decomposição concreta pedida.
+## Retomada e invalidação
+
+União dasunidades aprovadas não promove ausências/inconclusões. Defeito material bloqueia; falhaambiental é distinta. Fingerprints incluem arquivos,consumidores,evidências e dependências relevantes; alterações invalidam unidades pertinentes. `attestEquivalentUnit` permite atestaçãoassinada de equivalência entreSHAs somente com original autenticado, fontes/contextos idênticos e proofválido; o original permanece referenciado. Não hárelabelling silencioso nem autoconversão de inconclusivo.
+
+Estados efetivos: planning, review, partially_reviewed, insufficient_evidence, correction_required, environment_blocked, awaiting_adoption e awaiting_homologation. Integração/publicação continuam decisões separadas do proprietário; nunca são autorizadas pelo runtime.
+
+## Validação e reversão
+
+Testes novos incluídos nogate governance-engine existente semremover testes anteriores. Gate ampliado passou124/124 na versão anterior ao último endurecimento; testes focais posteriores têm evidências separadas e não reatribuem automaticamente o gate aoSHAfinal. Falhas ambientaisiniciais por árvoreesparsa foram resolvidas materializando exatamente arquivosAGENTS/workflows versionados, sem alterar asserções.
+
+DAS produto64b66f2:11testes focais com portas simuladas eledgerstub não comprovam integração financeiraPostgreSQL nem ausência global de duplicidade. Revisão contábil oficial deve conferir persistência/idempotência/isolamento e respectivas provas.
+
+Rollback: suspenderdespachos, preservar journal/âncoras/receipts, retiraradoção e manter bloqueio até correção. Não restaurar modelo monolítico automaticamente nem apagar evidências. Merge/deploy/migrations/dados/atosfiscais reais continuam semautorização.

@@ -44,7 +44,7 @@ export function validateCatalog(catalog) {
     ready.forEach(u => done.add(u.id));
   }
   for (const obligation of catalog.requiredCoverage) {
-    assert.ok(catalog.units.some(u => u.specialty === obligation.specialty && u.contracts.some(id => contracts.get(id).domain === obligation.domain)), 'missing domain/specialty');
+    assert.ok(catalog.units.some(u => u.specialty === obligation.specialty && u.contracts.some(id => (contracts.get(id).domains || [contracts.get(id).domain]).includes(obligation.domain))), 'missing domain/specialty');
   }
   return catalog;
 }
@@ -170,4 +170,21 @@ export async function attestEquivalentUnit({receipt,oldCatalog,newCatalog,oldInp
   equivalence:{original:digest(receipt),base:original.base,candidate:original.candidate,attestedAt:new Date().toISOString()}};
  const result={data,signature:await signEvent(data)};
  authenticateReceipt(result,publicKey);return result;
+}
+
+export function validateUnitBindings(entries) {
+ const starts=new Map();
+ for(const {data} of entries) {
+  if(data.type==='dispatch') {
+   assert.ok(!starts.has(data.prefix),'duplicate dispatch prefix');
+   starts.set(data.prefix,{data,completed:false});
+  }
+  if(data.type==='result') {
+   const r=data.receipt.data,start=starts.get(r.executionPrefix);
+   assert.ok(start&&!start.completed,'result without unique dispatch');
+   for(const [left,right] of [['unit','unitId'],['context','context'],['base','base'],['candidate','candidate']])assert.equal(start.data[left],r[right],'result/dispatch mismatch');
+   start.completed=true;
+  }
+ }
+ return [...starts.values()].filter(s=>!s.completed).map(s=>s.data);
 }
