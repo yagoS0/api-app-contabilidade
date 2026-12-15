@@ -380,9 +380,11 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     ? dados?.referenciaFatorR : null;
   const estabelecimentoIncompativel = individual && !composicao && atividades.some(a => a.cnpjEstabelecimento
     && String(a.cnpjEstabelecimento).replace(/\D/g, '') !== String(dados?.cnpj || '').replace(/\D/g, ''));
+  const zeroLocalConfirmado = Boolean(localSn && semMovimento && atividades.length === 0
+    && centavos(receitas.interno) === 0 && centavos(receitas.externo) === 0);
   const erroReceitas = individual && (['interno', 'externo'].some(m => centavos(receitas[m]) === null)
     ? 'Informe os dois mercados em reais, com até dois centavos decimais; vazio não equivale a zero.'
-    : ['interno', 'externo'].some(m => somaMercado(atividades, m === 'interno' ? 'valorInterno' : 'valorExterno') !== centavos(receitas[m]))
+    : !zeroLocalConfirmado && ['interno', 'externo'].some(m => somaMercado(atividades, m === 'interno' ? 'valorInterno' : 'valorExterno') !== centavos(receitas[m]))
       ? 'Distribua exatamente o faturamento de cada mercado entre as atividades, sem duplicar receitas.' : '');
   // O backend recusa antes de gastar a chamada; aqui é só antecipação, com o motivo à vista.
   const bloqueioCentral = individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : disabled ? 'Seu acesso permite somente consulta.' : estabelecimentoIncompativel
@@ -591,7 +593,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       if (!local) throw Error('Revisão local não confirmada.');
       setLocalSn(local);
       const pendencias = local.pendencias || [];
-      setLocalMensagem(local.papel === 'FILIAL' ? 'Revisão local confirmada. A transmissão consolidada é realizada pela matriz.' : pendencias.length ? 'Revisão local confirmada. Pendências: ' + pendencias.map(p => [p.identificacao, p.mensagem || 'Confira a apuração e o cadastro do estabelecimento.'].filter(Boolean).join(': ')).join('; ') : 'Revisão local confirmada.');
+      setLocalMensagem(pendencias.length ? 'Revisão local confirmada. Pendências: ' + pendencias.map(p => [p.identificacao, p.mensagem || ({ REVISAO_LOCAL_PENDENTE: 'Apuração do estabelecimento pendente de confirmação.', VIGENCIA_A_CONFERIR: 'Confira a vigência do vínculo no cadastro do estabelecimento.' }[p.motivo]) || 'Confira a apuração e o cadastro do estabelecimento.'].filter(Boolean).join(': ')).join('; ') : 'Revisão local confirmada.');
       onChanged?.();
       if (local.papel === 'MATRIZ' && !pendencias.length) { setLocalConfirmada(true); setConfirmarCalculo(!bloqueioCentral); }
     } catch (err) { if (contextoAtual.current === contexto) avisarErro(err, 'Falha ao confirmar revisão local'); }
@@ -1053,10 +1055,10 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                 <label style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 10, marginTop: 8, background: "var(--bg-subtle)", border: "1px solid var(--accent-cyan)", borderRadius: "var(--radius-sm)", fontSize: "0.875rem", cursor: "pointer" }}>
                   <input type="checkbox" checked={semMovimento} onChange={(e) => { invalidarCalculo(); setSemMovimento(e.target.checked); }} style={{ marginTop: 2 }} />
                   <span>
-                    <strong>Declarar SEM MOVIMENTO (zerado)</strong> — a empresa não teve receita nesta competência.
+                    {localSn ? <><strong>Declarar SEM MOVIMENTO do estabelecimento</strong> — declaração manual de que este estabelecimento não teve receita nesta competência.</> : <><strong>Declarar SEM MOVIMENTO (zerado)</strong> — a empresa não teve receita nesta competência.
                     Vai transmitir o PGDAS-D com receita <strong>R$ 0,00</strong> à Receita.
                     {atividades.length > 0 ? " As atividades listadas somam R$ 0,00 e não vão no envio." : ""}
-                    {dados?.empresaZerada ? " (Empresa marcada como zerada.)" : ""}
+                    {dados?.empresaZerada ? " (Empresa marcada como zerada.)" : ""}</>}
                   </span>
                 </label>
               )}
@@ -1067,7 +1069,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                   ("Declarar SEM MOVIMENTO") continua sendo o caminho de TRANSMITIR daqui; esta é o
                   registro do que aconteceu FORA. As duas coexistem de propósito — colapsá-las faria
                   "fechei aqui" e "entreguei lá" virarem a mesma frase na tela. */}
-              {(dados?.semMovimentoDisponivel || dados?.semFaturamento) && (
+              {!localSn && (dados?.semMovimentoDisponivel || dados?.semFaturamento) && (
                 <div style={{ marginTop: 8 }}>
                   <EmpresaZeradaPanel
                     api={api}
@@ -1246,7 +1248,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                 há UM accent, e ele é sempre o próximo passo legítimo.
                 As cores antigas eram token de ESTADO em botão de AÇÃO (ciano = categoria,
                 âmbar = pendência) — ver `apps/web/CLAUDE.md`. */}
-            {motivoTransmitirBloqueado && <Aviso compacto tom="atencao" titulo="Antes de transmitir">{motivoTransmitirBloqueado}</Aviso>}
+            {!localSn && motivoTransmitirBloqueado && <Aviso compacto tom="atencao" titulo="Antes de transmitir">{motivoTransmitirBloqueado}</Aviso>}
             {localMensagem && <Aviso compacto tom="neutro" titulo="Estabelecimento">{localMensagem}</Aviso>}
             {motivoCalcularBloqueado && <Aviso compacto tom="atencao" titulo="Antes de calcular">{motivoCalcularBloqueado}</Aviso>}
             <div className="fechamento-acoes">

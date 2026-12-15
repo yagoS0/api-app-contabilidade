@@ -9,6 +9,7 @@ describe('modal real de revisão local', () => {
     const identidade = { ...local, papel, pendencias: [{ motivo: 'REVISAO_LOCAL_PENDENTE' }] };
     const atividade = { idAtividade: 1, valorInterno: 100, valorExterno: 0 };
     const api = {
+      listAtividadesPgdasd: jest.fn(async () => ({ atividades: [{ ...atividade, tratamentos: { vigente: true, competencia: '2026-11', mercado: 'INTERNO', tributos: [], destino: { codigoOutroMunicipio: 'PROIBIDO' } } }] })),
       getRevisaoLocalSn: jest.fn(async () => ({ ok: true, local: identidade })),
       confirmarRevisaoLocalSn: jest.fn(async () => ({ ok: true, local: identidade })),
       getFechamento: jest.fn(async () => ({ ok: true, dados: { cadastroCompleto: true, regimeApuracao: 'COMPETENCIA', faturamento: { interno: 100, externo: 0 }, atividades: [atividade], entregaPgdas: {}, disparidades: [], estado: 'aberta' } })),
@@ -38,6 +39,31 @@ describe('modal real de revisão local', () => {
 });
 
 describe('revisão individual do estabelecimento', () => {
+  test.each([0, null])('render sem atividades distingue zero de ausência (%s)', async interno => {
+    const api = {
+      getRevisaoLocalSn: jest.fn(async () => ({ ok: true, local })),
+      confirmarRevisaoLocalSn: jest.fn(async () => ({ ok: true, local })),
+      getFechamento: jest.fn(async () => ({ ok: true, dados: { cadastroCompleto: true, regimeApuracao: 'COMPETENCIA', faturamento: { interno, externo: 0 }, atividades: [], entregaPgdas: {}, estado: 'aberta', semMovimentoDisponivel: true } })),
+      calcularFechamento: jest.fn(),
+    };
+    render(<FechamentoModal embedded individual api={api} feedback={{}} portalClientId="filial" competencia="2026-11" onClose={() => {}} />);
+    await screen.findByLabelText('Faturamento interno');
+    expect(screen.getByRole('button', { name: /Calcular/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Declarar SEM MOVIMENTO do estabelecimento/ }));
+    const calcular = screen.getByRole('button', { name: /Calcular sem movimento/ });
+    expect(screen.queryByText(/Revisão salva indisponível/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Vai transmitir o PGDAS-D/)).not.toBeInTheDocument();
+    if (interno === null) {
+      expect(calcular).toBeDisabled();
+      expect(api.confirmarRevisaoLocalSn).not.toHaveBeenCalled();
+    } else {
+      expect(calcular).toBeEnabled();
+      fireEvent.click(calcular);
+      await waitFor(() => expect(api.confirmarRevisaoLocalSn).toHaveBeenCalled());
+      expect(api.confirmarRevisaoLocalSn.mock.calls[0][2].formulario).toMatchObject({ semMovimento: true, valorInterno: 0, valorExterno: 0 });
+    }
+    expect(api.calcularFechamento).not.toHaveBeenCalled();
+  });
   test('ausência de grupo é solo, falha não é solo', () => {
     expect(validarRevisaoLocal({ ok: true, local: null }, 'filial', '2026-11')).toBeNull();
     expect(() => validarRevisaoLocal({}, 'filial', '2026-11')).toThrow();
