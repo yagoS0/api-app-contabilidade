@@ -64,16 +64,31 @@ export function ResumoIndividual({ dados, competencia, das, loading, erro, desat
 export function AnexosIndividual({ atividades = [], referencia, folha12m, competencia, baseEnquadramento }) {
   const [aberto, setAberto] = useState(null);
   const anexos = anexosComprovados(atividades, referencia);
+  const resolver = a => a.sujeitoFatorR ? referencia?.anexoDecidido : a.anexoImplicito;
+  const pendentes = atividades.filter(a => !anexos.includes(resolver(a)));
+  const linhas = [...anexos.map(anexo => ({ anexo, itens: atividades.filter(a => resolver(a) === anexo) })),
+    ...(pendentes.length || !atividades.length ? [{ anexo: null, itens: pendentes }] : [])];
+  const linhaFator = linhas.find(l => l.itens.some(a => a.sujeitoFatorR));
   const baseValida = competencia?.startsWith('2026-') && baseEnquadramento?.competencia === competencia
     && baseEnquadramento?.politica?.competencia === competencia && valorConhecido(baseEnquadramento.valor) && Number(baseEnquadramento.valor) >= 0;
   const tabela = aberto ? tabelaDoAnexo(aberto, baseValida ? baseEnquadramento.valor : null) : null;
   const faixaAtual = baseValida && Number(baseEnquadramento.valor) === 0 ? 1 : tabela?.faixaDaEmpresa;
   return <section className="ap-ind-card ap-ind-quadro" aria-label="Anexos e Fator R">
     <h3>Anexos e Fator R</h3>
-    <div className="ap-ind-anexos">{anexos.map(a => <Button variant="secondary" key={a} onClick={() => setAberto(a)}>Anexo {a}</Button>)}</div>
-    {atividades.some(a => a.sujeitoFatorR) && !referencia?.anexoDecidido && <p role="status">Anexo III / V a conferir — Fator R não comprovado.</p>}
-    {!anexos.length && !atividades.some(a => a.sujeitoFatorR) && <p>Anexo a conferir.</p>}
-    {atividades.some(a => a.sujeitoFatorR) && <div className="ap-ind-fator"><div><span>Fator R</span><strong>{percentualApuracao(referencia?.fatorR)}</strong></div><div><span>FS12</span><strong>{moedaApuracao(folha12m)}</strong></div></div>}
+    {linhas.map(linha => {
+      const interno = linha.itens.length ? totalAtividades(linha.itens, 'valorInterno') : null;
+      const externo = linha.itens.length ? totalAtividades(linha.itens, 'valorExterno') : null;
+      return <dl className="ap-ind-anexos-grade" key={linha.anexo || 'pendente'}>
+        <div><dt>Resultado</dt><dd>{linha.anexo ? <Button variant="secondary" onClick={() => setAberto(linha.anexo)}>Anexo {linha.anexo}</Button>
+          : <span role="status">{linha.itens.some(a => a.sujeitoFatorR) ? 'Anexo III / V a conferir — Fator R não comprovado.' : 'Anexo a conferir.'}</span>}</dd></div>
+        <div><dt>Receita do anexo</dt><dd>{moedaApuracao(interno == null || externo == null ? null : interno + externo)}</dd></div>
+        {linha === linhaFator && <>
+          <div><dt>FS12</dt><dd>{moedaApuracao(folha12m)}</dd></div>
+          <div><dt>RBT12</dt><dd>{moedaApuracao(referencia?.receitaJanela)}</dd></div>
+          <div><dt>Fator R</dt><dd>{percentualApuracao(referencia?.fatorR)}</dd></div>
+        </>}
+      </dl>;
+    })}
     {tabela && <Modal titulo={`Anexo ${aberto} · ${competencia}`} tamanho="lg" className="ap-ind-modal" aoFechar={() => setAberto(null)}>
       <p>Tabela de referência {VIGENCIA_ATUAL}. {faixaAtual ? `Base vigente de enquadramento: ${moedaApuracao(baseEnquadramento.valor)} · mercados interno e externo.` : 'Faixa aplicável não fornecida pelo domínio; nenhuma linha foi presumida.'}</p>
       {faixaAtual && baseEnquadramento.fundamento && <small>{baseEnquadramento.fundamento}</small>}
@@ -139,7 +154,7 @@ export function RevisaoIndividual({ resultado, formulario, dados, transmitir = f
       <div className="ap-ind-bases">{[['rbt12', 'RBT12', resultado?.rbt12], ['fs12', 'FS12', fs12]].map(([id, label, total]) => <Button key={id} variant="secondary" aria-expanded={base === id} onClick={() => setBase(base === id ? null : id)}>{label} · {moedaApuracao(total)}</Button>)}</div>
       {base === 'fs12' && <SerieSalva titulo="FS12 do cálculo salvo" linhas={folha.map(f => ({ mes: f.pa, valor: f.valor }))} />}
       {base === 'rbt12' && <ComposicaoConsumida linhas={dados?.rbt12Consumido?.detalhePorMes || []} aoFechar={() => setBase(null)} />}
-      <p>Fator R: {percentualApuracao(dados?.referenciaFatorR?.fatorR)}</p>
+      {atividades.some(a => a.sujeitoFatorR) && <p>Fator R: {percentualApuracao(dados?.referenciaFatorR?.fatorR)}</p>}
     </section>}
     <section><h3>Classificações e anexos</h3>{transmitir ? <p>{anexos.length ? anexos.map(a => `Anexo ${a}`).join(' · ') : 'Enquadramento a conferir'}</p> : <div className="ap-ind-scroll" tabIndex={0} role="region" aria-label="Classificações salvas"><table className="ap-ind-table"><thead><tr><th>Classificação / tratamentos</th><th>Anexo</th><th>Alíquota nominal</th><th>Interno</th><th>Externo</th></tr></thead><tbody>{atividades.map((a, i) => <tr key={i}>
       <td>{a.descricao || `Atividade ${a.idAtividade}`}{a.cnpjEstabelecimento && <small>{a.cnpjEstabelecimento}</small>}{a.uf && <small>{a.uf} · {a.codigoMunicipio || ''}</small>}<TratamentosDaAtividade atividade={a} /></td>

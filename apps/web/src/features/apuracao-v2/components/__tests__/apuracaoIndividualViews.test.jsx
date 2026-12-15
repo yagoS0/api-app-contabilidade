@@ -5,6 +5,47 @@ import { ResumoIndividual, AnexosIndividual, RevisaoIndividual } from '../Apurac
 const calculo = { calculoId: 'revisao-validada', rbt12: 300000 };
 const das = { label: 'DAS simulado', valor: 0 };
 
+test('grade agrupa receitas salvas e mostra bases do Fator R uma única vez', () => {
+  render(<AnexosIndividual competencia="2026-11" folha12m={144000}
+    referencia={{ anexoDecidido: 'III', fatorR: 0.3, receitaJanela: 480000 }}
+    atividades={[{ anexoImplicito: 'I', valorInterno: 0, valorExterno: 0 },
+      { sujeitoFatorR: true, valorInterno: 48000, valorExterno: 0 },
+      { sujeitoFatorR: true, valorInterno: 600, valorExterno: 0 }]} />);
+  const linha = screen.getByRole('button', { name: 'Anexo III' }).closest('dl');
+  expect(linha).toHaveTextContent('48.600,00');
+  expect(linha).toHaveTextContent('144.000,00');
+  expect(linha).toHaveTextContent('480.000,00');
+  expect(linha).toHaveTextContent('30%');
+  expect(screen.getAllByText('FS12')).toHaveLength(1);
+  expect(screen.getAllByText('RBT12')).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Anexo I' }).closest('dl')).toHaveTextContent('0,00');
+  expect(screen.queryByText('Alíquota efetiva')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Anexo III' }));
+  expect(screen.queryByText('Atual')).toBeNull();
+});
+
+test('ausência não vira zero nem usa base de faixa como receita do Fator R', () => {
+  const tela = render(<AnexosIndividual competencia="2026-11" />);
+  expect(screen.getByText('Receita do anexo').nextElementSibling).toHaveTextContent('A conferir');
+  tela.rerender(<AnexosIndividual competencia="2026-11" atividades={[{ sujeitoFatorR: true, valorInterno: 10 }]}
+    baseEnquadramento={{ valor: 480000, competencia: '2026-11', politica: { competencia: '2026-11' } }} />);
+  expect(screen.getByText('RBT12').nextElementSibling).toHaveTextContent('A conferir');
+  expect(screen.getByText('Receita do anexo').nextElementSibling).toHaveTextContent('A conferir');
+  expect(screen.queryByRole('button', { name: 'Anexo III' })).toBeNull();
+});
+
+test('referência residual não exibe Fator R sem atividade sujeita, inclusive na revisão', () => {
+  const referencia = { fatorR: 0.3, receitaJanela: 480000, anexoDecidido: 'III' };
+  const atividades = [{ anexoImplicito: 'I', valorInterno: 0, valorExterno: 0 }];
+  const tela = render(<AnexosIndividual atividades={atividades} referencia={referencia} competencia="2026-11" />);
+  expect(screen.queryByText('Fator R')).toBeNull();
+  expect(screen.queryByText('FS12')).toBeNull();
+  tela.rerender(<RevisaoIndividual formulario={{ atividades }} dados={{ referenciaFatorR: referencia }} resultado={{}} />);
+  expect(screen.queryByText(/^Fator R:/)).toBeNull();
+  tela.rerender(<RevisaoIndividual formulario={{ atividades: [{ sujeitoFatorR: true }] }} dados={{ referenciaFatorR: referencia }} resultado={{}} />);
+  expect(screen.getByText('Fator R: 30%')).toBeVisible();
+});
+
 test('revisão conserva suspensão, fundamento e destino do formulário persistido', () => {
   render(<RevisaoIndividual resultado={{ dasValor: 10 }} dados={{}} formulario={{ atividades: [{ idAtividade: 10, descricao: 'Serviço salvo', valorInterno: 100, valorExterno: 0, codigoOutroMunicipio: '00123', outraUf: 'SP',
     exigibilidadesSuspensas: [{ codTributo: 1010, numeroProcesso: '12345', uf: 'SP', vara: '2ª Vara', motivo: 1, existeDeposito: false }],

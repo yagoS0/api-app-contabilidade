@@ -125,3 +125,14 @@
 .ap-ind-grupo select, .ap-ind-grupo input[type="number"] { min-width: 0; width: 100%; max-width: 100%; min-height: 40px; background: var(--bg-subtle); color: inherit; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px 8px; }
 .ap-ind-grupo .ap-ind-scroll { margin-top: 12px; }
 @media (max-width: 600px) { .ap-ind-grupo th, .ap-ind-grupo td { overflow-wrap: anywhere; } .ap-ind-grupo input[type="number"] { min-width: 90px; } }
+.ap-ind-anexos-grade { display:grid; grid-template-columns:minmax(0,1.2fr) repeat(4,minmax(0,1fr)); gap:12px; border-top:1px solid var(--border); margin:0; padding:12px 0; font-variant-numeric:tabular-nums; }
+.ap-ind-anexos-grade dt { font-size:12px; color:var(--text-muted); }
+.ap-ind-anexos-grade dd { display:flex; align-items:center; min-height:34px; margin:4px 0 0; font-weight:600; overflow-wrap:anywhere; }
+.ap-ind-anexos-grade > div:not(:first-child) { text-align:right; }
+.ap-ind-anexos-grade > div:not(:first-child) dd { justify-content:flex-end; }
+@media(max-width:640px) {
+ .ap-ind-anexos-grade { display:block; padding-top:4px; }
+ .ap-ind-anexos-grade > div { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:4px 0; }
+ .ap-ind-anexos-grade > div + div { border-top:1px solid var(--border); }
+ .ap-ind-anexos-grade dd { margin:0; min-height:28px; text-align:right; }
+}
