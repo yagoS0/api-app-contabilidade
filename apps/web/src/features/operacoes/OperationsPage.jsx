@@ -32,9 +32,17 @@ const EMPTY_COMPANIES = [];
 export function estadoLocalCalculado(local) {
   if (!local) return 'Sem dados locais comprovados';
   if (local.pendencias?.some(p => p.motivo === 'CONSOLIDACAO_ACESSO_INCOMPLETO')) return 'Acesso incompleto';
-  if (local.pendencias?.length) return 'Revisão local pendente';
+  if (local.pendencias?.some(p => p.portalClientId === local.portalClientId) || local.revisao === 0) return 'Revisão local pendente';
   if (local.formulario?.semMovimento === true) return 'Sem movimento confirmado';
-  return local.revisao ? 'Revisão local registrada' : 'Sem dados locais comprovados';
+  return local.revisao && local.formulario?.semMovimento === false ? 'Revisão local com movimento' : 'Sem dados locais comprovados';
+}
+function validarLocal(out, id, competencia) {
+  const l = out?.local;
+  return out?.ok === true && l && l.portalClientId === id && l.competencia === competencia
+    && typeof l.grupo === 'boolean' && ['MATRIZ', 'FILIAL'].includes(l.papel)
+    && Number.isSafeInteger(l.revisao) && l.revisao >= 0 && Array.isArray(l.pendencias)
+    && l.pendencias.every(p => p && typeof p.motivo === 'string')
+    && (l.formulario === null || (typeof l.formulario === 'object' && typeof l.formulario.semMovimento === 'boolean'));
 }
 const continuationStage = operation => (operation?.regime === 'PRESUMIDO' ? operation.externalSummary?.apurar?.concluida === true : ['CONFIRMED','RELEASED','EXECUTED','ATTENTION','INVALIDATED'].includes(operation?.status)) ? 'confirmado' : 'calculado';
 const panelNames = { apurar: 'Apurar', guias: 'Guias', contabilizacao: 'Contabilização', concluido: 'Concluído', calculado: 'Calculado', confirmado: 'Confirmado', transmitido: 'Transmitido', disponivel: 'Disponível', enviado: 'Enviado', pago: 'Pago', ...Object.fromEntries(CHECKLIST_OPERACOES) };
@@ -128,6 +136,33 @@ export function OperationsPage({ api, companies = EMPTY_COMPANIES, competencia, 
   const effectiveStageFilter = !stageFilterAvailable || stageFilter === 'error' && !attentionFilterAvailable ? 'all' : stageFilter;
   const filtered = sortedPanelRows.filter(r => `${nome(r.company)} ${r.company.cnpj || ''}`.toLocaleLowerCase('pt-BR').includes(query.toLocaleLowerCase('pt-BR'))).filter(r => effectiveStageFilter === 'all' || (effectiveStageFilter === 'done' ? r.axes[panel?.key] === true : effectiveStageFilter === 'pending' ? r.axes[panel?.key] === false : effectiveStageFilter === 'error' ? Boolean(r.operation?.blocked || r.operation?.execution?.status && r.operation.execution.status !== 'DONE') : r.axes[panel?.key] == null));
   const page = Math.min(tableContext.page, Math.max(0, Math.ceil(filtered.length / 30) - 1));
+  const localIds = JSON.stringify(stageOpen && panel.key === 'calculado' && !unavailable
+    ? filtered.slice(page * 30, page * 30 + 30).filter(row => (row.operation?.regime || row.company.regimeTributario) === 'SIMPLES').map(row => row.company.companyId) : []);
+  const localContext = JSON.stringify([competencia, page, localIds]);
+  const [localStates, setLocalStates] = useState({});
+  useEffect(() => {
+    let cancelled = false;
+    setLocalStates({});
+    if (typeof api?.getRevisaoLocalSn !== 'function') return undefined;
+    const ids = JSON.parse(localIds);
+    let next = 0;
+    async function worker() {
+      while (!cancelled && next < ids.length) {
+        const id = ids[next++];
+        let text;
+        try {
+          const out = await api.getRevisaoLocalSn(id, competencia);
+          text = out?.status === 403 ? 'Sem acesso à revisão local' : out?.ok === true && out.local === null ? null
+            : validarLocal(out, id, competencia) ? estadoLocalCalculado(out.local) : 'Dados locais indisponíveis';
+        } catch (error) {
+          text = (error?.status || error?.response?.status) === 403 ? 'Sem acesso à revisão local' : 'Falha ao consultar revisão local';
+        }
+        if (!cancelled) setLocalStates(previous => ({ ...previous, [id]: { context: localContext, text } }));
+      }
+    }
+    void worker(); void worker();
+    return () => { cancelled = true; };
+  }, [api, competencia, localIds, localContext, companies]);
   const approvalPanel = panel.mode === 'all' && (panel.key === 'confirmado' || panel.key === 'calculado' && api?.getCompanyOperation);
   const accountingPanel = panel && (CHECKLIST_OPERACOES.some(([k]) => k === panel.key) || panel.key === 'contabilizacao');
   const guidePanel = panel && ['guias', 'disponivel', 'enviado', 'pago'].includes(panel.key);
@@ -185,7 +220,7 @@ export function OperationsPage({ api, companies = EMPTY_COMPANIES, competencia, 
           {row.operation?.execution?.message && <p>{row.operation.execution.message}</p>}
         </>}</th>
         {compactCalculationPanel && <td className="operacoes-acao-curta"><Button size="sm" variant="secondary" aria-label={`Ver evidências de ${nome(row.company)}`} onClick={e => { calculationTrigger.current = e.currentTarget; setCalculationRow(row); }}>Detalhes</Button></td>}
-        {compactCalculationPanel ? <td>{statusText(row.axes[panel.key])}{panel.key === 'calculado' && <small>{estadoLocalCalculado(row.revisaoLocalSn)}</small>}</td> : accountingPanel ? CHECKLIST_OPERACOES.map(([key]) => <td key={key}>{statusText(row.axes[key])}{row.fluxo.contabilizacao?.checklistAutomatico?.[key] ? ' · automática' : ''}</td>) : ['calculado','confirmado','transmitido'].map(key => <td key={key}>{statusText(row.axes[key])}</td>)}
+        {compactCalculationPanel ? <td>{statusText(row.axes[panel.key])}{panel.key === 'calculado' && <small>{localStates[row.company.companyId]?.context === localContext ? localStates[row.company.companyId].text : null}</small>}</td> : accountingPanel ? CHECKLIST_OPERACOES.map(([key]) => <td key={key}>{statusText(row.axes[key])}{row.fluxo.contabilizacao?.checklistAutomatico?.[key] ? ' · automática' : ''}</td>) : ['calculado','confirmado','transmitido'].map(key => <td key={key}>{statusText(row.axes[key])}</td>)}
 
         {!compactCalculationPanel && <td>{accountingPanel ? <>{row.fluxo.contabilizacao?.conferenciaDesatualizada && <p role="status">Conferência desatualizada · revise a correção do mês fechado.</p>}</> : <><p>Revisão: {row.operation?.revision || 'A verificar'}</p>{row.operation?.blocked && <p role="alert">{row.operation.blocked}</p>}{row.operation?.execution?.message && <p>{row.operation.execution.message}</p>}<Button size="sm" variant="secondary" onClick={e => { calculationTrigger.current = e.currentTarget; setCalculationRow(row); }}>Ver evidências de {nome(row.company)}</Button></>}
           {!accountingPanel && <details><summary>Subetapas e evidências</summary><ul>{(row.fluxo.tarefas || []).map(t => <li key={t.chave}>{t.titulo} · {t.concluida ? 'Concluída' : 'Pendente'}{t.revisar ? ' · Revisar dados alterados' : ''}</li>)}</ul></details>}

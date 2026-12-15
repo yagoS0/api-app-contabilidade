@@ -254,3 +254,40 @@ test('estado local distingue ausência, zero confirmado e restrição', () => {
   expect(estadoLocalCalculado({ formulario: {} })).not.toBe('Sem movimento confirmado');
   expect(estadoLocalCalculado({ pendencias: [{ motivo: 'CONSOLIDACAO_ACESSO_INCOMPLETO' }] })).toBe('Acesso incompleto');
 });
+
+const localCompany = { ...companies[0], regime: 'SIMPLES', regimeTributario: 'SIMPLES' };
+const localResponse = (extra = {}) => ({ ok:true, local:{ portalClientId:'a', competencia:'2026-10', grupo:true, papel:'MATRIZ', revisao:1, formulario:{semMovimento:true}, pendencias:[{portalClientId:'filial',motivo:'REVISAO_LOCAL_PENDENTE'}], ...extra } });
+it('Calculado consulta revisão real e preserva zero da matriz com filial pendente', async () => {
+  const api = { getRevisaoLocalSn: jest.fn(async () => localResponse()) };
+  render(<OperationsPage api={api} companies={[localCompany]} competencia="2026-10" />);
+  fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
+  expect(await screen.findByText('Sem movimento confirmado')).toBeInTheDocument();
+  expect(api.getRevisaoLocalSn).toHaveBeenCalledWith('a','2026-10');
+  expect(screen.queryByText('Revisão local pendente')).not.toBeInTheDocument();
+});
+it.each([
+  ['ausência', () => Promise.resolve({ok:true,local:null}), null],
+  ['acesso', () => Promise.reject({status:403}), 'Sem acesso à revisão local'],
+  ['falha', () => Promise.reject(new Error('offline')), 'Falha ao consultar revisão local'],
+  ['pendente própria', () => Promise.resolve(localResponse({revisao:0,formulario:null})), 'Revisão local pendente'],
+])('Calculado distingue %s sem mudar eixos', async (_name, response, expected) => {
+  const api={getRevisaoLocalSn:jest.fn(response)};
+  render(<OperationsPage api={api} companies={[localCompany]} competencia="2026-10"/>);
+  fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
+  await waitFor(()=>expect(api.getRevisaoLocalSn).toHaveBeenCalled());
+  if(expected) expect(await screen.findByText(expected)).toBeInTheDocument();
+  else expect(screen.queryByText('Sem dados locais comprovados')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Ver evidências de Alfa'}));
+  expect(screen.getByRole('link',{name:'Abrir apuração'})).toHaveAttribute('href','/companies/a/cadastro-fiscal?competencia=2026-10');
+});
+it('resposta local tardia não contamina outra competência', async () => {
+  let resolve;
+  const api={getRevisaoLocalSn:jest.fn(()=>new Promise(r=>{resolve=r;}))};
+  const list=[localCompany];
+  const view=render(<OperationsPage api={api} companies={list} competencia="2026-10"/>);
+  fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
+  await waitFor(()=>expect(api.getRevisaoLocalSn).toHaveBeenCalled());
+  view.rerender(<OperationsPage api={api} companies={list} competencia="2026-09"/>);
+  resolve(localResponse());
+  await waitFor(()=>expect(screen.queryByText('Sem movimento confirmado')).not.toBeInTheDocument());
+});
