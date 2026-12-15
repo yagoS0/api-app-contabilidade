@@ -82,3 +82,10 @@
   .ap-ind-atividade-editor .ap-ind-tratamentos-grid { grid-template-columns: minmax(0, 1fr); }
   .ap-ind-atividade-expandir { min-height: 44px; }
 }
+
+/* Consulta individual: regras restritas ao diálogo FS12. */
+.fs12-dialogo[hidden] { display: none; }
+.fs12-dialogo .fs12-grade { display: flex; flex-direction: column; gap: 8px; }
+.fs12-dialogo .fs12-mes { display: grid; grid-template-columns: 1fr minmax(100px, 1fr); gap: 4px 12px; }
+.fs12-dialogo .fs12-mes input { text-align: right; min-width: 0; width: 100%; }
+.fs12-dialogo .fs12-mes span { grid-column: 1 / -1; }

@@ -137,7 +137,7 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
   }
   const futuro = competencia >= '2027-01';
   return <section className="fechamento-secao fs12-declaratoria" aria-label="FS12 declaratória">
-    <h3>FS12 declaratória</h3>
+    {!individual && <h3>FS12 declaratória</h3>}
     {individual && <Button type="button" variant="secondary" disabled={disabled || gravando || leitura.carregando || substituirRascunho} onClick={recarregar}>Consultar FS12</Button>}
     {individual && substituirRascunho && <div role="group" aria-label="Substituir rascunho FS12">
       <p>Consultar novamente substituirá as edições manuais pela confirmação salva, se a consulta for concluída. Deseja continuar?</p>
@@ -146,9 +146,9 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
         <Button type="button" onClick={() => { setSubstituirRascunho(false); setTentativa(t => t + 1); }}>Substituir rascunho FS12</Button>
       </div>
     </div>}
-    <p>{futuro ? 'A política técnica de 2027 depende de homologação específica.'
-      : 'Nos PAs 11/2026 e 12/2026, o PGDAS-D exige a folha para todas as atividades do Simples Nacional, inclusive sem receita.'}</p>
-    <p><strong>Fator R:</strong> {temFatorR == null ? 'enquadramento não informado neste contexto.' : temFatorR ? 'há atividade sujeita nas atividades selecionadas.' : 'nenhuma atividade selecionada está marcada como sujeita.'} Informar FS12 não muda o enquadramento.</p>
+    {!individual && <p>{futuro ? 'A política técnica de 2027 depende de homologação específica.'
+      : 'Nos PAs 11/2026 e 12/2026, o PGDAS-D exige a folha para todas as atividades do Simples Nacional, inclusive sem receita.'}</p>}
+    {!individual && <p><strong>Fator R:</strong> {temFatorR == null ? 'enquadramento não informado neste contexto.' : temFatorR ? 'há atividade sujeita nas atividades selecionadas.' : 'nenhuma atividade selecionada está marcada como sujeita.'} Informar FS12 não muda o enquadramento.</p>}
     {leitura.carregando && <p role="status">Consultando competências da folha…</p>}
     {leitura.erro && <Aviso tom="atencao" titulo="FS12 indisponível">
       <p role="alert">Não foi possível conferir o contexto. Nenhum valor foi considerado zero. Tente novamente.</p>
@@ -162,11 +162,12 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
           : 'Confira a abertura e o histórico do regime no cadastro. Sem vigência mensal inequívoca, não é possível determinar os meses da folha.'}
     </Aviso>}
     {meses.length > 0 && <>
-    <Aviso compacto tom="atencao" titulo={calculoDisponivel ? "Declaração manual da folha" : "Declaração manual — novo cálculo indisponível"}>
+    {!individual && <Aviso compacto tom="atencao" titulo={calculoDisponivel ? "Declaração manual da folha" : "Declaração manual — novo cálculo indisponível"}>
       Informe e confira a folha dos meses indicados. A confirmação registra a declaração manual do contador, sem validação da Receita Federal ou do Departamento Pessoal.
       Somente valores confirmados são gravados. O rascunho é descartado ao fechar ou trocar a competência. Confirmar não calcula nem transmite.
       {recuperado && ' O cálculo recuperado e suas ações continuam usando exclusivamente os dados anteriores, sem incorporar este rascunho.'}
-    </Aviso>
+    </Aviso>}
+      {individual && !calculoDisponivel && <p role="status">Novo cálculo indisponível.</p>}
       {api.confirmarFs12Fechamento && leitura.dados?.documentosParaConferencia && <Fs12FontesPanel key={`${portalClientId}:${competencia}:${tentativa}`}
         api={api} portalClientId={portalClientId} competencia={competencia} dados={leitura.dados}
         disabled={disabled || gravando || confirmando || consultaBloqueada} onPrepared={preparo => {
@@ -235,7 +236,7 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
       {!completa && informados === meses.length && <p role="alert">O total ultrapassa o limite permitido. Revise os valores antes de confirmar.</p>}
       {confirmacao && <p>Última confirmação: revisão {confirmacao.revisao} · autor {confirmacao.autorNome || confirmacao.autorId} · {new Date(confirmacao.confirmadoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} (Brasília).</p>}
       <div className="fs12-grade">
-        {meses.map(mes => {
+        {[...meses].sort().map(mes => {
           const valor = rascunho[mes] ?? '';
           const informado = valorFolhaInformado(valor);
           const invalido = valor.trim() !== '' && informado === null;
@@ -247,7 +248,7 @@ function PainelFs12({ api, portalClientId, competencia, temFatorR, referencia, r
             <input id={id} type="text" inputMode="decimal" value={valor} placeholder="Não informado"
               aria-invalid={invalido} aria-describedby={`${id}-estado`}
               disabled={disabled || gravando || confirmando || consultaBloqueada} onChange={e => { setRascunho(p => ({ ...p, [mes]: e.target.value })); setFontes(null); setFontesPendentes(false); setFontesPreparadas(null); setConferido(false); }} />
-            <span id={`${id}-estado`} className="fs12-situacao">{invalido ? 'Informe valor não negativo com até 2 casas.'
+            <span hidden={individual && informado !== null && !invalido} id={`${id}-estado`} className="fs12-situacao">{invalido ? 'Informe valor não negativo com até 2 casas.'
               : informado === null ? 'Ausente · informe a folha do mês.'
                 : inalterada ? 'Valor confirmado pelo contador.' : informado === 0 ? 'Zero explícito · não conferido.' : 'Digitado neste rascunho · não conferido.'}</span>
             {mesesDocumentais.some(m => m.mes === mes && m.situacao === 'CONFLITO') && <span className="fs12-pendencia">Documentos PGDAS com valores divergentes · confira as declarações antes de informar a folha.</span>}

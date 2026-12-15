@@ -2,6 +2,7 @@ import { PendenciasPeriodoBanner } from "../../notas/components/PendenciasPeriod
 // Q15.7 — Modal de fechamento da apuração.
 // Faturamento (read-only, das notas), folha 12m (grade), atividades (editável),
 // aviso de disparidade, alíquota/DAS calculado. Botões: Calcular | Salvar | Transmitir.
+import { createPortal } from "react-dom";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Aviso } from "../../../components/ui/Aviso";
 import { Button } from "../../../components/ui/Button";
@@ -34,8 +35,19 @@ function pasAnteriores(competencia, n = 12) {
 function FechamentoContainer({ embedded, titulo, children, ...props }) {
   return embedded ? <section className="fechamento-modal" aria-label={titulo}>{children}</section> : <Modal titulo={titulo} {...props}>{children}</Modal>;
 }
-function ComposicaoFolha({ individual, aberta, children }) {
-  return individual ? <details open={aberta} className="ap-ind-folha"><summary hidden>Composição FS12</summary>{children}</details> : <>{children}</>;
+function ComposicaoFolha({ individual, aberta, aoFechar, ocupado, children }) {
+  const raiz = useRef(null);
+  useEffect(() => {
+    if (!individual || !aberta) return;
+    const anterior = document.activeElement;
+    raiz.current?.querySelector('button:not(:disabled), input:not(:disabled)')?.focus();
+    return () => anterior?.focus?.();
+  }, [individual, aberta]);
+  return individual ? createPortal(<div ref={raiz} hidden={!aberta} className="fs12-dialogo">
+    <Modal titulo="FS12" tamanho="sm" suspenso={!aberta} ocupado={ocupado} aoFechar={aoFechar}>
+      {children}
+    </Modal>
+  </div>, document.body) : <>{children}</>;
 }
 // Translate the causal E2 response without turning a declaration number alone
 // into confirmation. Legacy flat responses retain their explicit confirmation.
@@ -739,13 +751,13 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   // instante em que a tecla errada custa mais caro, e recuar é o que o Esc significa ali.
   useEffect(() => {
     function onKey(e) {
-      if (e.key !== "Escape" || operacao.current || fs12Busy) return;
+      if (e.key !== "Escape" || operacao.current || fs12Busy || (individual && baseAberta === 'fs12')) return;
       if (showTransmit) { setShowTransmit(false); setConfirmComp(""); return; }
       onClose?.();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showTransmit, onClose, fs12Busy]);
+  }, [showTransmit, onClose, fs12Busy, individual, baseAberta]);
 
   if (individual && etapa !== 'calcular') {
     const transmitir = etapa === 'transmitir';
@@ -777,7 +789,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   }
 
   return (
-    <FechamentoContainer embedded={embedded} titulo={`${individual ? 'Calcular' : 'Fechamento'} — ${razao} · ${competencia}`} aoFechar={() => { if (!operacao.current) onClose?.(); }} ocupado={acting || fs12Busy} fecharAoEscape={false} tamanho="lg" className={`fechamento-modal${individual ? ' ap-ind-modal' : ''}`}>
+    <FechamentoContainer embedded={embedded} titulo={`${individual ? 'Calcular' : 'Fechamento'} — ${razao} · ${competencia}`} aoFechar={() => { if (!operacao.current) onClose?.(); }} ocupado={acting || fs12Busy} suspenso={individual && baseAberta === 'fs12'} fecharAoEscape={false} tamanho="lg" className={`fechamento-modal${individual ? ' ap-ind-modal' : ''}`}>
       <div className="fechamento-conteudo">
         <PendenciasPeriodoBanner api={api} companyId={portalClientId} competencia={competencia} ocupado={acting} />
         {erroLocal && <Aviso tom="erro" titulo="Não foi possível concluir"><div role="alert">{erroLocal}</div>{erroCarga && <Button onClick={load} disabled={loading}>Recarregar dados</Button>}</Aviso>}
@@ -1033,7 +1045,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
             </section>
 
             {/* Folha 12m (Fator-R) — só se houver atividade sujeita */}
-            <ComposicaoFolha individual={individual} aberta={baseAberta === 'fs12'}>
+            <ComposicaoFolha individual={individual} aberta={baseAberta === 'fs12'} aoFechar={() => setBaseAberta(null)} ocupado={fs12Busy}>
             {novaApresentacaoFs12 && <Fs12DeclaratoriaPanel individual={individual} onResumo={individual ? setFs12Resumo : undefined} onConfirmed={folhaConfirmada} onBusyChange={setFs12Busy} calculoDisponivel={aptidao?.capacidades?.calcular === true} disabled={disabled || acting || fs12Busy} key={contexto} razao={razao} api={api} portalClientId={portalClientId}
               competencia={competencia} temFatorR={temFatorR ? true : undefined}
               referencia={formularioRecuperado?.folhaMensal12 ?? dados?.folhaMensal12}

@@ -304,3 +304,16 @@ test('composição não usa série de outra revisão e Escape retorna à revisã
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getByText('Repartição dos tributos')).toBeVisible();
 });
+
+test('consulta FS12 salva em diálogo sem campos de gravação', () => {
+  render(<RevisaoIndividual resultado={{}} dados={{}} formulario={{ atividades: [], folhaMensal12: [{ pa: '2026-10', valor: 20 }, { pa: '2026-09', valor: 10 }] }} />);
+  fireEvent.click(screen.getByRole('button', { name: /FS12/ }));
+  const dialogo = screen.getByRole('dialog', { name: 'FS12' });
+  expect(within(dialogo).queryByRole('textbox')).not.toBeInTheDocument();
+  expect(within(dialogo).getByText(/Total da FS12/)).toHaveTextContent('30,00');
+  const linhas = within(dialogo).getAllByRole('row');
+  expect(linhas[1]).toHaveTextContent('2026-09');
+  expect(linhas[2]).toHaveTextContent('2026-10');
+  fireEvent.keyDown(dialogo, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: 'FS12' })).not.toBeInTheDocument();
+});
