@@ -31,14 +31,16 @@ const regime = row => ({SIMPLES:'Simples Nacional',PRESUMIDO:'Lucro Presumido',R
 const EMPTY_COMPANIES = [];
 export function estadoLocalCalculado(local) {
   if (!local) return 'Sem dados locais comprovados';
+  if (local.revisao === 0) return 'Revisão local pendente';
   if (!local.formulario && local.pendencias?.some(p => p.motivo === 'CONSOLIDACAO_ACESSO_INCOMPLETO')) return 'Acesso incompleto';
   if (local.pendencias?.some(p => p.portalClientId === local.portalClientId) || local.revisao === 0) return 'Revisão local pendente';
+  if (receitaLocal(local) === '—') return 'Sem dados locais comprovados';
   if (local.formulario?.semMovimento === true) return 'Sem movimento confirmado';
   return local.revisao && local.formulario?.semMovimento === false ? 'Revisão local com movimento' : 'Sem dados locais comprovados';
 }
 function receitaLocal(local) {
   const f = local?.formulario;
-  if (!local?.revisao || !f) return '—';
+  if (!Number.isSafeInteger(local?.revisao) || local.revisao <= 0 || !f || typeof f.semMovimento !== 'boolean') return '—';
   const valores = [f.valorInterno, f.valorExterno];
   const validos = valores.every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0
     && Number.isSafeInteger(Math.round(v * 100)) && Math.abs(v * 100 - Math.round(v * 100)) < 0.000001);

@@ -250,13 +250,13 @@ it('filtro tem rascunho, aplicação explícita e retorno de foco sem alterar co
 test('estado local distingue ausência, zero confirmado e restrição', () => {
   const { estadoLocalCalculado } = require('../OperationsPage');
   expect(estadoLocalCalculado(null)).toBe('Sem dados locais comprovados');
-  expect(estadoLocalCalculado({ formulario: { semMovimento: true } })).toBe('Sem movimento confirmado');
+  expect(estadoLocalCalculado({ revisao:1, formulario: { semMovimento: true, valorInterno:0, valorExterno:0 } })).toBe('Sem movimento confirmado');
   expect(estadoLocalCalculado({ formulario: {} })).not.toBe('Sem movimento confirmado');
   expect(estadoLocalCalculado({ pendencias: [{ motivo: 'CONSOLIDACAO_ACESSO_INCOMPLETO' }] })).toBe('Acesso incompleto');
 });
 
 const localCompany = { ...companies[0], regime: 'SIMPLES', regimeTributario: 'SIMPLES' };
-const localResponse = (extra = {}) => ({ ok:true, local:{ portalClientId:'a', competencia:'2026-10', grupo:true, papel:'MATRIZ', revisao:1, formulario:{semMovimento:true}, pendencias:[{portalClientId:'filial',motivo:'REVISAO_LOCAL_PENDENTE'}], ...extra } });
+const localResponse = (extra = {}) => ({ ok:true, local:{ portalClientId:'a', competencia:'2026-10', grupo:true, papel:'MATRIZ', revisao:1, formulario:{semMovimento:true,valorInterno:0,valorExterno:0}, pendencias:[{portalClientId:'filial',motivo:'REVISAO_LOCAL_PENDENTE'}], ...extra } });
 it.each([
   ['matriz zero restrita', 'MATRIZ', {semMovimento:true,valorInterno:0,valorExterno:0}, 'R$ 0,00', true],
   ['matriz com movimento', 'MATRIZ', {semMovimento:false,valorInterno:100,valorExterno:20}, 'R$ 120,00', true],
@@ -268,10 +268,26 @@ it.each([
   const api = {getRevisaoLocalSn:jest.fn(async () => localResponse({papel, formulario, pendencias:[{motivo:'CONSOLIDACAO_ACESSO_INCOMPLETO'}]}))};
   render(<OperationsPage api={api} companies={[localCompany]} competencia="2026-10" />);
   fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
-  expect(await screen.findByText(formulario.semMovimento ? 'Sem movimento confirmado' : 'Revisão local com movimento')).toBeInTheDocument();
+  expect(await screen.findByText(receita === '—' ? 'Sem dados locais comprovados' : formulario.semMovimento ? 'Sem movimento confirmado' : 'Revisão local com movimento')).toBeInTheDocument();
   expect(screen.getByLabelText('Receita individual')).toHaveTextContent(receita);
   expect(Boolean(screen.queryByText('Consolidação: acesso incompleto'))).toBe(aviso);
   expect(screen.queryByText('Acesso incompleto',{exact:true})).not.toBeInTheDocument();
+});
+it.each([
+  ['revisão zero', 0, null, 'Revisão local pendente'],
+  ['ausência de valores', 1, {semMovimento:true}, 'Sem dados locais comprovados'],
+  ['contradição', 1, {semMovimento:true,valorInterno:10,valorExterno:0}, 'Sem dados locais comprovados'],
+  ['valor inválido', 1, {semMovimento:false,valorInterno:-1,valorExterno:0}, 'Sem dados locais comprovados'],
+])('Calculado com acesso incompleto e %s mantém estado e receita coerentes', async (_name, revisao, formulario, estado) => {
+  const api = {getRevisaoLocalSn:jest.fn(async () => localResponse({revisao, formulario, pendencias:[{motivo:'CONSOLIDACAO_ACESSO_INCOMPLETO'}]}))};
+  render(<OperationsPage api={api} companies={[localCompany]} competencia="2026-10" />);
+  fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
+  expect(await screen.findByText(estado)).toBeInTheDocument();
+  expect(screen.getByLabelText('Receita individual')).toHaveTextContent('—');
+  expect(screen.getAllByText('Consolidação: acesso incompleto')).toHaveLength(1);
+  expect(screen.queryByText('Acesso incompleto',{exact:true})).not.toBeInTheDocument();
+  expect(screen.queryByText('Sem movimento confirmado')).not.toBeInTheDocument();
+  expect(screen.queryByText('Revisão local com movimento')).not.toBeInTheDocument();
 });
 it('Calculado consulta revisão real e preserva zero da matriz com filial pendente', async () => {
   const api = { getRevisaoLocalSn: jest.fn(async () => localResponse()) };
