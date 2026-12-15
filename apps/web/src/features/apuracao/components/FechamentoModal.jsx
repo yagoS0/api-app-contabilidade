@@ -258,7 +258,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     } finally { setSavingCadastro(false); }
   }
 
-  async function load(restaurarRascunho = false, consolidado = false) {
+  async function load(restaurarRascunho = false, consolidado = etapa !== 'calcular') {
     const pedido = ++pedidoAtual.current;
     contextoCarregado.current = null;
     setGrupo(null); setGrupoErro(''); setGrupoPendente(false); setComposicao(null); setTotaisEstabelecimentos([]);
@@ -283,7 +283,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       const recuperado = candidato?.calculoId && Array.isArray(candidato.formulario?.atividades)
         && Array.isArray(candidato.formulario?.folhaMensal12) && candidato.formulario?.regimeApuracao
         ? candidato : null;
-      const formulario = local && !consolidado ? (local.formulario || { atividades: [], regimeApuracao: d.regimeApuracao }) : recuperado?.formulario;
+      const formulario = local && !consolidado ? local.formulario : recuperado?.formulario;
       setComposicao(formulario?.grupoEstabelecimentos || grupoAtual?.composicao || null);
       setTotaisEstabelecimentos(formulario?.totaisEstabelecimentos || (grupoAtual?.composicao?.estabelecimentos || []).map(e => ({ cnpj: e.cnpj, valorInterno: '', valorExterno: '' })));
       setReceitas(formulario ? {
@@ -298,7 +298,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       // o botão continua sendo o contador, porque isto vira ato fiscal.
       if (!local && d?.semMovimentoDisponivel && (d?.empresaZerada || d?.semFaturamento)) setSemMovimento(true);
       setAtividadeOpcoes(Array.isArray(atvOut?.atividades) ? atvOut.atividades : []);
-      setAtividades(formulario ? formulario.atividades : Array.isArray(d?.atividades) ? d.atividades.filter((a) => a && a.idAtividade != null) : []);
+      setAtividades(formulario ? formulario.atividades : Array.isArray(d?.atividades) ? d.atividades.filter((a) => a && a.idAtividade != null && (!local || !a.cnpjEstabelecimento || String(a.cnpjEstabelecimento).replace(/\D/g, '') === local.cnpj)) : []);
       // folha: pré-preenche da memória se houver
       const folhaInit = {};
       const serie = formulario?.folhaMensal12 || d?.folhaMensal12;
@@ -575,7 +575,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   }
 
   async function confirmarLocal() {
-    if (operacao.current || motivoCalcularBloqueado) return;
+    if (operacao.current || disabled || loading || fs12Busy || !localSn || motivoCalcularBloqueado) return;
     operacao.current = true; setActing(true);
     const versao = revisao.current;
     try {
@@ -586,9 +586,9 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       if (!local) throw Error('Revisão local não confirmada.');
       setLocalSn(local);
       const pendencias = local.pendencias || [];
-      setLocalMensagem(local.papel === 'FILIAL' ? 'Revisão local confirmada. A transmissão consolidada é realizada pela matriz.' : pendencias.length ? 'Revisão local confirmada. Pendências: ' + pendencias.map(p => [p.identificacao, p.motivo].filter(Boolean).join(': ')).join('; ') : 'Revisão local confirmada.');
+      setLocalMensagem(local.papel === 'FILIAL' ? 'Revisão local confirmada. A transmissão consolidada é realizada pela matriz.' : pendencias.length ? 'Revisão local confirmada. Pendências: ' + pendencias.map(p => [p.identificacao, p.mensagem || 'Confira a apuração e o cadastro do estabelecimento.'].filter(Boolean).join(': ')).join('; ') : 'Revisão local confirmada.');
       onChanged?.();
-      if (local.papel === 'MATRIZ' && !pendencias.length) { setLocalConfirmada(true); setConfirmarCalculo(true); }
+      if (local.papel === 'MATRIZ' && !pendencias.length) { setLocalConfirmada(true); setConfirmarCalculo(!bloqueioCentral); }
     } catch (err) { if (contextoAtual.current === contexto) avisarErro(err, 'Falha ao confirmar revisão local'); }
     finally { operacao.current = false; if (contextoAtual.current === contexto) setActing(false); }
   }
@@ -618,7 +618,9 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       const out = await api.calcularFechamento(portalClientId, competencia, {
         ...payloadGrupo,
         ...(novaApresentacaoFs12 ? { chaveIdempotencia: pedidoSimulacao.current.chave } : {}),
-        atividades: localSn ? undefined : individual ? atividades.map(atividadeParaFormulario) : ...(localSn ? formularioRecuperado : { atividades, folhaMensal12: folhaSerie, regimeApuracao: dados?.regimeApuracao }),
+        atividades: individual ? atividades.map(atividadeParaFormulario) : atividades,
+        folhaMensal12: folhaSerie,
+        regimeApuracao: dados?.regimeApuracao,
         ...(rbt12ManifestoEsperado ? { rbt12ManifestoEsperado } : {}),
         ...(novaApresentacaoFs12 ? { fs12RevisaoEsperada: aptidao?.fs12?.revisao, fs12ContextoRevisao: aptidao?.fs12?.contextoRevisao } : {}),
         // Pela SOMA, não pelo comprimento — é o que o payload do PGDAS-D de fato leva.
@@ -670,7 +672,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       const out = await api.salvarFechamento(portalClientId, competencia, {
         ...payloadGrupo,
         calculoId: resultado.calculoId,
-        atividades, folhaMensal12: folhaSerie, regimeApuracao: dados?.regimeApuracao,
+        ...(localSn ? formularioRecuperado : { atividades, folhaMensal12: folhaSerie, regimeApuracao: dados?.regimeApuracao }),
         ...(novaApresentacaoFs12 ? { fs12RevisaoEsperada: aptidao?.fs12?.revisao, fs12ContextoRevisao: aptidao?.fs12?.contextoRevisao } : {}),
       });
       if (contextoAtual.current !== contexto) return;
@@ -678,7 +680,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       feedback?.notifySuccess?.("Apuração fechada (pronta pra apurar em lote).");
       onChanged?.();
       if (individual) {
-        await load();
+        await load(false, Boolean(localSn));
         if (contextoAtual.current === contexto) setEtapa('transmitir');
       } else onClose?.();
     } catch (err) {
@@ -798,7 +800,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       tamanho="lg" className="ap-ind-modal" ocupado={acting || fs12Busy} fecharAoEscape={false} aoFechar={onClose}
       rodape={<>
         {(transmitir || embedded) && <Button variant="secondary" disabled={acting || fs12Busy} onClick={onClose}>Voltar</Button>}
-        {!transmitir && <Button variant="secondary" disabled={acting || fs12Busy || loading || disabled} onClick={() => setEtapa('calcular')}>Editar dados</Button>}
+        {!transmitir && <Button variant="secondary" disabled={acting || fs12Busy || loading || disabled} onClick={() => { setEtapa('calcular'); if (localSn) load(false, false); }}>Editar dados</Button>}
         {transmitir
           ? <Button disabled={bloqueada || dados?.estado !== 'fechada' || !!motivoTransmitirBloqueado || confirmComp !== competencia} onClick={handleTransmitir}>{acting ? 'Transmitindo…' : intencaoRetificar ? 'Transmitir retificadora' : 'Transmitir apuração'}</Button>
           : <Button disabled={bloqueada || !!erroGrupo || !!erroDistribuicaoGrupo || dados?.estado === 'fechada'} onClick={handleSalvar}>{acting ? 'Confirmando…' : 'Confirmar apuração'}</Button>}
