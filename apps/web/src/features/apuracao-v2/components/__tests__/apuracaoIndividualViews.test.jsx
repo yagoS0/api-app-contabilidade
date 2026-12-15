@@ -6,8 +6,8 @@ const calculo = { calculoId: 'revisao-validada', rbt12: 300000 };
 const das = { label: 'DAS simulado', valor: 0 };
 
 test('grade agrupa receitas salvas e mostra bases do Fator R uma única vez', () => {
-  render(<AnexosIndividual competencia="2026-11" folha12m={144000}
-    referencia={{ anexoDecidido: 'III', fatorR: 0.3, receitaJanela: 480000 }}
+  render(<AnexosIndividual competencia="2026-11" folha12m={144000} rbt12={480000}
+    referencia={{ anexoDecidido: 'III', fatorR: 0.3, receitaJanela: 120000 }}
     atividades={[{ anexoImplicito: 'I', valorInterno: 0, valorExterno: 0 },
       { sujeitoFatorR: true, valorInterno: 48000, valorExterno: 0 },
       { sujeitoFatorR: true, valorInterno: 600, valorExterno: 0 }]} />);
@@ -232,9 +232,46 @@ test('revisão prioriza a composição do resultado sobre a base anterior', () =
   render(<RevisaoIndividual resultado={{ rbt12Base: { detalhePorMes: [{ pa: '2026-10', valorInterno: 0, valorExterno: 0 }] } }}
     dados={{ rbt12Consumido: { detalhePorMes: [{ pa: '2026-09', valorInterno: 999, valorExterno: 0 }] } }} />);
   fireEvent.click(screen.getByRole('button', { name: 'Composição da RBT12' }));
-  expect(screen.getByRole('region', { name: 'Composição da RBT12' })).toHaveTextContent('10/2026');
+  expect(screen.getByRole('dialog', { name: 'Composição da RBT12' })).toHaveTextContent('10/2026');
   expect(screen.queryByText('09/2026')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test.each([
+  ['c1', 'ORIGINAL', true],
+  ['c2', 'ORIGINAL', false],
+  ['', 'ORIGINAL', false],
+  ['c1', 'RETIFICACAO', false],
+  ['c1', undefined, false],
+])('composição recuperada exige mesmo cálculo e intenção: %s %s', (calculoId, intencao, aceita) => {
+  render(<RevisaoIndividual resultado={{ calculoId, intencao, rbt12: 999 }} dados={{
+    calculoRecuperavel: { calculoId: 'c1', intencao: 'ORIGINAL', rbt12: 144.36 },
+    rbt12Consumido: { detalhePorMes: [{ pa: '2026-10', valorInterno: 36.09, valorExterno: 0 }] },
+  }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Composição da RBT12' }));
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).not.toHaveTextContent('999,00');
+  if (aceita) {
+    expect(dialog).toHaveTextContent('10/2026');
+    expect(dialog).toHaveTextContent('36,09');
+    expect(within(dialog).getByText('Total RBT12').closest('tr')).toHaveTextContent('144,36');
+  } else {
+    expect(dialog).not.toHaveTextContent('10/2026');
+    expect(dialog).not.toHaveTextContent('144,36');
+    expect(dialog).toHaveTextContent('A conferir');
+  }
+});
+
+test('composição vazia fornecida no resultado não recupera série anterior', () => {
+  render(<RevisaoIndividual resultado={{ calculoId: 'c1', intencao: 'ORIGINAL', rbt12Base: { detalhePorMes: [] } }} dados={{
+    calculoRecuperavel: { calculoId: 'c1', intencao: 'ORIGINAL', rbt12: 999 },
+    rbt12Consumido: { rbt12: 999, detalhePorMes: [{ pa: '2026-09', valorInterno: 999, valorExterno: 0 }] },
+  }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Composição da RBT12' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('A conferir');
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('999');
+  expect(screen.queryByText('09/2026')).toBeNull();
 });
 
 test('situação e referência continuam legíveis na etapa bloqueada sem promover tentativa incerta', () => {

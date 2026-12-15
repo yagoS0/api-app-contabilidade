@@ -122,6 +122,15 @@ function receitasDoFormulario(formulario) {
 
 export function RevisaoIndividual({ resultado, formulario, dados, transmitir = false }) {
   const [base, setBase] = useState(null);
+  const recuperado = dados?.calculoRecuperavel;
+  const mesmaRevisao = typeof resultado?.calculoId === 'string' && resultado.calculoId.trim() !== ''
+    && resultado.calculoId === recuperado?.calculoId
+    && ['ORIGINAL', 'RETIFICACAO'].includes(resultado.intencao)
+    && resultado.intencao === recuperado.intencao;
+  const baseConsumida = resultado?.rbt12Base ?? (mesmaRevisao ? dados?.rbt12Consumido : null);
+  const totalConsumido = resultado?.rbt12Base != null
+    ? resultado.rbt12Base.rbt12 ?? resultado.rbt12
+    : mesmaRevisao ? baseConsumida?.rbt12 ?? recuperado.rbt12 : null;
 
   const atividades = formulario?.atividades || [];
   const folha = formulario?.folhaMensal12 || [];
@@ -142,7 +151,7 @@ export function RevisaoIndividual({ resultado, formulario, dados, transmitir = f
     <div><dt>Anexos</dt><dd>{anexos.length ? anexos.join(' · ') : '—'}</dd></div>
   </dl></div>;
   return <div className="ap-ind-revisao">
-    {base === 'rbt12' && <ComposicaoConsumida linhas={resultado?.rbt12Base?.detalhePorMes} rbt12={resultado?.rbt12Base?.rbt12 ?? resultado?.rbt12} aoFechar={() => setBase(null)} />}
+    {base === 'rbt12' && <ComposicaoConsumida linhas={baseConsumida?.detalhePorMes} rbt12={totalConsumido} aoFechar={() => setBase(null)} />}
     {formulario?.grupoEstabelecimentos && <section aria-label="Estabelecimentos do cálculo salvo">
       <h3>Estabelecimentos do cálculo salvo</h3>
       <p>Competência {formulario.grupoEstabelecimentos.competencia} · revisão {formulario.grupoEstabelecimentos.revisao}</p>

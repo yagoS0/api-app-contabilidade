@@ -13,8 +13,10 @@ test('vigência incerta não afirma divergência de valores e foto consumida per
   abrir(); fireEvent.click(screen.getByRole('button', { name: 'Consultar fontes locais' }));
   expect(await screen.findByText('Vigência a conferir')).toBeInTheDocument();
   expect(screen.queryByText('Valores declarados divergentes')).toBeNull();
-  expect(screen.getByText(/Base consumida no cálculo salvo/)).toHaveTextContent('12,00');
-  expect(screen.getByText(/Foto do cálculo salvo/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Composição da RBT12' }));
+  expect(screen.getByRole('dialog', { name: 'Composição da RBT12' })).toHaveTextContent('10/2026');
+  expect(screen.getByRole('dialog')).toHaveTextContent('12,00');
+  expect(screen.getByText('Total RBT12').closest('tr')).toHaveTextContent('12,00');
 });
 test('consulta explícita apresenta zero e desconhecido sem disparar cálculo', async () => {
   const api = { getComposicaoRbt12: jest.fn(async () => resposta()) };
