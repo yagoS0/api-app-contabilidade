@@ -1,4 +1,5 @@
 import { opcoesTratamentosPgdas } from '../../modules/fiscal/publicPgdas.js';
+import { consultarRevisaoLocalSn, confirmarRevisaoLocalSn } from '../../composition/revisaoLocalSn.js';
 import { autorizarLeituraGrupo, consultarGrupoEstabelecimentos, confirmarGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { avaliarAptidaoFiscalOperacoes, registrarIntervencaoFiscalFs12 } from '../../composition/execucaoFs12.js';
 // Q14.2.d — Endpoints do sistema de apuração v2.
@@ -85,6 +86,24 @@ function mapRegime(company) {
 
 export function createApuracaoV2Router({ log } = {}) {
   const router = Router({ mergeParams: true });
+
+  for (const method of ['get', 'post']) router[method]('/fechamento/:competencia/estabelecimento-local', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      if (!req.auth?.user?.id) return res.status(401).json({ ok: false, error: 'SN_AUTENTICACAO_NECESSARIA' });
+      const entrada = { portalClientId: String(req.params.companyId), competencia: req.params.competencia, autorId: req.auth.user.id };
+      if (method === 'post') {
+        entrada.formulario = req.body?.formulario;
+        entrada.revisaoEsperada = req.body?.revisaoEsperada;
+      }
+      const local = await (method === 'get' ? consultarRevisaoLocalSn : confirmarRevisaoLocalSn)(entrada);
+      return res.json({ ok: true, local });
+    } catch (e) {
+      const conflito = ['P2034', 'P2002'].includes(e.code);
+      const status = conflito ? 409 : [400, 403, 404, 409].includes(e.status) ? e.status : 503;
+      return res.status(status).json({ ok: false, error: `SN_LOCAL_${status}`, message: status === 409 ? 'Recarregue e confira a revisão local.' : 'Não foi possível acessar a revisão local. Confira o contexto e a autorização.' });
+    }
+  });
 
   for (const method of ['get','post']) router[method]('/fechamento/:competencia/estabelecimentos', requireFirmCompanyAccess({minRole:'ACCOUNTANT'}), async(req,res)=>{
     res.set('Cache-Control','no-store');

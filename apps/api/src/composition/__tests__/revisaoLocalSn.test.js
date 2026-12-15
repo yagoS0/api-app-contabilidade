@@ -1,0 +1,33 @@
+jest.mock('../../infrastructure/db/prisma.js', () => ({ prisma: {} }));
+jest.mock('../grupoEstabelecimentosPgdas.js', () => ({ persistenciaSnAtiva: jest.fn(), transacaoSn: jest.fn((db, fn) => fn(db)), consultarGrupoEstabelecimentos: jest.fn() }));
+jest.mock('../../modules/fiscal/infrastructure/prisma/revisaoLocalSn.js', () => ({ consultarRevisaoLocalSn: jest.fn(), confirmarRevisaoLocalSn: jest.fn() }));
+import * as portas from '../grupoEstabelecimentosPgdas.js';
+import * as adapter from '../../modules/fiscal/infrastructure/prisma/revisaoLocalSn.js';
+import { consultarRevisaoLocalSn as ler, confirmarRevisaoLocalSn as salvar } from '../revisaoLocalSn.js';
+const entrada = { portalClientId: 'p', competencia: '2026-12', autorId: 'a', formulario: {}, revisaoEsperada: 0 };
+beforeEach(() => { jest.clearAllMocks(); portas.persistenciaSnAtiva.mockReturnValue(true); });
+test('autenticação e competência obrigatórias antes da leitura', async () => {
+  await expect(ler({ ...entrada, autorId: null })).rejects.toMatchObject({ status: 403 });
+  await expect(ler({ ...entrada, competencia: '2026-13' })).rejects.toMatchObject({ status: 400 });
+  expect(adapter.consultarRevisaoLocalSn).not.toHaveBeenCalled();
+});
+test('legado não escreve e grupo conhecido recebe somente bloqueio', async () => {
+  portas.persistenciaSnAtiva.mockReturnValue(false);
+  portas.consultarGrupoEstabelecimentos.mockResolvedValue({ exigeConfirmacao: true, opcoes: [{ segredo: true }] });
+  expect(await ler(entrada)).toEqual({ grupo: true, portalClientId: 'p', competencia: '2026-12', bloqueio: expect.any(String) });
+  await expect(salvar(entrada)).rejects.toMatchObject({ status: 409 });
+  portas.consultarGrupoEstabelecimentos.mockResolvedValue({ exigeConfirmacao: false });
+  expect(await ler(entrada)).toBeNull();
+  expect(adapter.confirmarRevisaoLocalSn).not.toHaveBeenCalled();
+});
+test('única não grava; grupo retorna resposta do adaptador e preserva conflitos', async () => {
+  adapter.consultarRevisaoLocalSn.mockResolvedValue({ grupo: false, papel: 'MATRIZ' });
+  expect(await ler(entrada)).toBeNull();
+  await expect(salvar(entrada)).rejects.toMatchObject({ status: 409 });
+  adapter.consultarRevisaoLocalSn.mockResolvedValue({ grupo: true, papel: 'FILIAL' });
+  adapter.confirmarRevisaoLocalSn.mockResolvedValue({ revisao: 1 });
+  expect(await salvar({ ...entrada, forjado: true })).toEqual({ revisao: 1 });
+  expect(adapter.confirmarRevisaoLocalSn).toHaveBeenCalledWith({}, entrada);
+  adapter.confirmarRevisaoLocalSn.mockRejectedValue({ status: 409 });
+  await expect(salvar(entrada)).rejects.toMatchObject({ status: 409 });
+});

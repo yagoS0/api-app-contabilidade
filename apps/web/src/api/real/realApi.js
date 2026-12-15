@@ -2934,6 +2934,14 @@ export function createRealApi() {
     async getGrupoEstabelecimentosFechamento(companyId, competencia) {
       return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/estabelecimentos`);
     },
+    async getRevisaoLocalSn(companyId, competencia) {
+      return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/estabelecimento-local`);
+    },
+    async confirmarRevisaoLocalSn(companyId, competencia, dados) {
+      return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/estabelecimento-local`, {
+        method: 'POST', body: JSON.stringify({ formulario: dados.formulario, revisaoEsperada: dados.revisaoEsperada }),
+      });
+    },
     async confirmarGrupoEstabelecimentosFechamento(companyId, competencia, dados) {
       return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/estabelecimentos`, {
         method: 'POST', body: JSON.stringify(dados),
