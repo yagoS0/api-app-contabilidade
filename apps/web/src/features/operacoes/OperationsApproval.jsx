@@ -177,14 +177,6 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
     setData(Object.fromEntries(scoped.map(item => [item.companyId, item])));
     return () => { readGeneration.current += 1; };
   }, [grouped, evidence.items, evidence.loading, evidence.error, ids, competencia]);
-  if (regimeOpen && stageContext) return <ConferenciaRegimeCompetencia api={api} companies={regimeCompanies.current} competencia={competencia} embedded open onOpenChange={setRegimeOpen} registerDetailClose={stageContext.registerDetailClose} />;
-  if (!api?.getCompanyOperation || (!suppliedEvidence && !api?.getOperationEvidence)) {
-    regimeCompanies.current = rows.map(r => r.company);
-    return <section aria-label="Conferência e programação de Operações">
-    <p role="alert">Conferência agrupada indisponível neste ambiente. Abra a apuração da empresa para conferir os dados.</p>
-    {stage === 'calculado' && <ConferenciaRegimeCompetencia api={api} companies={regimeCompanies.current} competencia={competencia} disabled={busy || unavailable} triggerRef={regimeTrigger} {...(stageContext ? { open: regimeOpen, onOpenChange: setRegimeOpen } : {})} />}
-  </section>;
-  }
   const sorted = [...rows].sort((a, b) => (data[a.company.companyId]?.schedule || '9999').localeCompare(data[b.company.companyId]?.schedule || '9999'));
   const row = rows.find(r => r.company.companyId === selected);
   const current = data[selected];
@@ -281,6 +273,14 @@ export function OperationsApproval({ api, rows, competencia, onChanged, onBusyCh
     requestAnimationFrame(() => stageTableRef.current?.focus());
   }
   const outsideSearch = stageChosen.filter(d => !stageRows.some(r => r.company.companyId === d.companyId)).length;
+  if (regimeOpen && stageContext) return <ConferenciaRegimeCompetencia api={api} companies={regimeCompanies.current} competencia={competencia} embedded open onOpenChange={setRegimeOpen} registerDetailClose={stageContext.registerDetailClose} />;
+  if (!api?.getCompanyOperation || (!suppliedEvidence && !api?.getOperationEvidence)) {
+    regimeCompanies.current = rows.map(r => r.company);
+    return <section aria-label="Conferência e programação de Operações">
+    <p role="alert">Conferência agrupada indisponível neste ambiente. Abra a apuração da empresa para conferir os dados.</p>
+    {stage === 'calculado' && <ConferenciaRegimeCompetencia api={api} companies={regimeCompanies.current} competencia={competencia} disabled={busy || unavailable} triggerRef={regimeTrigger} {...(stageContext ? { open: regimeOpen, onOpenChange: setRegimeOpen } : {})} />}
+  </section>;
+  }
   regimeCompanies.current = stageRows.map(r => r.company);
   const stageFooter = <div className="operacoes-stage-footer">
     {modalStage && stageRows.length > 30 && <OperationsTablePagination page={page} total={stageRows.length} onPage={tableContext.setPage} disabled={busy || commandsBlocked}/>}

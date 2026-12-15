@@ -328,7 +328,7 @@ it('Calculado real usa revisão própria, distingue restrição e preserva empre
   const list = ['matriz','filial','ausente','solo'].map(id => ({...localCompany, companyId:id, razao:id}));
   const items = list.map(c => ({companyId:c.companyId, competencia:'2026-10', revision:'r1', regime:'SIMPLES', status:'PENDING', pending:[], calculation:{receita:900, dasValor:10}}));
   const api = {
-    getCompanyOperation:jest.fn(),
+    getCompanyOperation:jest.fn(async id => items.find(item => item.companyId === id)),
     getOperationEvidence:jest.fn(async()=>({competencia:'2026-10',total:items.length,items})),
     getRevisaoLocalSn:jest.fn(async id => id === 'solo' ? {ok:true,local:null} : localResponse({
       portalClientId:id, papel:id === 'filial' ? 'FILIAL' : 'MATRIZ',
@@ -350,4 +350,7 @@ it('Calculado real usa revisão própria, distingue restrição e preserva empre
   await waitFor(()=>expect(api.getRevisaoLocalSn).toHaveBeenCalledTimes(4));
   expect(row('solo')).not.toHaveTextContent('Sem dados locais comprovados');
   expect(api.getRevisaoLocalSn.mock.calls.map(c=>c[0]).sort()).toEqual(['ausente','filial','matriz','solo']);
+  expect(api.getRevisaoLocalSn.mock.calls.every(([, competencia]) => competencia === '2026-10')).toBe(true);
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  expect(screen.getByRole('checkbox', { name: 'Selecionar matriz' })).toBeInTheDocument();
 });

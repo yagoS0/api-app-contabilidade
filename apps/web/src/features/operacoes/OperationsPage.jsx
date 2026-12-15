@@ -125,7 +125,6 @@ export function OperationsPage({ api, companies = EMPTY_COMPANIES, competencia, 
   const page = Math.min(tableContext.page, Math.max(0, Math.ceil(filtered.length / 30) - 1));
   const localIds = JSON.stringify(stageOpen && panel.key === 'calculado' && !(panel.mode === 'all' && api?.getCompanyOperation) && !unavailable
     ? filtered.slice(page * 30, page * 30 + 30).filter(row => (row.operation?.regime || row.company.regimeTributario) === 'SIMPLES').map(row => row.company.companyId) : []);
-  const localContext = JSON.stringify([competencia, page, localIds]);
   const { localStates, localContext } = useRevisoesLocais(api, competencia, localIds, companies);
   const approvalPanel = panel.mode === 'all' && (panel.key === 'confirmado' || panel.key === 'calculado' && api?.getCompanyOperation);
   const accountingPanel = panel && (CHECKLIST_OPERACOES.some(([k]) => k === panel.key) || panel.key === 'contabilizacao');
