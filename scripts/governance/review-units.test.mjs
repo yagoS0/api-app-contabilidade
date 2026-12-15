@@ -43,3 +43,14 @@ test('signed persistence resumes and detects stale external anchor',async()=>{
  await assert.rejects(()=>openUnitJournal(dir,publicKey,'initial'));
  } finally {await rm(dir,{recursive:true,force:true});}
 });
+
+test('authenticated equivalence across SHAs preserves only unchanged unit',async()=>{
+ const {attestEquivalentUnit}=await import('./review-units.mjs');
+ const original=receipt(catalog.units[0]);
+ const newer={...catalog,candidate:'c'.repeat(40)};
+ const args={receipt:original,oldCatalog:catalog,newCatalog:newer,oldInputs:inputs,newInputs:inputs,oldDependencies:{},newDependencies:{},publicKey,authors:['author'],verifyProof:()=>true,signEvent:data=>sign(null,Buffer.from(JSON.stringify(data)),privateKey).toString('base64')};
+ const attested=await attestEquivalentUnit(args);
+ assert.equal(attested.data.equivalence.original,digest(original));
+ assert.deepEqual(consolidateUnits(newer,[attested],options).approved,['capture']);
+ await assert.rejects(()=>attestEquivalentUnit({...args,newInputs:{...inputs,capture:'4'.repeat(64)}}));
+});

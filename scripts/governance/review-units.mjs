@@ -152,3 +152,22 @@ export async function withUnitLock(path,action) {
  const fd=openSync(path,'wx');
  try{return await action();}finally{closeSync(fd);unlinkSync(path);}
 }
+
+// A coordinator may attest equivalence, but cannot turn a non-approval into one.
+// Keep original signed receipt in custody; the new attestation explicitly names it.
+export async function attestEquivalentUnit({receipt,oldCatalog,newCatalog,oldInputs,newInputs,
+ oldDependencies,newDependencies,publicKey,authors,verifyProof,signEvent}) {
+ const original=authenticateReceipt(receipt,publicKey);
+ assert.equal(original.result,'approved');assert.ok(!authors.includes(original.reviewer));
+ assert.equal(verifyProof(receipt),true);
+ const oldUnit=oldCatalog.units.find(u=>u.id===original.unitId);
+ const newUnit=newCatalog.units.find(u=>u.id===original.unitId);
+ assert.ok(oldUnit&&newUnit);
+ assert.equal(original.base,oldCatalog.base);assert.equal(original.candidate,oldCatalog.candidate);
+ assert.equal(original.context,unitContext(oldCatalog,oldUnit,oldInputs,oldDependencies));
+ assert.equal(original.context,unitContext(newCatalog,newUnit,newInputs,newDependencies),'relevant inputs changed');
+ const data={...original,base:newCatalog.base,candidate:newCatalog.candidate,
+  equivalence:{original:digest(receipt),base:original.base,candidate:original.candidate,attestedAt:new Date().toISOString()}};
+ const result={data,signature:await signEvent(data)};
+ authenticateReceipt(result,publicKey);return result;
+}
