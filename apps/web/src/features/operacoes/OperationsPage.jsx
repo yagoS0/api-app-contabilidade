@@ -31,10 +31,21 @@ const regime = row => ({SIMPLES:'Simples Nacional',PRESUMIDO:'Lucro Presumido',R
 const EMPTY_COMPANIES = [];
 export function estadoLocalCalculado(local) {
   if (!local) return 'Sem dados locais comprovados';
-  if (local.pendencias?.some(p => p.motivo === 'CONSOLIDACAO_ACESSO_INCOMPLETO')) return 'Acesso incompleto';
+  if (!local.formulario && local.pendencias?.some(p => p.motivo === 'CONSOLIDACAO_ACESSO_INCOMPLETO')) return 'Acesso incompleto';
   if (local.pendencias?.some(p => p.portalClientId === local.portalClientId) || local.revisao === 0) return 'Revisão local pendente';
   if (local.formulario?.semMovimento === true) return 'Sem movimento confirmado';
   return local.revisao && local.formulario?.semMovimento === false ? 'Revisão local com movimento' : 'Sem dados locais comprovados';
+}
+function receitaLocal(local) {
+  const f = local?.formulario;
+  if (!local?.revisao || !f) return '—';
+  const valores = [f.valorInterno, f.valorExterno];
+  const validos = valores.every(v => typeof v === 'number' && Number.isFinite(v) && v >= 0
+    && Number.isSafeInteger(Math.round(v * 100)) && Math.abs(v * 100 - Math.round(v * 100)) < 0.000001);
+  if (!validos) return '—';
+  const centavos = valores.reduce((s, v) => s + Math.round(v * 100), 0);
+  if (!Number.isSafeInteger(centavos) || (f.semMovimento ? centavos !== 0 : centavos <= 0)) return '—';
+  return (centavos / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 function validarLocal(out, id, competencia) {
   const l = out?.local;
@@ -149,15 +160,16 @@ export function OperationsPage({ api, companies = EMPTY_COMPANIES, competencia, 
     async function worker() {
       while (!cancelled && next < ids.length) {
         const id = ids[next++];
-        let text;
+        let text, local = null;
         try {
           const out = await api.getRevisaoLocalSn(id, competencia);
+          if (out?.status !== 403 && validarLocal(out, id, competencia)) local = out.local;
           text = out?.status === 403 ? 'Sem acesso à revisão local' : out?.ok === true && out.local === null ? null
             : validarLocal(out, id, competencia) ? estadoLocalCalculado(out.local) : 'Dados locais indisponíveis';
         } catch (error) {
           text = (error?.status || error?.response?.status) === 403 ? 'Sem acesso à revisão local' : 'Falha ao consultar revisão local';
         }
-        if (!cancelled) setLocalStates(previous => ({ ...previous, [id]: { context: localContext, text } }));
+        if (!cancelled) setLocalStates(previous => ({ ...previous, [id]: { context: localContext, text, local } }));
       }
     }
     void worker(); void worker();
@@ -220,7 +232,7 @@ export function OperationsPage({ api, companies = EMPTY_COMPANIES, competencia, 
           {row.operation?.execution?.message && <p>{row.operation.execution.message}</p>}
         </>}</th>
         {compactCalculationPanel && <td className="operacoes-acao-curta"><Button size="sm" variant="secondary" aria-label={`Ver evidências de ${nome(row.company)}`} onClick={e => { calculationTrigger.current = e.currentTarget; setCalculationRow(row); }}>Detalhes</Button></td>}
-        {compactCalculationPanel ? <td>{statusText(row.axes[panel.key])}{panel.key === 'calculado' && <small>{localStates[row.company.companyId]?.context === localContext ? localStates[row.company.companyId].text : null}</small>}</td> : accountingPanel ? CHECKLIST_OPERACOES.map(([key]) => <td key={key}>{statusText(row.axes[key])}{row.fluxo.contabilizacao?.checklistAutomatico?.[key] ? ' · automática' : ''}</td>) : ['calculado','confirmado','transmitido'].map(key => <td key={key}>{statusText(row.axes[key])}</td>)}
+        {compactCalculationPanel ? <td>{statusText(row.axes[panel.key])}{panel.key === 'calculado' && <><small>{localStates[row.company.companyId]?.context === localContext ? localStates[row.company.companyId].text : null}</small><span aria-label="Receita individual">{receitaLocal(localStates[row.company.companyId]?.context === localContext ? localStates[row.company.companyId].local : null)}</span>{localStates[row.company.companyId]?.context === localContext && localStates[row.company.companyId].local?.papel === 'MATRIZ' && localStates[row.company.companyId].local.pendencias.some(p => p.motivo === 'CONSOLIDACAO_ACESSO_INCOMPLETO') && <small>Consolidação: acesso incompleto</small>}</>}</td> : accountingPanel ? CHECKLIST_OPERACOES.map(([key]) => <td key={key}>{statusText(row.axes[key])}{row.fluxo.contabilizacao?.checklistAutomatico?.[key] ? ' · automática' : ''}</td>) : ['calculado','confirmado','transmitido'].map(key => <td key={key}>{statusText(row.axes[key])}</td>)}
 
         {!compactCalculationPanel && <td>{accountingPanel ? <>{row.fluxo.contabilizacao?.conferenciaDesatualizada && <p role="status">Conferência desatualizada · revise a correção do mês fechado.</p>}</> : <><p>Revisão: {row.operation?.revision || 'A verificar'}</p>{row.operation?.blocked && <p role="alert">{row.operation.blocked}</p>}{row.operation?.execution?.message && <p>{row.operation.execution.message}</p>}<Button size="sm" variant="secondary" onClick={e => { calculationTrigger.current = e.currentTarget; setCalculationRow(row); }}>Ver evidências de {nome(row.company)}</Button></>}
           {!accountingPanel && <details><summary>Subetapas e evidências</summary><ul>{(row.fluxo.tarefas || []).map(t => <li key={t.chave}>{t.titulo} · {t.concluida ? 'Concluída' : 'Pendente'}{t.revisar ? ' · Revisar dados alterados' : ''}</li>)}</ul></details>}

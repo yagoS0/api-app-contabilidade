@@ -257,6 +257,22 @@ test('estado local distingue ausência, zero confirmado e restrição', () => {
 
 const localCompany = { ...companies[0], regime: 'SIMPLES', regimeTributario: 'SIMPLES' };
 const localResponse = (extra = {}) => ({ ok:true, local:{ portalClientId:'a', competencia:'2026-10', grupo:true, papel:'MATRIZ', revisao:1, formulario:{semMovimento:true}, pendencias:[{portalClientId:'filial',motivo:'REVISAO_LOCAL_PENDENTE'}], ...extra } });
+it.each([
+  ['matriz zero restrita', 'MATRIZ', {semMovimento:true,valorInterno:0,valorExterno:0}, 'R$ 0,00', true],
+  ['matriz com movimento', 'MATRIZ', {semMovimento:false,valorInterno:100,valorExterno:20}, 'R$ 120,00', true],
+  ['filial zero', 'FILIAL', {semMovimento:true,valorInterno:0,valorExterno:0}, 'R$ 0,00', false],
+  ['valores ausentes', 'MATRIZ', {semMovimento:true}, '—', true],
+  ['zero contraditório', 'MATRIZ', {semMovimento:true,valorInterno:10,valorExterno:0}, '—', true],
+  ['mercado ausente', 'FILIAL', {semMovimento:false,valorInterno:10}, '—', false],
+])('Calculado separa receita individual e consolidação: %s', async (_name, papel, formulario, receita, aviso) => {
+  const api = {getRevisaoLocalSn:jest.fn(async () => localResponse({papel, formulario, pendencias:[{motivo:'CONSOLIDACAO_ACESSO_INCOMPLETO'}]}))};
+  render(<OperationsPage api={api} companies={[localCompany]} competencia="2026-10" />);
+  fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
+  expect(await screen.findByText(formulario.semMovimento ? 'Sem movimento confirmado' : 'Revisão local com movimento')).toBeInTheDocument();
+  expect(screen.getByLabelText('Receita individual')).toHaveTextContent(receita);
+  expect(Boolean(screen.queryByText('Consolidação: acesso incompleto'))).toBe(aviso);
+  expect(screen.queryByText('Acesso incompleto',{exact:true})).not.toBeInTheDocument();
+});
 it('Calculado consulta revisão real e preserva zero da matriz com filial pendente', async () => {
   const api = { getRevisaoLocalSn: jest.fn(async () => localResponse()) };
   render(<OperationsPage api={api} companies={[localCompany]} competencia="2026-10" />);
