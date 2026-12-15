@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { assertDisposablePostgres } from '../../../../../test-support/disposablePostgresGuard.js';
 import { portasGrupoPgdas } from '../grupoEstabelecimentosPgdas.js';
 import { consultarGrupo, confirmarGrupo, exigirGrupo } from '../../../application/grupoEstabelecimentosPgdas.js';
 const raw=process.env.ALTAN_GOVERNANCE_TEST_DATABASE_URL;
@@ -8,10 +9,14 @@ suite('grupo PGDAS: PostgreSQL sintético, sem schema novo',()=>{
   let db,other;
   beforeAll(async()=>{
     const url=new URL(raw);
-    if(process.env.NODE_ENV!=='test'||!['postgresql:','postgres:'].includes(url.protocol)||url.hostname!=='127.0.0.1'||url.port!=='55490'||url.pathname!=='/altan_piloto_governance_test'||url.search||url.hash) throw Error('Perfil isolado obrigatório');
+    if(process.env.NODE_ENV!=='test'||!['postgresql:','postgres:'].includes(url.protocol)||url.hostname!=='127.0.0.1'||url.port!=='55490'||url.username!=='usability_test'||url.pathname!=='/altan_piloto_governance_test'||url.search||url.hash) throw Error('Perfil isolado obrigatório');
     db=new PrismaClient({datasources:{db:{url:raw}}});other=new PrismaClient({datasources:{db:{url:raw}}});
-    const [actual]=await db.$queryRaw`SELECT current_database() AS name, host(inet_server_addr()) AS address`;
-    if(actual.name!=='altan_piloto_governance_test'||actual.address!=='127.0.0.1') throw Error('Banco isolado não confirmado');
+    for(const connection of [db,other]) {
+      const [actual]=await connection.$queryRaw`SELECT current_database() AS name,current_user AS username,host(inet_server_addr()) AS address,inet_server_port() AS port,current_setting('server_version_num') AS "versionNumber"`;
+      assertDisposablePostgres({raw,actual});
+      // O helper valida a identidade Docker completa; fora dela, manter o loopback estrito do piloto.
+      if(actual.address!=='127.0.0.1'&&actual.address!=='172.18.0.2') throw Error('Banco isolado não confirmado');
+    }
   });
   afterAll(async()=>{await db?.$disconnect();await other?.$disconnect();});
   test('JSONB, duas conexões, perda de acesso e reserva preservam revisão',async()=>{
