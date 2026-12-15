@@ -869,9 +869,10 @@ export async function calcularFechamento(params) {
   exigirRegimeSuportado(params.regimeApuracao);
   // Calendar policy precedes runtime availability and replay lookup.
   if (params.competencia >= '2027-01') exigirDespachoPgdasFs12Permitido({competencia:params.competencia});
-  const opcaoServidor = await exigirOpcaoDaCompetencia(params, prisma, params.regimeApuracao);
-  params.regimeApuracao = opcaoServidor.valor;
-  if (!ciclo) params = await prepararCalculoLocalSn(params, prisma, { persistir: false });
+  const previa = !ciclo ? await prepararCalculoLocalSn(params, prisma, { persistir: false }) : params;
+  // Apenas a preparação autenticada cria outro objeto; payload HTTP não comprova grupo.
+  const grupoLocal = previa !== params;
+  params = previa;
   if(params.competencia>='2026-11') {
     params={...params,autorId:params.autorId||contextoSerproAtual().userId};
     params.pedidoHash=hashCalculo({intencao:'SIMULAR',atividades:params.atividades||[],regimeApuracao:params.regimeApuracao||'COMPETENCIA',
@@ -880,10 +881,18 @@ export async function calcularFechamento(params) {
     // buscarReplay autoriza a prova e os membros do grupo ORIGINAL.
     if(replay) return replay;
   }
-  if (!ciclo) params = await prepararCalculoLocalSn(params);
-  return comFontesDaRevisaoFs12(params, {}, () => comDocumentosRbt12(() => calcularFechamentoComDocumentos(params)));
+  const lease = await acquireGuideLease(`apuracao-calculo:${params.portalClientId}:${params.competencia}`);
+  if (!lease) throw new FechamentoError('CALCULO_EM_ANDAMENTO', 'Já existe um cálculo em andamento para esta empresa e competência. Acompanhe a tarefa antes de tentar novamente.');
+  try {
+    if (grupoLocal) {
+      // Recusa antes de materializar, inclusive quando o pedido omitiu o regime.
+      await exigirOpcaoDaCompetencia(params, prisma, params.regimeApuracao);
+    }
+    if (!ciclo) params = await prepararCalculoLocalSn(params);
+    return await comFontesDaRevisaoFs12(params, {}, () => comDocumentosRbt12(() => calcularFechamentoComDocumentos(params, lease)));
+  } finally { await lease.release(); }
 }
-async function calcularFechamentoComDocumentos(params) {
+async function calcularFechamentoComDocumentos(params, lease) {
   params.grupoEstabelecimentos=await exigirGrupoEstabelecimentos(params);
   if (params.rbt12ManifestoEsperado !== undefined) {
     const base = await getRbt12({ portalClientId: params.portalClientId, competencia: params.competencia, persistir: false });
@@ -892,10 +901,7 @@ async function calcularFechamentoComDocumentos(params) {
   // A origem automática vem do contexto interno, nunca de um campo HTTP.
   // Revalida também a identidade empresarial antes de reservar o cálculo.
   const automatico = Boolean(await conferirContextoCicloFiscal(undefined, { requireCompany: true, portalClientId: params.portalClientId }));
-  const lease = await acquireGuideLease(`apuracao-calculo:${params.portalClientId}:${params.competencia}`);
-  if (!lease) throw new FechamentoError('CALCULO_EM_ANDAMENTO', 'Já existe um cálculo em andamento para esta empresa e competência. Acompanhe a tarefa antes de tentar novamente.');
-  try { return await calcularFechamentoReservado(params, lease, { automatico }); }
-  finally { await lease.release(); }
+  return calcularFechamentoReservado(params, lease, { automatico });
 }
 
 async function calcularFechamentoReservado({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento = false, expectedAutomaticContextHash, manualOperation, autorId, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, pedidoHash, rbt12ManifestoEsperado, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }, lease, { automatico = false } = {}) {
