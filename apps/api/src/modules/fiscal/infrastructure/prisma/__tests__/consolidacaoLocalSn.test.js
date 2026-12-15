@@ -1,0 +1,42 @@
+import { prepararConsolidacaoLocalSn, verificarConsolidacaoLocalSn } from '../consolidacaoLocalSn.js';
+import { listarRevisoesSn } from '../revisaoLocalSn.js';
+import { consultarGrupo } from '../../../application/grupoEstabelecimentosPgdas.js';
+import { gravarGrupoSn } from '../persistenciaSn.js';
+jest.mock('../revisaoLocalSn.js', () => ({ listarRevisoesSn: jest.fn() }));
+jest.mock('../persistenciaSn.js', () => ({ persistenciaSnAtiva: () => true, prepararGruposSn: jest.fn(), contextoSn: async () => ({ papel: 'MATRIZ' }), transacaoSn: (db, fn) => fn(db), gravarGrupoSn: jest.fn() }));
+jest.mock('../../../application/grupoEstabelecimentosPgdas.js', () => ({ consultarGrupo: jest.fn() }));
+jest.mock('../grupoEstabelecimentosPgdas.js', () => ({ portasGrupoPgdas: () => ({ hash: JSON.stringify, conferirDisponibilidade: async () => {} }) }));
+const entrada = { portalClientId: 'm', autorId: 'autenticado', competencia: '2026-10' };
+const membros = [{ portalClientId: 'm', vinculoId: 'vm', cnpj: '12345678000100', papel: 'MATRIZ' }, { portalClientId: 'f', vinculoId: 'vf', cnpj: '12345678000200', papel: 'FILIAL' }];
+function fixture(valores) {
+  const locais = { membros, pendencias: [], revisoes: membros.map((m,i) => ({ ...m, id: `r${i}`, revisao: 1, formulario: {
+    regimeApuracao: 'COMPETENCIA', semMovimento: valores[i] === 0, valorInterno: valores[i], valorExterno: 0,
+    atividades: valores[i] ? [{ idAtividade: 1, valorInterno: valores[i], valorExterno: 0, cnpjEstabelecimento: m.cnpj }] : [] } })) };
+  listarRevisoesSn.mockResolvedValue(locais);
+  consultarGrupo.mockResolvedValue({ opcoes: membros, manifesto: 'manifesto', revisao: 0, composicao: null });
+  return locais;
+}
+beforeEach(() => jest.clearAllMocks());
+test.each([[60,40],[100,0]])('compõe %s/%s sem duplicar receita', async (a,b) => {
+  fixture([a,b]);
+  const r = await prepararConsolidacaoLocalSn({}, entrada);
+  expect(r.totaisConsolidados).toEqual({ valorInterno: 100, valorExterno: 0 });
+  expect(r.totaisEstabelecimentos.map(t => t.valorInterno)).toEqual([a,b]);
+  expect(r.grupoEstabelecimentos.revisoesLocais).toHaveLength(2);
+  expect(gravarGrupoSn).toHaveBeenCalledTimes(1);
+});
+test('pendência não vira zero', async () => {
+  const l = fixture([60,40]); l.pendencias.push({ portalClientId: 'f', motivo: 'REVISAO_LOCAL_PENDENTE' });
+  await expect(prepararConsolidacaoLocalSn({}, entrada)).rejects.toMatchObject({ code: 'SN_REVISAO_LOCAL_PENDENTE' });
+  expect(gravarGrupoSn).not.toHaveBeenCalled();
+});
+test('repetição preserva revisão; alteração local recusa prova anterior e ausência de versão', async () => {
+  const l = fixture([60,40]);
+  const r = await prepararConsolidacaoLocalSn({}, entrada);
+  consultarGrupo.mockResolvedValue({ opcoes: membros, manifesto: 'manifesto', revisao: 1, composicao: r.grupoEstabelecimentos });
+  expect((await prepararConsolidacaoLocalSn({}, entrada)).grupoEstabelecimentos).toEqual(r.grupoEstabelecimentos);
+  expect(gravarGrupoSn).toHaveBeenCalledTimes(1);
+  await expect(verificarConsolidacaoLocalSn({}, entrada)).rejects.toMatchObject({ code: 'SN_CONSOLIDACAO_DESATUALIZADA' });
+  l.revisoes[1].revisao = 2;
+  await expect(verificarConsolidacaoLocalSn({}, { ...entrada, grupoEstabelecimentos: r.grupoEstabelecimentos })).rejects.toMatchObject({ code: 'SN_CONSOLIDACAO_DESATUALIZADA' });
+});
