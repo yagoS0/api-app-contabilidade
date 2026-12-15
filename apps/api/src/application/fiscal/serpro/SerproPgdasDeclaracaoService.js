@@ -252,7 +252,23 @@ async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCn
     orderBy: { updatedAt: "desc" },
   });
 
-  if (!guide?.pdfBytes?.length || contextoSerproAtual().atualizar) {
+  // Na recuperação pós-transmissão, uma cópia da versão fiscal exata pode
+  // completar a custódia sem repetir emissão nem contabilização. Atualização
+  // manual fora deste contexto mantém o contrato de recálculo existente.
+  let custodiaConfirmada = false;
+  if (guide?.pdfBytes?.length && contextoSerproAtual().reconsultarAposTransmissao) {
+    try {
+      const prova = await registrarCustodiaDasPgdas({ portalClientId, competencia, numeroDeclaracao,
+        cnpj: guide.cnpj, autorId: contextoSerproAtual().userId }, guide);
+      custodiaConfirmada = Array.isArray(prova) && prova.length > 0;
+    } catch (error) {
+      // Só a incompatibilidade documental permite buscar a versão requerida.
+      // Falha de persistência/autorização não autoriza nova chamada externa.
+      if (error?.code !== 'SN_DAS_CUSTODIA_PENDENTE') throw error;
+    }
+  }
+
+  if (!guide?.pdfBytes?.length || (contextoSerproAtual().atualizar && !custodiaConfirmada)) {
     const captured = await capturePgdasGuideForCompany({
       portalClientId,
       competencia,
@@ -264,7 +280,7 @@ async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCn
 
   if (!guide) return null;
 
-  await registrarCustodiaDasPgdas({ portalClientId, competencia, numeroDeclaracao,
+  if (!custodiaConfirmada) await registrarCustodiaDasPgdas({ portalClientId, competencia, numeroDeclaracao,
     cnpj: guide.cnpj, autorId: contextoSerproAtual().userId }, guide);
 
   if (dasIndex?.dasPago) {

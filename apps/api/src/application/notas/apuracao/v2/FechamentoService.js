@@ -1339,12 +1339,14 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
   if (atualizar && !contextoSerproAtual().reconsultarAposTransmissao) return comContextoSerpro({ ...contextoSerproAtual(), atualizar: true, reconsultarAposTransmissao: true }, () => sincronizarExtratoEGuia({ portalClientId, competencia, liberarReenvio, indiceExistente, atualizar }));
   const out = { extrato: null, guia: null };
   let guiaSincronizada = null;
+  let erroSincronizacaoGuia = null;
 
   // (a) extrato: reescreve a circular (receitas/DAS) e re-roda os lançamentos RECEITA_*/DAS.
   try {
     const { syncPgdasByCompetencia } = await import("../../../fiscal/serpro/SerproPgdasDeclaracaoService.js");
     const r = await syncPgdasByCompetencia({ portalClientId, competencia, indiceExistente, atualizar });
     guiaSincronizada = r?.guide;
+    erroSincronizacaoGuia = r?.guideFetchError;
     const disponibilidade = await consultarDisponibilidadePgdas(r?.circular, r?.guide, r?.company, competencia);
     out.extrato = {
       ok: disponibilidade.extrato,
@@ -1360,6 +1362,9 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
   // (b) guia DAS: emite/atualiza o PDF e devolve os dados pra tela mostrar na hora.
   try {
     const { capturePgdasGuideForCompany } = await import("../../../fiscal/serpro/CaptureSerproGuidesService.js");
+    // Uma tentativa já realizada pode ter persistido/contabilizado o DAS antes
+    // de falhar na custódia. Preservar a pendência sem repetir efeito externo.
+    if (erroSincronizacaoGuia) throw Object.assign(new Error(erroSincronizacaoGuia.message), { code: erroSincronizacaoGuia.code });
     // Falha de captura não libera uma guia anterior como resultado desta consulta.
     if (!guiaSincronizada) await capturePgdasGuideForCompany({ portalClientId, competencia, atualizar });
 
