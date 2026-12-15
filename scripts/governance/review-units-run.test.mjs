@@ -44,3 +44,26 @@ test('interrupted reserved execution requires reconciliation, never automatic re
  const second=await runUnits({...f.options,anchor:first.anchor});assert.equal(second.reason,'unreconciled_dispatch');
 });
 
+
+test('adoption cannot replace independent execution proof with a signed boolean claim',async()=>{
+ const f=setup(),descriptor=f.options.adoption.data.independentReview;
+ writeFileSync(descriptor.path,JSON.stringify(signed({result:'approved',governance:f.options.catalog.candidate,reviewer:'independent'})));
+ descriptor.hash=createHash('sha256').update(readFileSync(descriptor.path)).digest('hex');
+ f.options.adoption=signed(f.options.adoption.data);
+ await assert.rejects(()=>runUnits(f.options));assert.equal(f.calls(),0);
+});
+test('mass adoption requires actual pilot receipts and accepts their historical journal prefix',async()=>{
+ const f=setup(),pilot=await runUnits(f.options);
+ const {openUnitJournal}=await import('./review-units.mjs');
+ const book=await openUnitJournal(f.options.journalDirectory,publicKey,pilot.anchor);
+ const receipts=book.entries.filter(e=>e.data.type==='result').map(e=>digest(e.data.receipt));
+ const proofPath=join(f.options.journalDirectory,'..','complex-proof.json');
+ writeFileSync(proofPath,JSON.stringify(signed({result:'approved',governance:f.options.catalog.candidate,reviewer:'independent',kind:'complex-domain',scope:'custody',anchor:pilot.anchor,units:['a','b'],receipts})));
+ const complexDomainProof={path:proofPath,hash:createHash('sha256').update(readFileSync(proofPath)).digest('hex')};
+ const newer=await book.append({type:'checkpoint',reason:'synthetic prefix retention'},signEvent);
+ const adoption=signed({...f.options.adoption.data,state:'adopted',complexDomainProof});
+ const mass=await runUnits({...f.options,adoption,anchor:newer});assert.equal(mass.complete,true);assert.equal(f.calls(),2);
+ const forged=JSON.parse(readFileSync(proofPath,'utf8'));forged.data.receipts=['0'.repeat(64),'1'.repeat(64)];writeFileSync(proofPath,JSON.stringify(signed(forged.data)));
+ const changed={...complexDomainProof,hash:createHash('sha256').update(readFileSync(proofPath)).digest('hex')};
+ await assert.rejects(()=>runUnits({...f.options,anchor:newer,adoption:signed({...adoption.data,complexDomainProof:changed})}),/pilot receipt/);
+});
