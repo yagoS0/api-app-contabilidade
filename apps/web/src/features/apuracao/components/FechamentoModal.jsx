@@ -1,3 +1,4 @@
+import { validarRevisaoLocal, formularioLocalSn } from '../lib/revisaoLocalSnFormulario';
 import { PendenciasPeriodoBanner } from "../../notas/components/PendenciasPeriodoBanner";
 // Q15.7 — Modal de fechamento da apuração.
 // Faturamento (read-only, das notas), folha 12m (grade), atividades (editável),
@@ -77,7 +78,11 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   const grupoPedido = useRef(0);
   const rascunhosGrupo = useRef(new Map());
   const contextoCarregado = useRef(null);
-  const usarGrupo = individual && typeof api.getGrupoEstabelecimentosFechamento === 'function';
+  const usarLocal = individual && typeof api.getRevisaoLocalSn === 'function';
+  const [localSn, setLocalSn] = useState(null);
+  const [localMensagem, setLocalMensagem] = useState('');
+  const [localConfirmada, setLocalConfirmada] = useState(false);
+  const usarGrupo = !usarLocal && individual && typeof api.getGrupoEstabelecimentosFechamento === 'function';
   async function lerGrupo() {
     if (!usarGrupo) return null;
     const pedido = ++grupoPedido.current;
@@ -241,7 +246,8 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   async function salvarCadastro(payload) {
     setSavingCadastro(true);
     try {
-      const out = await api.saveCadastroFiscal?.(portalClientId, payload);
+      if (typeof api.saveCadastroFiscal !== 'function') throw Error('Gravação cadastral indisponível.');
+      const out = await api.saveCadastroFiscal(portalClientId, payload);
       if (contextoAtual.current !== contexto) return;
       if (out && out.ok === false) throw new Error(out?.message || out?.error || "Falha ao salvar cadastro");
       feedback?.notifySuccess?.("Cadastro fiscal salvo.");
@@ -252,7 +258,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     } finally { setSavingCadastro(false); }
   }
 
-  async function load(restaurarRascunho = false) {
+  async function load(restaurarRascunho = false, consolidado = false) {
     const pedido = ++pedidoAtual.current;
     contextoCarregado.current = null;
     setGrupo(null); setGrupoErro(''); setGrupoPendente(false); setComposicao(null); setTotaisEstabelecimentos([]);
@@ -261,20 +267,23 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     setLoading(true); setActing(false); setRelatorioGerando(false); setDados(null); invalidarCalculo(); setShowCadastro(false); setCadastroData(null); setSemMovimento(false);
     try {
       // Q19: carrega o catálogo oficial de atividades (de-para idAtividade) em paralelo.
-      const [out, atvOut, grupoAtual] = await Promise.all([
+      const [out, atvOut, grupoAtual, respostaLocal] = await Promise.all([
         api.getFechamento(portalClientId, competencia),
         api.listAtividadesPgdasd?.(portalClientId, `${competencia}-01`).catch(() => null),
         usarGrupo ? lerGrupo().catch(() => null) : null,
+        usarLocal ? api.getRevisaoLocalSn(portalClientId, competencia) : null,
       ]);
       if (!vigente()) return;
       if (!out || out.ok === false) throw new Error(out?.message || 'Leitura da apuração indisponível.');
+      const local = usarLocal ? validarRevisaoLocal(respostaLocal, portalClientId, competencia) : null;
+      setLocalSn(local); setLocalConfirmada(false); setLocalMensagem('');
       const d = out?.dados || out;
       // Somente o envelope validado pelo servidor pode recuperar um cálculo. Snapshot cru não habilita ações.
       const candidato = d?.calculoRecuperavel;
       const recuperado = candidato?.calculoId && Array.isArray(candidato.formulario?.atividades)
         && Array.isArray(candidato.formulario?.folhaMensal12) && candidato.formulario?.regimeApuracao
         ? candidato : null;
-      const formulario = recuperado?.formulario;
+      const formulario = local && !consolidado ? (local.formulario || { atividades: [], regimeApuracao: d.regimeApuracao }) : recuperado?.formulario;
       setComposicao(formulario?.grupoEstabelecimentos || grupoAtual?.composicao || null);
       setTotaisEstabelecimentos(formulario?.totaisEstabelecimentos || (grupoAtual?.composicao?.estabelecimentos || []).map(e => ({ cnpj: e.cnpj, valorInterno: '', valorExterno: '' })));
       setReceitas(formulario ? {
@@ -287,7 +296,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       // `semFaturamento` é a afirmação POR MÊS feita na aba Lançamentos; `empresaZerada` é da
       // empresa inteira. Qualquer uma das duas pré-marca a caixa — mas só PRÉ-MARCA: quem aperta
       // o botão continua sendo o contador, porque isto vira ato fiscal.
-      if (d?.semMovimentoDisponivel && (d?.empresaZerada || d?.semFaturamento)) setSemMovimento(true);
+      if (!local && d?.semMovimentoDisponivel && (d?.empresaZerada || d?.semFaturamento)) setSemMovimento(true);
       setAtividadeOpcoes(Array.isArray(atvOut?.atividades) ? atvOut.atividades : []);
       setAtividades(formulario ? formulario.atividades : Array.isArray(d?.atividades) ? d.atividades.filter((a) => a && a.idAtividade != null) : []);
       // folha: pré-preenche da memória se houver
@@ -295,7 +304,8 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       const serie = formulario?.folhaMensal12 || d?.folhaMensal12;
       if (Array.isArray(serie)) for (const f of serie) folhaInit[f.pa] = f.valor;
       setFolha(folhaInit);
-      if (recuperado) {
+      if (local) setSemMovimento(local.formulario?.semMovimento === true);
+      if (recuperado && (!local || consolidado)) {
         setFormularioRecuperado(formulario);
         setResultado({ ...recuperado, recuperado: true });
       } else if (typeof d?.calculoRecuperacaoMotivo === "string" && d.calculoRecuperacaoMotivo) {
@@ -370,7 +380,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     : ['interno', 'externo'].some(m => somaMercado(atividades, m === 'interno' ? 'valorInterno' : 'valorExterno') !== centavos(receitas[m]))
       ? 'Distribua exatamente o faturamento de cada mercado entre as atividades, sem duplicar receitas.' : '');
   // O backend recusa antes de gastar a chamada; aqui é só antecipação, com o motivo à vista.
-  const motivoCalcularBloqueado = individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : disabled ? 'Seu acesso permite somente consulta.' : estabelecimentoIncompativel
+  const bloqueioCentral = individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : disabled ? 'Seu acesso permite somente consulta.' : estabelecimentoIncompativel
     ? 'O cálculo atual aceita somente o CNPJ da empresa. Confira a classificação por estabelecimento antes de calcular; os dados foram preservados.'
     : erroGrupo || erroDistribuicaoGrupo || erroReceitas || erroTratamentos || (individual && novaApresentacaoFs12 && !fs12Resumo?.confirmada
     ? 'Consulte e confirme a FS12 vigente antes de calcular. O rascunho não alimenta o cálculo.'
@@ -382,6 +392,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       ? "As atividades somam R$ 0,00. Marque \"Declarar SEM MOVIMENTO\" se o mês não teve receita."
       : `A empresa tem faturamento de ${fmtMoney(dados?.faturamento?.total)} na competência — preencha os valores das atividades antes de calcular.`));
 
+  const motivoCalcularBloqueado = localSn && !localConfirmada ? (disabled ? 'Seu acesso permite somente consulta.' : erroReceitas || erroTratamentos || (declaracaoZerada && !semMovimento ? 'Confirme Sem movimento explicitamente.' : '')) : bloqueioCentral;
   const motivoTransmitirBloqueado = (contextoTransmissaoPendente === contexto || transmissaoPendente(dados) ? 'Transmissão aguardando confirmação.' : '') || erroGrupo || erroDistribuicaoGrupo || (individual && !formularioRecuperado ? 'Revisão salva indisponível. Recarregue antes de transmitir.' : individual && dados?.divergenciaVersoes?.divergente ? dados.divergenciaVersoes.mensagem : individual && !intencaoIndividual ? 'Confira a intenção e a revisão salva antes de transmitir.' : novaApresentacaoFs12 && aptidao?.capacidades?.transmitir !== true ? aptidaoErro || aptidao?.impedimentos?.map(p => typeof p === 'string' ? p : p.mensagem).join(' ') || 'Transmissão não autorizada para este cálculo. Recarregue a aptidão.' : '');
 
   // Conferência da folha: o backend deriva dos lançamentos contábeis (FolhaDerivadaService).
@@ -422,6 +433,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
   // `somaAtividades` quanto `buildDeclaracaoPayload` leem `Number(v || 0)`.
   function invalidarCalculo() {
     revisao.current += 1;
+    setLocalConfirmada(false);
     setDistribuicao(null);
     setFormularioRecuperado(null);
     setResultado(null); setRelatorio(null); setRelatorioErro(null); setShowTransmit(false); setConfirmComp('');
@@ -562,6 +574,25 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
     } finally { if (contextoAtual.current === contexto) setRelatorioGerando(false); }
   }
 
+  async function confirmarLocal() {
+    if (operacao.current || motivoCalcularBloqueado) return;
+    operacao.current = true; setActing(true);
+    const versao = revisao.current;
+    try {
+      const formulario = formularioLocalSn(localSn, atividades, receitas, dados?.regimeApuracao, semMovimento);
+      const out = await api.confirmarRevisaoLocalSn(portalClientId, competencia, { formulario, revisaoEsperada: localSn.revisao });
+      if (contextoAtual.current !== contexto || revisao.current !== versao) return;
+      const local = validarRevisaoLocal(out, portalClientId, competencia);
+      if (!local) throw Error('Revisão local não confirmada.');
+      setLocalSn(local);
+      const pendencias = local.pendencias || [];
+      setLocalMensagem(local.papel === 'FILIAL' ? 'Revisão local confirmada. A transmissão consolidada é realizada pela matriz.' : pendencias.length ? 'Revisão local confirmada. Pendências: ' + pendencias.map(p => [p.identificacao, p.motivo].filter(Boolean).join(': ')).join('; ') : 'Revisão local confirmada.');
+      onChanged?.();
+      if (local.papel === 'MATRIZ' && !pendencias.length) { setLocalConfirmada(true); setConfirmarCalculo(true); }
+    } catch (err) { if (contextoAtual.current === contexto) avisarErro(err, 'Falha ao confirmar revisão local'); }
+    finally { operacao.current = false; if (contextoAtual.current === contexto) setActing(false); }
+  }
+
   async function handleCalcular() {
     if (motivoCalcularBloqueado) return;
     if (operacao.current || fs12Busy || disabled) return;
@@ -587,7 +618,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       const out = await api.calcularFechamento(portalClientId, competencia, {
         ...payloadGrupo,
         ...(novaApresentacaoFs12 ? { chaveIdempotencia: pedidoSimulacao.current.chave } : {}),
-        atividades: individual ? atividades.map(atividadeParaFormulario) : atividades, folhaMensal12: folhaSerie, regimeApuracao: dados?.regimeApuracao,
+        atividades: localSn ? undefined : individual ? atividades.map(atividadeParaFormulario) : ...(localSn ? formularioRecuperado : { atividades, folhaMensal12: folhaSerie, regimeApuracao: dados?.regimeApuracao }),
         ...(rbt12ManifestoEsperado ? { rbt12ManifestoEsperado } : {}),
         ...(novaApresentacaoFs12 ? { fs12RevisaoEsperada: aptidao?.fs12?.revisao, fs12ContextoRevisao: aptidao?.fs12?.contextoRevisao } : {}),
         // Pela SOMA, não pelo comprimento — é o que o payload do PGDAS-D de fato leva.
@@ -616,7 +647,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
       await gerarRelatorio();
       if (vigente()) {
         onChanged?.({ relatorioGerado: true });
-        if (individual) { await load(); if (contextoAtual.current === contexto) setEtapa('revisar'); }
+        if (individual) { await load(false, Boolean(localSn)); if (contextoAtual.current === contexto) setEtapa('revisar'); }
       }
     }
   }
@@ -1011,7 +1042,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                   competência anterior) valendo R$ 0,00: a lista NÃO está vazia, e enquanto esta
                   caixa vivia dentro daquele ramo ela nunca aparecia — o modo "sem movimento",
                   que é o caminho da declaração zerada, era inalcançável na tela. */}
-              {!composicao && dados?.semMovimentoDisponivel && declaracaoZerada && (
+              {!composicao && (localSn || dados?.semMovimentoDisponivel) && declaracaoZerada && (
                 <label style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: 10, marginTop: 8, background: "var(--bg-subtle)", border: "1px solid var(--accent-cyan)", borderRadius: "var(--radius-sm)", fontSize: "0.875rem", cursor: "pointer" }}>
                   <input type="checkbox" checked={semMovimento} onChange={(e) => { invalidarCalculo(); setSemMovimento(e.target.checked); }} style={{ marginTop: 2 }} />
                   <span>
@@ -1209,6 +1240,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                 As cores antigas eram token de ESTADO em botão de AÇÃO (ciano = categoria,
                 âmbar = pendência) — ver `apps/web/CLAUDE.md`. */}
             {motivoTransmitirBloqueado && <Aviso compacto tom="atencao" titulo="Antes de transmitir">{motivoTransmitirBloqueado}</Aviso>}
+            {localMensagem && <Aviso compacto tom="neutro" titulo="Estabelecimento">{localMensagem}</Aviso>}
             {motivoCalcularBloqueado && <Aviso compacto tom="atencao" titulo="Antes de calcular">{motivoCalcularBloqueado}</Aviso>}
             <div className="fechamento-acoes">
               {individual && onAbrirRelatorio && <Button variant="secondary" onClick={onAbrirRelatorio}>Relatório de faturamento</Button>}
@@ -1228,7 +1260,7 @@ export function FechamentoModal({ api, feedback, portalClientId, competencia, ra
                   virava chamada PAGA ao SERPRO para levar 400 da RFB ("O valor da atividade deve
                   ser maior que zero") — e, quando ficava desabilitado, ficava sem nenhum título
                   dizendo por quê. */}
-              <Button onClick={individual ? () => setConfirmarCalculo(true) : handleCalcular} disabled={disabled || acting || fs12Busy || Boolean(motivoCalcularBloqueado)}
+              <Button onClick={localSn ? confirmarLocal : individual ? () => setConfirmarCalculo(true) : handleCalcular} disabled={disabled || acting || fs12Busy || Boolean(motivoCalcularBloqueado)}
                 title={motivoCalcularBloqueado}
                 variant={resultado ? "secondary" : "primary"}>{acting ? "…" : (declaracaoZerada && semMovimento ? "🧮 Calcular sem movimento" : "🧮 Calcular (simulação)")}</Button>
               {!individual && <Button onClick={handleSalvar} disabled={disabled || acting || fs12Busy || !resultado?.calculoId}
