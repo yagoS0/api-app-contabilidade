@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { PANEL } from '../../notas/components/notasStyles.shared';
 import './composicaoRbt12.css';
@@ -57,6 +58,7 @@ function ConferenciaMes({ mes, manifesto, salvar, ocupado, salvando }) {
 }
 
 export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, expandida = false, onChanged }) {
+  const [historicoAberto, setHistoricoAberto] = useState(false);
   const contexto = `${companyId}:${competencia}`;
   const atual = useRef(contexto);
   atual.current = contexto;
@@ -102,8 +104,11 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, ex
       }
     } finally { gravando.current = false; setSalvando(false); }
   }
-  return <details className="composicao-rbt12" key={contexto} open={expandida || undefined}>
-    <summary>Composição histórica do RBT12</summary>
+  return <>
+    <Button variant="secondary" size="sm" onClick={() => setHistoricoAberto(true)}>Composição da RBT12</Button>
+    {historicoAberto && <ComposicaoConsumida linhas={baseConsumida?.detalhePorMes} aoFechar={() => setHistoricoAberto(false)} />}
+    <details className="composicao-rbt12" key={contexto} open={expandida || undefined}>
+    <summary>Fontes e divergências da RBT12</summary>
     <div className="composicao-rbt12__conteudo">
       <Button variant="secondary" size="sm" onClick={consultar} disabled={visivel.carregando || salvando}>
         {visivel.carregando ? 'Lendo fontes locais…' : dados ? 'Atualizar fontes locais' : 'Consultar fontes locais'}
@@ -111,10 +116,7 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, ex
       {visivel.carregando && <p role="status">Recuperando texto e PDFs já armazenados.</p>}
       {visivel.erro && <p role="alert">{visivel.erro}</p>}
       {aviso?.contexto === contexto && <p role="status" tabIndex={-1} ref={avisoRef}>{aviso.texto}</p>}
-      {baseConsumida && <details><summary>Base consumida no cálculo salvo · {moeda(baseConsumida.rbt12)}</summary>
-        <p>Foto do cálculo salvo; consultar fontes atuais não altera esses valores.</p>
-        <ul>{baseConsumida.detalhePorMes?.map(m => <li key={m.pa}>{m.pa} · interno {moeda(m.valorInterno)} · externo {moeda(m.valorExterno)}</li>)}</ul>
-      </details>}
+
       {dados && <>
         <p>{dados.mesesDeclarados}/{dados.mesesExigidos ?? dados.meses.length} meses com receita declarada · Total declarado: {moeda(dados.totalDeclarado)}</p>
         <p>{dados.limite}</p>
@@ -160,5 +162,24 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, ex
         </details>
       </>}
     </div>
-  </details>;
+  </details></>;
+}
+
+export function ComposicaoConsumida({ linhas = [], aoFechar, embutida = false }) {
+  const meses = [...(Array.isArray(linhas) ? linhas : [])].sort((a, b) => String(a.pa).localeCompare(String(b.pa)));
+  const centavos = valor => (typeof valor === 'number' || typeof valor === 'string') && String(valor).trim() !== '' && Number.isFinite(Number(valor))
+    ? Math.round(Number(valor) * 100) : null;
+  const valores = meses.map(m => {
+    const interno = centavos(m.valorInterno), externo = centavos(m.valorExterno);
+    return interno === null || externo === null ? null : interno + externo;
+  });
+  const total = valores.length && valores.every(v => v !== null) ? valores.reduce((s, v) => s + v, 0) : null;
+  const dinheiro = v => v === null ? 'A conferir' : moeda(v / 100);
+  const tabela = <table className="ap-ind-table" style={{ width: '100%' }}><thead><tr><th scope="col">Competência</th><th scope="col" style={{ textAlign: 'right' }}>Valor</th></tr></thead>
+    <tbody>{meses.map((m, i) => <tr key={m.pa}><th scope="row">{/^\d{4}-\d{2}$/.test(m.pa) ? m.pa.slice(5) + '/' + m.pa.slice(0, 4) : m.pa}</th><td style={{ textAlign: 'right' }}>{dinheiro(valores[i])}</td></tr>)}
+    {!meses.length && <tr><td colSpan={2}>Composição não disponível</td></tr>}</tbody>
+    <tfoot><tr><th scope="row">Total RBT12</th><td style={{ textAlign: 'right' }}>{dinheiro(total)}</td></tr></tfoot>
+  </table>;
+  return embutida ? <section aria-label="Composição da RBT12"><h3>Composição da RBT12</h3>{tabela}<Button onClick={aoFechar}>Voltar à revisão</Button></section>
+    : <Modal titulo="Composição da RBT12" aoFechar={aoFechar}>{tabela}</Modal>;
 }

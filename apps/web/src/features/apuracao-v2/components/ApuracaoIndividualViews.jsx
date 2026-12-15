@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ComposicaoConsumida } from './ComposicaoRbt12';
 import { transmissaoPendente } from '../../apuracao/components/FluxoPgdasPanel';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
@@ -117,6 +118,7 @@ function receitasDoFormulario(formulario) {
 
 export function RevisaoIndividual({ resultado, formulario, dados, transmitir = false }) {
   const [base, setBase] = useState(null);
+  if (base === 'rbt12' && !transmitir) return <ComposicaoConsumida embutida linhas={resultado?.rbt12Base?.detalhePorMes ?? dados?.rbt12Consumido?.detalhePorMes} aoFechar={() => setBase(null)} />;
   const atividades = formulario?.atividades || [];
   const folha = formulario?.folhaMensal12 || [];
   const { interno, externo } = receitasDoFormulario(formulario);
@@ -151,9 +153,8 @@ export function RevisaoIndividual({ resultado, formulario, dados, transmitir = f
       <div><dt>Receita total</dt><dd>{moedaApuracao(interno == null || externo == null ? null : interno + externo)}</dd></div>
     </dl></section>
     {!transmitir && <section>
-      <div className="ap-ind-bases">{[['rbt12', 'RBT12', resultado?.rbt12], ['fs12', 'FS12', fs12]].map(([id, label, total]) => <Button key={id} variant="secondary" aria-expanded={base === id} onClick={() => setBase(base === id ? null : id)}>{label} · {moedaApuracao(total)}</Button>)}</div>
+      <div className="ap-ind-bases">{[['rbt12', 'RBT12', resultado?.rbt12], ['fs12', 'FS12', fs12]].map(([id, label, total]) => <Button key={id} variant="secondary" aria-expanded={base === id} onClick={() => setBase(base === id ? null : id)}>{id === 'rbt12' ? 'Composição da RBT12' : label + ' · ' + moedaApuracao(total)}</Button>)}</div>
       {base === 'fs12' && <SerieSalva titulo="FS12 do cálculo salvo" linhas={folha.map(f => ({ mes: f.pa, valor: f.valor }))} />}
-      {base === 'rbt12' && <ComposicaoConsumida linhas={dados?.rbt12Consumido?.detalhePorMes || []} aoFechar={() => setBase(null)} />}
       {atividades.some(a => a.sujeitoFatorR) && <p>Fator R: {percentualApuracao(dados?.referenciaFatorR?.fatorR)}</p>}
     </section>}
     <section><h3>Classificações e anexos</h3>{transmitir ? <p>{anexos.length ? anexos.map(a => `Anexo ${a}`).join(' · ') : 'Enquadramento a conferir'}</p> : <div className="ap-ind-scroll" tabIndex={0} role="region" aria-label="Classificações salvas"><table className="ap-ind-table"><thead><tr><th>Classificação / tratamentos</th><th>Anexo</th><th>Alíquota nominal</th><th>Interno</th><th>Externo</th></tr></thead><tbody>{atividades.map((a, i) => <tr key={i}>
@@ -177,19 +178,6 @@ export function TratamentosDaAtividade({ atividade }) {
     {atividade.codigoOutroMunicipio !== undefined && <small>Município de destino do ISS: {atividade.codigoOutroMunicipio}</small>}
     {atividade.outraUf && <small>UF de destino: {atividade.outraUf}</small>}
   </>;
-}
-
-function ComposicaoConsumida({ linhas, aoFechar }) {
-  const meses = [...linhas].sort((a, b) => String(a.pa).localeCompare(String(b.pa)));
-  const valores = meses.map(m => valorConhecido(m.valorInterno) && valorConhecido(m.valorExterno)
-    ? Number(m.valorInterno) + Number(m.valorExterno) : null);
-  const total = valores.length && valores.every(valorConhecido) ? valores.reduce((s, v) => s + v, 0) : null;
-  return <Modal titulo="Composição da RBT12" aoFechar={aoFechar} className="ap-ind-modal">
-    <table className="ap-ind-table"><thead><tr><th>Competência</th><th style={{ textAlign: 'right' }}>Valor</th></tr></thead>
-      <tbody>{meses.map((m, i) => <tr key={`${m.pa}:${i}`}><th>{m.pa}</th><td style={{ textAlign: 'right' }}>{moedaApuracao(valores[i])}</td></tr>)}</tbody>
-      <tfoot><tr><th>Total RBT12</th><td style={{ textAlign: 'right' }}>{moedaApuracao(total)}</td></tr></tfoot>
-    </table>
-  </Modal>;
 }
 
 function SerieSalva({ titulo, linhas, mercados = false }) {

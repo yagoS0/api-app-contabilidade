@@ -194,10 +194,11 @@ test('revisão usa formulário salvo; composições são independentes e somente
   expect(screen.queryByText('R$ 999,00')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /^FS12/ }));
   expect(screen.getByRole('region', { name: 'FS12 do cálculo salvo' })).toHaveTextContent('R$ 0,00');
-  fireEvent.click(screen.getByRole('button', { name: /^RBT12/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Composição da RBT12' }));
   expect(screen.queryByRole('region', { name: 'FS12 do cálculo salvo' })).toBeNull();
-  expect(screen.getByRole('dialog', { name: 'Composição da RBT12' })).toHaveTextContent('R$ 300,00');
+  expect(screen.getByRole('region', { name: 'Composição da RBT12' })).toHaveTextContent('R$ 300,00');
   expect(screen.queryByRole('spinbutton')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Voltar à revisão' }));
   expect(screen.getByText('Repartição dos tributos')).toBeVisible();
   expect(screen.getByText(/nenhum valor foi estimado/)).toBeVisible();
 });
@@ -225,4 +226,13 @@ test('nominal exige prova do domínio vinculada ao cálculo', () => {
   expect(screen.getByText('11,3%')).toBeVisible();
   tela.rerender(<RevisaoIndividual {...props} resultado={{ ...props.resultado, calculoId: 'c2' }} />);
   expect(screen.queryByText('11,3%')).toBeNull();
+});
+
+test('revisão prioriza a composição do resultado sobre a base anterior', () => {
+  render(<RevisaoIndividual resultado={{ rbt12Base: { detalhePorMes: [{ pa: '2026-10', valorInterno: 0, valorExterno: 0 }] } }}
+    dados={{ rbt12Consumido: { detalhePorMes: [{ pa: '2026-09', valorInterno: 999, valorExterno: 0 }] } }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Composição da RBT12' }));
+  expect(screen.getByRole('region', { name: 'Composição da RBT12' })).toHaveTextContent('10/2026');
+  expect(screen.queryByText('09/2026')).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
