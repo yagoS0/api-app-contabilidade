@@ -1,3 +1,4 @@
+import { entregaPgdasDoFechamento } from '../../apuracao/lib/entregaPgdas';
 import { useState } from 'react';
 import { ComposicaoConsumida } from './ComposicaoRbt12';
 import { transmissaoPendente } from '../../apuracao/components/FluxoPgdasPanel';
@@ -24,6 +25,7 @@ export function versaoLocalDivergente(dados) {
 }
 
 export function ResumoIndividual({ dados, competencia, das, loading, erro, desatualizado, onEtapa }) {
+  const entrega = entregaPgdasDoFechamento(dados);
   const divergente = versaoLocalDivergente(dados);
   const calculo = !desatualizado && !divergente ? dados?.calculoRecuperavel : null;
   const estado = dados?.estado;
@@ -55,7 +57,7 @@ export function ResumoIndividual({ dados, competencia, das, loading, erro, desat
         ['revisar', 'Revisar / Fechar', bloqueado || !calculo?.calculoId || desatualizado, estado === 'fechada' || somenteTransmitida ? 'Apuração confirmada' : 'Conferir cálculo'],
         ['transmitir', 'Transmitir', bloqueado || !calculo?.calculoId || estado !== 'fechada' || desatualizado, incerto ? 'Transmissão aguardando confirmação.' : transmitida ? 'Transmitida' : 'Entrega à Receita'],
       ].map(([id, label, disabled, situacao], i) => <div className="ap-ind-etapa" key={id}>
-        <span aria-hidden="true">{i + 1}</span><div><Button variant="secondary" disabled={disabled} onClick={() => onEtapa(id)}>{label}</Button><small>{situacao}</small></div>
+        <span aria-hidden="true">{i + 1}</span><div><Button variant="secondary" disabled={disabled} onClick={() => onEtapa(id)}>{label}</Button><small>{id === 'transmitir' && dados ? <><span aria-hidden="true">ⓘ </span>{entrega.rotulo}<br />{entrega.detalhe}{incerto && <><br />Transmissão aguardando confirmação.</>}</> : situacao}</small></div>
       </div>)}
     </div>
     <div className="ap-ind-das"><span>{divergente ? 'DAS local histórico · conferir versão oficial' : desatualizado ? 'DAS salvo · revisar base' : das.label}</span><strong>{divergente ? '—' : moedaApuracao(das.valor)}</strong></div>

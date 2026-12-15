@@ -30,7 +30,6 @@ it("abre extrato salvo sem consultar a Receita e atualiza apenas por ação expl
   await waitFor(() => expect(api.fetchPgdasPdfBlob).toHaveBeenCalledWith('empresa-1', '2026-08', 'declaracao', provaPdf.versao));
   expect(api.syncPgdasCircular).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Atualizar na Receita' })).toBeNull();
-  fireEvent.click(screen.getByText('Conferir documentos e histórico'));
   fireEvent.click(screen.getByRole('button', { name: 'Recuperar documentos' }));
   expect(api.recuperarDocumentosPgdas).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar consulta' }));
@@ -54,7 +53,6 @@ it("resposta de outra competência não repõe extrato nem prende o carregamento
   api.recuperarDocumentosPgdas.mockImplementation(() => new Promise(r => { resolver = r; }));
   const { rerender } = render(tela(api));
   await screen.findByText('Extrato: disponível');
-  fireEvent.click(screen.getByText('Conferir documentos e histórico'));
   fireEvent.click(screen.getByRole('button', { name: 'Recuperar documentos' }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar consulta' }));
   api.getFechamento.mockResolvedValue({ dados: {} });

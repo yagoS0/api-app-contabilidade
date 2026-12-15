@@ -375,12 +375,14 @@ export function ApuracaoV2Tab({
             competencia={competencia} baseConsumida={fechDados?.rbt12Consumido} onChanged={carregarApuracao} />
           {fechDados && <FluxoPgdasPanel individual key={`fluxo:${companyId}:${competencia}`} api={api} dados={fechDados}
             companyId={companyId} competencia={competencia} razao={razao} onChanged={carregarApuracao}
-            ocupado={fechLoading || extratoLoading} onAbrirExtrato={abrirExtratoPdf} />}
-          <details><summary>Conferir documentos e histórico</summary>
-            <Button variant="secondary" onClick={() => setConfirmarDocumentos(contexto)} disabled={extratoLoading || fechLoading}>Recuperar documentos</Button>
-            <Button variant="secondary" onClick={() => setHistoricoAberto(true)} disabled={extratoLoading}>Consultar histórico</Button>
-            {estado === 'transmitida' && <Button variant="secondary" onClick={() => { setMotivoRetificacao(''); setConfirmarRetificacao(true); }} disabled={divergencia || reabrindo || fechLoading || aguardandoReleitura}>Retificar</Button>}
-          </details>
+            ocupado={fechLoading || extratoLoading} onAbrirExtrato={abrirExtratoPdf}
+            acaoRetificar={estado === 'transmitida' && <Button variant="secondary" onClick={() => { setMotivoRetificacao(''); setConfirmarRetificacao(true); }} disabled={divergencia || reabrindo || fechLoading || aguardandoReleitura}>Retificar</Button>} />}
+          {fechDados && typeof api?.recuperarDocumentosPgdas === 'function' && (divergencia
+            || !['DISPONIVEL', 'NAO_DEVIDO'].includes(fechDados.fluxoPgdas?.documentos?.guia?.estado)
+            || fechDados.fluxoPgdas?.documentos?.extrato?.disponibilidade?.declaracao?.ok !== true
+            || fechDados.fluxoPgdas?.documentos?.extrato?.disponibilidade?.recibo?.ok !== true) &&
+            <Button variant="secondary" onClick={() => setConfirmarDocumentos(contexto)} disabled={extratoLoading || fechLoading}>Recuperar documentos</Button>}
+
         </section>
         <AnexosIndividual key={`anexos:${companyId}:${competencia}`} {...(divergencia ? {} : baseTabelaAnexo(fechDados, snap))}
           referencia={divergencia ? null : fechDados?.referenciaFatorR} competencia={competencia} />

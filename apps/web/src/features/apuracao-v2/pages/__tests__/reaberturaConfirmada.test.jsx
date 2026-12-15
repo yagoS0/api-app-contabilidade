@@ -17,8 +17,6 @@ const tela = (api, competencia = '2026-09') => <ApuracaoV2Tab api={api} panel={p
 beforeEach(() => jest.clearAllMocks());
 async function confirmar() {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Calcular' })).toBeDisabled());
-  const acesso = screen.getByText('Conferir documentos e histórico');
-  if (!acesso.parentElement.open) fireEvent.click(acesso);
   fireEvent.click(await screen.findByRole('button', { name: 'Retificar' }));
   fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'Conferir receita posterior' } });
   fireEvent.click(screen.getByRole('button', { name: 'Reabrir apuração' }));
@@ -67,7 +65,6 @@ it.each(['falha', 'contradicao'])('POST confirmado com GET %s permite somente re
   const api = cliente(jest.fn(async () => ({ ok: true, result: { snapshot: { estado: 'aberta' } } })));
   const log = jest.spyOn(console, 'error').mockImplementation(() => {});
   render(tela(api));
-  fireEvent.click(screen.getByText('Conferir documentos e histórico'));
   await screen.findByRole('button', { name: 'Retificar' });
   if (modo === 'falha') api.getFechamento.mockRejectedValueOnce(Error('Leitura indisponível'));
   else api.getFechamento.mockResolvedValueOnce({ dados: { estado: 'transmitida' } });
@@ -92,10 +89,8 @@ it.each(['retorno', 'desmontagem'])('reabertura tardia ignora geração anterior
   if (modo === 'desmontagem') view.unmount();
   else {
     view.rerender(tela(api, '2026-10'));
-    if (!screen.getByText('Conferir documentos e histórico').parentElement.open) fireEvent.click(screen.getByText('Conferir documentos e histórico'));
     await screen.findByRole('button', { name: 'Retificar' });
     view.rerender(tela(api));
-    if (!screen.getByText('Conferir documentos e histórico').parentElement.open) fireEvent.click(screen.getByText('Conferir documentos e histórico'));
     await screen.findByRole('button', { name: 'Retificar' });
   }
   const leituras = api.getFechamento.mock.calls.length;

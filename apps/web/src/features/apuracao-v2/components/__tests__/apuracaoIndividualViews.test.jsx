@@ -236,3 +236,15 @@ test('revisão prioriza a composição do resultado sobre a base anterior', () =
   expect(screen.queryByText('09/2026')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+test('situação e referência continuam legíveis na etapa bloqueada sem promover tentativa incerta', () => {
+  render(<ResumoIndividual dados={{ estado: 'transmitindo', fluxoPgdas: { transmissao: {
+    confirmada: true, origem: 'EXTERNA', numeroDeclaracao: 'historica-1', tentativaLocalIncerta: true,
+  } } }} competencia="2026-11" das={das} onEtapa={jest.fn()} />);
+  const etapa = screen.getByRole('button', { name: 'Transmitir' }).closest('.ap-ind-etapa');
+  expect(within(etapa).getByRole('button')).toBeDisabled();
+  expect(etapa).toHaveTextContent('origem da transmissão não comprovada');
+  expect(etapa).toHaveTextContent('historica-1');
+  expect(etapa).toHaveTextContent('não comprova o resultado dessa tentativa');
+  expect(etapa).toHaveTextContent('Transmissão aguardando confirmação.');
+});

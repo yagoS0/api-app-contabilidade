@@ -112,3 +112,16 @@ it('F01: prova causal projetada identifica Altan', () => {
   montar({ dados: { fluxoPgdas: { ...fluxo, transmissao: { ...fluxo.transmissao, origem: 'ALTAN' } } } });
   expect(screen.getByText('Transmitida pela Altan')).toBeInTheDocument();
 });
+
+it('individual mantém documentos diretos sem bloco de entrega ou legendas redundantes', () => {
+  montar({ individual: true, dados: { fluxoPgdas: { ...fluxo, documentos: {
+    guia: fluxo.documentos.guia, extrato: { estado: 'DISPONIVEL', disponibilidade: { declaracao: { ok: true }, recibo: { ok: true } } },
+  } } }, onAbrirExtrato: jest.fn() });
+  expect(screen.getByRole('button', { name: 'DAS' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Extrato' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Recibo' })).toBeInTheDocument();
+  expect(screen.queryByText(/Pagamento:/)).toBeNull();
+  expect(screen.queryByText('DAS: disponível')).toBeNull();
+  expect(screen.queryByText('Extrato: disponível')).toBeNull();
+  expect(screen.queryByText(/origem da transmissão não comprovada/)).toBeNull();
+});
