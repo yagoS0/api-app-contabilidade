@@ -262,9 +262,9 @@ async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCn
         cnpj: guide.cnpj, autorId: contextoSerproAtual().userId }, guide);
       custodiaConfirmada = Array.isArray(prova) && prova.length > 0;
     } catch (error) {
-      // Só a incompatibilidade documental permite buscar a versão requerida.
-      // Falha de persistência/autorização não autoriza nova chamada externa.
-      if (error?.code !== 'SN_DAS_CUSTODIA_PENDENTE') throw error;
+      // O erro de custódia agrega versão, identidade, integridade e persistência.
+      // Nenhum desses retornos comprova autorização para repetir captura paga.
+      throw error;
     }
   }
 

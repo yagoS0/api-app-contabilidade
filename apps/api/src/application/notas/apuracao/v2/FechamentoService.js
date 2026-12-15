@@ -1357,6 +1357,9 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
     };
   } catch (err) {
     out.extrato = { skipped: true, reason: err?.message || "erro" };
+    // sync pode falhar depois da captura/contabilização. Sem retorno conclusivo,
+    // não sabemos se o efeito externo já ocorreu: impedir fallback duplicado.
+    erroSincronizacaoGuia = { code: err?.code || "PGDAS_SINCRONIZACAO_INCONCLUSIVA", message: err?.message || "Sincronização documental pendente de recuperação." };
   }
 
   // (b) guia DAS: emite/atualiza o PDF e devolve os dados pra tela mostrar na hora.
