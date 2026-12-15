@@ -67,3 +67,44 @@ test('mass adoption requires actual pilot receipts and accepts their historical 
  const changed={...complexDomainProof,hash:createHash('sha256').update(readFileSync(proofPath)).digest('hex')};
  await assert.rejects(()=>runUnits({...f.options,anchor:newer,adoption:signed({...adoption.data,complexDomainProof:changed})}),/pilot receipt/);
 });
+
+test('runner reattests unchanged approved units after new SHA without new dispatch',async()=>{
+ const f=setup(),first=await runUnits(f.options);
+ execFileSync('git',['commit','--allow-empty','-qm','synthetic metadata advance'],{cwd:f.options.root});
+ const next=execFileSync('git',['rev-parse','HEAD'],{cwd:f.options.root,encoding:'utf8'}).trim();
+ const catalog={...f.options.catalog,candidate:next};
+ const adoption=signed({...f.options.adoption.data,catalog:digest(catalog)});
+ const result=await runUnits({...f.options,catalog,adoption,anchor:first.anchor,verifyRemote:async()=>({provenance:{head:next,base:catalog.base,prNumber:1}})});
+ assert.equal(result.pilotComplete,true);assert.equal(f.calls(),2);
+ const {openUnitJournal}=await import('./review-units.mjs');
+ const book=await openUnitJournal(f.options.journalDirectory,publicKey,result.anchor);
+ assert.equal(book.entries.filter(e=>e.data.type==='dispatch').length,2);
+ assert.equal(book.entries.filter(e=>e.data.type==='equivalence').length,2);
+});
+
+test('signed reconciliation closes interrupted reservation without refunding consumed call',async()=>{
+ const f=setup(),adapter=f.options.adapter;
+ const first=await runUnits({...f.options,adapter:async()=>{throw Error('synthetic stopped process');}});
+ const {openUnitJournal}=await import('./review-units.mjs');
+ const book=await openUnitJournal(f.options.journalDirectory,publicKey,first.anchor);
+ const dispatch=book.entries.find(e=>e.data.type==='dispatch').data;
+ const path=join(f.options.journalDirectory,'..','termination.json');writeFileSync(path,JSON.stringify({executionPrefix:dispatch.prefix,processTerminated:true,observer:'synthetic coordinator'}));
+ const resolution=signed({decision:'terminated_without_result',source:'coordinator-observation',prefix:dispatch.prefix,context:dispatch.context,observedAt:new Date().toISOString(),reason:'synthetic termination verified',evidence:{path,hash:createHash('sha256').update(readFileSync(path)).digest('hex')}});
+ const resumed=await runUnits({...f.options,adapter,anchor:first.anchor,reconciliations:[resolution]});
+ assert.equal(resumed.pilotComplete,true);assert.equal(f.calls(),2);
+ const final=await openUnitJournal(f.options.journalDirectory,publicKey,resumed.anchor);
+ assert.equal(final.entries.filter(e=>e.data.type==='dispatch').length,3);
+ assert.equal(final.entries.filter(e=>e.data.type==='interruption-resolved').length,1);
+});
+test('semantic dependency identity survives equivalent candidate migration',async()=>{
+ const f=setup();
+ // Unit b examines a boundary after the independent unit a.
+ f.options.catalog.units[1].dependsOn=['a'];
+ f.options.adoption=signed({...f.options.adoption.data,catalog:digest(f.options.catalog)});
+ const first=await runUnits(f.options);assert.equal(first.pilotComplete,true);
+ execFileSync('git',['commit','--allow-empty','-qm','synthetic second SHA'],{cwd:f.options.root});
+ const head=execFileSync('git',['rev-parse','HEAD'],{cwd:f.options.root,encoding:'utf8'}).trim();
+ const catalog={...f.options.catalog,candidate:head};
+ const next=await runUnits({...f.options,catalog,anchor:first.anchor,adoption:signed({...f.options.adoption.data,catalog:digest(catalog)}),verifyRemote:async()=>({provenance:{head,base:catalog.base,prNumber:1}})});
+ assert.equal(next.pilotComplete,true);assert.equal(f.calls(),2);
+});

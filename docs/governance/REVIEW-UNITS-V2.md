@@ -41,3 +41,31 @@ Testes novos integram o gate governance-engine sem remover anteriores. Resultado
 DAS 64b66f2: os 11 testes focais usam portas simuladas e ledger stub; não comprovam integração financeira PostgreSQL nem ausência global de duplicidade. Revisão contábil oficial deve examinar persistência, idempotência, isolamento e provas próprias.
 
 Rollback: suspender despachos, preservar journal/âncoras/receipts, retirar adoção e manter bloqueio até correção. Não voltar automaticamente ao modelo monolítico nem apagar evidências. Merge, deploy, migrations, dados e atos fiscais reais continuam sem autorização.
+
+## Operação pelo coordenador após parecer independente
+
+1. Capturar o parecer nativo realmente observado em JSON protegido: `source: "collaboration"`, `reviewer` (identidade da sessão independente), `reviewedCommit` (SHA completo do runtime), `result`, `summary`, `scope` (arquivos examinados) e `executedAt`. Preservar junto a transcrição original e seu hash. Isso é observação selada pelo coordenador/host, não assinatura criptográfica emitida pela plataforma. `source=collaboration` isolado não autentica nada.
+2. Preparar receipt independente com `result: "approved"` somente se esse foi o parecer, `governance`, `reviewer` e `executionProof: {path, hash}` do conteúdo observado. Selar conforme o código abaixo; não é tarefa do implementador assinar a própria aprovação.
+3. Preparar adoção piloto: `state: "pilot-only"`, `governance`, `ciGovernance`, `catalog` (digest JSON do catálogo), `authors` (identidades efetivas dos autores), `journalDirectory` absoluto único, `budget: {previousConsumed:28, accumulatedMaximum:52, phaseMaximum:24}`, `independentReview:{path,hash}`, `pilotScope:"das-custody"`, `pilotUnits:["domain-das-capture-accounting","domain-das-custody-recovery"]`. `humanReviewers`, se utilizado, contém login, competences e qualificationEvidence verificável. Selar sem despachar.
+4. Configuração da CLI: `governance`, `root` do produto limpo, `catalog` (caminho), `adoption` (caminho do objeto selado), `journalDirectory`, `runDir`, `authors`, `budget` idênticos à adoção; `remote:{repository,runId,trustedGovernance}` conforme CI autenticada do candidato; `maxNewCalls:2` no piloto. A âncora `initial` serve apenas para journal vazio autorizado; custodiar cada âncora emitida fora da árvore.
+5. Executar a CLI review documentada. Piloto concluído não autoriza massa. Para adoção geral, examinar os dois pareceres reais e seus consumidores. Preparar prova complexa assinada com `kind:"complex-domain"`, `scope:"das-custody"`, `governance`, `reviewer`, `result:"approved"`, `anchor` do prefixo, `units` exatas e `receipts` (hashes dos receipts originais nessa ordem). Nova adoção `state:"adopted"` referencia `complexDomainProof:{path,hash}`. Preservar o mesmo journal e orçamento; utilizar a última âncora, não reiniciar em initial.
+
+Selagem administrativa explícita, executada apenas pelo coordenador após conferir o conteúdo. O script lê a chave existente em memória e não a imprime:
+
+```javascript
+import {readFileSync,writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {createPrivateKey,createPublicKey,sign} from 'node:crypto';
+const [input,output]=process.argv.slice(2);
+const path='C:/Users/yagoa/Documents/Codex/altan-fase6/adendo/confirmacao-409/transicao335/assinatura.dpapi';
+const command="Add-Type -AssemblyName System.Security;[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes('"+path+"'),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser))";
+const key=createPrivateKey({format:'der',type:'pkcs8',key:Buffer.from(execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],{encoding:'utf8'}).trim(),'base64')});
+const expected='MCowBQYDK2VwAyEAveWj3Ph3KTm9vI/ulr1Vmhd/Dzjb2v4PQIZG9Zwjs78=';
+if(createPublicKey(key).export({format:'der',type:'spki'}).toString('base64')!==expected)throw Error('Unexpected coordinator key');
+const data=JSON.parse(readFileSync(input,'utf8').replace(/^\uFEFF/,''));
+writeFileSync(output,JSON.stringify({data,signature:sign(null,Buffer.from(JSON.stringify(data)),key).toString('base64')},null,2),{flag:'wx'});
+```
+
+Conciliação de interrupção: a CLI aceita `reconciliations` como caminhos de observações assinadas. Cada registro exige `decision:"terminated_without_result"`, `source:"coordinator-observation"`, prefix/context da reserva, observedAt, reason e evidence `{path,hash}`. A evidência contém executionPrefix, processTerminated:true e observer; PID conhecido é conferido contra processo ainda vivo. O coordenador só sela após comprovar término real. Resultado efetivamente existente deve ser conciliado como tal, nunca descartado como interrupção. Evento `interruption-resolved` conserva a reserva consumida e permite nova tentativa dentro do teto. Sem essa prova o runner permanece bloqueado.
+
+Revalidação entre SHAs é automática na entrada review, com adoção/catálogo atualizados e o mesmo journal: contextos antigos assinados, prova original e fingerprints são comparados; eventos `equivalence` não consomem novas reservas e conservam identidade semântica das dependências. Mudança pertinente invalida a unidade; não se reatribui aprovação incompatível.

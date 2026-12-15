@@ -1878,176 +1878,44 @@
       ],
       "acceptance": "Conferir delta cumulativo e cada interface/símbolo identificado, sem omitir consumidores HTTP/UI/indiretos, dados, concorrência, autorização, documentos e evidência de testes. Ausência de associação não comprova ausência de impacto. Teste custodiaRetryIndependent usa ledger stub; não comprova integração financeira PostgreSQL. Examinar provas de persistência e concorrência existentes.",
       "files": [
-        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
-        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
         "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
         "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
         "apps/api/src/composition/custodiaSn.js",
-        "apps/api/src/composition/documentosPgdas.js",
-        "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
-        "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
-        "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/fs12ComandoCustodia.postgres.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/publicPgdas.js",
         "apps/api/src/test-support/__tests__/perfilCustodiaLocal.test.js",
         "apps/api/src/test-support/perfilCustodiaLocal.js"
       ],
       "consumers": [
-        "apps/api/src/application/fiscal/serpro/__tests__/fs12B33Contrato.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/pgdasHistorico.test.js",
-        "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
-        "apps/api/src/application/operacoes/__tests__/custodiaSn.extra.test.js",
-        "apps/api/src/application/operacoes/__tests__/OperationsTransmissionDocuments.test.js",
-        "apps/api/src/application/operacoes/OperationsTransmissionDocuments.js",
-        "apps/api/src/routes/firm/pgdasHistorico.js",
-        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
-        "apps/api/scripts/fs12-runtime/fixture.mjs",
-        "apps/api/scripts/gerar-curls-trial.js",
-        "apps/api/scripts/gerar-payload-pgdasd.js",
-        "apps/api/scripts/rodar-simulacao-pgdasd.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/buildDeclaracaoPayloadZerada.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/fs12B32Transporte.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/http202.transmissao.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/pgdas2026Caracterizacao.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/pgdasFluxoFuncional.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/recuperacaoHttp.focal.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/retornoSimulacaoValido.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/tratamentosTributariosPayload.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/declaracaoZerada.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/fs12B3Contratos.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/memoriaGuardaForma.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/pendenciaTransmissao.critica.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/periodosRecusados.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/recuperacaoFechamento.test.js",
-        "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
-        "apps/api/src/application/notas/apuracao/v2/PeriodosRecusadosService.js",
-        "apps/api/src/application/notas/apuracao/v2/RecuperacaoCalculo.js",
-        "apps/api/src/application/operacoes/__tests__/equivalenciaIndividualLote.fase3.test.js",
-        "apps/api/src/application/operacoes/__tests__/OperationsCalculationService.postgres.test.js",
-        "apps/api/src/composition/criarRuntimeFiscalFs12.js",
-        "apps/api/src/modules/fiscal/application/__tests__/prepararCalculoPgdas.postgres.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
-        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
         "apps/api/src/application/fiscal/serpro/__tests__/dasPagamentoIndice.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/extratoContabilizacaoPendente.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/extratoReutilizacao.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/pagamentoAutomatico.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
         "apps/api/src/application/fiscal/serpro/SerproPaymentConfirmationService.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
+        "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
         "apps/api/src/application/operacoes/OperationsDocuments.js",
         "apps/api/src/composition/fluxoPgdas.js",
         "apps/api/src/routes/firm/__tests__/pgdasFluxoFuncional.http.test.js",
         "apps/api/src/routes/firm/accountingEntries.js",
         "apps/api/src/workers/__tests__/serproPgdasdAgenda.test.js",
         "apps/api/src/workers/serproPgdasdWorker.js",
+        "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
         "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js",
+        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
+        "apps/api/src/application/operacoes/__tests__/custodiaSn.extra.test.js",
         "apps/api/src/application/operacoes/__tests__/custodiaSn.fase5.test.js",
+        "apps/api/src/application/operacoes/OperationsTransmissionDocuments.js",
         "apps/api/src/composition/documentosPgdas.js",
         "apps/api/src/composition/sugestaoAtividadesPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/recuperacaoSn.extra.test.js",
         "apps/api/src/routes/firm/index.js",
         "apps/api/src/composition/custodiaSn.js",
-        "apps/api/src/application/operacoes/__tests__/OperationsExecution.test.js",
-        "apps/api/src/application/operacoes/__tests__/pendenciaLote.critica.test.js",
-        "apps/api/src/application/operacoes/__tests__/pgdasFluxoFuncional.test.js",
-        "apps/api/src/composition/__tests__/fs12DaApuracao.test.js",
-        "apps/api/src/composition/conferenciaRegimeCompetencia.js",
-        "apps/api/src/composition/fontesConferenciaFs12.js",
-        "apps/api/src/composition/fs12DaApuracao.js",
-        "apps/api/src/routes/firm/__tests__/conferenciaRegimeCompetencia.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/replayGrupoFs12.compatFinal.test.js",
-        "apps/api/src/application/notas/apuracao/v2/CicloSimplesService.js",
-        "apps/api/src/application/notas/apuracao/v2/PreparacaoAutomaticaSimples.js",
-        "apps/api/src/application/operacoes/__tests__/grupoEstabelecimentosCompatibilidade.integracao2.test.js",
-        "apps/api/src/application/operacoes/__tests__/grupoEstabelecimentosOperacoes.test.js",
-        "apps/api/src/application/operacoes/__tests__/grupoLeituraOperacional.fase4.test.js",
-        "apps/api/src/application/operacoes/__tests__/grupoResumoOperacoes.fase3.test.js",
-        "apps/api/src/application/operacoes/OperationsBatchService.js",
-        "apps/api/src/application/operacoes/OperationsCalculationService.js",
-        "apps/api/src/application/operacoes/OperationsConsultas.js",
-        "apps/api/src/application/operacoes/OperationsExecution.js",
-        "apps/api/src/application/operacoes/OperationsService.js",
-        "apps/api/src/composition/__tests__/revisaoLocalSn.test.js",
-        "apps/api/src/composition/revisaoLocalSn.js",
-        "apps/api/src/routes/firm/__tests__/grupoEstabelecimentosPgdas.http.test.js",
-        "apps/api/src/routes/firm/apuracaoV2.js",
-        "apps/api/src/routes/firm/operacoes.js",
-        "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/sugestaoAtividadesFechamento.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/publicPgdas.js",
-        "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/application/__tests__/historicoClassificacao.fase3.test.js",
-        "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
-        "apps/api/src/application/operacoes/__tests__/OperationsBatchService.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/diagnosticoCnpj.fase3.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/consolidacaoLocalSn.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/consolidacaoLocalSn.js",
-        "apps/api/src/routes/firm/__tests__/confirmacaoMatriz.http.test.js",
-        "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/routes/firm/__tests__/pgdasFluxoFuncional.postgres.test.js",
-        "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/documentos/leituraDocumentoPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/domain/insumosSn.js",
-        "apps/api/src/modules/fiscal/domain/revisaoLocalSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/persistenciaSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/revisaoLocalSn.js",
-        "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/application/fiscal/serpro/SerproHttpClient.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/aplicacaoRespostaFs12.js",
-        "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/catalogoTratamentosCompatibilidade.integracao2.test.js",
-        "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/fs12ComandoCustodia.postgres.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/reservaGrupoLocal.focal.test.js",
-        "apps/api/src/application/fiscal/serpro/CaptureSerproGuidesService.js",
-        "apps/api/src/application/fiscal/serpro/pgdasDocumentos.js",
-        "apps/api/src/application/notas/apuracao/v2/receitasDoExtrato.js",
-        "apps/api/src/composition/__tests__/fontesConferenciaFs12.test.js",
-        "apps/api/src/composition/execucaoFs12.js",
         "apps/api/src/test-support/__tests__/perfilCustodiaLocal.test.js",
         "apps/api/src/test-support/perfilCustodiaLocal.js"
       ],
@@ -2056,58 +1924,17 @@
         "C:\\Users\\yagoa\\Documents\\Codex\\altan-fase6\\adendo\\confirmacao-409\\transicao335\\recortes\\api.md"
       ],
       "dependencies": [
-        "das-custody-recovery",
-        "operations",
-        "http",
         "serpro",
-        "history",
-        "classification",
+        "document-access",
         "integration",
-        "fs12",
         "dispatch",
-        "group"
+        "http",
+        "das-custody-recovery",
+        "history",
+        "operations",
+        "classification"
       ],
       "interfaces": [
-        {
-          "file": "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
-          "scope": "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js :: registrarVersaoPgdas, hashDocumentoPgdas, listarHistoricoPgdas, baixarArquivoHistoricoPgdas, arquivoHistoricoPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 141
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
-          "scope": "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js :: onlyDigits, paNum, round2, PgdasSimulacaoError, buildDeclaracaoPayload, parseRetornoSimulacao, PgdasSimulacaoService",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 10
-            },
-            {
-              "start": 51,
-              "count": 36
-            },
-            {
-              "start": 103,
-              "count": 16
-            },
-            {
-              "start": 124,
-              "count": 22
-            },
-            {
-              "start": 197,
-              "count": 34
-            },
-            {
-              "start": 237,
-              "count": 43
-            }
-          ]
-        },
         {
           "file": "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
           "scope": "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js :: onlyDigits, normalizeCompetenciaAaaamm, validateCompetenciaAaaamm, parseDecimal, parseNestedJsonString, searchValueDeep, buildConsultarDeclaracaoPayload, parseCompactDateTime, parseSerproJsonField, findDasIndexNode, parseDasIndexResponse, consultarDasIndexPorCompetencia, gravarTributosNoSnapshot, tryEnsureDasGuideRecord, ensureDasGuideRecord, parseSerproDados, pickPdfPayload, decodeBase64Pdf, saveBase64Pdf, extractMoneyFromTextByPatterns, parsePgdasDeclarationPdf, findOrCreateCircular, syncPgdasByCompetencia",
@@ -2145,16 +1972,6 @@
           ]
         },
         {
-          "file": "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
-          "scope": "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 58
-            }
-          ]
-        },
-        {
           "file": "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js",
           "scope": "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js :: fixture",
           "ranges": [
@@ -2165,270 +1982,12 @@
           ]
         },
         {
-          "file": "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
-          "scope": "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js :: semearOpcao, dadosGravadosNoCalcular, oficialDoRelatorio, simulacaoSalva, fixture",
-          "ranges": [
-            {
-              "start": 93,
-              "count": 17
-            },
-            {
-              "start": 273,
-              "count": 89
-            },
-            {
-              "start": 424,
-              "count": 25
-            }
-          ]
-        },
-        {
           "file": "apps/api/src/composition/custodiaSn.js",
           "scope": "apps/api/src/composition/custodiaSn.js :: autorizarHistoricoSn, lerDocumentoCustodiadoSn, registrarCustodiaDasPgdas, registrarCustodiaPgdas",
           "ranges": [
             {
               "start": 1,
               "count": 64
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/composition/documentosPgdas.js",
-          "scope": "apps/api/src/composition/documentosPgdas.js :: restringirEntregaPgdas, versaoPgdas, criarLeitorDocumentoPgdas, criarLeitorDownloadDocumentoPgdas, lerDownloadDocumentoPgdas, lerDocumentoPgdas, lerFolhaDocumentalCustodiadaPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas, consultarDisponibilidadePgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 90
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
-          "scope": "apps/api/src/composition/grupoEstabelecimentosPgdas.js :: consultarGrupoEstabelecimentos, confirmarGrupoEstabelecimentos, portasDoContexto, exigirGrupoEstabelecimentos, autorizarProvaGrupo, copiarRegistros, portasLeitura, validarGrupoLeitura, prepararRegistrosLeitura, prepararLeituraGrupoResumo, autorizarLeituraGrupo, lerRegistrosOperacaoAutorizados",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 234
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/composition/sugestaoAtividadesPgdas.js",
-          "scope": "apps/api/src/composition/sugestaoAtividadesPgdas.js :: sugestaoAtividadesPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 27
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 30
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js :: portas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 77
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js :: portas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 37
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js :: fixture, divergente",
-          "ranges": [
-            {
-              "start": 25,
-              "count": 90
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js :: consultarFolhaDocumentalPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 15
-            },
-            {
-              "start": 21,
-              "count": 22
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js :: sugerirFormulario, consultarSugestaoAtividadesPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 67
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js :: consultarGrupo, confirmarGrupo, exigirGrupo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 31
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js :: validarEntrada, consultarDocumentosPgdas, recuperarDocumentosPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 9
-            },
-            {
-              "start": 11,
-              "count": 48
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 25
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 9
-            },
-            {
-              "start": 91,
-              "count": 30
-            },
-            {
-              "start": 129,
-              "count": 29
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 52
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
-          "scope": "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 33
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
-          "scope": "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 45
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 46
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js :: normalizeForMatch, classifyAtividade, parseAtividadesPgdas, atividadesDoExtratoPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 121
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js :: compararVersoesPgdas, validarIdentidadeDocumentalPgdas, identificarDeclaracaoDocumentalPgdas, validarExtratoDocumentalPgdas, nosDocumentaisDas, dataDocumentalValida, validarDasDocumentalPgdas, projetarEstadoDocumentalPgdas, identificarDeclaracaoNoIndice",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 31
-            },
-            {
-              "start": 114,
-              "count": 59
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js :: cnpjGrupo, erroGrupo, validarComposicaoGrupo, montarEstabelecimentosGrupo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 58
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/domain/resultadoPgdas.js :: statusHttpPgdas, classificarResultadoPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 75
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js :: TRIBUTOS_PGDAS, objeto, dinheiro, opcoesTratamentosPgdas, validarTratamentosPgdas, validarAtividadesTributariasPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 121
             }
           ]
         },
@@ -2447,62 +2006,12 @@
           ]
         },
         {
-          "file": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js",
-          "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 68
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js :: fixture",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 64
-            }
-          ]
-        },
-        {
           "file": "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js",
           "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js :: negarLeituraSn, autorizarLeituraCustodiaSn, custodiarDocumentosSn",
           "ranges": [
             {
               "start": 1,
               "count": 71
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js :: portasGrupoPgdas, acessiveis, descobrir",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 84
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js :: lerFontesSugestaoAtividadesPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 90
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/publicPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/publicPgdas.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 12
             }
           ]
         },
@@ -2527,7 +2036,7 @@
           ]
         }
       ],
-      "sourceLines": 2984
+      "sourceLines": 664
     },
     {
       "id": "das-custody-recovery",
@@ -2552,176 +2061,44 @@
       ],
       "acceptance": "Conferir delta cumulativo e cada interface/símbolo identificado, sem omitir consumidores HTTP/UI/indiretos, dados, concorrência, autorização, documentos e evidência de testes. Ausência de associação não comprova ausência de impacto.",
       "files": [
-        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
-        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
         "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
         "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
         "apps/api/src/composition/custodiaSn.js",
-        "apps/api/src/composition/documentosPgdas.js",
-        "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
-        "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
-        "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/fs12ComandoCustodia.postgres.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/publicPgdas.js",
         "apps/api/src/test-support/__tests__/perfilCustodiaLocal.test.js",
         "apps/api/src/test-support/perfilCustodiaLocal.js"
       ],
       "consumers": [
-        "apps/api/src/application/fiscal/serpro/__tests__/fs12B33Contrato.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/pgdasHistorico.test.js",
-        "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
-        "apps/api/src/application/operacoes/__tests__/custodiaSn.extra.test.js",
-        "apps/api/src/application/operacoes/__tests__/OperationsTransmissionDocuments.test.js",
-        "apps/api/src/application/operacoes/OperationsTransmissionDocuments.js",
-        "apps/api/src/routes/firm/pgdasHistorico.js",
-        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
-        "apps/api/scripts/fs12-runtime/fixture.mjs",
-        "apps/api/scripts/gerar-curls-trial.js",
-        "apps/api/scripts/gerar-payload-pgdasd.js",
-        "apps/api/scripts/rodar-simulacao-pgdasd.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/buildDeclaracaoPayloadZerada.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/fs12B32Transporte.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/http202.transmissao.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/pgdas2026Caracterizacao.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/pgdasFluxoFuncional.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/recuperacaoHttp.focal.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/retornoSimulacaoValido.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/tratamentosTributariosPayload.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/declaracaoZerada.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/fs12B3Contratos.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/memoriaGuardaForma.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/pendenciaTransmissao.critica.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/periodosRecusados.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/recuperacaoFechamento.test.js",
-        "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
-        "apps/api/src/application/notas/apuracao/v2/PeriodosRecusadosService.js",
-        "apps/api/src/application/notas/apuracao/v2/RecuperacaoCalculo.js",
-        "apps/api/src/application/operacoes/__tests__/equivalenciaIndividualLote.fase3.test.js",
-        "apps/api/src/application/operacoes/__tests__/OperationsCalculationService.postgres.test.js",
-        "apps/api/src/composition/criarRuntimeFiscalFs12.js",
-        "apps/api/src/modules/fiscal/application/__tests__/prepararCalculoPgdas.postgres.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
-        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
         "apps/api/src/application/fiscal/serpro/__tests__/dasPagamentoIndice.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/extratoContabilizacaoPendente.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/extratoReutilizacao.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/pagamentoAutomatico.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
         "apps/api/src/application/fiscal/serpro/SerproPaymentConfirmationService.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
+        "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
         "apps/api/src/application/operacoes/OperationsDocuments.js",
         "apps/api/src/composition/fluxoPgdas.js",
         "apps/api/src/routes/firm/__tests__/pgdasFluxoFuncional.http.test.js",
         "apps/api/src/routes/firm/accountingEntries.js",
         "apps/api/src/workers/__tests__/serproPgdasdAgenda.test.js",
         "apps/api/src/workers/serproPgdasdWorker.js",
+        "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
         "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js",
+        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
+        "apps/api/src/application/operacoes/__tests__/custodiaSn.extra.test.js",
         "apps/api/src/application/operacoes/__tests__/custodiaSn.fase5.test.js",
+        "apps/api/src/application/operacoes/OperationsTransmissionDocuments.js",
         "apps/api/src/composition/documentosPgdas.js",
         "apps/api/src/composition/sugestaoAtividadesPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/recuperacaoSn.extra.test.js",
         "apps/api/src/routes/firm/index.js",
         "apps/api/src/composition/custodiaSn.js",
-        "apps/api/src/application/operacoes/__tests__/OperationsExecution.test.js",
-        "apps/api/src/application/operacoes/__tests__/pendenciaLote.critica.test.js",
-        "apps/api/src/application/operacoes/__tests__/pgdasFluxoFuncional.test.js",
-        "apps/api/src/composition/__tests__/fs12DaApuracao.test.js",
-        "apps/api/src/composition/conferenciaRegimeCompetencia.js",
-        "apps/api/src/composition/fontesConferenciaFs12.js",
-        "apps/api/src/composition/fs12DaApuracao.js",
-        "apps/api/src/routes/firm/__tests__/conferenciaRegimeCompetencia.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/replayGrupoFs12.compatFinal.test.js",
-        "apps/api/src/application/notas/apuracao/v2/CicloSimplesService.js",
-        "apps/api/src/application/notas/apuracao/v2/PreparacaoAutomaticaSimples.js",
-        "apps/api/src/application/operacoes/__tests__/grupoEstabelecimentosCompatibilidade.integracao2.test.js",
-        "apps/api/src/application/operacoes/__tests__/grupoEstabelecimentosOperacoes.test.js",
-        "apps/api/src/application/operacoes/__tests__/grupoLeituraOperacional.fase4.test.js",
-        "apps/api/src/application/operacoes/__tests__/grupoResumoOperacoes.fase3.test.js",
-        "apps/api/src/application/operacoes/OperationsBatchService.js",
-        "apps/api/src/application/operacoes/OperationsCalculationService.js",
-        "apps/api/src/application/operacoes/OperationsConsultas.js",
-        "apps/api/src/application/operacoes/OperationsExecution.js",
-        "apps/api/src/application/operacoes/OperationsService.js",
-        "apps/api/src/composition/__tests__/revisaoLocalSn.test.js",
-        "apps/api/src/composition/revisaoLocalSn.js",
-        "apps/api/src/routes/firm/__tests__/grupoEstabelecimentosPgdas.http.test.js",
-        "apps/api/src/routes/firm/apuracaoV2.js",
-        "apps/api/src/routes/firm/operacoes.js",
-        "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/sugestaoAtividadesFechamento.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/publicPgdas.js",
-        "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/application/__tests__/historicoClassificacao.fase3.test.js",
-        "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
-        "apps/api/src/application/operacoes/__tests__/OperationsBatchService.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/diagnosticoCnpj.fase3.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/consolidacaoLocalSn.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/consolidacaoLocalSn.js",
-        "apps/api/src/routes/firm/__tests__/confirmacaoMatriz.http.test.js",
-        "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/routes/firm/__tests__/pgdasFluxoFuncional.postgres.test.js",
-        "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/documentos/leituraDocumentoPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/domain/insumosSn.js",
-        "apps/api/src/modules/fiscal/domain/revisaoLocalSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/persistenciaSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/revisaoLocalSn.js",
-        "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/application/fiscal/serpro/SerproHttpClient.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/aplicacaoRespostaFs12.js",
-        "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/catalogoTratamentosCompatibilidade.integracao2.test.js",
-        "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/fs12ComandoCustodia.postgres.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/reservaGrupoLocal.focal.test.js",
-        "apps/api/src/application/fiscal/serpro/CaptureSerproGuidesService.js",
-        "apps/api/src/application/fiscal/serpro/pgdasDocumentos.js",
-        "apps/api/src/application/notas/apuracao/v2/receitasDoExtrato.js",
-        "apps/api/src/composition/__tests__/fontesConferenciaFs12.test.js",
-        "apps/api/src/composition/execucaoFs12.js",
         "apps/api/src/test-support/__tests__/perfilCustodiaLocal.test.js",
         "apps/api/src/test-support/perfilCustodiaLocal.js"
       ],
@@ -2730,57 +2107,16 @@
         "C:\\Users\\yagoa\\Documents\\Codex\\altan-fase6\\adendo\\confirmacao-409\\transicao335\\recortes\\api.md"
       ],
       "dependencies": [
-        "operations",
-        "http",
         "serpro",
-        "history",
-        "classification",
+        "document-access",
         "integration",
-        "fs12",
         "dispatch",
-        "group"
+        "http",
+        "history",
+        "operations",
+        "classification"
       ],
       "interfaces": [
-        {
-          "file": "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
-          "scope": "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js :: registrarVersaoPgdas, hashDocumentoPgdas, listarHistoricoPgdas, baixarArquivoHistoricoPgdas, arquivoHistoricoPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 141
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
-          "scope": "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js :: onlyDigits, paNum, round2, PgdasSimulacaoError, buildDeclaracaoPayload, parseRetornoSimulacao, PgdasSimulacaoService",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 10
-            },
-            {
-              "start": 51,
-              "count": 36
-            },
-            {
-              "start": 103,
-              "count": 16
-            },
-            {
-              "start": 124,
-              "count": 22
-            },
-            {
-              "start": 197,
-              "count": 34
-            },
-            {
-              "start": 237,
-              "count": 43
-            }
-          ]
-        },
         {
           "file": "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
           "scope": "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js :: onlyDigits, normalizeCompetenciaAaaamm, validateCompetenciaAaaamm, parseDecimal, parseNestedJsonString, searchValueDeep, buildConsultarDeclaracaoPayload, parseCompactDateTime, parseSerproJsonField, findDasIndexNode, parseDasIndexResponse, consultarDasIndexPorCompetencia, gravarTributosNoSnapshot, tryEnsureDasGuideRecord, ensureDasGuideRecord, parseSerproDados, pickPdfPayload, decodeBase64Pdf, saveBase64Pdf, extractMoneyFromTextByPatterns, parsePgdasDeclarationPdf, findOrCreateCircular, syncPgdasByCompetencia",
@@ -2818,16 +2154,6 @@
           ]
         },
         {
-          "file": "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
-          "scope": "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 58
-            }
-          ]
-        },
-        {
           "file": "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js",
           "scope": "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js :: fixture",
           "ranges": [
@@ -2838,270 +2164,12 @@
           ]
         },
         {
-          "file": "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
-          "scope": "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js :: semearOpcao, dadosGravadosNoCalcular, oficialDoRelatorio, simulacaoSalva, fixture",
-          "ranges": [
-            {
-              "start": 93,
-              "count": 17
-            },
-            {
-              "start": 273,
-              "count": 89
-            },
-            {
-              "start": 424,
-              "count": 25
-            }
-          ]
-        },
-        {
           "file": "apps/api/src/composition/custodiaSn.js",
           "scope": "apps/api/src/composition/custodiaSn.js :: autorizarHistoricoSn, lerDocumentoCustodiadoSn, registrarCustodiaDasPgdas, registrarCustodiaPgdas",
           "ranges": [
             {
               "start": 1,
               "count": 64
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/composition/documentosPgdas.js",
-          "scope": "apps/api/src/composition/documentosPgdas.js :: restringirEntregaPgdas, versaoPgdas, criarLeitorDocumentoPgdas, criarLeitorDownloadDocumentoPgdas, lerDownloadDocumentoPgdas, lerDocumentoPgdas, lerFolhaDocumentalCustodiadaPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas, consultarDisponibilidadePgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 90
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
-          "scope": "apps/api/src/composition/grupoEstabelecimentosPgdas.js :: consultarGrupoEstabelecimentos, confirmarGrupoEstabelecimentos, portasDoContexto, exigirGrupoEstabelecimentos, autorizarProvaGrupo, copiarRegistros, portasLeitura, validarGrupoLeitura, prepararRegistrosLeitura, prepararLeituraGrupoResumo, autorizarLeituraGrupo, lerRegistrosOperacaoAutorizados",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 234
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/composition/sugestaoAtividadesPgdas.js",
-          "scope": "apps/api/src/composition/sugestaoAtividadesPgdas.js :: sugestaoAtividadesPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 27
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 30
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js :: portas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 77
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js :: portas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 37
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js :: fixture, divergente",
-          "ranges": [
-            {
-              "start": 25,
-              "count": 90
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js :: consultarFolhaDocumentalPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 15
-            },
-            {
-              "start": 21,
-              "count": 22
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js :: sugerirFormulario, consultarSugestaoAtividadesPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 67
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js :: consultarGrupo, confirmarGrupo, exigirGrupo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 31
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js :: validarEntrada, consultarDocumentosPgdas, recuperarDocumentosPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 9
-            },
-            {
-              "start": 11,
-              "count": 48
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 25
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 9
-            },
-            {
-              "start": 91,
-              "count": 30
-            },
-            {
-              "start": 129,
-              "count": 29
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 52
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
-          "scope": "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 33
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
-          "scope": "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 45
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 46
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js :: normalizeForMatch, classifyAtividade, parseAtividadesPgdas, atividadesDoExtratoPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 121
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js :: compararVersoesPgdas, validarIdentidadeDocumentalPgdas, identificarDeclaracaoDocumentalPgdas, validarExtratoDocumentalPgdas, nosDocumentaisDas, dataDocumentalValida, validarDasDocumentalPgdas, projetarEstadoDocumentalPgdas, identificarDeclaracaoNoIndice",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 31
-            },
-            {
-              "start": 114,
-              "count": 59
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js :: cnpjGrupo, erroGrupo, validarComposicaoGrupo, montarEstabelecimentosGrupo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 58
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/domain/resultadoPgdas.js :: statusHttpPgdas, classificarResultadoPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 75
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js :: TRIBUTOS_PGDAS, objeto, dinheiro, opcoesTratamentosPgdas, validarTratamentosPgdas, validarAtividadesTributariasPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 121
             }
           ]
         },
@@ -3120,62 +2188,12 @@
           ]
         },
         {
-          "file": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js",
-          "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 68
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
-          "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js :: fixture",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 64
-            }
-          ]
-        },
-        {
           "file": "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js",
           "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js :: negarLeituraSn, autorizarLeituraCustodiaSn, custodiarDocumentosSn",
           "ranges": [
             {
               "start": 1,
               "count": 71
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js :: portasGrupoPgdas, acessiveis, descobrir",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 84
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js :: lerFontesSugestaoAtividadesPgdas",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 90
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/modules/fiscal/publicPgdas.js",
-          "scope": "apps/api/src/modules/fiscal/publicPgdas.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 12
             }
           ]
         },
@@ -3200,7 +2218,7 @@
           ]
         }
       ],
-      "sourceLines": 2984
+      "sourceLines": 664
     },
     {
       "id": "document-access",
@@ -3211,9 +2229,10 @@
         "portal",
         "web",
         "commercial",
-        "guides",
+        "fiscal",
         "accounting",
-        "communication"
+        "communication",
+        "guides"
       ],
       "family": "document-access",
       "scope": "Disponibilidade por bytes/identidade; Download autorizado e limites; Versões e recuperação local antes de consulta",
@@ -3226,8 +2245,16 @@
       "files": [
         "apps/api/src/application/companies/CompanyDocumentsService.js",
         "apps/api/src/application/companies/__tests__/companyDocumentsLimit.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
         "apps/api/src/application/guides/GuideLockService.js",
-        "apps/api/src/application/guides/GuideStorageService.js"
+        "apps/api/src/application/guides/GuideStorageService.js",
+        "apps/api/src/composition/documentosPgdas.js",
+        "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
+        "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
+        "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
+        "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
+        "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js"
       ],
       "consumers": [
         "apps/api/scripts/verify-opening-company-postgres.js",
@@ -3242,6 +2269,7 @@
         "apps/api/src/routes/firm/companyDocuments.js",
         "apps/api/src/routes/firm/whatsappConversas.js",
         "apps/api/src/application/companies/CompanyDocumentsService.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
         "apps/api/src/application/fiscal/serpro/SitfisDownloadService.js",
         "apps/api/src/application/guides/__tests__/GuiaParcelaEmailPaginacao.test.js",
         "apps/api/src/application/guides/__tests__/GuideLeaseService.test.js",
@@ -3283,7 +2311,6 @@
         "apps/api/scripts/diag-sitfis-tabelas.mjs",
         "apps/api/scripts/dump-sitfis-texto.mjs",
         "apps/api/src/application/fiscal/serpro/__tests__/pagamentoAutomatico.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/recapturaInssPagamento.test.js",
         "apps/api/src/application/fiscal/serpro/SerproDctfwebService.js",
         "apps/api/src/application/fiscal/serpro/SerproPaymentConfirmationService.js",
@@ -3310,7 +2337,35 @@
         "apps/api/src/routes/firm/index.js",
         "apps/api/src/routes/firm/operacoes.js",
         "apps/api/src/routes/firm/pgdasHistorico.js",
-        "apps/api/src/application/guides/GuideStorageService.js"
+        "apps/api/src/application/guides/GuideStorageService.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/extratoContabilizacaoPendente.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/extratoReutilizacao.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/fs12B33Contrato.test.js",
+        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
+        "apps/api/src/application/operacoes/__tests__/custodiaSn.fase5.test.js",
+        "apps/api/src/application/operacoes/__tests__/OperationsExecution.test.js",
+        "apps/api/src/application/operacoes/__tests__/pendenciaLote.critica.test.js",
+        "apps/api/src/application/operacoes/__tests__/pgdasFluxoFuncional.test.js",
+        "apps/api/src/application/operacoes/OperationsDocuments.js",
+        "apps/api/src/application/operacoes/OperationsTransmissionDocuments.js",
+        "apps/api/src/composition/__tests__/fs12DaApuracao.test.js",
+        "apps/api/src/composition/conferenciaRegimeCompetencia.js",
+        "apps/api/src/composition/custodiaSn.js",
+        "apps/api/src/composition/fluxoPgdas.js",
+        "apps/api/src/composition/fs12DaApuracao.js",
+        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
+        "apps/api/src/routes/firm/__tests__/conferenciaRegimeCompetencia.test.js",
+        "apps/api/src/routes/firm/__tests__/pgdasFluxoFuncional.http.test.js",
+        "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
+        "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
+        "apps/api/src/modules/fiscal/publicPgdas.js",
+        "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
+        "apps/api/src/routes/firm/__tests__/pgdasFluxoFuncional.postgres.test.js",
+        "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
+        "apps/api/src/modules/fiscal/infrastructure/documentos/leituraDocumentoPgdas.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
+        "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js"
       ],
       "evidence": [
         "C:\\Users\\yagoa\\Documents\\Codex\\altan-fase6\\adendo\\confirmacao-409\\transicao335\\recortes\\indice.tsv",
@@ -3319,12 +2374,14 @@
       "dependencies": [
         "fs12",
         "integration",
-        "das-custody-recovery",
         "dispatch",
         "operations",
         "calculation",
         "http",
-        "history"
+        "das-custody-recovery",
+        "history",
+        "serpro",
+        "classification"
       ],
       "interfaces": [
         {
@@ -3344,6 +2401,16 @@
             {
               "start": 1,
               "count": 20
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
+          "scope": "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js :: contrato do arquivo",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 58
             }
           ]
         },
@@ -3370,9 +2437,99 @@
               "count": 40
             }
           ]
+        },
+        {
+          "file": "apps/api/src/composition/documentosPgdas.js",
+          "scope": "apps/api/src/composition/documentosPgdas.js :: restringirEntregaPgdas, versaoPgdas, criarLeitorDocumentoPgdas, criarLeitorDownloadDocumentoPgdas, lerDownloadDocumentoPgdas, lerDocumentoPgdas, lerFolhaDocumentalCustodiadaPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas, consultarDisponibilidadePgdas",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 90
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
+          "scope": "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js :: contrato do arquivo",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 30
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
+          "scope": "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js :: fixture, divergente",
+          "ranges": [
+            {
+              "start": 25,
+              "count": 90
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
+          "scope": "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js :: consultarFolhaDocumentalPgdas",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 15
+            },
+            {
+              "start": 21,
+              "count": 22
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
+          "scope": "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js :: validarEntrada, consultarDocumentosPgdas, recuperarDocumentosPgdas",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 9
+            },
+            {
+              "start": 11,
+              "count": 48
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
+          "scope": "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js :: contrato do arquivo",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 9
+            },
+            {
+              "start": 91,
+              "count": 30
+            },
+            {
+              "start": 129,
+              "count": 29
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
+          "scope": "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js :: compararVersoesPgdas, validarIdentidadeDocumentalPgdas, identificarDeclaracaoDocumentalPgdas, validarExtratoDocumentalPgdas, nosDocumentaisDas, dataDocumentalValida, validarDasDocumentalPgdas, projetarEstadoDocumentalPgdas, identificarDeclaracaoNoIndice",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 31
+            },
+            {
+              "start": 114,
+              "count": 59
+            }
+          ]
         }
       ],
-      "sourceLines": 141
+      "sourceLines": 661
     },
     {
       "id": "group",
@@ -3401,38 +2558,79 @@
         "apps/api/src/application/notas/apuracao/v2/__tests__/replayGrupoFs12.compatFinal.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/reservaGrupoLocal.focal.test.js",
         "apps/api/src/composition/__tests__/revisaoLocalSn.test.js",
+        "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
         "apps/api/src/composition/revisaoLocalSn.js",
+        "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js",
+        "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js",
         "apps/api/src/modules/fiscal/domain/__tests__/revisaoLocalSn.test.js",
+        "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
         "apps/api/src/modules/fiscal/domain/revisaoLocalSn.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/revisaoLocalSn.postgres.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/revisaoLocalSn.test.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/revisaoLocalSn.js"
       ],
       "consumers": [
         "apps/api/src/application/notas/apuracao/v2/__tests__/replayGrupoFs12.compatFinal.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/reservaGrupoLocal.focal.test.js",
         "apps/api/src/composition/__tests__/revisaoLocalSn.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/reservaOpcaoComposicao.focal.test.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js",
+        "apps/api/src/application/notas/apuracao/v2/CicloSimplesService.js",
         "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
-        "apps/api/src/routes/firm/apuracaoV2.js",
+        "apps/api/src/application/notas/apuracao/v2/PreparacaoAutomaticaSimples.js",
+        "apps/api/src/application/operacoes/__tests__/equivalenciaIndividualLote.fase3.test.js",
+        "apps/api/src/application/operacoes/__tests__/grupoEstabelecimentosCompatibilidade.integracao2.test.js",
+        "apps/api/src/application/operacoes/__tests__/grupoEstabelecimentosOperacoes.test.js",
+        "apps/api/src/application/operacoes/__tests__/grupoLeituraOperacional.fase4.test.js",
+        "apps/api/src/application/operacoes/__tests__/grupoResumoOperacoes.fase3.test.js",
+        "apps/api/src/application/operacoes/OperationsBatchService.js",
+        "apps/api/src/application/operacoes/OperationsCalculationService.js",
+        "apps/api/src/application/operacoes/OperationsConsultas.js",
+        "apps/api/src/application/operacoes/OperationsExecution.js",
+        "apps/api/src/application/operacoes/OperationsService.js",
+        "apps/api/src/composition/criarRuntimeFiscalFs12.js",
         "apps/api/src/composition/revisaoLocalSn.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/revisaoLocalSn.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/consolidacaoLocalSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/revisaoLocalSn.js",
-        "apps/api/src/modules/fiscal/domain/revisaoLocalSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/revisaoLocalSn.postgres.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/revisaoLocalSn.test.js",
+        "apps/api/src/routes/firm/__tests__/grupoEstabelecimentosPgdas.http.test.js",
+        "apps/api/src/routes/firm/apuracaoV2.js",
+        "apps/api/src/routes/firm/index.js",
+        "apps/api/src/routes/firm/operacoes.js",
+        "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/reservaOpcaoComposicao.focal.test.js",
+        "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js",
+        "apps/api/src/application/operacoes/__tests__/OperationsBatchService.test.js",
+        "apps/api/src/modules/fiscal/application/__tests__/diagnosticoCnpj.fase3.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/consolidacaoLocalSn.test.js",
-        "apps/api/src/routes/firm/__tests__/confirmacaoMatriz.http.test.js"
+        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/consolidacaoLocalSn.js",
+        "apps/api/src/routes/firm/__tests__/confirmacaoMatriz.http.test.js",
+        "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/revisaoLocalSn.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
+        "apps/api/src/modules/fiscal/domain/insumosSn.js",
+        "apps/api/src/modules/fiscal/domain/revisaoLocalSn.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/persistenciaSn.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/revisaoLocalSn.js",
+        "apps/api/src/modules/fiscal/publicPgdas.js",
+        "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/revisaoLocalSn.postgres.test.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/revisaoLocalSn.test.js"
       ],
       "evidence": [
         "C:\\Users\\yagoa\\Documents\\Codex\\altan-fase6\\adendo\\confirmacao-409\\transicao335\\recortes\\indice.tsv",
         "C:\\Users\\yagoa\\Documents\\Codex\\altan-fase6\\adendo\\confirmacao-409\\transicao335\\recortes\\api.md"
       ],
       "dependencies": [
+        "das-custody-recovery",
+        "integration",
         "dispatch",
+        "operations",
+        "fs12",
         "http",
-        "integration"
+        "classification"
       ],
       "interfaces": [
         {
@@ -3466,12 +2664,52 @@
           ]
         },
         {
+          "file": "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
+          "scope": "apps/api/src/composition/grupoEstabelecimentosPgdas.js :: consultarGrupoEstabelecimentos, confirmarGrupoEstabelecimentos, portasDoContexto, exigirGrupoEstabelecimentos, autorizarProvaGrupo, copiarRegistros, portasLeitura, validarGrupoLeitura, prepararRegistrosLeitura, prepararLeituraGrupoResumo, autorizarLeituraGrupo, lerRegistrosOperacaoAutorizados",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 234
+            }
+          ]
+        },
+        {
           "file": "apps/api/src/composition/revisaoLocalSn.js",
           "scope": "apps/api/src/composition/revisaoLocalSn.js :: conferirConfirmacaoLocal, prepararCalculoLocalSn, validar, consultarRevisaoLocalSn, confirmarRevisaoLocalSn",
           "ranges": [
             {
               "start": 1,
               "count": 75
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js",
+          "scope": "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js :: portas",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 37
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
+          "scope": "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js :: consultarGrupo, confirmarGrupo, exigirGrupo",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 31
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js",
+          "scope": "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js :: contrato do arquivo",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 52
             }
           ]
         },
@@ -3486,12 +2724,32 @@
           ]
         },
         {
+          "file": "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
+          "scope": "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js :: cnpjGrupo, erroGrupo, validarComposicaoGrupo, montarEstabelecimentosGrupo",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 58
+            }
+          ]
+        },
+        {
           "file": "apps/api/src/modules/fiscal/domain/revisaoLocalSn.js",
           "scope": "apps/api/src/modules/fiscal/domain/revisaoLocalSn.js :: POLITICA_ENTRADA_LOCAL_SN, centavos, normalizarRevisaoLocalSn, formularioLocalEmReais",
           "ranges": [
             {
               "start": 1,
               "count": 42
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js",
+          "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js :: contrato do arquivo",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 68
             }
           ]
         },
@@ -3516,6 +2774,16 @@
           ]
         },
         {
+          "file": "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
+          "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js :: portasGrupoPgdas, acessiveis, descobrir",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 84
+            }
+          ]
+        },
+        {
           "file": "apps/api/src/modules/fiscal/infrastructure/prisma/revisaoLocalSn.js",
           "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/revisaoLocalSn.js :: tokenRevisaoLocalSn, contexto, ultima, listarRevisoesSn, resposta, consultarRevisaoLocalSn, confirmarRevisaoLocalSn",
           "ranges": [
@@ -3526,7 +2794,7 @@
           ]
         }
       ],
-      "sourceLines": 439
+      "sourceLines": 1003
     },
     {
       "id": "fs12",
@@ -3969,18 +3237,52 @@
       "files": [
         "apps/api/src/application/fiscal/serpro/__tests__/tratamentosTributariosPayload.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/catalogoTratamentosCompatibilidade.integracao2.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/sugestaoAtividadesFechamento.test.js"
+        "apps/api/src/application/notas/apuracao/v2/__tests__/sugestaoAtividadesFechamento.test.js",
+        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
+        "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
+        "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
+        "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
+        "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js"
       ],
       "consumers": [
         "apps/api/src/application/fiscal/serpro/__tests__/tratamentosTributariosPayload.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/catalogoTratamentosCompatibilidade.integracao2.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/sugestaoAtividadesFechamento.test.js"
+        "apps/api/src/application/notas/apuracao/v2/__tests__/sugestaoAtividadesFechamento.test.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js",
+        "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
+        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
+        "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
+        "apps/api/src/modules/fiscal/application/__tests__/historicoClassificacao.fase3.test.js",
+        "apps/api/src/modules/fiscal/publicPgdas.js",
+        "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
+        "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
+        "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
+        "apps/api/src/modules/fiscal/domain/revisaoLocalSn.js",
+        "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js"
       ],
       "evidence": [
         "C:\\Users\\yagoa\\Documents\\Codex\\altan-fase6\\adendo\\confirmacao-409\\transicao335\\recortes\\indice.tsv",
         "C:\\Users\\yagoa\\Documents\\Codex\\altan-fase6\\adendo\\confirmacao-409\\transicao335\\recortes\\api.md"
       ],
-      "dependencies": [],
+      "dependencies": [
+        "das-custody-recovery",
+        "dispatch",
+        "history",
+        "integration",
+        "group"
+      ],
       "interfaces": [
         {
           "file": "apps/api/src/application/fiscal/serpro/__tests__/tratamentosTributariosPayload.test.js",
@@ -4011,9 +3313,119 @@
               "count": 39
             }
           ]
+        },
+        {
+          "file": "apps/api/src/composition/sugestaoAtividadesPgdas.js",
+          "scope": "apps/api/src/composition/sugestaoAtividadesPgdas.js :: sugestaoAtividadesPgdas",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 27
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
+          "scope": "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js :: portas",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 77
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
+          "scope": "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js :: sugerirFormulario, consultarSugestaoAtividadesPgdas",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 67
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
+          "scope": "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js :: contrato do arquivo",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 25
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
+          "scope": "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js :: contrato do arquivo",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 33
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
+          "scope": "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js :: contrato do arquivo",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 45
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
+          "scope": "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js :: contrato do arquivo",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 46
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
+          "scope": "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js :: normalizeForMatch, classifyAtividade, parseAtividadesPgdas, atividadesDoExtratoPgdas",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 121
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
+          "scope": "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js :: TRIBUTOS_PGDAS, objeto, dinheiro, opcoesTratamentosPgdas, validarTratamentosPgdas, validarAtividadesTributariasPgdas",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 121
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
+          "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js :: fixture",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 64
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
+          "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js :: lerFontesSugestaoAtividadesPgdas",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 90
+            }
+          ]
         }
       ],
-      "sourceLines": 64
+      "sourceLines": 780
     },
     {
       "id": "dispatch",
@@ -4347,6 +3759,7 @@
       ],
       "acceptance": "Conferir delta cumulativo e cada interface/símbolo identificado, sem omitir consumidores HTTP/UI/indiretos, dados, concorrência, autorização, documentos e evidência de testes. Ausência de associação não comprova ausência de impacto.",
       "files": [
+        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
         "apps/api/src/application/fiscal/serpro/__tests__/recuperacaoHttp.focal.test.js",
         "apps/api/src/application/notas/apuracao/v2/RecuperacaoCalculo.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/recuperacaoCalculo.test.js",
@@ -4354,6 +3767,14 @@
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/recuperacaoSn.extra.test.js"
       ],
       "consumers": [
+        "apps/api/src/application/fiscal/serpro/__tests__/fs12B33Contrato.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/pgdasHistorico.test.js",
+        "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
+        "apps/api/src/application/operacoes/__tests__/custodiaSn.extra.test.js",
+        "apps/api/src/application/operacoes/__tests__/OperationsTransmissionDocuments.test.js",
+        "apps/api/src/application/operacoes/OperationsTransmissionDocuments.js",
+        "apps/api/src/routes/firm/pgdasHistorico.js",
+        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
         "apps/api/src/application/fiscal/serpro/__tests__/recuperacaoHttp.focal.test.js",
         "apps/api/scripts/fs12-runtime/fixture.mjs",
         "apps/api/scripts/verify-operations-dev.mjs",
@@ -4395,13 +3816,24 @@
         "C:\\Users\\yagoa\\Documents\\Codex\\altan-fase6\\adendo\\confirmacao-409\\transicao335\\recortes\\api.md"
       ],
       "dependencies": [
+        "das-custody-recovery",
+        "operations",
+        "http",
         "integration",
         "fs12",
-        "das-custody-recovery",
-        "dispatch",
-        "operations"
+        "dispatch"
       ],
       "interfaces": [
+        {
+          "file": "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
+          "scope": "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js :: registrarVersaoPgdas, hashDocumentoPgdas, listarHistoricoPgdas, baixarArquivoHistoricoPgdas, arquivoHistoricoPgdas",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 141
+            }
+          ]
+        },
         {
           "file": "apps/api/src/application/fiscal/serpro/__tests__/recuperacaoHttp.focal.test.js",
           "scope": "apps/api/src/application/fiscal/serpro/__tests__/recuperacaoHttp.focal.test.js :: historico",
@@ -4457,7 +3889,7 @@
           ]
         }
       ],
-      "sourceLines": 504
+      "sourceLines": 645
     },
     {
       "id": "calculation",
@@ -4482,6 +3914,7 @@
       ],
       "acceptance": "Conferir delta cumulativo e cada interface/símbolo identificado, sem omitir consumidores HTTP/UI/indiretos, dados, concorrência, autorização, documentos e evidência de testes. Ausência de associação não comprova ausência de impacto.",
       "files": [
+        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
         "apps/api/src/application/notas/apuracao/v2/CalculoConfirmado.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/calculoAutomaticoUnico.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/rbt12Janela.test.js",
@@ -4497,41 +3930,58 @@
         "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js"
       ],
       "consumers": [
-        "apps/api/scripts/fs12-runtime-barrier/worker.mjs",
         "apps/api/scripts/fs12-runtime/fixture.mjs",
+        "apps/api/scripts/gerar-curls-trial.js",
+        "apps/api/scripts/gerar-payload-pgdasd.js",
+        "apps/api/scripts/rodar-simulacao-pgdasd.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/buildDeclaracaoPayloadZerada.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/fs12B32Transporte.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/fs12B33Contrato.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/http202.transmissao.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/pgdas2026Caracterizacao.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/pgdasFluxoFuncional.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/recuperacaoHttp.focal.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/retornoSimulacaoValido.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/tratamentosTributariosPayload.test.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/declaracaoZerada.test.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/fs12B3Contratos.test.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/memoriaGuardaForma.test.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/pendenciaTransmissao.critica.test.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/periodosRecusados.test.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/recuperacaoFechamento.test.js",
+        "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
+        "apps/api/src/application/notas/apuracao/v2/PeriodosRecusadosService.js",
+        "apps/api/src/application/notas/apuracao/v2/RecuperacaoCalculo.js",
+        "apps/api/src/application/operacoes/__tests__/equivalenciaIndividualLote.fase3.test.js",
+        "apps/api/src/application/operacoes/__tests__/OperationsCalculationService.postgres.test.js",
+        "apps/api/src/composition/criarRuntimeFiscalFs12.js",
+        "apps/api/src/modules/fiscal/application/__tests__/prepararCalculoPgdas.postgres.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
+        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
+        "apps/api/scripts/fs12-runtime-barrier/worker.mjs",
         "apps/api/scripts/fs12-transport/transport.postgres.test.mjs",
         "apps/api/scripts/verify-operations-dev.mjs",
         "apps/api/src/application/fiscal/serpro/__tests__/fs12B33bCoordenador.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/fs12B3Contratos.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/pendenciaTransmissao.critica.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/pgdas2026FolhaRegime.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/preparacaoAutomaticaSimples.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/recuperacaoCalculo.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/recuperacaoFechamento.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/replayGrupoFs12.compatFinal.test.js",
         "apps/api/src/application/notas/apuracao/v2/CicloSimplesService.js",
-        "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
         "apps/api/src/application/notas/apuracao/v2/MotorApuracaoService.js",
-        "apps/api/src/application/notas/apuracao/v2/PeriodosRecusadosService.js",
         "apps/api/src/application/notas/apuracao/v2/PreparacaoAutomaticaSimples.js",
         "apps/api/src/application/notas/apuracao/v2/RbtExtratoService.js",
-        "apps/api/src/application/notas/apuracao/v2/RecuperacaoCalculo.js",
-        "apps/api/src/application/operacoes/__tests__/equivalenciaIndividualLote.fase3.test.js",
         "apps/api/src/application/operacoes/__tests__/OperationsBatchService.postgres.test.js",
         "apps/api/src/application/operacoes/__tests__/OperationsBatchService.test.js",
-        "apps/api/src/application/operacoes/__tests__/OperationsCalculationService.postgres.test.js",
         "apps/api/src/application/operacoes/__tests__/OperationsConsultas.test.js",
         "apps/api/src/application/operacoes/__tests__/OperationsService.test.js",
         "apps/api/src/application/operacoes/OperationsBatchService.js",
         "apps/api/src/application/operacoes/OperationsExecution.js",
-        "apps/api/src/composition/criarRuntimeFiscalFs12.js",
         "apps/api/src/composition/execucaoFs12.js",
         "apps/api/src/composition/fs12DoCalculo.js",
         "apps/api/src/modules/fiscal/application/__tests__/historicoClassificacao.fase3.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/prepararCalculoPgdas.postgres.test.js",
         "apps/api/src/modules/fiscal/application/__tests__/registrarFatoCalculoFs12.test.js",
         "apps/api/src/modules/fiscal/application/__tests__/vincularFs12AoCalculo.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/fs12DoCalculo.postgres.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/opcaoApuracaoCompetencia.postgres.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
@@ -4578,17 +4028,48 @@
         "C:\\Users\\yagoa\\Documents\\Codex\\altan-fase6\\adendo\\confirmacao-409\\transicao335\\recortes\\api.md"
       ],
       "dependencies": [
-        "fs12",
-        "integration",
+        "serpro",
         "history",
-        "dispatch",
-        "group",
-        "operations",
-        "das-custody-recovery",
         "classification",
+        "integration",
+        "fs12",
+        "dispatch",
+        "operations",
+        "group",
+        "das-custody-recovery",
         "http"
       ],
       "interfaces": [
+        {
+          "file": "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
+          "scope": "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js :: onlyDigits, paNum, round2, PgdasSimulacaoError, buildDeclaracaoPayload, parseRetornoSimulacao, PgdasSimulacaoService",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 10
+            },
+            {
+              "start": 51,
+              "count": 36
+            },
+            {
+              "start": 103,
+              "count": 16
+            },
+            {
+              "start": 124,
+              "count": 22
+            },
+            {
+              "start": 197,
+              "count": 34
+            },
+            {
+              "start": 237,
+              "count": 43
+            }
+          ]
+        },
         {
           "file": "apps/api/src/application/notas/apuracao/v2/CalculoConfirmado.js",
           "scope": "apps/api/src/application/notas/apuracao/v2/CalculoConfirmado.js :: hashCalculo, insumosFormulario, erroCalculoObsoleto, exigirRegimeSuportado, criarVinculoCalculo, validarCalculoConfirmado, exigirEstadoLivre, transmissaoAguardandoConfirmacao",
@@ -4736,7 +4217,7 @@
           ]
         }
       ],
-      "sourceLines": 534
+      "sourceLines": 695
     },
     {
       "id": "serpro",
@@ -4825,6 +4306,7 @@
         "C:\\Users\\yagoa\\Documents\\Codex\\altan-fase6\\adendo\\confirmacao-409\\transicao335\\recortes\\api.md"
       ],
       "dependencies": [
+        "document-access",
         "das-custody-recovery",
         "http"
       ],
@@ -4912,6 +4394,7 @@
         "apps/api/src/application/notas/apuracao/v2/__tests__/periodosAceitos.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/periodosRecusados.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/preparacaoAutomaticaSimples.test.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
         "apps/api/src/composition/apuracaoSn.js",
         "apps/api/src/modules/accounting/public.js",
         "apps/api/src/modules/fiscal/application/__tests__/diagnosticoCnpj.fase3.test.js",
@@ -4920,10 +4403,12 @@
         "apps/api/src/modules/fiscal/domain/__tests__/insumosSn.test.js",
         "apps/api/src/modules/fiscal/domain/insumosSn.js",
         "apps/api/src/modules/fiscal/domain/preparacaoBasesSimples.js",
+        "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/consolidacaoLocalSn.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/apuracaoSn.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/consolidacaoLocalSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/persistenciaSn.js"
+        "apps/api/src/modules/fiscal/infrastructure/prisma/persistenciaSn.js",
+        "apps/api/src/modules/fiscal/publicPgdas.js"
       ],
       "consumers": [
         "apps/api/scripts/piloto-correcao.test.mjs",
@@ -4981,8 +4466,13 @@
         "apps/api/src/modules/fiscal/domain/__tests__/preparacaoBasesSimples.test.js",
         "apps/api/src/modules/fiscal/publicFs12.js",
         "apps/api/src/modules/fiscal/domain/preparacaoBasesSimples.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/consolidacaoLocalSn.test.js",
+        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
+        "apps/api/src/application/fiscal/serpro/SerproHttpClient.js",
+        "apps/api/src/modules/fiscal/application/__tests__/prepararCalculoPgdas.postgres.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/aplicacaoRespostaFs12.js",
+        "apps/api/src/modules/fiscal/publicPgdas.js",
+        "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/consolidacaoLocalSn.test.js",
         "apps/api/src/composition/__tests__/revisaoLocalSn.test.js",
         "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
         "apps/api/src/composition/revisaoLocalSn.js",
@@ -4998,7 +4488,25 @@
         "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/revisaoLocalSn.js",
         "apps/api/src/routes/firm/__tests__/confirmacaoMatriz.http.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/persistenciaSn.js"
+        "apps/api/src/modules/fiscal/infrastructure/prisma/persistenciaSn.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/extratoContabilizacaoPendente.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/extratoReutilizacao.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/pgdasFluxoFuncional.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
+        "apps/api/src/application/fiscal/serpro/CaptureSerproGuidesService.js",
+        "apps/api/src/application/fiscal/serpro/pgdasDocumentos.js",
+        "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
+        "apps/api/src/application/notas/apuracao/v2/receitasDoExtrato.js",
+        "apps/api/src/application/operacoes/__tests__/OperationsExecution.test.js",
+        "apps/api/src/application/operacoes/__tests__/pendenciaLote.critica.test.js",
+        "apps/api/src/application/operacoes/__tests__/pgdasFluxoFuncional.test.js",
+        "apps/api/src/composition/conferenciaRegimeCompetencia.js",
+        "apps/api/src/composition/documentosPgdas.js",
+        "apps/api/src/composition/execucaoFs12.js",
+        "apps/api/src/composition/fluxoPgdas.js",
+        "apps/api/src/composition/fontesConferenciaFs12.js",
+        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
+        "apps/api/src/workers/__tests__/serproPgdasdAgenda.test.js"
       ],
       "evidence": [
         "C:\\Users\\yagoa\\Documents\\Codex\\altan-fase6\\adendo\\confirmacao-409\\transicao335\\recortes\\indice.tsv",
@@ -5007,11 +4515,15 @@
       "dependencies": [
         "fs12",
         "dispatch",
-        "das-custody-recovery",
         "http",
         "operations",
+        "calculation",
+        "serpro",
         "group",
-        "history"
+        "das-custody-recovery",
+        "history",
+        "document-access",
+        "classification"
       ],
       "interfaces": [
         {
@@ -5177,6 +4689,24 @@
           ]
         },
         {
+          "file": "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
+          "scope": "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js :: semearOpcao, dadosGravadosNoCalcular, oficialDoRelatorio, simulacaoSalva, fixture",
+          "ranges": [
+            {
+              "start": 93,
+              "count": 17
+            },
+            {
+              "start": 273,
+              "count": 89
+            },
+            {
+              "start": 424,
+              "count": 25
+            }
+          ]
+        },
+        {
           "file": "apps/api/src/composition/apuracaoSn.js",
           "scope": "apps/api/src/composition/apuracaoSn.js :: exigirViaCalculoSn, congelarCalculoSn, prepararCalculoSn, conferirReplaySn, gravarCalculoSn, fecharCalculoSn",
           "ranges": [
@@ -5257,6 +4787,16 @@
           ]
         },
         {
+          "file": "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
+          "scope": "apps/api/src/modules/fiscal/domain/resultadoPgdas.js :: statusHttpPgdas, classificarResultadoPgdas",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 75
+            }
+          ]
+        },
+        {
           "file": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/consolidacaoLocalSn.test.js",
           "scope": "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/consolidacaoLocalSn.test.js :: fixture",
           "ranges": [
@@ -5295,9 +4835,19 @@
               "count": 161
             }
           ]
+        },
+        {
+          "file": "apps/api/src/modules/fiscal/publicPgdas.js",
+          "scope": "apps/api/src/modules/fiscal/publicPgdas.js :: contrato do arquivo",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 12
+            }
+          ]
         }
       ],
-      "sourceLines": 1640
+      "sourceLines": 1858
     }
   ],
   "units": [
@@ -5311,7 +4861,7 @@
         "classification"
       ],
       "dependsOn": [],
-      "sourceLines": 673,
+      "sourceLines": 1909,
       "focusSources": [
         "REGRAS_OPERACIONAIS.md",
         "docs/governance/changes/apuracao-estabilizacao-20261214.json",
@@ -5327,11 +4877,30 @@
         "docs/modules/apuracao-fase4-modelo-fisico.md",
         "apps/api/src/application/companies/CompanyDocumentsService.js",
         "apps/api/src/application/companies/__tests__/companyDocumentsLimit.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
         "apps/api/src/application/guides/GuideLockService.js",
         "apps/api/src/application/guides/GuideStorageService.js",
+        "apps/api/src/composition/documentosPgdas.js",
+        "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
+        "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
+        "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
+        "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
+        "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
         "apps/api/src/application/fiscal/serpro/__tests__/tratamentosTributariosPayload.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/catalogoTratamentosCompatibilidade.integracao2.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/sugestaoAtividadesFechamento.test.js"
+        "apps/api/src/application/notas/apuracao/v2/__tests__/sugestaoAtividadesFechamento.test.js",
+        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
+        "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
+        "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
+        "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
+        "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js"
       ],
       "reviewMode": "full-contract",
       "acceptance": "Examinar comportamento completo pertinente aos recortes, subcontratos e consumidores. Recortes não limitam investigação necessária."
@@ -5345,13 +4914,15 @@
         "calculation"
       ],
       "dependsOn": [],
-      "sourceLines": 1038,
+      "sourceLines": 1340,
       "focusSources": [
+        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
         "apps/api/src/application/fiscal/serpro/__tests__/recuperacaoHttp.focal.test.js",
         "apps/api/src/application/notas/apuracao/v2/RecuperacaoCalculo.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/recuperacaoCalculo.test.js",
         "apps/api/src/modules/fiscal/application/__tests__/historicoClassificacao.fase3.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/recuperacaoSn.extra.test.js",
+        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
         "apps/api/src/application/notas/apuracao/v2/CalculoConfirmado.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/calculoAutomaticoUnico.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/rbt12Janela.test.js",
@@ -5520,45 +5091,14 @@
         "das-capture-accounting"
       ],
       "dependsOn": [],
-      "sourceLines": 2984,
+      "sourceLines": 664,
       "focusSources": [
-        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
-        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
         "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
         "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
         "apps/api/src/composition/custodiaSn.js",
-        "apps/api/src/composition/documentosPgdas.js",
-        "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
-        "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
-        "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/fs12ComandoCustodia.postgres.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/publicPgdas.js",
         "apps/api/src/test-support/__tests__/perfilCustodiaLocal.test.js",
         "apps/api/src/test-support/perfilCustodiaLocal.js"
       ],
@@ -5573,45 +5113,14 @@
         "das-custody-recovery"
       ],
       "dependsOn": [],
-      "sourceLines": 2984,
+      "sourceLines": 664,
       "focusSources": [
-        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
-        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
         "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
         "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
         "apps/api/src/composition/custodiaSn.js",
-        "apps/api/src/composition/documentosPgdas.js",
-        "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
-        "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
-        "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/fs12ComandoCustodia.postgres.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/publicPgdas.js",
         "apps/api/src/test-support/__tests__/perfilCustodiaLocal.test.js",
         "apps/api/src/test-support/perfilCustodiaLocal.js"
       ],
@@ -5626,16 +5135,23 @@
         "group"
       ],
       "dependsOn": [],
-      "sourceLines": 439,
+      "sourceLines": 1003,
       "focusSources": [
         "apps/api/src/application/notas/apuracao/v2/__tests__/replayGrupoFs12.compatFinal.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/reservaGrupoLocal.focal.test.js",
         "apps/api/src/composition/__tests__/revisaoLocalSn.test.js",
+        "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
         "apps/api/src/composition/revisaoLocalSn.js",
+        "apps/api/src/modules/fiscal/application/__tests__/grupoEstabelecimentosPgdas.test.js",
+        "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/grupoEstabelecimentosPgdas.test.js",
         "apps/api/src/modules/fiscal/domain/__tests__/revisaoLocalSn.test.js",
+        "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
         "apps/api/src/modules/fiscal/domain/revisaoLocalSn.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/grupoEstabelecimentosPgdas.postgres.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/revisaoLocalSn.postgres.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/revisaoLocalSn.test.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/revisaoLocalSn.js"
       ],
       "reviewMode": "full-contract",
@@ -5727,7 +5243,7 @@
         "integration"
       ],
       "dependsOn": [],
-      "sourceLines": 1640,
+      "sourceLines": 1858,
       "focusSources": [
         "apps/api/scripts/piloto-correcao.test.mjs",
         "apps/api/src/application/guides/__tests__/GuideLeaseService.test.js",
@@ -5742,6 +5258,7 @@
         "apps/api/src/application/notas/apuracao/v2/__tests__/periodosAceitos.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/periodosRecusados.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/preparacaoAutomaticaSimples.test.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/procedenciaDas.test.js",
         "apps/api/src/composition/apuracaoSn.js",
         "apps/api/src/modules/accounting/public.js",
         "apps/api/src/modules/fiscal/application/__tests__/diagnosticoCnpj.fase3.test.js",
@@ -5750,10 +5267,12 @@
         "apps/api/src/modules/fiscal/domain/__tests__/insumosSn.test.js",
         "apps/api/src/modules/fiscal/domain/insumosSn.js",
         "apps/api/src/modules/fiscal/domain/preparacaoBasesSimples.js",
+        "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/consolidacaoLocalSn.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/apuracaoSn.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/consolidacaoLocalSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/persistenciaSn.js"
+        "apps/api/src/modules/fiscal/infrastructure/prisma/persistenciaSn.js",
+        "apps/api/src/modules/fiscal/publicPgdas.js"
       ],
       "reviewMode": "full-contract",
       "acceptance": "Examinar comportamento completo pertinente aos recortes, subcontratos e consumidores. Recortes não limitam investigação necessária."
@@ -5787,7 +5306,7 @@
         "domain-serpro",
         "domain-integration"
       ],
-      "sourceLines": 2159,
+      "sourceLines": 2974,
       "focusSources": [
         "apps/api/src/composition/criarRuntimeFiscalFs12.js",
         "apps/api/src/composition/execucaoFs12.js",
@@ -5805,7 +5324,14 @@
         "apps/api/src/modules/fiscal/infrastructure/prisma/fs12DaApuracao.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/fs12DoCalculo.js",
         "apps/api/src/modules/guides/infrastructure/prisma/leituraRecolhimentosFolhaFiscal.js",
+        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
+        "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
+        "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
+        "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
+        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
         "apps/api/src/application/notas/apuracao/v2/RecuperacaoCalculo.js",
+        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
         "apps/api/src/application/notas/apuracao/v2/CalculoConfirmado.js",
         "apps/api/src/composition/composicaoRbt12.js",
         "apps/api/src/modules/fiscal/application/consultarComposicaoRbt12.js",
@@ -5821,9 +5347,11 @@
         "apps/api/src/modules/accounting/public.js",
         "apps/api/src/modules/fiscal/domain/insumosSn.js",
         "apps/api/src/modules/fiscal/domain/preparacaoBasesSimples.js",
+        "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/apuracaoSn.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/consolidacaoLocalSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/persistenciaSn.js"
+        "apps/api/src/modules/fiscal/infrastructure/prisma/persistenciaSn.js",
+        "apps/api/src/modules/fiscal/publicPgdas.js"
       ],
       "reviewMode": "transversal-boundary",
       "acceptance": "Confrontar pareceres de domínio autenticados com fronteiras e consumidores desta especialidade. Demonstrar cada obrigação ou não impacto com referência concreta; não repetir implementação interna já validada nem presumir sua aprovação."
@@ -5854,31 +5382,18 @@
         "domain-serpro",
         "domain-integration"
       ],
-      "sourceLines": 4821,
+      "sourceLines": 2103,
       "focusSources": [
-        "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
-        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
         "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
         "apps/api/src/composition/custodiaSn.js",
-        "apps/api/src/composition/documentosPgdas.js",
-        "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
-        "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
-        "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/domain/resultadoPgdas.js",
-        "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/publicPgdas.js",
         "apps/api/src/application/companies/CompanyDocumentsService.js",
         "apps/api/src/application/guides/GuideLockService.js",
         "apps/api/src/application/guides/GuideStorageService.js",
+        "apps/api/src/composition/documentosPgdas.js",
+        "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
+        "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
+        "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
         "apps/api/src/application/fiscal/serpro/SerproCallGuard.js",
         "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
         "apps/api/src/composition/despachoSn.js",
@@ -5912,7 +5427,7 @@
         "domain-serpro",
         "domain-integration"
       ],
-      "sourceLines": 1305,
+      "sourceLines": 1712,
       "focusSources": [
         "apps/api/src/routes/firm/apuracaoV2.js",
         "apps/api/src/routes/firm/index.js",
@@ -5925,8 +5440,12 @@
         "apps/api/src/application/operacoes/OperationsService.js",
         "apps/api/src/application/operacoes/OperationsTransmissionDocuments.js",
         "apps/api/src/workers/apuracaoBatchWorker.js",
+        "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
         "apps/api/src/composition/revisaoLocalSn.js",
+        "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
+        "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
         "apps/api/src/modules/fiscal/domain/revisaoLocalSn.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/revisaoLocalSn.js"
       ],
       "reviewMode": "transversal-boundary",
@@ -5961,7 +5480,7 @@
         "domain-serpro",
         "domain-integration"
       ],
-      "sourceLines": 3438,
+      "sourceLines": 2707,
       "focusSources": [
         "apps/api/prisma/migrations/20261214090000_sn_persistencia_fiscal/migration.sql",
         "apps/api/prisma/migrations/20261214091000_sn_contexto/migration.sql",
@@ -5971,15 +5490,13 @@
         "apps/api/prisma/migrations/20261214095000_sn_leitura/migration.sql",
         "apps/api/prisma/migrations/20261214110000_sn_leitura_versao/migration.sql",
         "apps/api/src/composition/custodiaSn.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js",
         "apps/api/src/composition/documentosPgdas.js",
         "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
+        "apps/api/src/composition/revisaoLocalSn.js",
         "apps/api/src/modules/fiscal/application/grupoEstabelecimentosPgdas.js",
         "apps/api/src/modules/fiscal/domain/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
-        "apps/api/src/composition/revisaoLocalSn.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/revisaoLocalSn.js",
         "apps/api/src/composition/despachoSn.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/despachoSn.js"
@@ -6016,7 +5533,7 @@
         "domain-serpro",
         "domain-integration"
       ],
-      "sourceLines": 1908,
+      "sourceLines": 2025,
       "focusSources": [
         "apps/web/src/features/apuracao/components/GrupoEstabelecimentosPanel.jsx",
         "apps/web/src/features/apuracao/components/grupoEstabelecimentos.js",
@@ -6035,6 +5552,8 @@
         "apps/api/src/modules/fiscal/infrastructure/prisma/fs12DaApuracao.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/fs12DoCalculo.js",
         "apps/api/src/modules/guides/infrastructure/prisma/leituraRecolhimentosFolhaFiscal.js",
+        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
         "apps/api/src/composition/composicaoRbt12.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/composicaoManualRbt12.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js",
@@ -6084,13 +5603,11 @@
         "ux-input",
         "ux-outcomes"
       ],
-      "sourceLines": 1871,
+      "sourceLines": 1469,
       "focusSources": [
         "apps/api/src/composition/custodiaSn.js",
         "apps/api/src/composition/documentosPgdas.js",
         "apps/api/src/composition/grupoEstabelecimentosPgdas.js",
-        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/publicPgdas.js",
         "apps/api/src/composition/revisaoLocalSn.js",
         "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
         "apps/api/src/composition/despachoSn.js"
@@ -6136,7 +5653,7 @@
         "ux-input",
         "ux-outcomes"
       ],
-      "sourceLines": 2784,
+      "sourceLines": 2823,
       "focusSources": [
         "REGRAS_OPERACIONAIS.md",
         "apps/web/src/features/apuracao/components/FechamentoModal.jsx",
@@ -6157,9 +5674,11 @@
         "apps/api/src/composition/fontesConferenciaFs12.js",
         "apps/api/src/composition/fs12DaApuracao.js",
         "apps/api/src/composition/fs12DoCalculo.js",
+        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
         "apps/api/src/composition/composicaoRbt12.js",
         "apps/api/src/composition/apuracaoSn.js",
-        "apps/api/src/modules/accounting/public.js"
+        "apps/api/src/modules/accounting/public.js",
+        "apps/api/src/modules/fiscal/publicPgdas.js"
       ],
       "reviewMode": "transversal-boundary",
       "acceptance": "Confrontar pareceres de domínio autenticados com fronteiras e consumidores desta especialidade. Demonstrar cada obrigação ou não impacto com referência concreta; não repetir implementação interna já validada nem presumir sua aprovação."
@@ -6251,14 +5770,14 @@
         "domain-serpro",
         "domain-integration"
       ],
-      "sourceLines": 520,
+      "sourceLines": 508,
       "focusSources": [
         "apps/api/src/routes/firm/apuracaoV2.js",
         "apps/api/src/routes/firm/index.js",
         "apps/api/src/routes/firm/operacoes.js",
         "apps/api/src/routes/firm/pgdasHistorico.js",
-        "apps/api/src/modules/fiscal/publicPgdas.js",
-        "apps/api/src/modules/accounting/public.js"
+        "apps/api/src/modules/accounting/public.js",
+        "apps/api/src/modules/fiscal/publicPgdas.js"
       ],
       "reviewMode": "transversal-boundary",
       "acceptance": "Confrontar pareceres de domínio autenticados com fronteiras e consumidores desta especialidade. Demonstrar cada obrigação ou não impacto com referência concreta; não repetir implementação interna já validada nem presumir sua aprovação."
@@ -6350,14 +5869,14 @@
         "domain-serpro",
         "domain-integration"
       ],
-      "sourceLines": 520,
+      "sourceLines": 508,
       "focusSources": [
         "apps/api/src/routes/firm/apuracaoV2.js",
         "apps/api/src/routes/firm/index.js",
         "apps/api/src/routes/firm/operacoes.js",
         "apps/api/src/routes/firm/pgdasHistorico.js",
-        "apps/api/src/modules/fiscal/publicPgdas.js",
-        "apps/api/src/modules/accounting/public.js"
+        "apps/api/src/modules/accounting/public.js",
+        "apps/api/src/modules/fiscal/publicPgdas.js"
       ],
       "reviewMode": "transversal-boundary",
       "acceptance": "Confrontar pareceres de domínio autenticados com fronteiras e consumidores desta especialidade. Demonstrar cada obrigação ou não impacto com referência concreta; não repetir implementação interna já validada nem presumir sua aprovação."

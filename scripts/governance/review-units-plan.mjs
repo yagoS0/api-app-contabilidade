@@ -9,7 +9,7 @@ const git=(root,...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',maxB
 const families=[
  ['policy',/^(REGRAS|docs\/)/],['migration',/prisma\/migrations/],['ui',/^apps\/web\//],
  ['http',/\/routes\//],['operations',/operacoes|Operations|BatchWorker/],
- ['das-custody',/custodia|Custodia|das|Das/],['document-access',/GuideStorage|GuideLock|Document|documento|Download/],
+ ['das-custody',/custodia|Custodia|\/das[A-Z]|CaptureSerproGuidesService|SerproPgdasDeclaracaoService/],['document-access',/GuideStorage|GuideLock|Document|documento|Download/],
  ['group',/grupo|Grupo|revisaoLocal|RevisaoLocal/],['fs12',/fs12|Fs12|Folha|folha|Fator/],
  ['classification',/atividade|Atividade|tratamento|Tratamento|mercado|Mercado|tribut|Tribut/],
  ['dispatch',/Fechamento|despacho|Despacho|SerproCall|reserva|Reserva/],

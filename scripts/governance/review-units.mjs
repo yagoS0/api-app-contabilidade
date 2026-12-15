@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash, verify} from 'node:crypto';
 
 export const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export const semanticReceiptHash=receipt=>receipt.data.equivalence?.root||digest(receipt);
 const text = value => assert.ok(typeof value === 'string' && value.trim());
 const unique = values => assert.equal(new Set(values).size, values.length, 'duplicate obligation');
 
@@ -104,7 +105,7 @@ export function consolidateUnits(catalog, receipts, {publicKey, authors, inputs,
       const item = results.get(u.id);
       if (!item || !u.dependsOn.every(id => hashes[id])) { pending.push(u.id); continue; }
       const {r,receipt} = item;
-      const compatible = r.policy === catalog.policy && r.scope === u.scope &&
+      const compatible = r.policy === catalog.policy && r.competence === u.specialty && r.scope === u.scope &&
         digest([...r.contracts].sort()) === digest([...u.contracts].sort()) &&
         r.context === unitContext(catalog,u,inputs,hashes);
       if (!compatible) { invalid.push(u.id); continue; }
@@ -113,7 +114,7 @@ export function consolidateUnits(catalog, receipts, {publicKey, authors, inputs,
       if (r.result === 'rejected') blocked = true;
       else if (r.result === 'inconclusive') insufficient = true;
       else if (r.result === 'environment_blocked') environment = true;
-      else hashes[u.id] = digest(receipt);
+      else hashes[u.id] = semanticReceiptHash(receipt);
     }
   }
   const approved = Object.keys(hashes);
@@ -167,13 +168,13 @@ export async function attestEquivalentUnit({receipt,oldCatalog,newCatalog,oldInp
  assert.equal(original.context,unitContext(oldCatalog,oldUnit,oldInputs,oldDependencies));
  assert.equal(original.context,unitContext(newCatalog,newUnit,newInputs,newDependencies),'relevant inputs changed');
  const data={...original,base:newCatalog.base,candidate:newCatalog.candidate,
-  equivalence:{original:digest(receipt),base:original.base,candidate:original.candidate,attestedAt:new Date().toISOString()}};
+  equivalence:{original:digest(receipt),root:semanticReceiptHash(receipt),base:original.base,candidate:original.candidate,attestedAt:new Date().toISOString()}};
  const result={data,signature:await signEvent(data)};
  authenticateReceipt(result,publicKey);return result;
 }
 
 export function validateUnitBindings(entries) {
- const starts=new Map();
+ const starts=new Map(),receipts=new Map();
  for(const {data} of entries) {
   if(data.type==='dispatch') {
    assert.ok(!starts.has(data.prefix),'duplicate dispatch prefix');
@@ -183,8 +184,10 @@ export function validateUnitBindings(entries) {
    const r=data.receipt.data,start=starts.get(r.executionPrefix);
    assert.ok(start&&!start.completed,'result without unique dispatch');
    for(const [left,right] of [['unit','unitId'],['context','context'],['base','base'],['candidate','candidate']])assert.equal(start.data[left],r[right],'result/dispatch mismatch');
-   start.completed=true;
+   start.completed=true;receipts.set(digest(data.receipt),data.receipt);
   }
+  if(data.type==='interruption-resolved'){const r=data.resolution.data,start=starts.get(r.prefix);assert.ok(start&&!start.completed);assert.equal(r.context,start.data.context);start.completed=true;}
+  if(data.type==='equivalence'){const r=data.receipt.data,original=receipts.get(r.equivalence?.original);assert.ok(original,'equivalence without original receipt');for(const key of ['unitId','reviewer','competence','scope','proof','executionPrefix','result'])assert.equal(r[key],original.data[key]);assert.equal(r.result,'approved');assert.equal(r.equivalence.root,semanticReceiptHash(original));receipts.set(digest(data.receipt),data.receipt);}
  }
  return [...starts.values()].filter(s=>!s.completed).map(s=>s.data);
 }

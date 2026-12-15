@@ -70,9 +70,9 @@ test('result must bind to one prior dispatch with exact context',async()=>{
 test('human review requires actual identity, qualification, candidate and coverage',async()=>{
  const {validateHumanReview}=await import('./review-units-human.mjs');
  const unit=catalog.units[0];
- const result={unitId:unit.id,verdict:'approved',summary:'Reviewed',findings:[],segments:[{contract:'capture',source:'capture:1',consumer:'route:1',evidence:'tests:1',assessment:'verified',verdict:'approved'}]};
+ const result={unitId:unit.id,verdict:'approved',summary:'Reviewed',findings:[],reviewedDomains:['guides'],segments:[{contract:'capture',source:'capture:1',consumer:'route:1',evidence:'tests:1',assessment:'verified',verdict:'approved'}]};
  const review={commit_id:catalog.candidate,state:'APPROVED',user:{login:'human'},submitted_at:new Date().toISOString(),html_url:'https://github.com/example/repo/pull/1#review-1',body:JSON.stringify(result)};
- const args={candidate:catalog.candidate,reviewer:{login:'human',competences:['backend'],qualificationEvidence:'verified qualification record'},competence:'backend',authors:['author'],unit};
+ const args={candidate:catalog.candidate,reviewer:{login:'human',competences:['backend'],qualificationEvidence:'verified qualification record'},competence:'backend',authors:['author'],unit,domains:['guides']};
  assert.equal(validateHumanReview(review,args).verdict,'approved');
  assert.throws(()=>validateHumanReview({...review,commit_id:'d'.repeat(40)},args));
  assert.throws(()=>validateHumanReview(review,{...args,authors:['human']}));

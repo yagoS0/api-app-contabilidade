@@ -28,7 +28,7 @@ async function main(){
  assert.deepEqual(adoption.data.authors,config.authors);assert.deepEqual(adoption.data.budget,config.budget);
  const result=await runUnits({root:config.root,catalog:json(config.catalog),adoption,publicKey:trustedPublicKey,
   signEvent:data=>sign(null,Buffer.from(JSON.stringify(data)),privateKey).toString('base64'),journalDirectory:resolve(config.journalDirectory),
-  anchor,onAnchor:value=>console.log(JSON.stringify({anchor:value,custody:'record externally before continuation'})),runDir:resolve(config.runDir),remote:config.remote,authors:config.authors,humanReviews:config.humanReviews||{},maxNewCalls:config.maxNewCalls||24});
+  anchor,onAnchor:value=>console.log(JSON.stringify({anchor:value,custody:'record externally before continuation'})),runDir:resolve(config.runDir),remote:config.remote,authors:config.authors,reconciliations:(config.reconciliations||[]).map(json),humanReviews:config.humanReviews||{},maxNewCalls:config.maxNewCalls||24});
  console.log(JSON.stringify(result));
  if(!result.complete)process.exitCode=1;
 }
