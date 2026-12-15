@@ -8,6 +8,14 @@ import { prepararCalculoLocalSn } from '../revisaoLocalSn.js';
 import { prepararConsolidacaoLocalSn } from '../../modules/fiscal/infrastructure/prisma/consolidacaoLocalSn.js';
 jest.mock('../../modules/fiscal/infrastructure/prisma/consolidacaoLocalSn.js', () => ({ prepararConsolidacaoLocalSn: jest.fn() }));
 const entrada = { portalClientId: 'p', competencia: '2026-12', autorId: 'a', formulario: {}, revisaoEsperada: 0 };
+test('solo não materializa payload de grupo e grupo desaparecido recusa antes de gravar', async () => {
+  adapter.consultarRevisaoLocalSn.mockResolvedValue({ grupo: false, papel: 'MATRIZ' });
+  const pedido = { ...entrada, grupoEstabelecimentos: { revisoesLocais: [] } };
+  expect(await prepararCalculoLocalSn(pedido)).toBe(pedido);
+  await expect(prepararCalculoLocalSn(pedido, {}, { grupoEsperado: pedido.grupoEstabelecimentos }))
+    .rejects.toMatchObject({ code: 'SN_CONSOLIDACAO_DESATUALIZADA' });
+  expect(prepararConsolidacaoLocalSn).not.toHaveBeenCalled();
+});
 beforeEach(() => { jest.clearAllMocks(); portas.persistenciaSnAtiva.mockReturnValue(true); });
 test('filial não prepara declaração e matriz conserva formulário completo do servidor', async () => {
   adapter.consultarRevisaoLocalSn.mockResolvedValue({ grupo: true, papel: 'FILIAL' });

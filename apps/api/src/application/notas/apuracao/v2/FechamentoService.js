@@ -888,7 +888,11 @@ export async function calcularFechamento(params) {
       // Recusa antes de materializar, inclusive quando o pedido omitiu o regime.
       await exigirOpcaoDaCompetencia(params, prisma, params.regimeApuracao);
     }
-    if (!ciclo) params = await prepararCalculoLocalSn(params);
+    if (grupoLocal) params = await prepararCalculoLocalSn(params, prisma, { lease, grupoEsperado: params.grupoEstabelecimentos });
+    else if (!ciclo) {
+      const atual = await prepararCalculoLocalSn(params, prisma, { persistir: false });
+      if (atual !== params) throw new FechamentoError('SN_CONSOLIDACAO_DESATUALIZADA', 'Confira as revisões locais e a composição vigente.');
+    }
     return await comFontesDaRevisaoFs12(params, {}, () => comDocumentosRbt12(() => calcularFechamentoComDocumentos(params, lease)));
   } finally { await lease.release(); }
 }

@@ -50,13 +50,15 @@ export function portasGrupoPgdas(db) {
       if (autorId) candidatos=await descobrir(cnpj.slice(0,8),await acessiveis(autorId,portalClientId));
       return new Set(candidatos.map(p=>cnpjGrupo(p.cnpj)).filter(c=>c.length===14 && c.slice(0,8)===cnpj.slice(0,8))).size>1;
     },
-    async conferirDisponibilidade({competencia}, membros) {
+    async conferirDisponibilidade({competencia, portalClientId}, membros, { lease } = {}) {
       for(const membro of membros) {
         const id=`apuracao-calculo:${membro.portalClientId}:${competencia}`;
         await db.$queryRaw`SELECT id FROM "GuideIngestionLock" WHERE id = ${id} FOR UPDATE`;
         const lock=await db.guideIngestionLock.findUnique({where:{id}});
+        const propria = lease && membro.portalClientId === portalClientId;
+        if (propria && !lease.possuiReserva(id, lock?.lockedUntil)) throw erroGrupo('GUIDE_LEASE_LOST','Reserva da execução perdida.');
         const snapshot=await db.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:membro.portalClientId,competencia}}});
-        if(lock?.lockedUntil>new Date() || ['transmitindo','erro_transmissao'].includes(snapshot?.estado)) throw erroGrupo('GRUPO_EXECUCAO_PENDENTE','Há uma execução a conferir nesta competência.');
+        if((!propria && lock?.lockedUntil>new Date()) || ['transmitindo','erro_transmissao'].includes(snapshot?.estado)) throw erroGrupo('GRUPO_EXECUCAO_PENDENTE','Há uma execução a conferir nesta competência.');
       }
     },
     async opcoes({autorId,portalClientId,competencia}) {

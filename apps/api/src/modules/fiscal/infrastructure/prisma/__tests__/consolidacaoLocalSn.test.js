@@ -17,6 +17,14 @@ function fixture(valores) {
   return locais;
 }
 beforeEach(() => jest.clearAllMocks());
+test('mudança da composição autenticada impede materialização', async () => {
+  const locais = fixture([60,40]);
+  const previa = await prepararConsolidacaoLocalSn({}, entrada, { persistir: false });
+  locais.revisoes[1].revisao++;
+  await expect(prepararConsolidacaoLocalSn({}, entrada, { grupoEsperado: previa.grupoEstabelecimentos }))
+    .rejects.toMatchObject({ code: 'SN_CONSOLIDACAO_DESATUALIZADA' });
+  expect(gravarGrupoSn).not.toHaveBeenCalled();
+});
 test('prévia determinística não cria composição e gravação preserva conteúdo', async () => {
   fixture([60,40]);
   const previa = await prepararConsolidacaoLocalSn({}, entrada, { persistir: false });

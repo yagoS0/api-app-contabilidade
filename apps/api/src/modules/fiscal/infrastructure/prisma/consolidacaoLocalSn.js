@@ -48,19 +48,21 @@ function compor({ locais, atual }, entrada) {
 const atuaisOrdenados = membros => [...membros].sort((a,b) => a.cnpj.localeCompare(b.cnpj));
 const conteudo = ({ revisao, autorId, confirmadoEm, ...g }) => g;
 
-export async function prepararConsolidacaoLocalSn(db, entrada, { persistir = true } = {}) {
+export async function prepararConsolidacaoLocalSn(db, entrada, { persistir = true, lease, grupoEsperado } = {}) {
   if (!persistenciaSnAtiva()) return null;
   return transacaoSn(db, async tx => {
     const dados = await ler(tx, entrada);
-    if (!dados) return null;
+    if (!dados) { if (grupoEsperado) negar(); return null; }
     const resultado = compor(dados, entrada), anterior = dados.atual.composicao;
+    if (grupoEsperado && dados.p.hash(conteudo(grupoEsperado)) !== dados.p.hash(resultado.grupoEstabelecimentos)) negar();
     if (entrada.regimeApuracao !== undefined && entrada.regimeApuracao !== resultado.regimeApuracao) negar();
     if (entrada.grupoEstabelecimentos?.revisoesLocais
       && dados.p.hash(conteudo(entrada.grupoEstabelecimentos)) !== dados.p.hash(resultado.grupoEstabelecimentos)) negar();
+    if (lease) await dados.p.conferirDisponibilidade(entrada, dados.atual.opcoes, { lease });
     if (anterior && dados.p.hash(conteudo(anterior)) === dados.p.hash(resultado.grupoEstabelecimentos)) {
       return { ...resultado, grupoEstabelecimentos: anterior };
     }
-    await dados.p.conferirDisponibilidade(entrada, dados.atual.opcoes);
+    if (!lease) await dados.p.conferirDisponibilidade(entrada, dados.atual.opcoes);
     if (!persistir) return resultado;
     resultado.grupoEstabelecimentos = { ...resultado.grupoEstabelecimentos, revisao: dados.atual.revisao + 1,
       autorId: entrada.autorId, confirmadoEm: new Date().toISOString() };

@@ -9,7 +9,10 @@ export async function prepararCalculoLocalSn(e, db = prisma, opcoes = {}) {
   validar(e);
   const local = await consultar(db, e);
   if (local.papel !== 'MATRIZ') throw erroGrupo('SN_MATRIZ_OBRIGATORIA', 'Calcule a declaração na matriz.');
-  if (!local.grupo) return e;
+  if (!local.grupo) {
+    if (opcoes.grupoEsperado) throw erroGrupo('SN_CONSOLIDACAO_DESATUALIZADA', 'Confira as revisões locais e a composição vigente.');
+    return e;
+  }
   const consolidado = await prepararConsolidacaoLocalSn(db, e, opcoes);
   if (!consolidado) throw erroGrupo('SN_REVISAO_LOCAL_PENDENTE', 'Há apurações locais pendentes.');
   return { ...e, ...consolidado };
