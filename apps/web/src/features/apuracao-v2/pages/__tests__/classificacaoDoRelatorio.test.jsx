@@ -28,7 +28,8 @@ it("relatório histórico abre a classificação e é regenerado após classific
   await waitFor(() => expect(api.getRelatorioFaturamento).toHaveBeenCalled());
   expect(screen.queryByText(/botão de classificação/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Calcular" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Classificar notas" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Relatório de faturamento" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar classificação" }));
   const modal = within(screen.getByRole("dialog"));
   expect(modal.getByText("Classificação das notas — 2026-08")).toBeInTheDocument();
   fireEvent.click(modal.getByRole("button", { name: "Classificar competência" }));
@@ -48,7 +49,8 @@ it("classificação da competência anterior não regenera relatório após troc
   panel.classificarV2.mockImplementation(() => new Promise(r => { resolver = r; }));
   await waitFor(() => expect(api.getRelatorioFaturamento).toHaveBeenCalled());
   fireEvent.click(screen.getByRole("button", { name: "Calcular" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Classificar notas" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Relatório de faturamento" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar classificação" }));
   fireEvent.click(screen.getByRole("button", { name: "Classificar competência" }));
   rerender(tela("2026-09"));
   await act(async () => resolver({}));

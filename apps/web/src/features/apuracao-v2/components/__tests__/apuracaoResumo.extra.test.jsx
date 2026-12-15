@@ -44,7 +44,8 @@ test('referência percentual vem do backend, edição atualiza total de rascunho
   expect(screen.getByLabelText('Fator R das bases')).toHaveTextContent('28%');
   const tabela = screen.getByRole('region', { name: 'Classificações da apuração' });
   fireEvent.change(within(tabela).getAllByRole('spinbutton')[0], { target: { value: '80' } });
-  expect(screen.getByLabelText('Totais classificados do rascunho')).toHaveTextContent(/80,00.*100,00/);
+  expect(within(tabela).getAllByRole('spinbutton')[0]).toHaveValue(80);
+  expect(screen.getByRole('spinbutton', { name: 'Faturamento interno' })).toHaveValue(100);
   expect(screen.getByLabelText('Fator R das bases')).toHaveTextContent('A conferir');
   tela.rerender(<FechamentoModal api={api} individual portalClientId="p" competencia="2026-09" />);
   await screen.findByRole('spinbutton', { name: 'Faturamento interno' });

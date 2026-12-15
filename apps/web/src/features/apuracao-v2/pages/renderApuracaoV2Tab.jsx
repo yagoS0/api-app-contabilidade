@@ -377,10 +377,10 @@ export function ApuracaoV2Tab({
             companyId={companyId} competencia={competencia} razao={razao} onChanged={carregarApuracao}
             ocupado={fechLoading || extratoLoading} onAbrirExtrato={abrirExtratoPdf}
             acaoRetificar={estado === 'transmitida' && <Button variant="secondary" onClick={() => { setMotivoRetificacao(''); setConfirmarRetificacao(true); }} disabled={divergencia || reabrindo || fechLoading || aguardandoReleitura}>Retificar</Button>} />}
-          {fechDados && typeof api?.recuperarDocumentosPgdas === 'function' && (divergencia
-            || !['DISPONIVEL', 'NAO_DEVIDO'].includes(fechDados.fluxoPgdas?.documentos?.guia?.estado)
-            || fechDados.fluxoPgdas?.documentos?.extrato?.disponibilidade?.declaracao?.ok !== true
-            || fechDados.fluxoPgdas?.documentos?.extrato?.disponibilidade?.recibo?.ok !== true) &&
+          {fechDados && typeof api?.recuperarDocumentosPgdas === 'function' && !divergencia && (['PENDENTE', 'ERRO'].includes(fechDados.fluxoPgdas?.documentos?.guia?.estado)
+            || ['PENDENTE', 'ERRO'].includes(fechDados.fluxoPgdas?.documentos?.extrato?.estado)
+            || fechDados.fluxoPgdas?.documentos?.extrato?.disponibilidade?.declaracao?.ok === false
+            || fechDados.fluxoPgdas?.documentos?.extrato?.disponibilidade?.recibo?.ok === false) &&
             <Button variant="secondary" onClick={() => setConfirmarDocumentos(contexto)} disabled={extratoLoading || fechLoading}>Recuperar documentos</Button>}
 
         </section>

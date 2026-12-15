@@ -9,7 +9,7 @@ const provaPdf = { ok: true, versao: 'a'.repeat(64), hash: 'b'.repeat(64) };
 function cliente() {
   return {
     getFechamento: jest.fn(async () => ({ dados: { entregaPgdas: { extratoSalvo: salvo }, fluxoPgdas: {
-      documentos: { extrato: { estado: 'DISPONIVEL', declaracaoFileId: 'pdf-1', disponibilidade: { declaracao: provaPdf } } },
+      documentos: { extrato: { estado: 'DISPONIVEL', declaracaoFileId: 'pdf-1', disponibilidade: { declaracao: provaPdf, recibo: { ok: false } } } },
     } } })),
     getApuracaoSnapshot: jest.fn(async () => ({ snapshot: null })),
     fetchPgdasPdfBlob: jest.fn(async () => null),
@@ -57,8 +57,8 @@ it("resposta de outra competência não repõe extrato nem prende o carregamento
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar consulta' }));
   api.getFechamento.mockResolvedValue({ dados: {} });
   rerender(tela(api, "2026-09"));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Recuperar documentos' })).toBeEnabled());
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Recuperar documentos' })).toBeNull());
   await act(async () => resolver({ ok: true, documentos: { extrato: { estado: 'DISPONIVEL' } } }));
   expect(screen.queryByRole('button', { name: 'Extrato' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Recuperar documentos' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Recuperar documentos' })).toBeNull();
 });

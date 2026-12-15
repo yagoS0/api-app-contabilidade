@@ -190,15 +190,15 @@ test('não destaca base de outra competência', () => {
   expect(screen.queryByText('Atual')).toBeNull();
 });
 test('revisão usa formulário salvo; composições são independentes e somente leitura', () => {
-  render(<RevisaoIndividual resultado={{ dasValor: 12, rbt12: 300 }} formulario={{ atividades: [{ descricao: 'Serviço', anexoImplicito: 'III', valorInterno: 200, valorExterno: 0 }], folhaMensal12: [{ pa: '2026-10', valor: 0 }] }} dados={{ faturamento: { interno: 999 }, rbt12Consumido: { detalhePorMes: [{ pa: '2026-10', valorInterno: 300, valorExterno: 0 }] } }} />);
+  render(<RevisaoIndividual resultado={{ dasValor: 12, rbt12: 300, rbt12Base: { detalhePorMes: [{ pa: '2026-10', valorInterno: 300, valorExterno: 0 }] } }} formulario={{ atividades: [{ descricao: 'Serviço', anexoImplicito: 'III', valorInterno: 200, valorExterno: 0 }], folhaMensal12: [{ pa: '2026-10', valor: 0 }] }} dados={{ faturamento: { interno: 999 }, rbt12Consumido: { detalhePorMes: [{ pa: '2026-10', valorInterno: 300, valorExterno: 0 }] } }} />);
   expect(screen.queryByText('R$ 999,00')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /^FS12/ }));
   expect(screen.getByRole('region', { name: 'FS12 do cálculo salvo' })).toHaveTextContent('R$ 0,00');
   fireEvent.click(screen.getByRole('button', { name: 'Composição da RBT12' }));
   expect(screen.queryByRole('region', { name: 'FS12 do cálculo salvo' })).toBeNull();
-  expect(screen.getByRole('region', { name: 'Composição da RBT12' })).toHaveTextContent('R$ 300,00');
+  expect(screen.getByRole('dialog', { name: 'Composição da RBT12' })).toHaveTextContent('R$ 300,00');
   expect(screen.queryByRole('spinbutton')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Voltar à revisão' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Fechar' }));
   expect(screen.getByText('Repartição dos tributos')).toBeVisible();
   expect(screen.getByText(/nenhum valor foi estimado/)).toBeVisible();
 });
@@ -247,4 +247,23 @@ test('situação e referência continuam legíveis na etapa bloqueada sem promov
   expect(etapa).toHaveTextContent('historica-1');
   expect(etapa).toHaveTextContent('não comprova o resultado dessa tentativa');
   expect(etapa).toHaveTextContent('Transmissão aguardando confirmação.');
+});
+
+test('RBT12 do anexo usa base entregue, não receita da janela', () => {
+  const props = { atividades: [{ sujeitoFatorR: true }], referencia: { anexoDecidido: 'III', receitaJanela: 36.09 }, rbt12: 144.36 };
+  const { rerender } = render(<AnexosIndividual {...props} />);
+  expect(screen.getByText('RBT12').parentElement).toHaveTextContent('144,36');
+  rerender(<AnexosIndividual {...props} rbt12={undefined} />);
+  expect(screen.getByText('RBT12').parentElement).toHaveTextContent('A conferir');
+  rerender(<AnexosIndividual {...props} rbt12={0} />);
+  expect(screen.getByText('RBT12').parentElement).toHaveTextContent('0,00');
+});
+test('composição não usa série de outra revisão e Escape retorna à revisão', () => {
+  render(<RevisaoIndividual resultado={{ rbt12: 144.36 }} formulario={{}} dados={{ rbt12Consumido: { detalhePorMes: [{ pa: '2026-10', valorInterno: 36.09, valorExterno: 0 }] } }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Composição da RBT12' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('A conferir');
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('36,09');
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText('Repartição dos tributos')).toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
@@ -106,7 +107,7 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, ex
   }
   return <>
     <Button variant="secondary" size="sm" onClick={() => setHistoricoAberto(true)}>Composição da RBT12</Button>
-    {historicoAberto && <ComposicaoConsumida linhas={baseConsumida?.detalhePorMes} aoFechar={() => setHistoricoAberto(false)} />}
+    {historicoAberto && <ComposicaoConsumida rbt12={baseConsumida?.rbt12} linhas={baseConsumida?.detalhePorMes} aoFechar={() => setHistoricoAberto(false)} />}
     <details className="composicao-rbt12" key={contexto} open={expandida || undefined}>
     <summary>Fontes e divergências da RBT12</summary>
     <div className="composicao-rbt12__conteudo">
@@ -165,7 +166,27 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, ex
   </details></>;
 }
 
-export function ComposicaoConsumida({ linhas = [], aoFechar, embutida = false }) {
+export function ComposicaoConsumida({ linhas = [], rbt12, aoFechar }) {
+  const origem = useRef(document.activeElement);
+  useEffect(() => {
+    const pai = origem.current?.closest('[role="dialog"]');
+    if (!pai) return undefined;
+    pai.inert = true;
+    pai.setAttribute('aria-hidden', 'true');
+    const teclado = e => {
+      if (e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); aoFechar(); }
+      if (e.key === 'Tab') {
+        e.stopImmediatePropagation();
+        const dialogo = document.querySelector('[aria-label="Composição da RBT12"][role="dialog"]');
+        const itens = [...dialogo.querySelectorAll('button:not([disabled]), [tabindex="0"]')];
+        e.preventDefault();
+        const indice = itens.indexOf(document.activeElement);
+        itens[(indice + (e.shiftKey ? -1 : 1) + itens.length) % itens.length]?.focus();
+      }
+    };
+    window.addEventListener('keydown', teclado, true);
+    return () => { pai.inert = false; pai.removeAttribute('aria-hidden'); window.removeEventListener('keydown', teclado, true); origem.current?.focus(); };
+  }, [aoFechar]);
   const meses = [...(Array.isArray(linhas) ? linhas : [])].sort((a, b) => String(a.pa).localeCompare(String(b.pa)));
   const centavos = valor => (typeof valor === 'number' || typeof valor === 'string') && String(valor).trim() !== '' && Number.isFinite(Number(valor))
     ? Math.round(Number(valor) * 100) : null;
@@ -178,8 +199,7 @@ export function ComposicaoConsumida({ linhas = [], aoFechar, embutida = false })
   const tabela = <table className="ap-ind-table" style={{ width: '100%' }}><thead><tr><th scope="col">Competência</th><th scope="col" style={{ textAlign: 'right' }}>Valor</th></tr></thead>
     <tbody>{meses.map((m, i) => <tr key={m.pa}><th scope="row">{/^\d{4}-\d{2}$/.test(m.pa) ? m.pa.slice(5) + '/' + m.pa.slice(0, 4) : m.pa}</th><td style={{ textAlign: 'right' }}>{dinheiro(valores[i])}</td></tr>)}
     {!meses.length && <tr><td colSpan={2}>Composição não disponível</td></tr>}</tbody>
-    <tfoot><tr><th scope="row">Total RBT12</th><td style={{ textAlign: 'right' }}>{dinheiro(total)}</td></tr></tfoot>
+    <tfoot><tr><th scope="row">Total RBT12</th><td style={{ textAlign: 'right' }}>{dinheiro(total === null ? null : centavos(rbt12))}</td></tr>{total !== null && centavos(rbt12) !== null && total !== centavos(rbt12) && <tr><th scope="row">Soma mensal</th><td style={{ textAlign: 'right' }}>{dinheiro(total)}</td></tr>}</tfoot>
   </table>;
-  return embutida ? <section aria-label="Composição da RBT12"><h3>Composição da RBT12</h3>{tabela}<Button onClick={aoFechar}>Voltar à revisão</Button></section>
-    : <Modal titulo="Composição da RBT12" aoFechar={aoFechar}>{tabela}</Modal>;
+  return createPortal(<Modal titulo="Composição da RBT12" aoFechar={aoFechar}>{tabela}</Modal>, document.body);
 }

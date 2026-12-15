@@ -30,6 +30,8 @@ export function ResumoIndividual({ dados, competencia, das, loading, erro, desat
   const calculo = !desatualizado && !divergente ? dados?.calculoRecuperavel : null;
   const estado = dados?.estado;
   const incerto = transmissaoPendente(dados);
+  const detalheEntrega = incerto && entrega.provada && !entrega.detalhe.includes('nem autoriza retransmissão')
+    ? `${entrega.detalhe} Há uma tentativa local com resultado incerto. A declaração localizada não comprova o resultado dessa tentativa nem autoriza retransmissão.` : entrega.detalhe;
   const transmitida = !incerto && dados?.fluxoPgdas?.transmissao?.confirmada === true
     && dados?.fluxoPgdas?.transmissao?.declaracaoAnterior !== true;
   const somenteTransmitida = estado === 'transmitida' || transmitida;
@@ -57,14 +59,14 @@ export function ResumoIndividual({ dados, competencia, das, loading, erro, desat
         ['revisar', 'Revisar / Fechar', bloqueado || !calculo?.calculoId || desatualizado, estado === 'fechada' || somenteTransmitida ? 'Apuração confirmada' : 'Conferir cálculo'],
         ['transmitir', 'Transmitir', bloqueado || !calculo?.calculoId || estado !== 'fechada' || desatualizado, incerto ? 'Transmissão aguardando confirmação.' : transmitida ? 'Transmitida' : 'Entrega à Receita'],
       ].map(([id, label, disabled, situacao], i) => <div className="ap-ind-etapa" key={id}>
-        <span aria-hidden="true">{i + 1}</span><div><Button variant="secondary" disabled={disabled} onClick={() => onEtapa(id)}>{label}</Button><small>{id === 'transmitir' && dados ? <><span aria-hidden="true">ⓘ </span>{entrega.rotulo}<br />{entrega.detalhe}{incerto && <><br />Transmissão aguardando confirmação.</>}</> : situacao}</small></div>
+        <span aria-hidden="true">{i + 1}</span><div><Button variant="secondary" disabled={disabled} onClick={() => onEtapa(id)}>{label}</Button><small>{id === 'transmitir' && dados ? <><span aria-hidden="true">ⓘ </span>{entrega.rotulo}<br />{<span role={incerto && entrega.provada ? 'alert' : undefined}>{detalheEntrega}</span>}{incerto && <><br />Transmissão aguardando confirmação.</>}</> : situacao}</small></div>
       </div>)}
     </div>
     <div className="ap-ind-das"><span>{divergente ? 'DAS local histórico · conferir versão oficial' : desatualizado ? 'DAS salvo · revisar base' : das.label}</span><strong>{divergente ? '—' : moedaApuracao(das.valor)}</strong></div>
   </section>;
 }
 
-export function AnexosIndividual({ atividades = [], referencia, folha12m, competencia, baseEnquadramento }) {
+export function AnexosIndividual({ atividades = [], referencia, rbt12, folha12m, competencia, baseEnquadramento }) {
   const [aberto, setAberto] = useState(null);
   const anexos = anexosComprovados(atividades, referencia);
   const resolver = a => a.sujeitoFatorR ? referencia?.anexoDecidido : a.anexoImplicito;
@@ -87,7 +89,7 @@ export function AnexosIndividual({ atividades = [], referencia, folha12m, compet
         <div><dt>Receita do anexo</dt><dd>{moedaApuracao(interno == null || externo == null ? null : interno + externo)}</dd></div>
         {linha === linhaFator && <>
           <div><dt>FS12</dt><dd>{moedaApuracao(folha12m)}</dd></div>
-          <div><dt>RBT12</dt><dd>{moedaApuracao(referencia?.receitaJanela)}</dd></div>
+          <div><dt>RBT12</dt><dd>{moedaApuracao(rbt12)}</dd></div>
           <div><dt>Fator R</dt><dd>{percentualApuracao(referencia?.fatorR)}</dd></div>
         </>}
       </dl>;
@@ -120,7 +122,7 @@ function receitasDoFormulario(formulario) {
 
 export function RevisaoIndividual({ resultado, formulario, dados, transmitir = false }) {
   const [base, setBase] = useState(null);
-  if (base === 'rbt12' && !transmitir) return <ComposicaoConsumida embutida linhas={resultado?.rbt12Base?.detalhePorMes ?? dados?.rbt12Consumido?.detalhePorMes} aoFechar={() => setBase(null)} />;
+
   const atividades = formulario?.atividades || [];
   const folha = formulario?.folhaMensal12 || [];
   const { interno, externo } = receitasDoFormulario(formulario);
@@ -140,6 +142,7 @@ export function RevisaoIndividual({ resultado, formulario, dados, transmitir = f
     <div><dt>Anexos</dt><dd>{anexos.length ? anexos.join(' · ') : '—'}</dd></div>
   </dl></div>;
   return <div className="ap-ind-revisao">
+    {base === 'rbt12' && <ComposicaoConsumida linhas={resultado?.rbt12Base?.detalhePorMes} rbt12={resultado?.rbt12Base?.rbt12 ?? resultado?.rbt12} aoFechar={() => setBase(null)} />}
     {formulario?.grupoEstabelecimentos && <section aria-label="Estabelecimentos do cálculo salvo">
       <h3>Estabelecimentos do cálculo salvo</h3>
       <p>Competência {formulario.grupoEstabelecimentos.competencia} · revisão {formulario.grupoEstabelecimentos.revisao}</p>

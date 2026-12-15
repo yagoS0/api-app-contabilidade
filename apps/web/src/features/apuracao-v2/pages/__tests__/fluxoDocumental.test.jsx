@@ -59,7 +59,7 @@ it('recuperação tardia da empresa anterior não aparece na nova empresa', asyn
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar consulta' }));
   api.getFechamento.mockResolvedValue({ dados: {} });
   rerender(<ApuracaoV2Tab {...props} companyId="empresa-B" />);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Recuperar documentos' })).toBeEnabled());
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Recuperar documentos' })).toBeNull());
   await act(async () => resolver({ ok: false, documentos: fluxo.documentos, pendencias: [{ documento: 'guia', mensagem: 'Erro da empresa A' }] }));
   expect(screen.queryByText(/Erro da empresa A/)).toBeNull();
 });
@@ -107,4 +107,14 @@ it('trocar empresa no pai desmonta o painel e descarta seu PDF atrasado', async 
   expect(URL.createObjectURL).not.toHaveBeenCalled();
   expect(abrir).not.toHaveBeenCalled();
   abrir.mockRestore(); URL.createObjectURL = originalUrl;
+});
+
+it.each([{}, { fluxoPgdas: { documentos: {} } }, {
+  divergenciaVersoes: { divergente: true }, fluxoPgdas: { ...fluxo, documentos: { guia: { estado: 'DISPONIVEL' }, extrato: { estado: 'DISPONIVEL' } } },
+}])('não oferece recuperação sem pendência documental comprovada', async dados => {
+  const { api } = montar({ getFechamento: jest.fn(async () => ({ dados })) });
+  await waitFor(() => expect(api.getFechamento).toHaveBeenCalled());
+  await screen.findByRole('button', { name: 'Calcular' });
+  expect(screen.queryByRole('button', { name: 'Recuperar documentos' })).toBeNull();
+  expect(api.recuperarDocumentosPgdas).not.toHaveBeenCalled();
 });

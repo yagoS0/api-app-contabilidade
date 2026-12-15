@@ -135,17 +135,25 @@ test.each([
   [[{ pa: '2026-10', valorInterno: 0, valorExterno: 0 }], '0,00'],
   [[{ pa: '2026-10', valorInterno: 10, valorExterno: null }], 'A conferir'],
 ])('histórico distingue ausência, zero e incompletude', (detalhePorMes, total) => {
-  render(<ComposicaoRbt12 api={{}} companyId="p" competencia="2026-11" baseConsumida={{ detalhePorMes, rbt12: 999 }} />);
+  render(<ComposicaoRbt12 api={{}} companyId="p" competencia="2026-11" baseConsumida={{ detalhePorMes, rbt12: 0 }} />);
   fireEvent.click(screen.getByRole('button', { name: 'Composição da RBT12' }));
   expect(screen.getByText('Total RBT12').closest('tr')).toHaveTextContent(total);
   expect(screen.getByRole('dialog')).not.toHaveTextContent('999');
 });
-test('ordena meses e soma centavos, sem usar base proporcional', () => {
+test('ordena meses e soma centavos, preservando base proporcional', () => {
   render(<ComposicaoRbt12 api={{}} baseConsumida={{ rbt12: 999, detalhePorMes: [
     { pa: '2026-01', valorInterno: 0.2, valorExterno: 0 },
     { pa: '2025-12', valorInterno: 0.1, valorExterno: 0 },
   ] }} />);
   fireEvent.click(screen.getByRole('button', { name: 'Composição da RBT12' }));
-  expect(screen.getAllByRole('rowheader').map(el => el.textContent)).toEqual(['12/2025', '01/2026', 'Total RBT12']);
-  expect(screen.getByText('Total RBT12').closest('tr')).toHaveTextContent('0,30');
+  expect(screen.getAllByRole('rowheader').map(el => el.textContent)).toEqual(['12/2025', '01/2026', 'Total RBT12', 'Soma mensal']);
+  expect(screen.getByText('Total RBT12').closest('tr')).toHaveTextContent('999,00');
+  expect(screen.getByText('Soma mensal').closest('tr')).toHaveTextContent('0,30');
+});
+
+test('base proporcional preserva meses originais e total persistido', () => {
+  render(<ComposicaoRbt12 api={{}} baseConsumida={{ rbt12: 144.36, detalhePorMes: [{ pa: '2026-10', valorInterno: 36.09, valorExterno: 0 }] }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Composição da RBT12' }));
+  expect(screen.getByText('Total RBT12').closest('tr')).toHaveTextContent('144,36');
+  expect(screen.getByText('Soma mensal').closest('tr')).toHaveTextContent('36,09');
 });
