@@ -8,7 +8,7 @@ jest.mock('../../guides/EnvioGuiaService.js', () => ({
 const conteudo = Buffer.from('%PDF-1.4 synthetic');
 function setup() {
   const records = new Map();
-  const guide = { id: 'g', portalClientId: 'c', tipo: 'SIMPLES', competencia: '2026-09', valor: 100,
+  const guide = { id: 'g', portalClientId: 'c', source: 'LOCAL', tipo: 'SIMPLES', competencia: '2026-09', valor: 100,
     vencimento: '2026-10-20', hash: createHash('sha256').update(conteudo).digest('hex'), liberadaCliente: true, status: 'PROCESSED' };
   const conversa = { id: 'conv', portalClientId: 'c', telefoneE164: '5511000000000' };
   const client = { mensagemWhatsapp: { findUnique: jest.fn(async () => ({ id: 'entrada', conversaId: 'conv', direcao: 'in' })) }, guide: { findFirst: jest.fn(async () => guide), findUnique: jest.fn(async () => guide), updateMany: jest.fn(async () => ({ count: 1 })) },

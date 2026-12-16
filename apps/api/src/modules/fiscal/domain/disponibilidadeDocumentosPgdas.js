@@ -6,7 +6,10 @@ export function documentosPgdas(circular, guide, disponibilidade) {
   const total = circular?.dasTotal;
   const valorInformado = total != null && typeof total !== 'boolean' && String(total).trim() !== '' && Number.isFinite(Number(total));
   const semDas = extrato && valorInformado && Number(total) === 0 && !circular.dasNumeroDocumento;
-  return { declaracao, extrato, das: custodiaDasConfere(guide, circular?.pgdasNumeroDeclaracao) || semDas };
+  const manual = ['LOCAL','UPLOAD'].includes(guide?.source) && disponibilidade?.dasManual?.guiaId === guide.id
+    && disponibilidade.dasManual.hash === guide.hash
+    && disponibilidade.dasManual.numeroDeclaracao === String(circular?.pgdasNumeroDeclaracao || '');
+  return { declaracao, extrato, das: custodiaDasConfere(guide, circular?.pgdasNumeroDeclaracao) || manual || semDas };
 }
 
 export function custodiaDasConfere(guide, numeroDeclaracao = guide?.extracted?.custodiaDas?.numeroDeclaracao) {

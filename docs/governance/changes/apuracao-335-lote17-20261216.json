@@ -16,7 +16,8 @@
     "R20",
     "R25",
     "R26",
-    "seção42"
+    "seção42",
+    "R16"
   ],
   "operationalImpact": "Concretiza regras existentes: sucesso HTTP não conclui emissão fiscal; reserva e resposta sobrevivem a falhas; disponibilidade/envio exigem custódia da versão correta",
   "owners": {
@@ -35,22 +36,38 @@
     "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
     "apps/api/src/application/fiscal/serpro/SerproPgdasdService.js",
     "apps/api/src/application/fiscal/serpro/SerproRespostaCache.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/capturaDocumental.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/capturaReutilizacao.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/capturePgdasDocumentalEstrito.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/dasContabilidade443.postgres.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/dasRecuperacao444.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.postgres.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/lote17Das.postgres.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/lote17Http.test.js",
     "apps/api/src/application/guides/CicloEnvioGuiasService.js",
     "apps/api/src/application/guides/EntregaExternaGuiaService.js",
     "apps/api/src/application/guides/GuideCompanyEmailService.js",
     "apps/api/src/application/guides/GuideService.js",
+    "apps/api/src/application/guides/__tests__/CicloEnvioGuiasService.test.js",
+    "apps/api/src/application/guides/__tests__/GuideCompanyEmailCiclo.test.js",
     "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
     "apps/api/src/application/operacoes/OperationsDocuments.js",
+    "apps/api/src/application/operacoes/__tests__/OperationsBatchService.postgres.test.js",
+    "apps/api/src/application/operacoes/__tests__/lote17Documents.test.js",
     "apps/api/src/application/whatsapp/EnvioGuiaWhatsappService.js",
+    "apps/api/src/application/whatsapp/__tests__/envioDocumentoGuiaWhatsapp.test.js",
+    "apps/api/src/application/whatsapp/__tests__/envioGuiaWhatsapp.test.js",
     "apps/api/src/composition/custodiaSn.js",
+    "apps/api/src/composition/documentosPgdas.js",
+    "apps/api/src/modules/fiscal/application/__tests__/persistirDocumentoDas.test.js",
     "apps/api/src/modules/fiscal/application/persistirDocumentoDas.js",
     "apps/api/src/modules/fiscal/domain/disponibilidadeDocumentosPgdas.js",
     "apps/api/src/modules/fiscal/publicPgdas.js",
     "apps/api/src/modules/guides/domain/disponibilidadeDocumentoEntrega.js",
     "apps/api/src/modules/guides/infrastructure/documentos/leituraPdfGuia.js",
-    "apps/api/src/workers/guideEmailWorker.js"
+    "apps/api/src/workers/guideEmailWorker.js",
+    "docs/governance/changes/apuracao-335-lote17-20261216.json"
   ],
   "contracts": [
     {
@@ -97,8 +114,25 @@
     "baseline": "QuatroP1 reproduzidos antes de corrigir;logs unitários e PostgreSQL preservados em output/governanca2-335/lote17/qa",
     "status": "under-validation",
     "evidence": "output/governanca2-335/lote17/checkpoint.md",
-    "limitations": "Provedores/PDFs simulados; prova RLS/custódia estruturada deve ser distinguida de mocks; aprovação global depende de gates e revisões autenticadas."
+    "limitations": "Provedores simulados e dados sintéticos; testes unitários com dublês identificados separadamente da integração real PostgreSQL/SN. Regressão dos consumidores em validação. Aprovação global depende de gates no candidato consolidado, revisão independente e cobertura incremental autenticada integral.",
+    "structuredCustody": {
+      "evidence": "output/governanca2-335/lote17/qa/structured8.log",
+      "fixture": "output/governanca2-335/lote17/qa/lote17CustodiaEstruturada.test.js",
+      "result": "PDF sintético real, composição e SQL/RLS reais; promoção após custódia e recusa sem promoção, rollback confirmado."
+    },
+    "operations": {
+      "evidence": "output/governanca2-335/lote17/qa/operations-final2.json",
+      "result": "20/20 no checkpoint da ordenação; revalidação dos deltas posteriores e gate integral continuam obrigatórios."
+    }
   },
   "preservation": "c512868e/f3f6a8a, journal único, pareceres e falhas mantidos; nenhuma aprovação fabricada",
-  "rollback": "Suspender despachos/escritores, preservar respostas,preparações,documentos,reservas e fatoscontábeis; não reemitir por timeout nem apagar evidências. Merge/deploy/migrationsprodutivas/atosreais proibidos semautorizaçãofinal."
+  "rollback": "Suspender despachos/escritores, preservar respostas,preparações,documentos,reservas e fatoscontábeis; não reemitir por timeout nem apagar evidências. Merge/deploy/migrationsprodutivas/atosreais proibidos semautorizaçãofinal.",
+  "commonCause": "Os consumidores tratavam sucesso de transporte ou existência de bytes como conclusão, sem uma fronteira uniforme para identidade declaratória, reserva, validação e custódia. A correção preserva a reserva até concluir a validação/custódia e reúne a recuperação no coordenador existente; projeções e envios conferem a versão exata.",
+  "regressionCorrections": [
+    "Operações recupera DAS no sincronizador existente com intenção interna recuperarDas; chamadas somenteDocumentos restantes preservam ausência de emissão e efeitos financeiros.",
+    "Evolução documental autorizada é registrada com identidade e arquivos persistidos antes da captura subsequente, sem flexibilizar CAS ou política de automação.",
+    "Documentos manuais LOCAL/UPLOAD são reutilizados por conteúdo PDF, hash, empresa, competência, declaração e custódia estruturada aplicável. Origem ou bytes isolados não bastam.",
+    "Reserva incerta impede conclusão de Operações; documento manual válido não reconcilia uma reserva por si só.",
+    "Testes que esperavam finalização anterior à validação ou ignoravam reservas passam a caracterizar a recusa e recuperação corretas; evidências antigas são preservadas."
+  ]
 }

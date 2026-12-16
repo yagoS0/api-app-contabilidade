@@ -37,7 +37,10 @@ export async function completarDocumentosOperacao(db, { portalClientId, competen
       db.guide.findFirst({ where: whereDasSalvo(portalClientId, competencia) }),
       db.portalClient.findUnique({ where: { id: portalClientId }, select: { id: true, cnpj: true } }),
     ]);
-    return (deps.disponibilidade || consultarDisponibilidadePgdas)(circular, guide, company, competencia);
+    const disponibilidade = await (deps.disponibilidade || consultarDisponibilidadePgdas)(circular, guide, company, competencia);
+    const pendente = await db.serproChamada.findFirst({where:{cnpj:String(company?.cnpj || '').replace(/\D/g,''),competencia,
+      idSistema:'PGDASD',idServico:{in:['GERARDAS12','GERARDASCOBRANCA17']},status:{in:['reservada','incerta']}}});
+    return {...disponibilidade,das:disponibilidade.das && !pendente,guiaId:guide?.id,guiaHash:guide?.hash};
   };
   const before = await read(), out = { extrato: { ok: before.extrato, reutilizado: before.extrato }, guia: { ok: before.das, reutilizado: before.das } };
   const interromper = async error => {
@@ -51,27 +54,34 @@ export async function completarDocumentosOperacao(db, { portalClientId, competen
     return true;
   };
   if (before.extrato && before.das) return out;
-  if (!before.extrato) {
+  if (!before.extrato || !before.das) {
     try {
       const sync = deps.sync || (await import('../fiscal/serpro/SerproPgdasDeclaracaoService.js')).syncPgdasByCompetencia;
       const snapshot = await db.apuracaoSnapshot?.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } });
       const transmitted = snapshot?.estado === 'transmitida' && Boolean(snapshot.numeroDeclaracao);
       const previous = documentIdentity(await db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } }));
+      let evolucaoRegistrada = false;
+      const registrarEvolucao = async result => {
+        if (!evolucaoRegistrada && !previous.numeroDeclaracao && contextoSerproAtual().registrarEvolucaoDocumental && (await read()).extrato) {
+          await contextoSerproAtual().registrarEvolucaoDocumental({before:previous,result});
+          evolucaoRegistrada = true;
+        }
+      };
       // A consulta anterior à transmissão pode ter retornado ausência. Só a entrega
       // persistida permite atualizar esse índice; reservas incertas continuam bloqueadas.
       const result = await comContextoSerpro({ ...contextoSerproAtual(), ...(transmitted ? { atualizar: true, reconsultarAposTransmissao: true } : {}) },
-        () => sync({ portalClientId, competencia, indiceExistente, somenteDocumentos: true }));
-      out.extrato = { ok: (await read()).extrato };
+        () => sync({ portalClientId, competencia, indiceExistente, somenteDocumentos: true, recuperarDas: true, antesRecuperarDas: registrarEvolucao }));
+      out.extrato = { ok: (await read()).extrato, reutilizado: before.extrato };
       if (!out.extrato.ok) out.extrato.skipped = true;
-      if (out.extrato.ok && !previous.numeroDeclaracao && contextoSerproAtual().registrarEvolucaoDocumental) {
-        await contextoSerproAtual().registrarEvolucaoDocumental({ before: previous, result });
-      }
+      if (out.extrato.ok) await registrarEvolucao(result);
+      if (result?.guideFetchError && await interromper(result.guideFetchError)) return out;
     } catch (error) {
       if (await interromper(error)) return out;
       out.extrato = { skipped: true, reason: 'Extrato não confirmado. Confira os documentos da empresa.' };
     }
   }
-  if ((await read()).das) out.guia = { ok: true, reutilizado: before.das };
+  const current = await read();
+  if (current.das) out.guia = { ok: true, reutilizado: before.das || Boolean(before.guiaId && before.guiaId === current.guiaId && before.guiaHash === current.guiaHash) };
   else {
     // A sincronização é a única coordenadora da captura e custódia da versão.
     // Falha documental não autoriza uma segunda emissão por caminho alternativo.

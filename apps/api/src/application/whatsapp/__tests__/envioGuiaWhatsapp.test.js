@@ -61,7 +61,7 @@ const CONTATO = {
   optInEm: new Date("2026-01-10"), ativo: true,
 };
 const GUIA = {
-  id: "g1", portalClientId: "emp1", tipo: "SIMPLES", competencia: "2026-07",
+  id: "g1", portalClientId: "emp1", source: "LOCAL", tipo: "SIMPLES", competencia: "2026-07",
   valor: 1243.8, vencimento: new Date("2026-08-20T00:00:00.000Z"), status: "PROCESSED",
   emailStatus: "PENDING", emailSentAt: null, emailAttempts: 0,
   portalClient: { id: "emp1", razao: "LENTE LTDA", cnpj: "11222333000181" },
@@ -115,7 +115,7 @@ function cenarioLimpo({ guias = [GUIA], contatos = [CONTATO], template = TEMPLAT
   ));
   prisma.envioGuia.findMany.mockResolvedValue(envios);
   // ⚠ O PDF é buscado POR ID no instante do envio — ver `carregarPdfDaGuia`.
-  prisma.guide.findUnique.mockResolvedValue({ pdfBytes: pdf(), storageKey: null });
+  prisma.guide.findUnique.mockResolvedValue({ ...GUIA, pdfBytes: pdf(), storageKey: null });
   prisma.contatoWhatsapp.findMany.mockResolvedValue(contatos);
   prisma.contatoWhatsapp.updateMany.mockResolvedValue({ count: 1 });
   prisma.envioGuia.findUnique.mockResolvedValue(null);
@@ -600,12 +600,13 @@ describe("⚠⚠ o PDF é buscado por id — o `select` do envio não o traz", (
   });
 
   it("`carregarPdfDaGuia` acha os bytes que o `select` deixou de fora", async () => {
-    const client = { guide: { findUnique: jest.fn(async () => ({ pdfBytes: pdf(), storageKey: null })) } };
+    const client = { guide: { findUnique: jest.fn(async () => ({ ...GUIA, pdfBytes: pdf(), storageKey: null })) } };
     const buffer = await carregarPdfDaGuia({ id: "g1" }, client);
     expect(buffer?.length).toBeGreaterThan(0);
-    expect(client.guide.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "g1" }, select: { pdfBytes: true, storageKey: true } }),
-    );
+    // Complete reread is required for identity guards; the batch select still excludes bytes.
+    expect(client.guide.findUnique).toHaveBeenCalledTimes(1);
+    expect(client.guide.findUnique).toHaveBeenCalledWith({ where: { id: "g1" } });
+    expect(await client.guide.findUnique.mock.results[0].value).toMatchObject({id:'g1',portalClientId:'emp1',source:'LOCAL',tipo:'SIMPLES',competencia:'2026-07'});
   });
 
   it("⚠ o envio SEM `carregarPdf` injetado manda a guia — é o caminho de produção", async () => {
@@ -620,7 +621,7 @@ describe("⚠⚠ o PDF é buscado por id — o `select` do envio não o traz", (
 
   it("PDF ausente DE VERDADE continua recusando nomeado — a guarda não foi removida", async () => {
     cenarioLimpo();
-    prisma.guide.findUnique.mockResolvedValue({ pdfBytes: null, storageKey: null });
+    prisma.guide.findUnique.mockResolvedValue({ ...GUIA, pdfBytes: null, storageKey: null });
     const cliente = clienteFalso();
     const r = await enviarGuiaPorWhatsapp({ guide: GUIA, contato: CONTATO, canal: TEMPLATE_APROVADO, cliente });
     expect(r).toMatchObject({ ok: false, motivo: MOTIVOS_SERVICO.GUIA_SEM_PDF, podeTentarDeNovo: false });

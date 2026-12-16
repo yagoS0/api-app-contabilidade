@@ -1,8 +1,9 @@
+jest.mock('../../../../composition/custodiaSn.js',()=>({registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
 const mockPost = jest.fn();
 const mockPersistir = jest.fn(async () => ({ guide: { id: 'g' }, now: new Date() }));
 const mockContabilizar = jest.fn(async () => ({ circular: null, accounting: { somenteDocumentos: true } }));
-jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: { portalClient: { findUnique: jest.fn(async () => ({ id: 'p', cnpj: '12345678000199' })) }, guide: { deleteMany: jest.fn() } } }));
-jest.mock('../SerproPgdasdService.js', () => ({ SERPRO_PGDASD_SERVICE_NORMAL: 'GERARDAS12', SERPRO_PGDASD_SERVICE_COBRANCA: 'GERARDASCOBRANCA17', SerproPgdasdService: jest.fn(() => ({ emitirDasNormal: (...a) => mockPost(...a), emitirDasCobranca: (...a) => mockPost(...a) })) }));
+jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: { portalClient: { findUnique: jest.fn(async () => ({ id: 'p', cnpj: '12345678000199' })) }, serproChamada:{findFirst:jest.fn(async()=>null)}, guide: {findFirst:jest.fn(async()=>null),findUnique:jest.fn(async()=>({id:"g"})), deleteMany: jest.fn() } } }));
+jest.mock('../SerproPgdasdService.js', () => ({ SERPRO_PGDASD_SERVICE_NORMAL: 'GERARDAS12', SERPRO_PGDASD_SERVICE_COBRANCA: 'GERARDASCOBRANCA17', SerproPgdasdService: jest.fn(() => ({ emitirDasNormal: async a => a.validarDocumento(await mockPost(a)), emitirDasCobranca: async a => a.validarDocumento(await mockPost(a)) })) }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn(async () => ({ certificate: { document: '99999999000199' } })) }));
 jest.mock('../../../../composition/persistenciaDocumentoDas.js', () => ({ persistirDocumentoDasComGuias: (...a) => mockPersistir(...a) }));
 jest.mock('../../../../composition/contabilidadeDasCapturado.js', () => ({ contabilizarDasCapturadoComLegado: (...a) => mockContabilizar(...a) }));

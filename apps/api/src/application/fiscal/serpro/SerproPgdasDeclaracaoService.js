@@ -239,8 +239,17 @@ async function tryEnsureDasGuideRecord(params) {
   }
 }
 
-async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCnpj, dasIndex, numeroDeclaracao }) {
+async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCnpj, dasIndex, numeroDeclaracao, somenteDocumentos = false }) {
   if (!String(numeroDeclaracao || '').trim()) throw Object.assign(new Error('DAS sem prova da versão fiscal exata.'), {code:'SN_DAS_CUSTODIA_PENDENTE'});
+  if (somenteDocumentos) {
+    const [salva, manual, company] = await Promise.all([
+      prisma.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId,competencia}}}),
+      prisma.guide.findFirst({where:whereDasSalvo(portalClientId,competencia),orderBy:{updatedAt:'desc'}}),
+      prisma.portalClient.findUnique({where:{id:portalClientId},select:{id:true,cnpj:true}}),
+    ]);
+    const disponivel = await consultarDisponibilidadePgdas(salva,manual,company,competencia);
+    if (disponivel.das && (!manual || ['LOCAL','UPLOAD'].includes(manual.source))) return manual;
+  }
   let guide=await prisma.guide.findFirst({where:{portalClientId,competencia,tipo:'SIMPLES',source:'SERPRO',parcelamentoId:null,
     status:{in:['PROCESSED','PENDING']}},orderBy:{updatedAt:'desc'}});
   const versaoSalva=guide?.extracted?.custodiaDas?.numeroDeclaracao || guide?.extracted?.pgdasNumeroDeclaracao;
@@ -251,10 +260,11 @@ async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCn
     // Revalidate a completed exact version without a new external operation.
     await registrarCustodiaDasPgdas({portalClientId,competencia,numeroDeclaracao,cnpj:guide.cnpj,autorId:contextoSerproAtual().userId},guide);
   } else {
-    const captured=await capturePgdasGuideForCompany({portalClientId,competencia,contratanteCnpj,serviceId:SERPRO_PGDASD_SERVICE_NORMAL});
+    const captured=await capturePgdasGuideForCompany({portalClientId,competencia,contratanteCnpj,serviceId:SERPRO_PGDASD_SERVICE_NORMAL,somenteDocumentos});
     guide=await prisma.guide.findUnique({where:{id:captured.guide.guideId}});
   }
   if(!guide)return null;
+  if(somenteDocumentos)return guide;
   if(dasIndex?.dasPago)await markGuidePaidBySerpro({guideId:guide.id});
   else await markGuideOpenBySerpro({guideId:guide.id});
   return prisma.guide.findUnique({where:{id:guide.id}});
@@ -429,8 +439,8 @@ async function findOrCreateCircular({ portalClientId, competencia }) {
   });
 }
 
-export async function syncPgdasByCompetencia({ portalClientId, competencia, contratanteCnpj, atualizar = false, indiceExistente = null, somenteDocumentos = false, validacaoDocumental = null }) {
-  if (atualizar && !contextoSerproAtual().atualizar) return comContextoSerpro({ ...contextoSerproAtual(), atualizar: true }, () => syncPgdasByCompetencia({ portalClientId, competencia, contratanteCnpj, atualizar, indiceExistente, somenteDocumentos, validacaoDocumental }));
+export async function syncPgdasByCompetencia({ portalClientId, competencia, contratanteCnpj, atualizar = false, indiceExistente = null, somenteDocumentos = false, validacaoDocumental = null, recuperarDas = false, antesRecuperarDas = null }) {
+  if (atualizar && !contextoSerproAtual().atualizar) return comContextoSerpro({ ...contextoSerproAtual(), atualizar: true }, () => syncPgdasByCompetencia({ portalClientId, competencia, contratanteCnpj, atualizar, indiceExistente, somenteDocumentos, validacaoDocumental, recuperarDas, antesRecuperarDas }));
   const normalizedPortalClientId = String(portalClientId || "").trim();
   const competenciaStorage = normalizeCompetencia(competencia);
   const competenciaAaaamm = validateCompetenciaAaaamm(normalizeCompetenciaAaaamm(competencia));
@@ -470,12 +480,18 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
     return { company, circular: salva, guide: null, reutilizado: true, accounting: { ok: true, generatedEntries: [] }, dados: salva.metadata?.dados, dasIndex: salva.metadata?.dasIndex };
   }
   if ((!validacaoDocumental || salva?.pgdasNumeroDeclaracao === validacaoDocumental.numeroDeclaracao) && !atualizar && !contextoSerproAtual().atualizar && !indiceExistente && salva?.serproSyncStatus === "SUCCESS" && salva.pgdasNumeroDeclaracao && (await consultarDisponibilidadePgdas(salva, null, company, competenciaStorage)).extrato) {
-    const guide = await prisma.guide.findFirst({ where: whereDasSalvo(company.id, competenciaStorage), orderBy: { updatedAt: "desc" } });
+    let guide = await prisma.guide.findFirst({ where: whereDasSalvo(company.id, competenciaStorage), orderBy: { updatedAt: "desc" } });
+    let guideFetchError = null;
+    if (somenteDocumentos && recuperarDas) {
+      const result = await tryEnsureDasGuideRecord({portalClientId:company.id,competencia:competenciaStorage,
+        contratanteCnpj,numeroDeclaracao:salva.pgdasNumeroDeclaracao,dasIndex:salva.metadata?.dasIndex,somenteDocumentos});
+      guide=result.guide; guideFetchError=result.error;
+    }
     { // O extrato completo basta para contabilizar; falta de PDF da guia não autoriza nova consulta paga.
       const accounting = somenteDocumentos
         ? { ok: true, generatedEntries: [], somenteDocumentos: true }
         : await generateEntriesFromCircular({ portalClientId: company.id, competencia: competenciaStorage, now: new Date(), fonteValor: FONTE_VALOR_EXTRATO, exigirExtratoCompleto: true });
-      return { company, circular: accounting.circular || salva, guide, reutilizado: true,
+      return { company, circular: accounting.circular || salva, guide, guideFetchError, reutilizado: true,
         accounting, dados: salva.metadata?.dados, dasIndex: salva.metadata?.dasIndex,
         files: { declaracaoFileId: salva.pgdasDeclaracaoFileId, reciboFileId: salva.pgdasReciboFileId } };
     }
@@ -544,14 +560,8 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
           },
         },
       });
-      const guideResult = !somenteDocumentos && dasIndex?.numeroDocumento
-        ? await tryEnsureDasGuideRecord({
-            portalClientId: company.id,
-            competencia: competenciaStorage,
-            contratanteCnpj: procuradorCnpj,
-            dasIndex,
-          })
-        : { guide: null, error: null };
+      // Ausência de declaração comprovada não autoriza captura por outro serviço.
+      const guideResult = { guide: null, error: null };
       return { company, circular: updated, guide: guideResult.guide, guideFetchError: guideResult.error, accounting: { ok: true, generatedEntries: [] }, dados, dasIndex };
     }
 
@@ -675,11 +685,13 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
       tributosPorTributo: parsedPgdas.tributosPorTributo,
     });
 
-    const guideResult = !somenteDocumentos && dasIndex?.numeroDocumento
+    if (recuperarDas && antesRecuperarDas) await antesRecuperarDas({company,circular:updated,dados,dasIndex,files:{declaracaoFileId:declaracaoFile.id,reciboFileId:reciboFile?.id || null}});
+    const guideResult = dados.numeroDeclaracao && (!somenteDocumentos || recuperarDas) && (dasIndex?.numeroDocumento || (somenteDocumentos && Number(dasTotal) > 0))
       ? await tryEnsureDasGuideRecord({
           portalClientId: company.id,
           competencia: competenciaStorage,
           numeroDeclaracao: dados.numeroDeclaracao,
+          somenteDocumentos,
           contratanteCnpj: procuradorCnpj,
           dasIndex,
         })
