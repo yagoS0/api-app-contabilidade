@@ -4,7 +4,7 @@ Candidata técnica, ainda não adotada. Impacto apenas na governança. Produto e
 
 ## Catálogo
 
-O catálogo vigente é `catalog335-v2-final.json`, candidato 64b66f2 e base 181ce1e: 72 obrigações, 16 contratos com subcontratos, interfaces, recortes cumulativos, consumidores e dependências; 24 unidades. Drafts anteriores não são adotáveis.
+O catálogo vigente é `catalog335-v2-final.json`, candidato 0257c5b e base 181ce1e: 72 obrigações, 16 contratos com subcontratos, interfaces, recortes cumulativos, consumidores e dependências; 24 unidades. Drafts anteriores não são adotáveis.
 
 Transversais recebem conclusões autenticadas dos domínios e examinam suas fronteiras pertinentes. Recortes são índices, não limites à investigação. Inconclusão nunca vira aprovação por quantidade de testes. O plano automatizado exige revisão independente de cobertura, capacidade de leitura e não impacto. R1/R2/R3/R4 correspondem a baixo/moderado/alto/crítico; a apuração conserva R4.
 
@@ -104,3 +104,5 @@ Comando focal: `node --test scripts/governance/review-units.test.mjs scripts/gov
 Fixtures exercitam o mecanismo e suas recusas. Nenhum ensaio é parecer oficial, homologação fiscal ou piloto real. Os gates anteriores permanecem obrigatórios e os testes novos continuam no governance-engine existente.
 
 Reprovação material conciliada não é liberada por novo SHA, política ou formato. A nova adoção piloto assinada deve conter `materialCorrections:[{prefix,previousCandidate,candidate,unit,findings:[{finding,sources,explanation}]}]`, com cada finding original exato, na ordem original, explicação concreta e fontes produtivas pertinentes realmente alteradas desde o manifesto original. Testes, documentação e políticas isoladamente não bastam. Sem isso, `material_correction_required` impede despacho. O novo parecer recebe integralmente a rejeição e as correções alegadas; só sua análise independente pode aprovar. Essa indicação administrativa não constitui comprovação automática do mérito da correção.
+
+Catálogo estabilizado: diff cumulativo 181ce1e..0257c5b recomputado, interfaces/recortes e consumidores diretos dos nove caminhos alterados atualizados; fontes financeiras e transporte explicitadas no contrato DAS. Mantém 16 contratos, 24 unidades e 72 obrigações. Campo stabilization conserva os quatro achados e hashes dos blobs. Delimitação operacional completa do piloto inclui principal/acréscimos, identidade/versão, custódia/fallback, concorrência/competência fechada e HTTP202 entre serviços. Não representa parecer favorável.
