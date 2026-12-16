@@ -1,7 +1,7 @@
 // Characterization only: these assertions describe the legacy boundary, not new recovery rules.
 jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: {
   portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn(), deleteMany: jest.fn() },
-  companyMonthlyCircular: { findFirst: jest.fn(), findUnique: jest.fn(), upsert: jest.fn() },
+  companyMonthlyCircular: { findFirst: jest.fn(), findUnique: jest.fn(), upsert: jest.fn(), updateMany: jest.fn() },
 } }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn() }));
 jest.mock('../SerproHttpClient.js', () => ({ SerproHttpClient: jest.fn() }));
@@ -31,8 +31,9 @@ beforeEach(() => {
   prisma.guide.findFirst.mockResolvedValue(null);
   prisma.guide.deleteMany.mockImplementation(async () => { trace.push('cleanup'); return { count: 0 }; });
   prisma.companyMonthlyCircular.findFirst.mockResolvedValue({ id: 'circular' });
-  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ id: 'circular', lockedAt: '2026-11-01' });
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ id: 'circular', lockedAt: '2026-11-01', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: null, pgdasDeclaracaoFileId: null, serproSyncStatus: null });
   prisma.companyMonthlyCircular.upsert.mockImplementation(async () => { trace.push('circular'); return { id: 'circular' }; });
+  prisma.companyMonthlyCircular.updateMany.mockImplementation(async () => { trace.push('circular'); return { count: 1 }; });
   getResolvedSerproCredentials.mockResolvedValue({ certificate: { document: '98765432000198' } });
   post = jest.fn(async () => { trace.push('provider'); return response(); });
   SerproHttpClient.mockImplementation(() => ({ post }));
@@ -57,6 +58,8 @@ test.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('actual service builds /Emitir e
   }));
   expect(result).toMatchObject({ company: { id: company.id }, guide: { guideId: 'guide-new', companyId: company.id }, accounting: { ok: true }, integration: { servico: serviceId } });
   expect(trace).toEqual(['provider', 'document', 'circular', 'accounting', 'cleanup']);
+  expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled();
+  expect(prisma.companyMonthlyCircular.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'circular', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: null, pgdasDeclaracaoFileId: null, serproSyncStatus: null } }));
   expect(prisma.guide.deleteMany).toHaveBeenCalledWith({ where: { portalClientId: company.id, competencia: '2026-10', tipo: 'SIMPLES', source: 'SERPRO', status: 'PROCESSED', parcelamentoId: null, NOT: { id: 'guide-new' } } });
 });
 
@@ -98,15 +101,15 @@ test('company missing and credentials unavailable fail before external effect', 
 test.each(['ETIMEDOUT', 'SERPRO_PROCURACAO_INATIVA'])('provider rejects %s without local document persistence or service-level retry', async code => {
   const failure = Object.assign(Error('synthetic external failure'), { code }); post.mockRejectedValue(failure);
   await expect(capturePgdasGuideForCompany(input)).rejects.toBe(failure);
-  expect(post).toHaveBeenCalledTimes(1); expect(createOrUpdateGuideFromProcessing).not.toHaveBeenCalled(); expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled();
+  expect(post).toHaveBeenCalledTimes(1); expect(createOrUpdateGuideFromProcessing).not.toHaveBeenCalled(); expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled(); expect(prisma.companyMonthlyCircular.updateMany).not.toHaveBeenCalled();
 });
 test('provider success followed by document write failure propagates, without circular/accounting/cleanup', async () => {
   createOrUpdateGuideFromProcessing.mockRejectedValue(Error('document unavailable'));
   await expect(capturePgdasGuideForCompany(input)).rejects.toThrow('document unavailable');
-  expect(post).toHaveBeenCalledTimes(1); expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled(); expect(generateEntriesFromCircular).not.toHaveBeenCalled(); expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
+  expect(post).toHaveBeenCalledTimes(1); expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled(); expect(prisma.companyMonthlyCircular.updateMany).not.toHaveBeenCalled(); expect(generateEntriesFromCircular).not.toHaveBeenCalled(); expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
 });
 test('circular failure follows document write; there is no compensating document write here', async () => {
-  prisma.companyMonthlyCircular.upsert.mockRejectedValue(Error('circular unavailable'));
+  prisma.companyMonthlyCircular.updateMany.mockRejectedValueOnce(Error('circular unavailable'));
   await expect(capturePgdasGuideForCompany(input)).rejects.toThrow('circular unavailable');
   expect(createOrUpdateGuideFromProcessing).toHaveBeenCalledTimes(1); expect(generateEntriesFromCircular).not.toHaveBeenCalled(); expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
 });
@@ -117,7 +120,7 @@ test('provision failure returns partial accounting outcome and still completes d
 });
 test('document-only path does not update circular/provision or delete prior guides', async () => {
   expect(await capturePgdasGuideForCompany({ ...input, somenteDocumentos: true })).toMatchObject({ circular: { lockedAt: '2026-11-01' }, accounting: { skipped: true, somenteDocumentos: true } });
-  expect(createOrUpdateGuideFromProcessing).toHaveBeenCalledTimes(1); expect(generateEntriesFromCircular).not.toHaveBeenCalled(); expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled(); expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
+  expect(createOrUpdateGuideFromProcessing).toHaveBeenCalledTimes(1); expect(generateEntriesFromCircular).not.toHaveBeenCalled(); expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled(); expect(prisma.companyMonthlyCircular.updateMany).not.toHaveBeenCalled(); expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
 });
 test.each([
   [{ mensagens: [{ texto: 'nao foram encontrados debitos' }] }, 'SERPRO_PGDASD_NO_DEBTS_FOUND'],
