@@ -30,6 +30,7 @@
     "review": "/root/lote17_review"
   },
   "files": [
+    "apps/api/scripts/piloto-correcao.test.mjs",
     "apps/api/src/application/fiscal/serpro/CaptureSerproGuidesService.js",
     "apps/api/src/application/fiscal/serpro/SerproCallGuard.js",
     "apps/api/src/application/fiscal/serpro/SerproHttpClient.js",
@@ -167,7 +168,8 @@
     "Quatro consumidores HTTP encerram recusa documental conhecida em409 e encaminham erros inesperados; leitura LOCAL/UPLOAD semtipo para identificação preservada, sem promover estado ou liberar envio. A lógica legada de atribuição/exclusão manual permanece fora desta aprovação.",
     "Worker PGDAS lê Guide completo para a projeção documental, mantém reserva incerta pendente e não usa bytes isolados para suprimir recuperação; o serviço de captura existente revalida reuso, identidade, custódia e reserva.",
     "Leitura histórica SERPRO sem marcador novo usa somente prova estruturada preexistente: Guide/hash/PA/portal e bytes relidos em transação, digest da custódia, autorização da composição original e locator exato; não grava nem promove versão. Ator vem de req.auth.user.id nos quatro handlers.",
-    "Validador DAS preserva formatos planos/aninhados/JSON e alias dados.numero já consumidos pelo parser, mantendo recusa de conteúdo, identidade, datas e estados incompatíveis."
+    "Validador DAS preserva formatos planos/aninhados/JSON e alias dados.numero já consumidos pelo parser, mantendo recusa de conteúdo, identidade, datas e estados incompatíveis.",
+    "Harness adicional de CI carrega a implementação real da guarda documental; fixture manual tem origem explícita, hashes fixos legado/novo preservados e negativo sem custódia impede leitura. Somente teste, revisão QA independente,25/25 local e26/26 PostgreSQL."
   ],
   "architectureNote": "O leitor compartilhado chama dinamicamente a composição de custódia apenas para a compatibilidade histórica. A dependência tardia reutiliza a autorização SQL existente e evita inicializar composição/Prisma nos leitores legados; não adiciona serviço, migração ou fonte de verdade. Envio continua sujeito à versão vigente."
 }
