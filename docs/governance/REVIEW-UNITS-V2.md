@@ -110,3 +110,5 @@ Catálogo estabilizado: diff cumulativo 181ce1e..0257c5b recomputado, interfaces
 Fonte descoberta pelo parecer original fora do índice antigo pode fundamentar correção somente se citada no bruto preservado e incluída no contrato do catálogo atual autenticado. Mudança é confirmada pelo diff de blobs Git entre candidatos, sem confundir CRLF ou trocar silenciosamente fingerprints históricos. A prova antiga continua intacta e o mérito exige nova revisão.
 
 Correspondência de fonte exige caminho completo com limites de token, ou basename sem qualificador inequívoco na união dos arquivos Git originais e catálogo atual. Separadores são normalizados. Colisão de basename, substring e caminho qualificado diferente não autorizam substituição da fonte. Impacto operacional: nenhum; endurecimento da verificação administrativa, sem aprovação automática.
+
+Candidato consolidado3b86d6d: sucessor de0257 apenas com adaptação do dublê441 e snapshots da persistênciaCAS. Interpretação, DTO e demais efeitos comparados estruturalmente;43testes e42snapshots,30traços alterados e12intactos. Catálogo cumulativo recalculado; nenhuma aprovação global ou herança automática de gateAPI.

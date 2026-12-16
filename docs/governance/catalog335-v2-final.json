@@ -1,7 +1,7 @@
 {
   "version": 2,
   "base": "181ce1e95f0c362cc19f3a95ddb95b5694a980fb",
-  "candidate": "0257c5b425b722a98bc69fecea4b2c28cb6a7f7a",
+  "candidate": "3b86d6d4338cce3d17cb9df9ea40e00a3402fdb0",
   "policy": "governance-units-v2",
   "risk": "R4",
   "contracts": [
@@ -1884,8 +1884,10 @@
         "apps/api/src/application/fiscal/serpro/SerproCallGuard.js",
         "apps/api/src/application/fiscal/serpro/SerproHttpClient.js",
         "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/__snapshots__/dasInterpretacao441.test.js.snap",
         "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/dasContabilidade443.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/dasInterpretacao441.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.postgres.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.test.js",
         "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
@@ -1951,6 +1953,7 @@
         "apps/api/src/application/fiscal/serpro/SerproPgdasdService.js",
         "apps/api/src/application/fiscal/serpro/SerproProcurationService.js",
         "apps/api/src/application/fiscal/serpro/SerproSitfisService.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/__snapshots__/dasInterpretacao441.test.js.snap",
         "apps/api/src/application/fiscal/serpro/__tests__/agendaEventosModoTransporte.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/capturaDocumental.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
@@ -2115,6 +2118,434 @@
           ]
         },
         {
+          "file": "apps/api/src/application/fiscal/serpro/__tests__/__snapshots__/dasInterpretacao441.test.js.snap",
+          "scope": "apps/api/src/application/fiscal/serpro/__tests__/__snapshots__/dasInterpretacao441.test.js.snap :: interpretação/DTO preservados; sequência de escrita condicional; todos os cenários e snapshots",
+          "ranges": [
+            {
+              "start": 6,
+              "count": 20
+            },
+            {
+              "start": 240,
+              "count": 28
+            },
+            {
+              "start": 270,
+              "count": 36
+            },
+            {
+              "start": 335,
+              "count": 20
+            },
+            {
+              "start": 569,
+              "count": 28
+            },
+            {
+              "start": 599,
+              "count": 36
+            },
+            {
+              "start": 771,
+              "count": 20
+            },
+            {
+              "start": 1002,
+              "count": 63
+            },
+            {
+              "start": 1094,
+              "count": 20
+            },
+            {
+              "start": 1328,
+              "count": 28
+            },
+            {
+              "start": 1358,
+              "count": 36
+            },
+            {
+              "start": 1524,
+              "count": 20
+            },
+            {
+              "start": 1758,
+              "count": 28
+            },
+            {
+              "start": 1788,
+              "count": 36
+            },
+            {
+              "start": 1853,
+              "count": 20
+            },
+            {
+              "start": 2087,
+              "count": 28
+            },
+            {
+              "start": 2117,
+              "count": 36
+            },
+            {
+              "start": 2182,
+              "count": 20
+            },
+            {
+              "start": 2416,
+              "count": 28
+            },
+            {
+              "start": 2446,
+              "count": 36
+            },
+            {
+              "start": 2511,
+              "count": 20
+            },
+            {
+              "start": 2745,
+              "count": 66
+            },
+            {
+              "start": 2840,
+              "count": 20
+            },
+            {
+              "start": 3074,
+              "count": 28
+            },
+            {
+              "start": 3104,
+              "count": 36
+            },
+            {
+              "start": 3169,
+              "count": 20
+            },
+            {
+              "start": 3403,
+              "count": 28
+            },
+            {
+              "start": 3433,
+              "count": 36
+            },
+            {
+              "start": 3498,
+              "count": 20
+            },
+            {
+              "start": 3732,
+              "count": 28
+            },
+            {
+              "start": 3762,
+              "count": 36
+            },
+            {
+              "start": 3827,
+              "count": 20
+            },
+            {
+              "start": 4065,
+              "count": 28
+            },
+            {
+              "start": 4094,
+              "count": 36
+            },
+            {
+              "start": 4155,
+              "count": 20
+            },
+            {
+              "start": 4393,
+              "count": 28
+            },
+            {
+              "start": 4423,
+              "count": 36
+            },
+            {
+              "start": 4488,
+              "count": 20
+            },
+            {
+              "start": 4726,
+              "count": 28
+            },
+            {
+              "start": 4755,
+              "count": 36
+            },
+            {
+              "start": 4816,
+              "count": 20
+            },
+            {
+              "start": 5054,
+              "count": 28
+            },
+            {
+              "start": 5083,
+              "count": 36
+            },
+            {
+              "start": 5144,
+              "count": 20
+            },
+            {
+              "start": 5374,
+              "count": 36
+            },
+            {
+              "start": 5412,
+              "count": 36
+            },
+            {
+              "start": 5477,
+              "count": 20
+            },
+            {
+              "start": 5715,
+              "count": 28
+            },
+            {
+              "start": 5745,
+              "count": 36
+            },
+            {
+              "start": 6232,
+              "count": 20
+            },
+            {
+              "start": 6465,
+              "count": 28
+            },
+            {
+              "start": 6494,
+              "count": 36
+            },
+            {
+              "start": 6559,
+              "count": 20
+            },
+            {
+              "start": 6796,
+              "count": 28
+            },
+            {
+              "start": 6825,
+              "count": 36
+            },
+            {
+              "start": 6993,
+              "count": 20
+            },
+            {
+              "start": 7231,
+              "count": 28
+            },
+            {
+              "start": 7265,
+              "count": 36
+            },
+            {
+              "start": 7330,
+              "count": 20
+            },
+            {
+              "start": 7564,
+              "count": 28
+            },
+            {
+              "start": 7594,
+              "count": 36
+            },
+            {
+              "start": 7659,
+              "count": 20
+            },
+            {
+              "start": 7894,
+              "count": 28
+            },
+            {
+              "start": 7925,
+              "count": 36
+            },
+            {
+              "start": 8311,
+              "count": 20
+            },
+            {
+              "start": 8545,
+              "count": 28
+            },
+            {
+              "start": 8575,
+              "count": 36
+            },
+            {
+              "start": 8640,
+              "count": 20
+            },
+            {
+              "start": 8874,
+              "count": 28
+            },
+            {
+              "start": 8904,
+              "count": 36
+            },
+            {
+              "start": 9070,
+              "count": 20
+            },
+            {
+              "start": 9304,
+              "count": 28
+            },
+            {
+              "start": 9334,
+              "count": 36
+            },
+            {
+              "start": 9399,
+              "count": 20
+            },
+            {
+              "start": 9633,
+              "count": 28
+            },
+            {
+              "start": 9663,
+              "count": 36
+            },
+            {
+              "start": 9728,
+              "count": 20
+            },
+            {
+              "start": 9962,
+              "count": 28
+            },
+            {
+              "start": 9992,
+              "count": 36
+            },
+            {
+              "start": 10057,
+              "count": 20
+            },
+            {
+              "start": 10293,
+              "count": 28
+            },
+            {
+              "start": 10327,
+              "count": 36
+            },
+            {
+              "start": 10498,
+              "count": 20
+            },
+            {
+              "start": 10737,
+              "count": 28
+            },
+            {
+              "start": 10772,
+              "count": 36
+            },
+            {
+              "start": 10837,
+              "count": 20
+            },
+            {
+              "start": 11075,
+              "count": 28
+            },
+            {
+              "start": 11105,
+              "count": 36
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
+          "scope": "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js :: with, ensureDasGuideRecord, parseSerproDados, fixture, sincronizarExtratoEGuia, transmitirFechamento",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 69
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/application/fiscal/serpro/__tests__/dasContabilidade443.test.js",
+          "scope": "apps/api/src/application/fiscal/serpro/__tests__/dasContabilidade443.test.js :: contrato do arquivo",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 12
+            },
+            {
+              "start": 25,
+              "count": 45
+            },
+            {
+              "start": 76,
+              "count": 19
+            },
+            {
+              "start": 104,
+              "count": 34
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/application/fiscal/serpro/__tests__/dasInterpretacao441.test.js",
+          "scope": "apps/api/src/application/fiscal/serpro/__tests__/dasInterpretacao441.test.js :: interpretação/DTO preservados; sequência de escrita condicional; todos os cenários e snapshots",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 14
+            },
+            {
+              "start": 34,
+              "count": 19
+            },
+            {
+              "start": 113,
+              "count": 17
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.postgres.test.js",
+          "scope": "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.postgres.test.js :: company, response",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 98
+            }
+          ]
+        },
+        {
+          "file": "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.test.js",
+          "scope": "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.test.js :: ensureDasGuideRecord, parseSerproDados, sincronizarExtratoEGuia, transmitirFechamento, concluirChamada",
+          "ranges": [
+            {
+              "start": 1,
+              "count": 40
+            }
+          ]
+        },
+        {
           "file": "apps/api/src/application/fiscal/serpro/SerproCallGuard.js",
           "scope": "apps/api/src/application/fiscal/serpro/SerproCallGuard.js :: STATUS_ORCAMENTO_SERPRO, SerproGuardError, identificarChamada, inicioPeriodo, tetoPara, medicaoIndisponivel, tetoMensalGlobal, consumoDoMes, segundosDeCooldown, autorizarChamada, autorizarDespacho, concluirChamada",
           "ranges": [
@@ -2177,54 +2608,12 @@
           ]
         },
         {
-          "file": "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
-          "scope": "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js :: with, ensureDasGuideRecord, parseSerproDados, fixture, sincronizarExtratoEGuia, transmitirFechamento",
+          "file": "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js",
+          "scope": "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js :: fixture",
           "ranges": [
             {
               "start": 1,
-              "count": 69
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/application/fiscal/serpro/__tests__/dasContabilidade443.test.js",
-          "scope": "apps/api/src/application/fiscal/serpro/__tests__/dasContabilidade443.test.js :: contrato do arquivo",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 12
-            },
-            {
-              "start": 25,
-              "count": 45
-            },
-            {
-              "start": 76,
-              "count": 19
-            },
-            {
-              "start": 104,
-              "count": 34
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.postgres.test.js",
-          "scope": "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.postgres.test.js :: company, response",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 98
-            }
-          ]
-        },
-        {
-          "file": "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.test.js",
-          "scope": "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.test.js :: ensureDasGuideRecord, parseSerproDados, sincronizarExtratoEGuia, transmitirFechamento, concluirChamada",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 40
+              "count": 175
             }
           ]
         },
@@ -2315,16 +2704,6 @@
           ]
         },
         {
-          "file": "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js",
-          "scope": "apps/api/src/application/notas/apuracao/v2/__tests__/consumidoresCustodia.focal.test.js :: fixture",
-          "ranges": [
-            {
-              "start": 1,
-              "count": 175
-            }
-          ]
-        },
-        {
           "file": "apps/api/src/composition/custodiaSn.js",
           "scope": "apps/api/src/composition/custodiaSn.js :: autorizarHistoricoSn, lerDocumentoCustodiadoSn, registrarCustodiaDasPgdas, registrarCustodiaPgdas",
           "ranges": [
@@ -2393,7 +2772,7 @@
           ]
         }
       ],
-      "sourceLines": 2060
+      "sourceLines": 4639
     },
     {
       "id": "das-custody-recovery",
@@ -5282,32 +5661,6 @@
       "sourceLines": 1909,
       "focusSources": [
         "REGRAS_OPERACIONAIS.md",
-        "apps/api/src/application/companies/CompanyDocumentsService.js",
-        "apps/api/src/application/companies/__tests__/companyDocumentsLimit.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
-        "apps/api/src/application/fiscal/serpro/__tests__/tratamentosTributariosPayload.test.js",
-        "apps/api/src/application/guides/GuideLockService.js",
-        "apps/api/src/application/guides/GuideStorageService.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/catalogoTratamentosCompatibilidade.integracao2.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/sugestaoAtividadesFechamento.test.js",
-        "apps/api/src/composition/documentosPgdas.js",
-        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
-        "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
-        "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
-        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
-        "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
-        "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
-        "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js",
         "docs/governance/changes/apuracao-estabilizacao-20261214.json",
         "docs/governance/changes/apuracao-fase4-adendo-20261213.json",
         "docs/governance/changes/apuracao-fase4-operacoes-20261213.json",
@@ -5318,7 +5671,33 @@
         "docs/governance/changes/confirmacao-local-20261215.json",
         "docs/governance/operational-reference.json",
         "docs/modules/apuracao-fase4-estabelecimentos.md",
-        "docs/modules/apuracao-fase4-modelo-fisico.md"
+        "docs/modules/apuracao-fase4-modelo-fisico.md",
+        "apps/api/src/application/companies/CompanyDocumentsService.js",
+        "apps/api/src/application/companies/__tests__/companyDocumentsLimit.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
+        "apps/api/src/application/guides/GuideLockService.js",
+        "apps/api/src/application/guides/GuideStorageService.js",
+        "apps/api/src/composition/documentosPgdas.js",
+        "apps/api/src/modules/fiscal/application/__tests__/consultarFolhaDocumentalPgdas.test.js",
+        "apps/api/src/modules/fiscal/application/__tests__/recuperarDocumentosPgdas.test.js",
+        "apps/api/src/modules/fiscal/application/consultarFolhaDocumentalPgdas.js",
+        "apps/api/src/modules/fiscal/application/recuperarDocumentosPgdas.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
+        "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/tratamentosTributariosPayload.test.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/catalogoTratamentosCompatibilidade.integracao2.test.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/sugestaoAtividadesFechamento.test.js",
+        "apps/api/src/composition/sugestaoAtividadesPgdas.js",
+        "apps/api/src/modules/fiscal/application/__tests__/consultarSugestaoAtividadesPgdas.test.js",
+        "apps/api/src/modules/fiscal/application/consultarSugestaoAtividadesPgdas.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/atividadesDoExtratoPgdas.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/mercadosPgdas.compatFinal.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.integracao2.test.js",
+        "apps/api/src/modules/fiscal/domain/__tests__/tratamentosTributariosPgdas.test.js",
+        "apps/api/src/modules/fiscal/domain/atividadesDoExtratoPgdas.js",
+        "apps/api/src/modules/fiscal/domain/tratamentosTributariosPgdas.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/leituraFontesSugestaoAtividadesPgdas.test.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesSugestaoAtividadesPgdas.js"
       ],
       "reviewMode": "full-contract",
       "acceptance": "Examinar comportamento completo pertinente aos recortes, subcontratos e consumidores. Recortes não limitam investigação necessária."
@@ -5335,15 +5714,16 @@
       "sourceLines": 1340,
       "focusSources": [
         "apps/api/src/application/fiscal/serpro/PgdasHistoricoService.js",
-        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
         "apps/api/src/application/fiscal/serpro/__tests__/recuperacaoHttp.focal.test.js",
-        "apps/api/src/application/notas/apuracao/v2/CalculoConfirmado.js",
         "apps/api/src/application/notas/apuracao/v2/RecuperacaoCalculo.js",
+        "apps/api/src/application/notas/apuracao/v2/__tests__/recuperacaoCalculo.test.js",
+        "apps/api/src/modules/fiscal/application/__tests__/historicoClassificacao.fase3.test.js",
+        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/recuperacaoSn.extra.test.js",
+        "apps/api/src/application/fiscal/serpro/PgdasSimulacaoService.js",
+        "apps/api/src/application/notas/apuracao/v2/CalculoConfirmado.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/calculoAutomaticoUnico.test.js",
         "apps/api/src/application/notas/apuracao/v2/__tests__/rbt12Janela.test.js",
-        "apps/api/src/application/notas/apuracao/v2/__tests__/recuperacaoCalculo.test.js",
         "apps/api/src/composition/composicaoRbt12.js",
-        "apps/api/src/modules/fiscal/application/__tests__/historicoClassificacao.fase3.test.js",
         "apps/api/src/modules/fiscal/application/__tests__/salvarComposicaoManualRbt12.test.js",
         "apps/api/src/modules/fiscal/application/consultarComposicaoRbt12.js",
         "apps/api/src/modules/fiscal/application/salvarComposicaoManualRbt12.js",
@@ -5351,7 +5731,6 @@
         "apps/api/src/modules/fiscal/domain/__tests__/decisaoComposicaoRbt12.test.js",
         "apps/api/src/modules/fiscal/domain/composicaoHistoricaRbt12.js",
         "apps/api/src/modules/fiscal/domain/composicaoManualRbt12.js",
-        "apps/api/src/modules/fiscal/infrastructure/prisma/__tests__/recuperacaoSn.extra.test.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/composicaoManualRbt12.js",
         "apps/api/src/modules/fiscal/infrastructure/prisma/leituraFontesRbt12.js"
       ],
@@ -5509,14 +5888,16 @@
         "das-capture-accounting"
       ],
       "dependsOn": [],
-      "sourceLines": 2060,
+      "sourceLines": 4639,
       "focusSources": [
         "apps/api/src/application/accounting/AccountingEntryGeneratorService.js",
         "apps/api/src/application/fiscal/serpro/SerproCallGuard.js",
         "apps/api/src/application/fiscal/serpro/SerproHttpClient.js",
         "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/__snapshots__/dasInterpretacao441.test.js.snap",
         "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/dasContabilidade443.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/dasInterpretacao441.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.postgres.test.js",
         "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.test.js",
         "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
@@ -6635,8 +7016,10 @@
     "apps/api/src/application/fiscal/serpro/SerproCallGuard.js",
     "apps/api/src/application/fiscal/serpro/SerproHttpClient.js",
     "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/__snapshots__/dasInterpretacao441.test.js.snap",
     "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/dasContabilidade443.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/dasInterpretacao441.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.postgres.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/extratoReutilizacao.test.js",
@@ -6860,13 +7243,15 @@
   "limitation": "Draft consumer index includes indirect references, but dynamic/SQL edges and reading capacity require independent validation. UI/UX must inspect all effective consumers, not claim no impact by file type.",
   "stabilization": {
     "previousCandidate": "64b66f2a6d149efdfed5fb24f56bf17c8c8fc108",
-    "candidate": "0257c5b425b722a98bc69fecea4b2c28cb6a7f7a",
+    "candidate": "3b86d6d4338cce3d17cb9df9ea40e00a3402fdb0",
     "changedPaths": [
       "apps/api/src/application/accounting/AccountingEntryGeneratorService.js",
       "apps/api/src/application/fiscal/serpro/SerproCallGuard.js",
       "apps/api/src/application/fiscal/serpro/SerproHttpClient.js",
       "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
+      "apps/api/src/application/fiscal/serpro/__tests__/__snapshots__/dasInterpretacao441.test.js.snap",
       "apps/api/src/application/fiscal/serpro/__tests__/dasContabilidade443.test.js",
+      "apps/api/src/application/fiscal/serpro/__tests__/dasInterpretacao441.test.js",
       "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.postgres.test.js",
       "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.test.js",
       "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
@@ -6889,7 +7274,22 @@
       "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.postgres.test.js": "ffd8dc52b2714b0590748eef3033b9bf4b02096ab10cf184f7d2ff2d28ef541b",
       "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.test.js": "9305e5251e555f36bf604310329f67fc21fc9132eca3f609882e1fc93b24608e",
       "apps/api/src/application/notas/apuracao/v2/FechamentoService.js": "47789d81596c97229b68595f5e746320f0671291750560d53d17743d3565f99c",
-      "apps/api/src/modules/fiscal/infrastructure/prisma/circularDasCapturado.js": "d91b02063bffcae6c59d692c9de0be135d1fce3d929751d691660592ca18816d"
+      "apps/api/src/modules/fiscal/infrastructure/prisma/circularDasCapturado.js": "d91b02063bffcae6c59d692c9de0be135d1fce3d929751d691660592ca18816d",
+      "apps/api/src/application/fiscal/serpro/__tests__/__snapshots__/dasInterpretacao441.test.js.snap": "4fbd6083b9b95d443b348969f6bed33d49d0bd4f66718274f5da601a6d4be3b7",
+      "apps/api/src/application/fiscal/serpro/__tests__/dasInterpretacao441.test.js": "13ebdc849923e307b721ed5a65f4e3fb41823dd0bcbb6e5220dbf702ee5ea889"
+    },
+    "testAdaptation": {
+      "previousCandidate": "0257c5b425b722a98bc69fecea4b2c28cb6a7f7a",
+      "candidate": "3b86d6d4338cce3d17cb9df9ea40e00a3402fdb0",
+      "changedPaths": [
+        "apps/api/src/application/fiscal/serpro/__tests__/__snapshots__/dasInterpretacao441.test.js.snap",
+        "apps/api/src/application/fiscal/serpro/__tests__/dasInterpretacao441.test.js"
+      ],
+      "passed": 43,
+      "snapshots": 42,
+      "updatedPersistenceTraces": 30,
+      "preservedInterpretation": true,
+      "limitation": "Gate API completo deve ser reexecutado; comparação estrutural não substitui parecer."
     }
   }
 }
