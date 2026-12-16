@@ -9,7 +9,7 @@ import {digest,validateCatalog,unitContext,consolidateUnits,openUnitJournal,with
 import {validateHumanReview} from './review-units-human.mjs';
 const fileHash=path=>createHash('sha256').update(readFileSync(path)).digest('hex');
 async function executeUnits({root,catalog,adoption,publicKey,signEvent,journalDirectory,anchor,runDir,remote,authors,
- onAnchor=()=>{},reconciliations=[],humanReviews={},verifyRemote=verifyGitHubEvidence,recheckRemote=recheckGitHubEvidence,adapter=createCodexAdapter(),maxNewCalls=25,timeoutMs=600000}) {
+ onAnchor=()=>{},reconciliations=[],humanReviews={},verifyRemote=verifyGitHubEvidence,recheckRemote=recheckGitHubEvidence,adapter=createCodexAdapter(),maxNewCalls=26,timeoutMs=600000}) {
  validateCatalog(catalog);clean(root);
  const head=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
  assert.equal(catalog.candidate,head,'catalog candidate differs from actual HEAD');
@@ -31,18 +31,27 @@ async function executeUnits({root,catalog,adoption,publicKey,signEvent,journalDi
   if(evidence===adoption.data.complexDomainProof){assert.equal(receipt.data.kind,'complex-domain');assert.match(receipt.data.anchor,/^[a-f0-9]{64}$/);assert.ok(receipt.data.units.length>=2);complexProof=receipt.data;}
  }
  const budget=adoption.data.budget;
- if(budget){assert.equal(budget.previousConsumed,28);assert.equal(budget.phaseMaximum,25);assert.equal(budget.accumulatedMaximum,53);}
- assert.ok(Number.isInteger(maxNewCalls)&&maxNewCalls>0&&maxNewCalls<=25);
+ if(budget){assert.equal(budget.previousConsumed,28);assert.equal(budget.phaseMaximum,26);assert.equal(budget.accumulatedMaximum,54);}
+ assert.ok(Number.isInteger(maxNewCalls)&&maxNewCalls>0&&maxNewCalls<=26);
  const verified=await verifyRemote({root,...remote,base:catalog.base});
  assert.equal(verified.provenance.head,catalog.candidate);assert.equal(verified.provenance.base,catalog.base);
  const book=await openUnitJournal(journalDirectory,publicKey,anchor);
  for(const resolution of reconciliations){
   assert.ok(verify(null,Buffer.from(JSON.stringify(resolution.data)),publicKey,Buffer.from(resolution.signature,'base64')),'reconciliation signature');
-  const r=resolution.data;assert.ok(!existsSync(r.prefix+'.result.json'),'completed result cannot be treated as interruption');assert.equal(r.decision,'terminated_without_result');assert.equal(r.source,'coordinator-observation');
+  const r=resolution.data;assert.ok(!existsSync(r.prefix+'.result.json')||readFileSync(r.prefix+'.result.json').length===0,'completed result cannot be treated as interruption');assert.equal(r.decision,'terminated_without_result');assert.equal(r.source,'coordinator-observation');
   const dispatch=book.entries.find(e=>e.data.type==='dispatch'&&e.data.prefix===r.prefix)?.data;assert.ok(dispatch);assert.equal(r.context,dispatch.context);
   assert.ok(r.observedAt&&r.reason?.trim());assert.equal(fileHash(r.evidence.path),r.evidence.hash);
   const observation=JSON.parse(readFileSync(r.evidence.path,'utf8'));assert.equal(observation.executionPrefix,r.prefix);assert.equal(observation.processTerminated,true);assert.ok(observation.observer?.trim());
   if(Number.isInteger(observation.pid)){let alive=true;try{process.kill(observation.pid,0);}catch(error){if(error.code==='ESRCH')alive=false;else throw error;}assert.equal(alive,false,'review process is still alive');}
+  if(existsSync(r.prefix+'.result.json')) {
+   assert.equal(readFileSync(r.prefix+'.result.json').length,0,'nonempty result cannot be treated as interruption');
+   assert.equal(observation.emptyResultPlaceholder,true);assert.ok(Number.isInteger(observation.pid)&&observation.pid>0,'empty placeholder requires terminated process identity');
+   const artifacts=Object.fromEntries(['.schema.json','.stdout.log','.stderr.log','.result.json','.scope.json','.prompt.txt'].map(suffix=>[suffix,fileHash(r.prefix+suffix)]));
+   assert.deepEqual(observation.artifacts,artifacts,'interrupted artifacts changed');
+   const events=readFileSync(r.prefix+'.stdout.log','utf8').split(/\r?\n/).filter(line=>line.trim()).map(line=>JSON.parse(line));
+   assert.ok(events.some(event=>event.type==='thread.started'),'missing execution identity');
+   assert.ok(!events.some(event=>event.type==='turn.completed'||(event.item?.type==='agent_message'&&event.item.phase!=='commentary')),'completed stdout cannot be treated as interruption');
+  }
   assert.ok(!book.entries.some(e=>e.data.type==='result'&&e.data.receipt.data.executionPrefix===r.prefix),'completed result requires reconciliation of actual receipt');
   if(!book.entries.some(e=>e.data.type==='interruption-resolved'&&e.data.resolution.data.prefix===r.prefix)){anchor=await book.append({type:'interruption-resolved',resolution},signEvent);await onAnchor(anchor);}
  }
@@ -137,7 +146,7 @@ async function executeUnits({root,catalog,adoption,publicKey,signEvent,journalDi
   if(state.approved.includes(unit.id))continue;
   if(!unit.dependsOn.every(id=>state.approved.includes(id)))continue;
   const count=book.entries.filter(e=>e.data.type==='dispatch').length;
-  assert.ok(count<(adoption.data.budget?.phaseMaximum??25)&&count-previousDispatches<maxNewCalls,'review budget exhausted');
+  assert.ok(count<(adoption.data.budget?.phaseMaximum??26)&&count-previousDispatches<maxNewCalls,'review budget exhausted');
   const hashes=Object.fromEntries([...active].filter(([id])=>state.approved.includes(id)).map(([id,r])=>[id,semanticReceiptHash(r)]));
   const context=unitContext(catalog,unit,inputs,hashes);
   const callId=String(count+1).padStart(3,'0')+'-'+unit.id;

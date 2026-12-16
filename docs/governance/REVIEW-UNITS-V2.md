@@ -112,3 +112,11 @@ Fonte descoberta pelo parecer original fora do índice antigo pode fundamentar c
 Correspondência de fonte exige caminho completo com limites de token, ou basename sem qualificador inequívoco na união dos arquivos Git originais e catálogo atual. Separadores são normalizados. Colisão de basename, substring e caminho qualificado diferente não autorizam substituição da fonte. Impacto operacional: nenhum; endurecimento da verificação administrativa, sem aprovação automática.
 
 Candidato consolidado3b86d6d: sucessor de0257 apenas com adaptação do dublê441 e snapshots da persistênciaCAS. Interpretação, DTO e demais efeitos comparados estruturalmente;43testes e42snapshots,30traços alterados e12intactos. Catálogo cumulativo recalculado; nenhuma aprovação global ou herança automática de gateAPI.
+
+### Retomada autorizada em 16/12/2026
+
+Limites internos: 13 chamadas próprias, 26 remotas na fase e 54 acumuladas; consumo preservado 12/2/30 antes da revisão independente deste incremento. O candidato de produto permanece f3f6a8a e o checkpoint anterior da governança 9a75c752 permanece no histórico.
+
+Um result.json existente só admite conciliação de interrupção se vazio, com observação assinada de processo terminado, PID inteiro positivo já inexistente e hashes idênticos dos seis artefatos preservados (.schema.json, .stdout.log, .stderr.log, .result.json, .scope.json e .prompt.txt). O stdout deve conter thread.started, sem turn.completed e sem mensagem de agente em fase distinta de commentary. Conteúdo não vazio, conclusão registrada, processo ativo ou bytes alterados bloqueiam a retomada. Ausência de parecer não é aprovação nem reprovação técnica. A reserva anterior continua consumida; nenhum artefato é removido e o journal recebe evento autenticado de conciliação.
+
+G208/G209: teste positivo de placeholder vazio e quatro recusas focais; teste de orçamento recusa 27/55 e aceita somente o teto autorizado26/54. O gate existente não foi reduzido. Adoção permanece suspensa até revisão independente favorável do novo runtime. Sem alterações no produto, atos fiscais, merge ou deploy. Rollback: suspender despachos e preservar journal/âncoras/artefatos, sem retorno automático ao controlador monolítico.

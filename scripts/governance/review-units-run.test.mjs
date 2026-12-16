@@ -186,9 +186,9 @@ test('reconciliation refuses completed stdout/result divergence and wrong reserv
 });
 test('budget remains cumulative and refuses unapproved expansion',async()=>{
  const f=setup();
- const budget={previousConsumed:28,phaseMaximum:26,accumulatedMaximum:54};
+ const budget={previousConsumed:28,phaseMaximum:27,accumulatedMaximum:55};
  await assert.rejects(()=>runUnits({...f.options,adoption:signed({...f.options.adoption.data,budget})}));assert.equal(f.calls(),0);
- await assert.rejects(()=>runUnits({...f.options,maxNewCalls:26}));assert.equal(f.calls(),0);
+ await assert.rejects(()=>runUnits({...f.options,maxNewCalls:27}));assert.equal(f.calls(),0);
 });
 
 test('new SHA, policy or documentation cannot clear a material rejection without pertinent correction',async()=>{
@@ -234,4 +234,36 @@ for(const citation of ['src/a/Service.js:42','Service.js:42','OtherService.js:42
  const correction={prefix:x.dispatch.prefix,previousCandidate:x.dispatch.candidate,candidate:head,unit:x.dispatch.unit,findings:[{finding:raw.findings[0],sources:['src/b/Service.js'],explanation:'unsupported substitution'}]};
  const result=await runUnits({...x.f.options,catalog,anchor:r.anchor,adoption:signed({...x.f.options.adoption.data,catalog:digest(catalog),materialCorrections:[correction]}),verifyRemote:async()=>({provenance:{head,base:catalog.base,prNumber:1}})});
  assert.equal(result.status,'correction_required');assert.equal(x.f.calls(),1);
+});
+
+
+async function emptyCliInterruption({result='',final=false,alive=false,tamper=false}={}) {
+ const f=setup(),adapter=f.options.adapter;
+ const first=await runUnits({...f.options,adapter:async({runDir,callId})=>{
+  const prefix=resolve(runDir,callId);
+  writeFileSync(prefix+'.schema.json','{}');writeFileSync(prefix+'.stderr.log','synthetic model capacity');writeFileSync(prefix+'.result.json',result);
+  writeFileSync(prefix+'.stdout.log',[{type:'thread.started',thread_id:'synthetic-empty'},{type:'item.completed',item:{type:'agent_message',phase:'commentary',text:'Reading synthetic scope'}},...(final?[{type:'item.completed',item:{type:'agent_message',phase:'final_answer',text:'synthetic final result'}},{type:'turn.completed'}]:[{type:'error',message:'synthetic capacity'}])].map(JSON.stringify).join('\n'));
+  throw Error('synthetic timeout');
+ }});
+ const {openUnitJournal}=await import('./review-units.mjs');const book=await openUnitJournal(f.options.journalDirectory,publicKey,first.anchor);const dispatch=book.entries.find(e=>e.data.type==='dispatch').data;
+ const pid=alive?process.pid:Number(execFileSync(process.execPath,['-e','process.stdout.write(String(process.pid))'],{encoding:'utf8'}));
+ const artifacts=Object.fromEntries(['.schema.json','.stdout.log','.stderr.log','.result.json','.scope.json','.prompt.txt'].map(s=>[s,hashFile(dispatch.prefix+s)]));
+ const path=join(f.options.journalDirectory,'..','empty-termination.json');writeFileSync(path,JSON.stringify({executionPrefix:dispatch.prefix,processTerminated:true,observer:'synthetic coordinator',pid,emptyResultPlaceholder:true,artifacts}));
+ const resolution=signed({decision:'terminated_without_result',source:'coordinator-observation',prefix:dispatch.prefix,context:dispatch.context,observedAt:new Date().toISOString(),reason:'synthetic process ended; empty placeholder preserved',evidence:{path,hash:hashFile(path)}});
+ if(tamper)writeFileSync(dispatch.prefix+'.stderr.log','changed after observation');
+ return {f,first,dispatch,args:{...f.options,adapter,anchor:first.anchor,reconciliations:[resolution]}};
+}
+test('empty CLI placeholder can resume with authenticated artifacts and a terminated process without refund',async()=>{
+ const x=await emptyCliInterruption();const result=await runUnits(x.args);assert.equal(result.pilotComplete,true);
+ assert.equal(readFileSync(x.dispatch.prefix+'.result.json').length,0);
+ const {openUnitJournal}=await import('./review-units.mjs');const book=await openUnitJournal(x.f.options.journalDirectory,publicKey,result.anchor);
+ assert.equal(book.entries.filter(e=>e.data.type==='dispatch').length,3);assert.equal(book.entries.filter(e=>e.data.type==='interruption-resolved').length,1);
+});
+for(const [name,options]of [['nonempty result',{result:'{"verdict":"rejected"}'}],['final stdout',{final:true}],['live process',{alive:true}],['changed artifact',{tamper:true}]])test('empty placeholder reconciliation rejects '+name,async()=>{
+ const x=await emptyCliInterruption(options);await assert.rejects(()=>runUnits(x.args));assert.equal(x.f.calls(),0);
+});
+
+test('authorized 26/54 budget accepts bounded pilot without resetting consumption',async()=>{
+ const f=setup();const budget={previousConsumed:28,phaseMaximum:26,accumulatedMaximum:54};
+ const result=await runUnits({...f.options,adoption:signed({...f.options.adoption.data,budget}),maxNewCalls:26});assert.equal(result.pilotComplete,true);assert.equal(f.calls(),2);
 });

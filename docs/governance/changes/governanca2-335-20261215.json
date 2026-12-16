@@ -35,5 +35,26 @@
     },
     "validation": "review-units.test.mjs e review-units-run.test.mjs; bruto rejeitado preservado; adoção suspensa",
     "rollback": "suspender despachos; preservar journal, âncoras e artefatos; não reverter automaticamente ao fluxo monolítico"
+  },
+  "resumption": {
+    "authorization": "16/12/2026, seção39 canônica, limites13/26/54",
+    "scope": "retomada autenticada de placeholder vazio após timeout",
+    "budget": {
+      "previousConsumed": 28,
+      "phaseMaximum": 26,
+      "accumulatedMaximum": 54
+    },
+    "consumedBeforeReview": {
+      "own": 12,
+      "remotePhase": 2,
+      "remoteAccumulated": 30
+    },
+    "preservedCandidates": {
+      "product": "f3f6a8a5859fa5b6b43b493a3a21e79fd4166a7b",
+      "governance": "9a75c752b2f358b9915641e4deb41551d4693d14"
+    },
+    "validation": "26/26 runner; governance-engine completo150/150, sem falhas ou skips; revisão independente pendente",
+    "operationalImpact": "nenhum no produto; somente governança e orçamento autorizados",
+    "adoption": "suspended"
   }
 }
