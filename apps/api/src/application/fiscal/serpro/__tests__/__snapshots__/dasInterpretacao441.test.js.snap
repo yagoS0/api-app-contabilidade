@@ -7,7 +7,8 @@ exports[`legacy interpretation, DTO and effect sequence: BR-money 1`] = `
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -370,61 +371,6 @@ exports[`legacy interpretation, DTO and effect sequence: BR-money 1`] = `
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 1234.56,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorTotal": "R$ 1.234,56",
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -436,7 +382,8 @@ exports[`legacy interpretation, DTO and effect sequence: US-money 1`] = `
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -799,61 +746,6 @@ exports[`legacy interpretation, DTO and effect sequence: US-money 1`] = `
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 1234.56,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorTotal": "1,234.56",
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -1032,7 +924,8 @@ exports[`legacy interpretation, DTO and effect sequence: cobranca-nested-json 1`
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -1392,58 +1285,6 @@ exports[`legacy interpretation, DTO and effect sequence: cobranca-nested-json 1`
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 1234.56,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dados": "[{"pdf":"JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==","numeroDocumento":"DAS-441","valorTotal":"1.234,56","dataVencimento":"20261120"}]",
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDASCOBRANCA17",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -1455,7 +1296,8 @@ exports[`legacy interpretation, DTO and effect sequence: date-BR 1`] = `
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -1818,61 +1660,6 @@ exports[`legacy interpretation, DTO and effect sequence: date-BR 1`] = `
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 125.5,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20/11/2026",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorTotal": 125.5,
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -2045,7 +1832,8 @@ exports[`legacy interpretation, DTO and effect sequence: date-ISO-offset 1`] = `
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -2407,61 +2195,6 @@ exports[`legacy interpretation, DTO and effect sequence: date-ISO-offset 1`] = `
         },
       },
       "operation": "circularRead",
-    },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 125.5,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "2026-11-20T03:00:00-03:00",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorTotal": 125.5,
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
     },
   ],
 }
@@ -2957,7 +2690,8 @@ exports[`legacy interpretation, DTO and effect sequence: decimal-input 1`] = `
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -3320,61 +3054,6 @@ exports[`legacy interpretation, DTO and effect sequence: decimal-input 1`] = `
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 1234.5678,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorTotal": "1234.5678",
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -3386,7 +3065,8 @@ exports[`legacy interpretation, DTO and effect sequence: document-number-in-dado
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -3749,61 +3429,6 @@ exports[`legacy interpretation, DTO and effect sequence: document-number-in-dado
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 125.5,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-GENERIC",
-            "rawPayload": {
-              "contratante": {
-                "numero": "98765432000198",
-              },
-              "dados": "{"pdf":"JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==","valorTotal":125.5,"dataVencimento":"20261120","numero":"DAS-GENERIC"}",
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -4141,7 +3766,8 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-label-gap 1`] 
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -4508,61 +4134,6 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-label-gap 1`] 
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 80.19,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorTotal": null,
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -4904,7 +4475,8 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-principal-tota
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -5271,61 +4843,6 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-principal-tota
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 12,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorTotal": null,
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -5337,7 +4854,8 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-totais-legacy-
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -5703,61 +5221,6 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-totais-legacy-
         },
       },
       "operation": "circularRead",
-    },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 10,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorTotal": null,
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
     },
   ],
 }
@@ -6593,7 +6056,8 @@ exports[`legacy interpretation, DTO and effect sequence: missing-json-fallback-p
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -6959,60 +6423,6 @@ exports[`legacy interpretation, DTO and effect sequence: missing-json-fallback-p
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 123.45,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -7187,7 +6597,8 @@ exports[`legacy interpretation, DTO and effect sequence: money-priority 1`] = `
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -7554,65 +6965,6 @@ exports[`legacy interpretation, DTO and effect sequence: money-priority 1`] = `
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 9.9,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "nested": {
-                "valorTotalDocumento": "9,90",
-              },
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorMulta": 0,
-              "valorTotal": 3,
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -7785,7 +7137,8 @@ exports[`legacy interpretation, DTO and effect sequence: nested-envelope 1`] = `
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -8148,62 +7501,6 @@ exports[`legacy interpretation, DTO and effect sequence: nested-envelope 1`] = `
         },
       },
       "operation": "circularRead",
-    },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 125.5,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "response": [
-                {
-                  "dados": "{"another":{"pdf":"JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==","numeroDocumento":"DAS-441","valorTotal":125.5,"dataVencimento":"20261120"}}",
-                },
-              ],
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
     },
   ],
 }
@@ -8878,7 +8175,8 @@ exports[`legacy interpretation, DTO and effect sequence: normal-flat 1`] = `
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -9241,61 +8539,6 @@ exports[`legacy interpretation, DTO and effect sequence: normal-flat 1`] = `
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 125.5,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorTotal": 125.5,
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -9468,7 +8711,8 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-fraction-not-ro
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -9831,61 +9075,6 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-fraction-not-ro
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 0.30000000000000004,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorTotal": 0.30000000000000004,
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -9897,7 +9086,8 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-half-cent-not-r
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -10260,61 +9450,6 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-half-cent-not-r
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 1.005,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorTotal": 1.005,
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -10326,7 +9461,8 @@ exports[`legacy interpretation, DTO and effect sequence: positive-json-does-not-
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -10689,61 +9825,6 @@ exports[`legacy interpretation, DTO and effect sequence: positive-json-does-not-
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 4.75,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorTotal": 4.75,
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -10755,7 +9836,8 @@ exports[`legacy interpretation, DTO and effect sequence: secondary-money-fields 
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -11120,65 +10202,6 @@ exports[`legacy interpretation, DTO and effect sequence: secondary-money-fields 
       },
       "operation": "circularRead",
     },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 125.5,
-          "inssTotal": 80.5,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "inss": "80,50",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "receita_bruta": "1.000,10",
-              "valorTotal": 125.5,
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-          "receitaBruta": 1000.1,
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
-    },
   ],
 }
 `;
@@ -11517,7 +10540,8 @@ exports[`legacy interpretation, DTO and effect sequence: zero-json-fallback-pdf 
     "value": {
       "accounting": {
         "generatedEntries": [],
-        "ok": true,
+        "ok": false,
+        "reason": "declaracao_incompleta",
       },
       "circular": {
         "id": "circular-441",
@@ -11883,61 +10907,6 @@ exports[`legacy interpretation, DTO and effect sequence: zero-json-fallback-pdf 
         },
       },
       "operation": "circularRead",
-    },
-    {
-      "args": {
-        "data": {
-          "dasTotal": 1234.56,
-          "metadata": {
-            "capturedAt": "2026-11-14T12:00:00.000Z",
-            "contratanteCnpj": "98765432000198",
-            "contribuinteCnpj": "12345678000199",
-            "integrationSource": "SERPRO_PGDASD",
-            "numeroDocumento": "DAS-441",
-            "rawPayload": {
-              "dataVencimento": "20261120",
-              "numeroDocumento": "DAS-441",
-              "pdf": "JVBERi0xLjQKc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIHN5bnRoZXRpYyBEQVMgaW50ZXJwcmV0YXRpb24gc3ludGhldGljIERBUyBpbnRlcnByZXRhdGlvbiBzeW50aGV0aWMgREFTIGludGVycHJldGF0aW9uIA==",
-              "valorTotal": 0,
-            },
-            "referencia": "2026-10",
-            "servico": "GERARDAS12",
-            "sistema": "PGDASD",
-          },
-        },
-        "where": {
-          "id": "circular-441",
-          "pgdasDeclaracaoFileId": null,
-          "pgdasNumeroDeclaracao": "123",
-          "serproSyncStatus": null,
-          "updatedAt": "2026-11-14T12:00:00.000Z",
-        },
-      },
-      "operation": "circularConditionalWrite",
-    },
-    {
-      "args": {
-        "where": {
-          "portalClientId_competencia": {
-            "competencia": "2026-10",
-            "portalClientId": "company-441",
-          },
-        },
-      },
-      "operation": "circularRead",
-    },
-    {
-      "bytes": "255044462d312e340a73796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e2073796e7468657469632044415320696e746572707265746174696f6e20",
-      "operation": "pdfText",
-    },
-    {
-      "args": {
-        "competencia": "2026-10",
-        "fonteValor": "GUIA",
-        "now": "2026-11-14T12:00:00.000Z",
-        "portalClientId": "company-441",
-      },
-      "operation": "accounting",
     },
   ],
 }

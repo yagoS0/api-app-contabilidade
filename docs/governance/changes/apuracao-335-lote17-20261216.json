@@ -253,6 +253,20 @@
       ],
       "operationalImpact": "Nenhuma regra nova: precisão da identidade/revisão existente."
     },
-    "documentaryFixture": "Guia simulada004 agora contém hash real dos bytes, marcador da declaração/empresa/PA e revisão; dublê suportaCAS. Cinco testes de preservação de pagamento passam sem mudança de asserts. APIgate10 reprovado preservado; complemento integral por lotes sujeito a revisão e CI integral autenticada."
+    "documentaryFixture": "Guia simulada004 agora contém hash real dos bytes, marcador da declaração/empresa/PA e revisão; dublê suportaCAS. Cinco testes de preservação de pagamento passam sem mudança de asserts. APIgate10 reprovado preservado; complemento integral por lotes sujeito a revisão e CI integral autenticada.",
+    "golden441": {
+      "proposalSha256": "2e2b0e3db7cf183511969a9bb8526ff6c208708a7b79fb5a61f45fb970b18e72",
+      "cases": 42,
+      "unchangedRefusals": 23,
+      "unchangedDocumentaryCases": 19,
+      "testsInProposal": 43,
+      "change": "Fixture123/fileNULL mantém documento e explicita pendência contábil; nenhuma escrita financeira após custódia. Parser/DTO/prefixos de efeito e recusas preservados.",
+      "independentReviewers": [
+        "/root/encerramento19_tecnico",
+        "/root/encerramento19_fiscal"
+      ],
+      "evidence": "output/governanca2-335/lote17/residual005/golden441-comparacao.json",
+      "status": "Expectativa aprovada focalmente; reexecução do lote13 e complemento14–38 obrigatórios."
+    }
   }
 }
