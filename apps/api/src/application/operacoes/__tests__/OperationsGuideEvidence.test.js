@@ -20,7 +20,7 @@ const mockPrepareSmtp=jest.fn(),mockSmtp=jest.fn();
 
 function fixture() {
   const records = new Map();
-  const guide = { id: 'g', portalClientId: 'c', competencia: '2026-10', tipo: 'SIMPLES', status: 'PROCESSED', paymentStatus: 'OPEN', valor: 100, hash: 'original', pdfBytes: Buffer.from('%PDF-fixture'), vencimento: new Date('2026-11-20'), updatedAt:new Date('2026-11-03T12:00:00Z'),emailAttempts:0,extracted: { rawPayload: 'SECRET' } };
+  const guide = { id: 'g', portalClientId: 'c', source: 'LOCAL', competencia: '2026-10', tipo: 'SIMPLES', status: 'PROCESSED', paymentStatus: 'OPEN', valor: 100, hash: 'original', pdfBytes: Buffer.from('%PDF-fixture'), vencimento: new Date('2026-11-20'), updatedAt:new Date('2026-11-03T12:00:00Z'),emailAttempts:0,extracted: { rawPayload: 'SECRET' } };
   const user = { id: 'u', status: 'active', role: 'contador', accountType: 'FIRM' }, link = { status: 'ACTIVE' };
   const destinations = { emails: ['allowed@example.test'], telefones: [{ id: 'contact', telefoneE164: '+5531999991111', vinculoNumeroId: 'v1' }] };
   const db = { user: { findUnique: jest.fn(async()=>user) }, companyFirmAccess: { findUnique: jest.fn(async()=>link) },

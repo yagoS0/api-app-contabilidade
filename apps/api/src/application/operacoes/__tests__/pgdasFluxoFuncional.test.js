@@ -1,16 +1,21 @@
 // Fronteira documental simulada; leitura de conteúdo/identidade tem testes do adaptador real.
 jest.mock('../../../composition/documentosPgdas.js', () => ({ consultarDisponibilidadePgdas: async (c, g) =>
   jest.requireActual('../../../modules/fiscal/publicPgdas.js').documentosPgdas(c, g, { declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId } }) }));
+import { createHash } from 'node:crypto';
 import { completarDocumentosOperacao } from '../OperationsDocuments.js';
 import { recuperarDocumentosPgdas } from '../../../modules/fiscal/publicPgdas.js';
 
 function fixture() {
   let circular = { pgdasNumeroDeclaracao: 'externa-1', dasTotal: 60 };
   let guide = null;
-  const db = { portalClient: { findUnique: jest.fn(async () => ({ id: 'p1', cnpj: '12345678000190' })) }, companyMonthlyCircular: { findUnique: jest.fn(async () => circular) },
+  const db = { serproChamada: { findFirst: jest.fn(async () => null) }, portalClient: { findUnique: jest.fn(async () => ({ id: 'p1', cnpj: '12345678000190' })) }, companyMonthlyCircular: { findUnique: jest.fn(async () => circular) },
     guide: { findFirst: jest.fn(async () => guide) }, apuracaoSnapshot: { findUnique: jest.fn(async () => null) } };
   return { db, extrato: () => { circular = { ...circular, pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r' }; },
-    das: () => { guide = { pdfBytes: Buffer.from('%PDF-fixture') }; } };
+    das: () => {
+      const pdfBytes = Buffer.from('%PDF-fixture'), hash = createHash('sha256').update(pdfBytes).digest('hex');
+      guide = { id: 'g', portalClientId: 'p1', competencia: '2026-10', source: 'SERPRO', tipo: 'SIMPLES', status: 'PROCESSED', pdfBytes, hash,
+        extracted: { custodiaDas: { numeroDeclaracao: 'externa-1', portalClientId: 'p1', competencia: '2026-10', hash } } };
+    } };
 }
 const entrada = { portalClientId: 'p1', competencia: '2026-10', userId: 'contador', confirmCompetencia: '2026-10' };
 test('DAS pendente não apaga extrato ou declaração externa', async () => {
@@ -21,7 +26,7 @@ test('DAS pendente não apaga extrato ou declaração externa', async () => {
   expect((await f.db.companyMonthlyCircular.findUnique()).pgdasNumeroDeclaracao).toBe('externa-1');
 });
 test('extrato ausente e DAS disponível são estados independentes', async () => {
-  const f = fixture();
+  const f = fixture(); f.das();
   const out = await completarDocumentosOperacao(f.db, entrada, { sync: async () => {}, capture: async () => f.das() });
   expect(out.extrato.ok).toBe(false);
   expect(out.guia.ok).toBe(true);

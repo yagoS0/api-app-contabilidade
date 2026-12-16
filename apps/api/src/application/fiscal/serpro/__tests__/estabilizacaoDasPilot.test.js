@@ -27,7 +27,7 @@ test('incomplete synchronization never captures or releases unrelated guide', as
 test.each(['GERARDAS12','GERARDASCOBRANCA17'])('%s HTTP202 keeps durable uncertain reservation',async service=>{
  const source=src('apps/api/src/application/fiscal/serpro/SerproHttpClient.js').replace(/^import .*;\r?\n/gm,'').replace('export class ','class ');
  const guard=src('apps/api/src/application/fiscal/serpro/SerproCallGuard.js');
- const concludeBody=guard.slice(guard.indexOf('export async function concluirChamada(')).replace('export async','async');
+ const concludeBody=guard.slice(guard.indexOf('export async function concluirChamada('), guard.indexOf('export async function reservaDocumentoDas(')).replace('export async','async');
  const ledger={status:'reservada'};
  const db={serproChamada:{updateMany:async({data})=>{Object.assign(ledger,data);return {count:1};}}};
  const conclude=new Function('prisma',concludeBody+';return concluirChamada;')(db);
