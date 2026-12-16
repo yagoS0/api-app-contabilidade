@@ -32,6 +32,8 @@
   "files": [
     "apps/api/scripts/piloto-correcao.test.mjs",
     "apps/api/src/application/accounting/AccountingEntryGeneratorService.js",
+    "apps/api/src/application/accounting/__tests__/semFaturamento.test.js",
+    "apps/api/src/application/accounting/semFaturamento.js",
     "apps/api/src/application/fiscal/serpro/CaptureSerproGuidesService.js",
     "apps/api/src/application/fiscal/serpro/SerproCallGuard.js",
     "apps/api/src/application/fiscal/serpro/SerproHttpClient.js",
@@ -58,10 +60,14 @@
     "apps/api/src/application/fiscal/serpro/__tests__/lote17Http.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/lote17Residual004.postgres.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/lote17Residual004Documents.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/lote17Residual005.postgres.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/lote17Residual005.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/lote17Residual005Sync.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/serproReserva.test.js",
     "apps/api/src/application/guides/CicloEnvioGuiasService.js",
     "apps/api/src/application/guides/EntregaExternaGuiaService.js",
     "apps/api/src/application/guides/GuideCompanyEmailService.js",
+    "apps/api/src/application/guides/GuidePaymentStatusService.js",
     "apps/api/src/application/guides/GuideService.js",
     "apps/api/src/application/guides/__tests__/CicloEnvioGuiasService.test.js",
     "apps/api/src/application/guides/__tests__/GuideCompanyEmailCiclo.test.js",
@@ -77,6 +83,7 @@
     "apps/api/src/application/operacoes/__tests__/OperationsGuideEvidence.test.js",
     "apps/api/src/application/operacoes/__tests__/lote17Documents.test.js",
     "apps/api/src/application/operacoes/__tests__/pgdasFluxoFuncional.test.js",
+    "apps/api/src/application/whatsapp/EnvioDocumentoGuiaWhatsappService.js",
     "apps/api/src/application/whatsapp/EnvioGuiaWhatsappService.js",
     "apps/api/src/application/whatsapp/__tests__/atendimentoResponsavelWhatsapp.test.js",
     "apps/api/src/application/whatsapp/__tests__/envioDocumentoGuiaWhatsapp.test.js",
@@ -85,6 +92,8 @@
     "apps/api/src/composition/__tests__/lote17Residual004Cache445.postgres.test.js",
     "apps/api/src/composition/custodiaSn.js",
     "apps/api/src/composition/documentosPgdas.js",
+    "apps/api/src/modules/accounting/application/contabilizarDasCapturado.js",
+    "apps/api/src/modules/accounting/infrastructure/legacy/contabilidadeDasCapturado.js",
     "apps/api/src/modules/fiscal/application/__tests__/persistirDocumentoDas.test.js",
     "apps/api/src/modules/fiscal/application/persistirDocumentoDas.js",
     "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
@@ -193,5 +202,22 @@
     ],
     "operationalImpact": "Nenhuma nova regra: concretização das identidades, preservação de pagamento/principal e versões já aprovadas. Sem schema, migration, UI, funcionalidade ou alteração de governança.",
     "status": "Validação local em andamento; revisão independente e gates do novo candidato obrigatórios. Não representa aprovação."
+  },
+  "residual005": {
+    "rejectedCandidate": "4ab25c68a78637faff680017234a43a6af7f6cca",
+    "evidence": "output/governanca2-335/revisoes-oficiais/005-domain-das-capture-accounting.result.json",
+    "baseline": "output/governanca2-335/lote17/residual005/baseline.json",
+    "baselineResult": "8 falhas funcionais,27 passes; mesmos casos após correção35/35.",
+    "corrections": [
+      "Identidade declaratória e empresarial propagada à captura; pagamento usa intenção imutável, lock circular e CAS da guia.",
+      "Vigência exige declaração explícita; custódia histórica intrínseca permanece separada.",
+      "WhatsApp interativo revalida vigência imediatamente antes do transporte.",
+      "Declaração parcial permite documento, mas mantém efeitos financeiros pendentes; split e geração vinculados à versão. Edição manual explícita preservada.",
+      "Marcador presente inválido, inclusive null, recusa fallback histórico.",
+      "Consumidores posteriores preservam versão na metadata, contabilização, sem faturamento e registro de erro."
+    ],
+    "fixtures": "443 passa a usar fonte declarada completa/principal100; expectativas vulneráveis115/135 não representam regra válida. Negativo parcialB, concorrência, fonteGUIA, erros e não limpeza preservados.",
+    "operationalImpact": "Nenhuma nova regra ou funcionalidade; aplicação de R01/R02/R04–R06/R10/R16/R19/R20 e seção42. Sem schema, migrations, UI ou governança.",
+    "status": "Focais e integração concluídos; gates e revisão do commit pendentes. Não autoriza integração/publicação."
   }
 }

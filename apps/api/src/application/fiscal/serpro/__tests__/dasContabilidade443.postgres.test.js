@@ -15,6 +15,7 @@ import { prisma as db } from '../../../../infrastructure/db/prisma.js';
 import { capturePgdasGuideForCompany } from '../CaptureSerproGuidesService.js';
 import { SerproHttpClient } from '../SerproHttpClient.js';
 import pdfParse from 'pdf-parse';
+import * as circularAcrescimos from '../../circularAcrescimos.js';
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 const competencia = '2026-10', mockPost = jest.fn();
 async function company() {
@@ -23,7 +24,7 @@ async function company() {
 }
 const where = portal => ({ portalClientId_competencia: { portalClientId: portal.id, competencia } });
 const capture = async (portal, extra = {}) => {
- await db.companyMonthlyCircular.upsert({where:where(portal),create:{portalClientId:portal.id,competencia,pgdasNumeroDeclaracao:'123'},update:{pgdasNumeroDeclaracao:'123'}});
+ await db.companyMonthlyCircular.upsert({where:where(portal),create:{portalClientId:portal.id,competencia,pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'decl',dasTotal:100},update:{pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'decl',dasTotal:100}});
  custodyPdf.mockResolvedValue({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123`});
  return capturePgdasGuideForCompany({portalClientId:portal.id,competencia,serviceId:'GERARDAS12',...extra});
 };
@@ -53,7 +54,7 @@ suite('DAS accounting contract baseline 4.4.3 — PostgreSQL16', () => {
     const result = await capture(portal, { serviceId });
     const circular = await db.companyMonthlyCircular.findUnique({ where: where(portal) });
     expect(result.circular.id).toBe(original.id); expect(circular.id).toBe(original.id);
-    expect(Number(circular.dasTotal)).toBe(115);
+    expect(Number(circular.dasTotal)).toBe(100);
     expect(circular.acrescimos).toEqual({ ISS: { principal: 7, juros: 1, multa: 0 }, DAS: { principal: 100, juros: 10, multa: 5 } });
     const saved = await entries(portal);
     expect(saved).toHaveLength(1);
@@ -74,11 +75,11 @@ suite('DAS accounting contract baseline 4.4.3 — PostgreSQL16', () => {
     expect(result.accounting).toMatchObject({ ok: false, reason: 'mes_fechado', generatedEntries: [] });
     const circular = await db.companyMonthlyCircular.findUnique({ where: where(portal) });
     expect(circular).toMatchObject({ id: initial.id, fechadoContabilEm: closedAt, acrescimos: { DAS: { principal: 100, juros: 10, multa: 5 } } });
-    expect(Number(circular.dasTotal)).toBe(115); expect(await entries(portal)).toEqual([]);
+    expect(Number(circular.dasTotal)).toBe(100); expect(await entries(portal)).toEqual([]);
     expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(1);
   });
 
-  test('recapture retains original provision and records recalculation under GUIA source', async () => {
+  test('recapture retains declared principal despite document recalculation', async () => {
     const portal = await company(), payload = response(); mockPost.mockResolvedValue(payload);
     const first = await capture(portal), [before] = await entries(portal);
     mockPost.mockResolvedValue(response(payload.numeroDocumento, 135));
@@ -87,10 +88,11 @@ suite('DAS accounting contract baseline 4.4.3 — PostgreSQL16', () => {
     const [after] = await entries(portal);
     expect(after.id).toBe(before.id);
     expect(after.lines.map(x => [x.id, x.tipo, Number(x.valor)])).toEqual(before.lines.map(x => [x.id, x.tipo, Number(x.valor)]));
-    expect(Number(after.recalculatedFromValor)).toBe(100); expect(Number(after.recalculatedToValor)).toBe(120);
-    expect(result.accounting.generatedEntries).toEqual([{ eventType: 'DAS_SIMPLES', action: 'recalculated', entryId: before.id }]);
+    expect(after.recalculatedFromValor).toEqual(before.recalculatedFromValor); expect(after.recalculatedToValor).toEqual(before.recalculatedToValor);
+    expect(result.accounting.generatedEntries.some(e=>e.action==='recalculated')).toBe(false);
+    expect(Number((await db.guide.findUnique({where:{id:first.guide.guideId}})).valor)).toBe(135);
     const circular = await db.companyMonthlyCircular.findUnique({ where: where(portal) });
-    expect(circular.id).toBe(first.circular.id); expect(Number(circular.dasTotal)).toBe(135);
+    expect(circular.id).toBe(first.circular.id); expect(Number(circular.dasTotal)).toBe(100);
     expect(circular.acrescimos.DAS).toEqual({ principal: 120, juros: 10, multa: 5 });
   });
 
@@ -117,18 +119,14 @@ suite('DAS accounting contract baseline 4.4.3 — PostgreSQL16', () => {
     expect(mockPost).not.toHaveBeenCalled();expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(0);
     expect(await db.companyMonthlyCircular.findUnique({where:where(portal)})).toBeNull();expect(await entries(portal)).toEqual([]);
   });
-  test('failed split update is swallowed and real generator uses full document total', async () => {
+  test('failed split update keeps declared principal instead of document total', async () => {
     const portal = await company(); mockPost.mockResolvedValue(response());
-    const original = db.companyMonthlyCircular.update.bind(db.companyMonthlyCircular);
-    jest.spyOn(db.companyMonthlyCircular, 'update').mockImplementation(args => {
-      if (args.data.acrescimos) return Promise.reject(Error('synthetic split write failure'));
-      return original(args);
-    });
+    jest.spyOn(circularAcrescimos,'gravarAcrescimoCircular').mockRejectedValue(Error('synthetic split write failure'));
     const result = await capture(portal);
     expect(result.accounting.ok).toBe(true);
     const saved = await entries(portal);
     expect(saved).toHaveLength(1);
-    expect(saved[0].lines.map(x => Number(x.valor))).toEqual([115, 115]);
+    expect(saved[0].lines.map(x => Number(x.valor))).toEqual([100, 100]);
     const circular = await db.companyMonthlyCircular.findUnique({ where: where(portal) });
     expect(circular.acrescimos).toBeNull();
   });

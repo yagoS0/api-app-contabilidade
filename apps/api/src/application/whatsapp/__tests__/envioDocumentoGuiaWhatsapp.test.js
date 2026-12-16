@@ -106,3 +106,12 @@ test('sem atendimento, mensagem de segmento neutro não autoriza empresa', async
   await expect(f.run()).rejects.toMatchObject({ code: 'GUIA_ENVIO_SEM_ORIGEM' });
   expect(f.records.size).toBe(0); expect(f.transporte).not.toHaveBeenCalled();
 });
+
+// Residual005: unchanged guide bytes do not prove that the declaration is still current.
+test.each([false,true])('005 declaration changes after reservation=%s',async changed=>{
+ const f=setup();f.guide.source='SERPRO';f.guide.pdfBytes=conteudo;f.guide.extracted={custodiaDas:{numeroDeclaracao:'A',portalClientId:'c',competencia:f.guide.competencia,hash:f.guide.hash}};
+ let current='A';f.client.companyMonthlyCircular={findUnique:jest.fn(async()=>({pgdasNumeroDeclaracao:current}))};
+ f.prepararHistorico.mockImplementation(async()=>{if(changed)current='B';});
+ if(changed){await expect(f.run()).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});expect(f.transporte).not.toHaveBeenCalled();expect(marcarFalhou).toHaveBeenCalled();}
+ else {await f.run();expect(f.transporte).toHaveBeenCalledTimes(1);}
+});

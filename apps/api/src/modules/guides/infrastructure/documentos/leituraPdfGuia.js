@@ -8,7 +8,7 @@ export async function getGuidePdfBuffer(guide, { autorId } = {}) {
   exigirGuiaArrecadatoria(guide);
   try { exigirCustodiaDas(guide); }
   catch (error) {
-    if (error.code !== 'SN_DAS_CUSTODIA_PENDENTE' || guide.extracted?.custodiaDas != null || !autorId) throw error;
+    if (error.code !== 'SN_DAS_CUSTODIA_PENDENTE' || Object.hasOwn(guide.extracted || {}, 'custodiaDas') || !autorId) throw error;
     await (await import('../../../../composition/custodiaSn.js')).autorizarDownloadDasHistorico(guide, autorId);
   }
   const raw = guide.pdfBytes;

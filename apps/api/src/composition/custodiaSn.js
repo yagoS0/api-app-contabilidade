@@ -95,7 +95,7 @@ export async function exigirCustodiaDasVigente(guia, db = prisma) {
 // Historical download only: retain the original immutable declaration proof.
 export async function autorizarDownloadDasHistorico(guia, autorId, db = prisma) {
   const recusarDownload = () => { throw Object.assign(new Error('DAS sem custódia da versão fiscal exata.'), { code: 'SN_DAS_CUSTODIA_PENDENTE', status: 409 }); };
-  if (!persistenciaSnAtiva() || guia?.extracted?.custodiaDas != null) recusarDownload();
+  if (!persistenciaSnAtiva() || Object.hasOwn(guia?.extracted || {}, 'custodiaDas')) recusarDownload();
   const bytes = Buffer.from(guia?.pdfBytes || []);
   if (!autorId || !guia?.id || guia.status !== 'PROCESSED' || !bytes.length || bytes.length > 8 * 1024 * 1024
     || !bytes.subarray(0, 1024).includes(Buffer.from('%PDF-'))

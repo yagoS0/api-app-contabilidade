@@ -30,6 +30,24 @@ export {
   traduzirRecusaParaCliente,
 } from "./lib/recalculoDaGuia.js";
 
+// O índice pertence à versão consultada. A trava da circular e o CAS da guia
+// impedem que uma retificadora receba a intenção de pagamento anterior.
+async function atualizarPagamentoDaDeclaracao(guideId, construirDados, esperado) {
+  if (!esperado) return atualizarGuiaComEvidencia(prisma,guideId,construirDados,{include:{parcelamento:{select:SELECT_PARCELAMENTO_DA_GUIA}}});
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM company_monthly_circulars WHERE "portalClientId"=${esperado.portalClientId} AND competencia=${esperado.competencia} FOR UPDATE`;
+    const circular=await tx.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:esperado.portalClientId,competencia:esperado.competencia}}});
+    const recusar=()=>{throw Object.assign(new Error('Declaração ou guia alterada antes do pagamento.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});};
+    if(!circular?.pgdasDeclaracaoFileId || circular.pgdasDeclaracaoFileId!==esperado.pgdasDeclaracaoFileId || String(circular.pgdasNumeroDeclaracao)!==esperado.numeroDeclaracao)recusar();
+    return atualizarGuiaComEvidencia(tx,guideId,atual=>{
+      if(atual.portalClientId!==esperado.portalClientId || atual.competencia!==esperado.competencia
+        || atual.hash!==esperado.hash || String(atual.updatedAt)!==String(esperado.updatedAt)
+        || String(atual.extracted?.custodiaDas?.numeroDeclaracao || '')!==esperado.numeroDeclaracao)recusar();
+      return construirDados(atual);
+    },{include:{parcelamento:{select:SELECT_PARCELAMENTO_DA_GUIA}}});
+  },{isolationLevel:'Serializable'});
+}
+
 async function updateGuidePaymentStatus(guideId, data) {
   return atualizarGuiaComEvidencia(prisma, guideId, () => data, {
     // A guia atualizada volta para a tela e substitui a linha da listagem. Sem o parcelamento junto,
@@ -84,16 +102,16 @@ export async function markGuidePaidByCliente({ guideId, companyId, userId, pagoE
     eventId, canal: 'PORTAL', autor: { userId } }, prisma);
 }
 
-export async function markGuidePaidBySerpro({ guideId }) {
+export async function markGuidePaidBySerpro({ guideId, esperado }) {
   const now = new Date();
-  return updateGuidePaymentStatus(guideId, {
+  return atualizarPagamentoDaDeclaracao(guideId, () => ({
     paymentStatus: "PAID",
     paymentStatusSource: "SERPRO",
     serproLastCheckedAt: now,
     serproLastCheckResult: "NOT_FOUND",
     paymentConfirmedAt: null,
     paymentConfirmedByUserId: null,
-  });
+  }), esperado);
 }
 
 // Q40: pagamento confirmado pelo comprovante oficial (PAGTOWEB/COMPARRECADACAO).
@@ -143,15 +161,15 @@ export async function markGuideOverdueBySerpro({ guideId }) {
  * distinção fica no REGISTRO — o `paymentStatus` continua `OPEN`, que é o estado em que a guia já
  * estava, e nada aqui marca inadimplência.
  */
-export async function markGuideOpenBySerpro({ guideId, checkResult = "FOUND" }) {
+export async function markGuideOpenBySerpro({ guideId, checkResult = "FOUND", esperado }) {
   const now = new Date();
-  return atualizarGuiaComEvidencia(prisma, guideId, atual => atual.baixada || atual.paymentStatus === "PAID" || atual.clienteConfirmouEm ? { serproLastCheckedAt: now } : {
+  return atualizarPagamentoDaDeclaracao(guideId, atual => atual.baixada || atual.paymentStatus === "PAID" || atual.clienteConfirmouEm ? { serproLastCheckedAt: now } : {
     paymentStatus: "OPEN",
     paymentStatusSource: "SERPRO",
     serproLastCheckedAt: now,
     serproLastSeenAt: now,
     serproLastCheckResult: checkResult,
-  }, { include: { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } } });
+  }, esperado);
 }
 
 /** O que se grava quando o PAGTOWEB não localizou o comprovante. Vocabulário do mock desde sempre. */

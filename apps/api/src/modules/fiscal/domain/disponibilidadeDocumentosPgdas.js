@@ -12,7 +12,7 @@ export function documentosPgdas(circular, guide, disponibilidade) {
   return { declaracao, extrato, das: custodiaDasConfere(guide, circular?.pgdasNumeroDeclaracao) || manual || semDas };
 }
 
-export function custodiaDasConfere(guide, numeroDeclaracao = guide?.extracted?.custodiaDas?.numeroDeclaracao) {
+export function custodiaDasConfere(guide, numeroDeclaracao) {
   const prova=guide?.extracted?.custodiaDas;
   return Boolean(guide?.status==='PROCESSED' && guide.tipo==='SIMPLES' && !guide.parcelamentoId && !guide.parcelaId
     && prova?.numeroDeclaracao && String(prova.numeroDeclaracao)===String(numeroDeclaracao || '')
@@ -21,6 +21,6 @@ export function custodiaDasConfere(guide, numeroDeclaracao = guide?.extracted?.c
     && createHash('sha256').update(Buffer.from(guide.pdfBytes)).digest('hex')===guide.hash);
 }
 export function exigirCustodiaDas(guide) {
-  if(guide?.source==='SERPRO' && guide.tipo==='SIMPLES' && !guide.parcelamentoId && !guide.parcelaId && !custodiaDasConfere(guide))
+  if(guide?.source==='SERPRO' && guide.tipo==='SIMPLES' && !guide.parcelamentoId && !guide.parcelaId && !custodiaDasConfere(guide, guide?.extracted?.custodiaDas?.numeroDeclaracao))
     throw Object.assign(new Error('DAS sem custódia da versão fiscal exata.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});
 }

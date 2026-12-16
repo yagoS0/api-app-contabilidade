@@ -1,0 +1,99 @@
+jest.mock('pdf-parse/lib/pdf-parse.js',()=>jest.fn());
+import custodyPdf from 'pdf-parse/lib/pdf-parse.js';
+// Baseline 4.4.3: capture, circular/acrescimos writer and accounting generator use real PostgreSQL.
+// Provider, credentials, PDF text/line extraction and automatic guide-provision hook are doubles.
+// Individual failure tests additionally inject failures at the named persistence boundary.
+jest.mock('../SerproHttpClient.js', () => ({ SerproHttpClient: jest.fn() }));
+jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: async () => ({ certificate: { document: '12345678000199' } }) }));
+jest.mock('../../../accounting/GuideToProvisionService.js', () => ({ generateProvisionsFromGuide: jest.fn(async () => ({ skipped: true })) }));
+jest.mock('pdf-parse', () => jest.fn());
+jest.mock('../../../guides/lerLinhaDigitavelDoPdf.js', () => ({
+  NAO_TENTADA: {}, situacaoDaLinhaDigitavel: () => 'NAO_TENTADA', lerLinhaDigitavelDoPdf: jest.fn(async () => ({})),
+}));
+import { randomUUID } from 'node:crypto';
+import { prisma as db } from '../../../../infrastructure/db/prisma.js';
+import { capturePgdasGuideForCompany } from '../CaptureSerproGuidesService.js';
+import { SerproHttpClient } from '../SerproHttpClient.js';
+import pdfParse from 'pdf-parse';
+const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
+const competencia = '2026-10', mockPost = jest.fn();
+async function company() {
+  const id = randomUUID();
+  return db.portalClient.create({ data: { id, razao: 'DAS443 SYNTHETIC', cnpj: BigInt('0x' + id.replace(/-/g, '').slice(0, 10)).toString().padStart(14, '0') } });
+}
+const where = portal => ({ portalClientId_competencia: { portalClientId: portal.id, competencia } });
+const capture = async (portal, extra = {}) => {
+ const circular=await db.companyMonthlyCircular.findUnique({where:where(portal)});
+ custodyPdf.mockResolvedValue({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: ${circular?.pgdasNumeroDeclaracao || '123'}`});
+ return capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra });
+};
+function response(number = randomUUID(), valor = 115) {
+  return { pdf: Buffer.from('%PDF-SYNTHETIC-' + randomUUID() + '-'.repeat(100)).toString('base64'), numeroDocumento: number, valorTotal: valor, vencimento: '20261120' };
+}
+const entries = portal => db.accountingEntry.findMany({ where: { portalClientId: portal.id, competencia }, include: { lines: { orderBy: { ordem: 'asc' } } } });
+import { generateEntriesFromCircular } from '../../../accounting/AccountingEntryGeneratorService.js';
+jest.mock('axios', () => ({request:jest.fn()}));
+import axios from 'axios';
+import { guardarResposta, chaveResposta } from '../SerproRespostaCache.js';
+import { resolveAmount } from '../../../accounting/AccountingEntryGeneratorService.js';
+
+import { markGuidePaidBySerpro, markGuideOpenBySerpro } from '../../../guides/GuidePaymentStatusService.js';
+import { gravarAcrescimosDasCapturado } from '../../../../modules/fiscal/infrastructure/prisma/circularDasCapturado.js';
+import { PrismaClient } from '@prisma/client';
+suite('005 real PostgreSQL, synthetic providers, exact declaration',()=>{
+ let other;
+ beforeAll(async()=>{const u=new URL(process.env.DATABASE_URL);if(process.env.NODE_ENV!=='test'||u.hostname!=='127.0.0.1'||u.port!=='55490'||u.pathname!=='/altan_piloto_governance_test'||u.search)throw Error('isolated pilot required');expect((await db.$queryRaw`SELECT current_database() AS name`)[0].name).toBe('altan_piloto_governance_test');other=new PrismaClient();});
+ beforeEach(()=>{jest.restoreAllMocks();mockPost.mockReset();SerproHttpClient.mockImplementation(()=>({post:async(p,b,o)=>o.validarDocumento({status:200,dados:await mockPost(p,b)})}));pdfParse.mockReset().mockResolvedValue({text:'composition unavailable'});});
+ afterAll(async()=>{jest.restoreAllMocks();await db.$disconnect();await other?.$disconnect();});
+ async function ready(){const portal=await company();await db.companyMonthlyCircular.create({data:{portalClientId:portal.id,competencia,receitaBruta:1000,dasTotal:100,pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'file-A'}});mockPost.mockResolvedValue(response());const result=await capture(portal);const guide=await db.guide.findUnique({where:{id:result.guide.guideId}});return {portal,guide,esperado:{portalClientId:portal.id,competencia,numeroDeclaracao:'123',pgdasDeclaracaoFileId:'file-A',hash:guide.hash,updatedAt:guide.updatedAt}};}
+ test('partial B stores document115 but preserves prior100 and lines; complete B resumes normally',async()=>{
+  const {portal}=await ready();const before=await entries(portal);
+  await db.companyMonthlyCircular.update({where:where(portal),data:{pgdasNumeroDeclaracao:'456',pgdasDeclaracaoFileId:null,acrescimos:{DAS:{principal:90,juros:2,multa:1}}}});
+  const partialBefore=await db.companyMonthlyCircular.findUnique({where:where(portal)});
+  mockPost.mockResolvedValue(response());const result=await capture(portal,{atualizar:true});
+  expect(result.accounting).toMatchObject({ok:false,reason:'declaracao_incompleta'});
+  expect(await db.companyMonthlyCircular.findUnique({where:where(portal)})).toEqual(partialBefore);expect(await entries(portal)).toEqual(before);
+  const g=await db.guide.findUnique({where:{id:result.guide.guideId}});expect(g.extracted.custodiaDas.numeroDeclaracao).toBe('456');expect(Number(g.valor)).toBe(115);
+  expect(await generateEntriesFromCircular({portalClientId:portal.id,competencia})).toMatchObject({ok:false,reason:'declaracao_incompleta'});expect(await entries(portal)).toEqual(before);
+  await db.companyMonthlyCircular.update({where:where(portal),data:{pgdasDeclaracaoFileId:'file-B',dasTotal:100}});
+  expect((await generateEntriesFromCircular({portalClientId:portal.id,competencia,fonteValor:'EXTRATO'})).ok).toBe(true);
+  expect((await entries(portal)).find(e=>e.eventType==='DAS_SIMPLES').lines.map(x=>Number(x.valor))).toEqual([100,100]);
+ });
+ test.each([markGuidePaidBySerpro,markGuideOpenBySerpro])('payment intent rejects replacement B on another connection',async mark=>{
+  const {portal,guide,esperado}=await ready();await other.companyMonthlyCircular.update({where:where(portal),data:{pgdasNumeroDeclaracao:'456',pgdasDeclaracaoFileId:'file-B'}});
+  await expect(mark({guideId:guide.id,esperado})).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(guide);
+ });
+ test('payment CAS rejects competing guide revision and never retries intention against it',async()=>{
+  const {portal,guide,esperado}=await ready();
+  await other.guide.update({where:{id:guide.id},data:{extracted:{...guide.extracted,custodiaDas:{...guide.extracted.custodiaDas,numeroDeclaracao:'456'}},updatedAt:new Date(guide.updatedAt.getTime()+1000)}});
+  const replacement=await db.guide.findUnique({where:{id:guide.id}});
+  await expect(markGuidePaidBySerpro({guideId:guide.id,esperado})).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(replacement);
+ });
+ test('unchanged exact declaration permits payment',async()=>{const {guide,esperado}=await ready();expect(await markGuidePaidBySerpro({guideId:guide.id,esperado})).toMatchObject({paymentStatus:'PAID'});});
+ test('old A composition/generation cannot mutate new complete B',async()=>{
+  const {portal}=await ready();await other.companyMonthlyCircular.update({where:where(portal),data:{pgdasNumeroDeclaracao:'456',pgdasDeclaracaoFileId:'file-B',dasTotal:120}});
+  const circular=await db.companyMonthlyCircular.findUnique({where:where(portal)}),before=await entries(portal),versaoFiscal={numeroDeclaracao:'123',pgdasDeclaracaoFileId:'file-A'};
+  await expect(gravarAcrescimosDasCapturado({portalClientId:portal.id,competencia,valores:{DAS:{principal:100,juros:10,multa:5}},versaoFiscal})).rejects.toMatchObject({code:'DAS_CIRCULAR_CONFLITO'});
+  expect(await generateEntriesFromCircular({portalClientId:portal.id,competencia,versaoFiscal})).toMatchObject({ok:false,reason:'declaracao_incompleta'});
+  expect(await db.companyMonthlyCircular.findUnique({where:where(portal)})).toEqual(circular);expect(await entries(portal)).toEqual(before);
+ });
+ test('manual correction still updates its explicit principal on partial declaration',async()=>{
+  const {portal}=await ready();await db.companyMonthlyCircular.update({where:where(portal),data:{pgdasNumeroDeclaracao:'456',pgdasDeclaracaoFileId:null,dasTotal:120,acrescimos:{DAS:{principal:90}}}});
+  expect((await generateEntriesFromCircular({portalClientId:portal.id,competencia,edicaoManual:true})).ok).toBe(true);
+  expect((await entries(portal)).find(e=>e.eventType==='DAS_SIMPLES').lines.map(x=>Number(x.valor))).toEqual([120,120]);
+ });
+ test('competing guide update between payment read and CAS never receives stale intent',async()=>{
+  const {guide,esperado}=await ready();const original=db.$transaction.bind(db);let replacement,interleaved=false;
+  const spy=jest.spyOn(db,'$transaction').mockImplementation((fn,options)=>original(async tx=>{
+   const model=tx.guide;
+   const scoped=new Proxy(tx,{get(target,key){if(key==='guide')return {...model,updateMany:async args=>{
+    if(!interleaved){interleaved=true;replacement=await other.guide.update({where:{id:guide.id},data:{updatedAt:new Date(guide.updatedAt.getTime()+1000),extracted:{...guide.extracted,custodiaDas:{...guide.extracted.custodiaDas,numeroDeclaracao:'456'}}}});}
+    return model.updateMany(args);
+   }};return Reflect.get(target,key);}});
+   return fn(scoped);
+  },options));
+  let error;try{await markGuidePaidBySerpro({guideId:guide.id,esperado});}catch(e){error=e;}finally{spy.mockRestore();}
+  expect(interleaved).toBe(true);expect(['P2034','SN_DAS_CUSTODIA_PENDENTE']).toContain(error?.code);
+  expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(replacement);
+ });
+});

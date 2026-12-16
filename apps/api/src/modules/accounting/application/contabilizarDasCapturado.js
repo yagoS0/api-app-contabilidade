@@ -8,12 +8,23 @@ export async function contabilizarDasCapturado({
   lerCircularDasCapturado, gravarCircularDasCapturado, lerComposicaoDas,
   gravarAcrescimosDasCapturado, gerarLancamentosDasCapturado,
 }) {
+  // Documento recuperável não autoriza principal herdado de outra declaração.
+  const anterior = mapped.pgdasNumeroDeclaracao && !somenteDocumentos ? await lerCircularDasCapturado({ portalClientId: portalClient.id, competencia: normalizedCompetencia }) : null;
+  if (!somenteDocumentos && anterior?.pgdasNumeroDeclaracao && (!anterior.pgdasDeclaracaoFileId
+    || (mapped.pgdasNumeroDeclaracao && String(anterior.pgdasNumeroDeclaracao) !== String(mapped.pgdasNumeroDeclaracao)))) {
+    return { circular: anterior, accounting: { ok: false, reason: 'declaracao_incompleta', generatedEntries: [] } };
+  }
   const circular = somenteDocumentos
     ? await lerCircularDasCapturado({ portalClientId: portalClient.id, competencia: normalizedCompetencia })
     : await gravarCircularDasCapturado({
       portalClient, normalizedCompetencia, mapped, resolvedServiceId, procuradorCnpj, now,
     });
 
+  const versaoFiscal = mapped.pgdasNumeroDeclaracao ? { numeroDeclaracao: String(mapped.pgdasNumeroDeclaracao), pgdasDeclaracaoFileId: anterior?.pgdasDeclaracaoFileId } : null;
+  if (!somenteDocumentos && versaoFiscal && (!circular?.pgdasDeclaracaoFileId || String(circular.pgdasNumeroDeclaracao) !== versaoFiscal.numeroDeclaracao
+    || circular.pgdasDeclaracaoFileId !== versaoFiscal.pgdasDeclaracaoFileId)) {
+    return { circular, accounting: { ok: false, reason: 'declaracao_incompleta', generatedEntries: [] } };
+  }
   // Frente B: grava o split principal/juros/multa do DAS na circular (dado do PDF, antes descartado).
   // Guarda de sanidade: só grava se o total parseado bate com o total do DAS (layout do PDF não
   // validado no offline — se não bater, não grava e a provisão segue no total/dasTotal).
@@ -24,6 +35,7 @@ export async function contabilizarDasCapturado({
         await gravarAcrescimosDasCapturado({
           portalClientId: portalClient.id,
           competencia: normalizedCompetencia,
+          ...(versaoFiscal ? { versaoFiscal } : {}),
           valores: { DAS: { principal: comp.totais.principal, juros: comp.totais.juros, multa: comp.totais.multa } },
         });
       }
@@ -41,6 +53,7 @@ export async function contabilizarDasCapturado({
       portalClientId: portalClient.id,
       competencia: normalizedCompetencia,
       now,
+      ...(versaoFiscal ? { versaoFiscal } : {}),
     });
   } catch (err) {
     accounting = {

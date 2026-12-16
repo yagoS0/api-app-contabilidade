@@ -14,7 +14,7 @@ export async function gravarCircularDasCapturado({
   const atual = await prisma.companyMonthlyCircular.findUnique({ where });
   // Uma declaração já persistida é a fonte do principal. Captura documental não
   // substitui suas receitas/metadata pelo total da guia (que inclui acréscimos).
-  if (atual?.pgdasNumeroDeclaracao && atual.pgdasDeclaracaoFileId) {
+  if (atual?.pgdasNumeroDeclaracao) {
     return atual;
   }
   const escrita = {
@@ -74,6 +74,14 @@ export async function gravarCircularDasCapturado({
 }
 
 // Campos fiscais capturados; a composição fornece esta capacidade à coordenação contábil.
-export function gravarAcrescimosDasCapturado({ portalClientId, competencia, valores }) {
-  return gravarAcrescimoCircular({ client: prisma, portalClientId, competencia, valores });
+export function gravarAcrescimosDasCapturado({ portalClientId, competencia, valores, versaoFiscal }) {
+  if (!versaoFiscal) return gravarAcrescimoCircular({ client: prisma, portalClientId, competencia, valores });
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM company_monthly_circulars WHERE "portalClientId"=${portalClientId} AND competencia=${competencia} FOR UPDATE`;
+    const atual=await tx.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId,competencia}}});
+    if(!atual?.pgdasDeclaracaoFileId || atual.pgdasDeclaracaoFileId!==versaoFiscal.pgdasDeclaracaoFileId
+      || String(atual.pgdasNumeroDeclaracao)!==versaoFiscal.numeroDeclaracao)
+      throw Object.assign(new Error('Versão fiscal alterada antes da composição.'),{code:'DAS_CIRCULAR_CONFLITO'});
+    return gravarAcrescimoCircular({client:tx,portalClientId,competencia,valores});
+  },{isolationLevel:'Serializable'});
 }
