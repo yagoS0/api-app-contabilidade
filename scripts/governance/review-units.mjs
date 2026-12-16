@@ -186,8 +186,23 @@ export function validateUnitBindings(entries) {
    for(const [left,right] of [['unit','unitId'],['context','context'],['base','base'],['candidate','candidate']])assert.equal(start.data[left],r[right],'result/dispatch mismatch');
    start.completed=true;receipts.set(digest(data.receipt),data.receipt);
   }
+  if(data.type==='completed-incompatible'){const r=data.resolution.data,start=starts.get(r.prefix);assert.ok(start&&!start.completed,'completed result without unique dispatch');assert.equal(r.context,start.data.context);assert.equal(data.rawVerdict,data.rawResult.verdict);assert.ok(['rejected','inconclusive','approved'].includes(data.rawVerdict));start.completed=true;}
   if(data.type==='interruption-resolved'){const r=data.resolution.data,start=starts.get(r.prefix);assert.ok(start&&!start.completed);assert.equal(r.context,start.data.context);start.completed=true;}
   if(data.type==='equivalence'){const r=data.receipt.data,original=receipts.get(r.equivalence?.original);assert.ok(original,'equivalence without original receipt');for(const key of ['unitId','reviewer','competence','scope','proof','executionPrefix','result'])assert.equal(r[key],original.data[key]);assert.equal(r.result,'approved');assert.equal(r.equivalence.root,semanticReceiptHash(original));receipts.set(digest(data.receipt),data.receipt);}
  }
  return [...starts.values()].filter(s=>!s.completed).map(s=>s.data);
+}
+
+// Exactly one segment per contract in this unit. A contract may have separate
+// independent units; subcontracts belong in the segment assessment, never its ID.
+export function validateSegments(result, contracts, domains) {
+ assert.ok(['approved','rejected','inconclusive'].includes(result.verdict));
+ assert.ok(result.summary?.trim() && Array.isArray(result.findings));
+ assert.deepEqual([...result.reviewedDomains].sort(), [...domains].sort(), 'missing affected domain');
+ assert.deepEqual(result.segments.map(s=>s.contract).sort(), [...contracts].sort(), 'exact contract IDs and cardinality required');
+ for(const s of result.segments) {
+  for(const key of ['source','consumer','evidence','assessment']) assert.ok(typeof s[key]==='string' && s[key].trim());
+  assert.ok(['approved','rejected','inconclusive'].includes(s.verdict));
+  if(result.verdict==='approved') assert.equal(s.verdict,'approved');
+ }
 }

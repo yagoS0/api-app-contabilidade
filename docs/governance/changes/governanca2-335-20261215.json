@@ -22,5 +22,18 @@
   "limitations": [
     "Prova real do domínio complexo e revisões de produto ainda pendentes.",
     "Assinatura da observação nativa é administrativa do coordenador, não assinatura da plataforma."
-  ]
+  ],
+  "stabilization": {
+    "authorization": "seção39 complemento estabilização 15/12/2026; output/governanca2-335/autorizacao-estabilizacao.md",
+    "scope": "protocolo de segmentos exatos e conciliação autenticada de resultado concluído incompatível",
+    "operationalImpact": "somente governança; nenhum comportamento fiscal ou produto alterado",
+    "risk": "high",
+    "budget": {
+      "previousConsumed": 28,
+      "phaseMaximum": 25,
+      "accumulatedMaximum": 53
+    },
+    "validation": "review-units.test.mjs e review-units-run.test.mjs; bruto rejeitado preservado; adoção suspensa",
+    "rollback": "suspender despachos; preservar journal, âncoras e artefatos; não reverter automaticamente ao fluxo monolítico"
+  }
 }

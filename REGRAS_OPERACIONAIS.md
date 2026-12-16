@@ -951,6 +951,13 @@ Aceite G201–G213: acumular contratos; completar domínio complexo por múltipl
 
 Impacto exclusivamente na governança técnica. Mantêm-se regras fiscais/contábeis, gates necessários, segurança, seção39, design aprovado e autorização específica para merge/produção. Até seis novas chamadas próprias; após adoção validada, até24 revisões (saldo16 mais até8, teto remoto acumulado52 sobre consumo28 se mesmo mecanismo), sem renovação automática. Autoriza commits/branches, push de versões aprovadas e atualização de PRs, não merge/deploy/migrations produtivas ou atos reais. Continuidade funcional focal do DAS no incremento já inicializado, em paralelo à governança; o controlador histórico escalated permanece preservado e não é relançado em modo monolítico.
 
+### Estabilização complementar dos PRs335/336 — autorização de 15/12/2026
+
+Autorização expressa posterior amplia delimitadamente a fase para11 chamadas próprias e25 remotas, teto remoto acumulado53, sem reiniciar o consumo6 próprias/1 remota da fase e29 remotas acumuladas. Cinco próprias adicionais e uma remota adicional; não há renovação automática. Fonte e escopo em docs/coordination/DECISIONS.md, Autorização complementar de estabilização.
+
+Reproduzir antes de corrigir exclusivamente os quatro caminhos reprovados: principal/acréscimos, captura sem identidade declaratória, fallback sem custódia e emissão HTTP202. Aplicar a menor correção, preservando integridade e idempotência com provedor simulado, dados sintéticos e isolamento. Corrigir o protocolo dos pareceres sem reduzir critérios; comprovar G201–G213, inclusive domínio completo acumulado. Adoção permanece suspensa até validação independente favorável. Usar a chamada remota adicional somente após validação local e revisão independente favorável. Preservar resultados, journals, gates e checkpoints anteriores. Continuar a ordem definitiva após remover os impedimentos, sem funcionalidades adicionais nem atos produtivos.
+
+Impacto de produto: correções concretizam regras existentes, não criam regras fiscais. Impacto de governança: limites delimitados e estabilização do protocolo, com histórico e controles preservados. Merge, deploy, migrations produtivas, consultas pagas e atos fiscais reais continuam sem autorização.
 ## 40. Conciliação de notas e extratos na fila A lançar — decisão de 04/12/2026
 
 Pedido explícito do usuário no refinamento do protótipo: confrontar extratos e notas para evitar repetição de lançamento e documentar a função para implementação real posterior. Este registro aprova o objetivo; não declara implementação ou homologação.

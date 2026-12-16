@@ -79,3 +79,24 @@ test('human review requires actual identity, qualification, candidate and covera
  assert.throws(()=>validateHumanReview(review,{...args,reviewer:{...args.reviewer,competences:[]}}));
  assert.throws(()=>validateHumanReview({...review,state:'COMMENTED'},args));
 });
+
+test('G201-G213 exact segment coverage refuses decorated IDs, duplicates, missing contracts and partial approval',async()=>{
+ const {validateSegments}=await import('./review-units.mjs');
+ const segment=id=>({contract:id,source:'source:1',consumer:'consumer:2',evidence:'test:3',assessment:'full contract',verdict:'approved'});
+ const result={verdict:'approved',summary:'complete',findings:[],reviewedDomains:['guides'],segments:[segment('capture'),segment('custody')]};
+ validateSegments(result,['capture','custody'],['guides']);
+ for(const segments of [[segment('capture')],[segment('capture'),segment('capture')],[segment('capture — operation'),segment('custody')],[segment('capture'),{...segment('custody'),verdict:'inconclusive'}]])assert.throws(()=>validateSegments({...result,segments},['capture','custody'],['guides']));
+ assert.throws(()=>validateSegments({...result,reviewedDomains:[]},['capture','custody'],['guides']));
+});
+test('G211 transversal is required even after all domain contracts approve',()=>{
+ const domainCatalog={...catalog,units:[...catalog.units,{id:'system',specialty:'system',scope:'consumer integration',contracts:['capture','custody'],dependsOn:['capture','custody']}],requiredCoverage:[...catalog.requiredCoverage,{domain:'guides',specialty:'system'}]};
+ const result=consolidateUnits(domainCatalog,catalog.units.map(u=>receipt(u)),options);
+ assert.equal(result.complete,false);assert.deepEqual(result.pending,['system']);
+});
+
+test('separate independent units may review the same contract without duplicate segments',()=>{
+ const second={...catalog.units[0],id:'capture-second'};
+ const c={...catalog,units:[...catalog.units,second]};
+ const receipts=[...catalog.units,second].map(u=>receipt(u));
+ assert.equal(consolidateUnits(c,receipts,options).complete,true);
+});
