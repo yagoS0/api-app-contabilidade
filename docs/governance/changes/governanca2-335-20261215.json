@@ -69,5 +69,23 @@
     "scope": "Somente tetos autorizados e testes de fronteira; mecanismo incremental inalterado",
     "operationalImpact": "nenhum no produto",
     "adoption": "suspended until independent review and product corrections"
+  },
+  "completion19": {
+    "authorization": "16/12/2026 autorização canônica e24cd4bc",
+    "preservedRuntime": "7e7cb1e2eaefe9d012a29e59bc47857aa4465d0b",
+    "budget": {
+      "ownMaximum": 19,
+      "previousConsumed": 28,
+      "phaseMaximum": 28,
+      "accumulatedMaximum": 56
+    },
+    "consumedBeforeReview": {
+      "own": 17,
+      "remotePhase": 4,
+      "remoteAccumulated": 32
+    },
+    "scope": "Somente tetos e testes de fronteira, sem alterar mecanismo, critérios ou consumo.",
+    "operationalImpact": "nenhum no produto",
+    "adoption": "suspended until independent review and actual pilot approval"
   }
 }

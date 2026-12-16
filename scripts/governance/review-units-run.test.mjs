@@ -186,9 +186,9 @@ test('reconciliation refuses completed stdout/result divergence and wrong reserv
 });
 test('budget remains cumulative and refuses unapproved expansion',async()=>{
  const f=setup();
- const budget={previousConsumed:28,phaseMaximum:28,accumulatedMaximum:56};
+ const budget={previousConsumed:28,phaseMaximum:29,accumulatedMaximum:57};
  await assert.rejects(()=>runUnits({...f.options,adoption:signed({...f.options.adoption.data,budget})}));assert.equal(f.calls(),0);
- await assert.rejects(()=>runUnits({...f.options,maxNewCalls:28}));assert.equal(f.calls(),0);
+ await assert.rejects(()=>runUnits({...f.options,maxNewCalls:29}));assert.equal(f.calls(),0);
 });
 
 test('new SHA, policy or documentation cannot clear a material rejection without pertinent correction',async()=>{
@@ -263,7 +263,7 @@ for(const [name,options]of [['nonempty result',{result:'{"verdict":"rejected"}'}
  const x=await emptyCliInterruption(options);await assert.rejects(()=>runUnits(x.args));assert.equal(x.f.calls(),0);
 });
 
-test('authorized 27/55 budget accepts bounded pilot without resetting consumption',async()=>{
- const f=setup();const budget={previousConsumed:28,phaseMaximum:27,accumulatedMaximum:55};
- const result=await runUnits({...f.options,adoption:signed({...f.options.adoption.data,budget}),maxNewCalls:27});assert.equal(result.pilotComplete,true);assert.equal(f.calls(),2);
+test('authorized 28/56 budget accepts bounded pilot without resetting consumption',async()=>{
+ const f=setup();const budget={previousConsumed:28,phaseMaximum:28,accumulatedMaximum:56};
+ const result=await runUnits({...f.options,adoption:signed({...f.options.adoption.data,budget}),maxNewCalls:28});assert.equal(result.pilotComplete,true);assert.equal(f.calls(),2);
 });
