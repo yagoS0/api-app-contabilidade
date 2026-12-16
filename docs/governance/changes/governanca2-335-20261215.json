@@ -56,5 +56,18 @@
     "validation": "26/26 runner; governance-engine completo150/150, sem falhas ou skips; revisão independente pendente",
     "operationalImpact": "nenhum no produto; somente governança e orçamento autorizados",
     "adoption": "suspended"
+  },
+  "batch17": {
+    "authorization": "16/12/2026, autorização canônica e51ff60e",
+    "preservedRuntime": "c512868e4e9b940c1b944f40f79ad26200213cae",
+    "budget": {
+      "ownMaximum": 17,
+      "previousConsumed": 28,
+      "phaseMaximum": 27,
+      "accumulatedMaximum": 55
+    },
+    "scope": "Somente tetos autorizados e testes de fronteira; mecanismo incremental inalterado",
+    "operationalImpact": "nenhum no produto",
+    "adoption": "suspended until independent review and product corrections"
   }
 }
