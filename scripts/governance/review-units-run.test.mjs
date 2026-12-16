@@ -217,3 +217,21 @@ test('material source discovered in original review is compared by Git blobs and
  catalog.contracts[0].files.push('discovered.js');const clean=setup();
  const resumed=await runUnits({...args,adapter:clean.options.adapter,adoption:signed({...x.f.options.adoption.data,catalog:digest(catalog),materialCorrections:[correction]})});assert.equal(resumed.pilotComplete,true);
 });
+
+
+for(const citation of ['src/a/Service.js:42','Service.js:42','OtherService.js:42'])test('correction refuses ambiguous or unrelated citation '+citation,async()=>{
+ const raw={verdict:'rejected',summary:citation,findings:[citation+' defect'],reviewedDomains:['guides'],segments:[]};
+ const x=await incompatibleFixture(raw,f=>{
+  for(const p of ['src/a','src/b']){mkdirSync(join(f.options.root,p),{recursive:true});writeFileSync(join(f.options.root,p,'Service.js'),'old');}
+  writeFileSync(join(f.options.root,'OtherService.js'),'old');
+  execFileSync('git',['add','.'],{cwd:f.options.root});execFileSync('git',['commit','-qm','unindexed sources'],{cwd:f.options.root});
+  const head=execFileSync('git',['rev-parse','HEAD'],{cwd:f.options.root,encoding:'utf8'}).trim();f.options.catalog.candidate=head;f.options.adoption=signed({...f.options.adoption.data,catalog:digest(f.options.catalog)});f.options.verifyRemote=async()=>({provenance:{head,base:f.options.catalog.base,prNumber:1}});
+ });
+ const r=await reconcileCompletedResults(x.args);
+ writeFileSync(join(x.f.options.root,'src/b/Service.js'),'changed wrong source');execFileSync('git',['add','.'],{cwd:x.f.options.root});execFileSync('git',['commit','-qm','unrelated source'],{cwd:x.f.options.root});
+ const head=execFileSync('git',['rev-parse','HEAD'],{cwd:x.f.options.root,encoding:'utf8'}).trim();
+ const catalog=structuredClone(x.f.options.catalog);catalog.candidate=head;catalog.contracts[0].files.push('src/b/Service.js');
+ const correction={prefix:x.dispatch.prefix,previousCandidate:x.dispatch.candidate,candidate:head,unit:x.dispatch.unit,findings:[{finding:raw.findings[0],sources:['src/b/Service.js'],explanation:'unsupported substitution'}]};
+ const result=await runUnits({...x.f.options,catalog,anchor:r.anchor,adoption:signed({...x.f.options.adoption.data,catalog:digest(catalog),materialCorrections:[correction]}),verifyRemote:async()=>({provenance:{head,base:catalog.base,prNumber:1}})});
+ assert.equal(result.status,'correction_required');assert.equal(x.f.calls(),1);
+});

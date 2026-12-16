@@ -60,7 +60,18 @@ async function executeUnits({root,catalog,adoption,publicKey,signEvent,journalDi
    // Reviewers can discover a source absent from the original consumer index.
    // Only a source cited by the preserved result AND included in the newly
    // authenticated contract may extend that index for correction verification.
-   const citedSources=catalog.contracts.filter(c=>actual.scope.unit.contracts.includes(c.id)).flatMap(c=>c.files).filter(p=>JSON.stringify(event.rawResult).includes(p.split('/').at(-1)));
+   const currentSources=catalog.contracts.flatMap(c=>[...c.files,...c.consumers]);
+   const originalSources=execFileSync('git',['ls-tree','-r','--name-only',event.candidate],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/);
+   const knownSources=[...new Set([...originalSources,...currentSources])];
+   const citationText=[event.rawResult.summary,...event.rawResult.findings,...(event.rawResult.segments||[]).flatMap(s=>[s.source,s.consumer,s.evidence,s.assessment])].filter(s=>typeof s==='string').join('\n').replace(/\\/g,'/');
+   const escape=s=>s.replace(/[.*+?^{}()|[\]\\$]/g,'\\$&');
+   const cited=p=>{
+    const exact=token=>new RegExp('(^|[^A-Za-z0-9_./-])'+escape(token)+'(?=$|[^A-Za-z0-9_./-])').test(citationText);
+    if(p.includes('/')&&exact(p))return true;
+    const name=p.split('/').at(-1);
+    return knownSources.filter(source=>source.split('/').at(-1)===name).length===1&&exact(name);
+   };
+   const citedSources=catalog.contracts.filter(c=>actual.scope.unit.contracts.includes(c.id)).flatMap(c=>c.files).filter(cited);
    const relevant=[...new Set([...previous.catalog.contracts.filter(c=>relevantIds.has(c.id)).flatMap(c=>[...c.files,...c.consumers]),...citedSources])].filter(p=>!/(^|\/)(docs|__tests__|tests|fixtures|test-support|\.codex)(\/|$)|scripts\/governance|\.(test|spec)\.|\.(md|json|ya?ml)$/.test(p));
    const changedPaths=new Set(execFileSync('git',['diff','--name-only','--no-renames',event.candidate,catalog.candidate],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/));
    const changed=relevant.filter(p=>changedPaths.has(p));
