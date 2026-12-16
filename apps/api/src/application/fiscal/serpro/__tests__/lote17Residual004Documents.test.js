@@ -8,12 +8,12 @@ jest.mock('../../../../composition/documentosPgdas.js', () => ({
 jest.mock("../../../../infrastructure/db/prisma.js", () => ({ prisma: {
  appSetting: { upsert: jest.fn(async ({create}) => create) },
  portalClient: { findUnique: jest.fn(async () => ({ id: "c", cnpj: "11222333000181" })) },
- companyMonthlyCircular: { findUnique: jest.fn(async () => null), upsert: jest.fn(async () => ({ id: "circ" })), update: jest.fn(async ({data}) => ({id:"circ", ...data})) },
+ companyMonthlyCircular: { updateMany: jest.fn(async()=>({count:1})), findUnique: jest.fn(async () => null), upsert: jest.fn(async () => ({ id: "circ" })), update: jest.fn(async ({data}) => ({id:"circ", ...data})) },
  apuracaoSnapshot: { updateMany: jest.fn(async () => ({ count: 0 })) },
  guide: {
   findFirst: jest.fn(async () => null),
   findUnique: jest.fn(async () => ({ id: 'guia-sintetica', portalClientId: 'c', competencia: '2026-09',
-   tipo: 'SIMPLES', source: 'SERPRO', status: 'PROCESSED', parcelamentoId: null, pdfBytes: Buffer.from('%PDF-1') })),
+   tipo: 'SIMPLES', source: 'SERPRO', status: 'PROCESSED', parcelamentoId: null, pdfBytes: Buffer.from('%PDF-1'), updatedAt:new Date('2026-12-16T10:00:00Z'), hash:require('node:crypto').createHash('sha256').update(Buffer.from('%PDF-1')).digest('hex'), extracted:{custodiaDas:{numeroDeclaracao:'123',portalClientId:'c',competencia:'2026-09',hash:require('node:crypto').createHash('sha256').update(Buffer.from('%PDF-1')).digest('hex')}} })),
  },
 } }));
 jest.mock("../SerproRuntimeSettings.js", () => ({ getResolvedSerproCredentials: jest.fn(async () => ({ certificate: { document: "12345678000199" } })) }));
