@@ -45,7 +45,7 @@ export async function registrarCustodiaDasPgdas(entrada, guia, db = prisma) {
   return transacaoSn(db, async tx => {
     const atual = await tx.guide.findUnique({where:{id:guia.id}});
     const circular = await tx.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:entrada.portalClientId,competencia:entrada.competencia}}});
-    if (!atual || atual.hash !== guia.hash || String(atual.updatedAt) !== String(guia.updatedAt)
+    if (!atual || atual.hash !== guia.hash || !guia.updatedAt || new Date(atual.updatedAt).getTime() !== new Date(guia.updatedAt).getTime()
       || !Buffer.from(atual.pdfBytes || []).equals(buffer)
       || String(circular?.pgdasNumeroDeclaracao || '') !== String(entrada.numeroDeclaracao)) negar();
     const ids = persistenciaSnAtiva() ? await custodiarDocumentosSn(tx, entrada, [{ tipo:'DAS',guiaId:guia.id,

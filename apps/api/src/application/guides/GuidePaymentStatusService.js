@@ -41,7 +41,7 @@ async function atualizarPagamentoDaDeclaracao(guideId, construirDados, esperado)
     if(!circular?.pgdasDeclaracaoFileId || circular.pgdasDeclaracaoFileId!==esperado.pgdasDeclaracaoFileId || String(circular.pgdasNumeroDeclaracao)!==esperado.numeroDeclaracao)recusar();
     return atualizarGuiaComEvidencia(tx,guideId,atual=>{
       if(atual.portalClientId!==esperado.portalClientId || atual.competencia!==esperado.competencia
-        || atual.hash!==esperado.hash || String(atual.updatedAt)!==String(esperado.updatedAt)
+        || atual.hash!==esperado.hash || !esperado.updatedAt || new Date(atual.updatedAt).getTime()!==new Date(esperado.updatedAt).getTime()
         || String(atual.extracted?.custodiaDas?.numeroDeclaracao || '')!==esperado.numeroDeclaracao)recusar();
       return construirDados(atual);
     },{include:{parcelamento:{select:SELECT_PARCELAMENTO_DA_GUIA}}});

@@ -241,6 +241,17 @@
       "status": "Delta de fixtures aprovado focalmente; nenhum runtime alterado. GateAPI anterior reprovado preservado; nova execução obrigatória.",
       "evidence": "output/governanca2-335/lote17/residual005/fixtures-after5ca5.patch",
       "operationalImpact": "Nenhum: dublês completos, fonte declarada necessária, concorrência na fronteira vigente e histórico sem autoatribuição de vigência."
+    },
+    "revisionPrecision": {
+      "cause": "String(Date) descartava milissegundos e permitia revisão antiga no mesmo segundo.",
+      "correction": "Duas comparações de revisão usam epoch exato e recusam ausência/data inválida; Fechamento já usava epoch.",
+      "baseline": "Duas reproduçõesPG falharam antes da correção, arquivos millisecond-before e custody-millisecond-before preservados.",
+      "validation": "millisecond-after.json10/10 PostgreSQL isolado, duasconexões, incluindo positivos e interleaving; gate9interrompido inconclusivo.",
+      "independentReviewers": [
+        "/root/encerramento19_tecnico",
+        "/root/encerramento19_fiscal"
+      ],
+      "operationalImpact": "Nenhuma regra nova: precisão da identidade/revisão existente."
     }
   }
 }

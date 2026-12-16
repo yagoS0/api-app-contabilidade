@@ -1,3 +1,4 @@
+import { registrarCustodiaDasPgdas } from '../../../../composition/custodiaSn.js';
 jest.mock('pdf-parse/lib/pdf-parse.js',()=>jest.fn());
 import custodyPdf from 'pdf-parse/lib/pdf-parse.js';
 // Baseline 4.4.3: capture, circular/acrescimos writer and accounting generator use real PostgreSQL.
@@ -94,6 +95,20 @@ suite('005 real PostgreSQL, synthetic providers, exact declaration',()=>{
   },options));
   let error;try{await markGuidePaidBySerpro({guideId:guide.id,esperado});}catch(e){error=e;}finally{spy.mockRestore();}
   expect(interleaved).toBe(true);expect(['P2034','SN_DAS_CUSTODIA_PENDENTE']).toContain(error?.code);
+  expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(replacement);
+ });
+ test('005 millisecond revision rejects stale payment intent with identical document',async()=>{
+  const {guide,esperado}=await ready();const revision=new Date('2026-12-16T10:00:00.100Z');
+  await db.guide.update({where:{id:guide.id},data:{updatedAt:revision}});esperado.updatedAt=revision;
+  const replacement=await other.guide.update({where:{id:guide.id},data:{updatedAt:new Date(revision.getTime()+1),paymentStatus:'PAID',paymentStatusSource:'MANUAL',paymentConfirmedAt:new Date('2026-11-10T12:00:00Z')}});
+  await expect(markGuidePaidBySerpro({guideId:guide.id,esperado})).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});
+  expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(replacement);
+ });
+ test('005 custody millisecond revision rejects stale identical bytes before promotion',async()=>{
+  const {portal,guide}=await ready();const revision=new Date('2026-12-16T10:00:00.100Z');
+  const snapshot=await db.guide.update({where:{id:guide.id},data:{updatedAt:revision}});
+  const replacement=await other.guide.update({where:{id:guide.id},data:{updatedAt:new Date(revision.getTime()+1),emailStatus:'SENT'}});
+  await expect(registrarCustodiaDasPgdas({portalClientId:portal.id,competencia,numeroDeclaracao:'123',cnpj:portal.cnpj},snapshot)).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});
   expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(replacement);
  });
 });
