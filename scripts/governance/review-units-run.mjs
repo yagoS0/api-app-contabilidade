@@ -57,8 +57,13 @@ async function executeUnits({root,catalog,adoption,publicKey,signEvent,journalDi
    const previous=book.entries.find(e=>e.data.type==='catalog-context'&&digest(e.data.catalog)===actual.scope.catalogDigest).data;
    const relevantIds=new Set(actual.scope.unit.contracts);let priorSize;
    do{priorSize=relevantIds.size;for(const c of previous.catalog.contracts)if(relevantIds.has(c.id))c.dependencies.forEach(id=>relevantIds.add(id));}while(priorSize!==relevantIds.size);
-   const relevant=[...new Set(previous.catalog.contracts.filter(c=>relevantIds.has(c.id)).flatMap(c=>[...c.files,...c.consumers]))].filter(p=>!/(^|\/)(docs|__tests__|tests|fixtures|test-support|\.codex)(\/|$)|scripts\/governance|\.(test|spec)\.|\.(md|json|ya?ml)$/.test(p));
-   const changed=relevant.filter(p=>!existsSync(resolve(root,p))||fileHash(resolve(root,p))!==previous.inputs[p]);
+   // Reviewers can discover a source absent from the original consumer index.
+   // Only a source cited by the preserved result AND included in the newly
+   // authenticated contract may extend that index for correction verification.
+   const citedSources=catalog.contracts.filter(c=>actual.scope.unit.contracts.includes(c.id)).flatMap(c=>c.files).filter(p=>JSON.stringify(event.rawResult).includes(p.split('/').at(-1)));
+   const relevant=[...new Set([...previous.catalog.contracts.filter(c=>relevantIds.has(c.id)).flatMap(c=>[...c.files,...c.consumers]),...citedSources])].filter(p=>!/(^|\/)(docs|__tests__|tests|fixtures|test-support|\.codex)(\/|$)|scripts\/governance|\.(test|spec)\.|\.(md|json|ya?ml)$/.test(p));
+   const changedPaths=new Set(execFileSync('git',['diff','--name-only','--no-renames',event.candidate,catalog.candidate],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/));
+   const changed=relevant.filter(p=>changedPaths.has(p));
    const correction=adoption.data.materialCorrections?.find(c=>c.prefix===event.resolution.data.prefix&&c.previousCandidate===event.candidate&&c.candidate===catalog.candidate&&c.unit===actual.scope.unit.id);
    corrected=changed.length>0&&correction?.findings?.length===event.rawResult.findings.length&&event.rawResult.findings.length>0&&correction.findings.every((f,i)=>f.finding===event.rawResult.findings[i]&&f.explanation?.trim()&&f.sources?.length&&f.sources.every(p=>changed.includes(p)));
    if(corrected)correctionHistory.push({unit:actual.scope.unit.id,rejected:event.rawResult,correction});

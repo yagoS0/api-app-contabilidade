@@ -111,8 +111,8 @@ test('semantic dependency identity survives equivalent candidate migration',asyn
 });
 
 const hashFile=path=>createHash('sha256').update(readFileSync(path)).digest('hex');
-async function incompatibleFixture(rawResult) {
- const f=setup();let anchor='initial';
+async function incompatibleFixture(rawResult,configure=()=>{}) {
+ const f=setup();configure(f);let anchor='initial';
  const original=f.options.adapter;
  f.options.onAnchor=value=>{anchor=value;};
  f.options.adapter=async args=>{
@@ -199,4 +199,21 @@ test('new SHA, policy or documentation cannot clear a material rejection without
  const materialCorrections=[{prefix:x.dispatch.prefix,previousCandidate:x.dispatch.candidate,candidate:head,unit:x.dispatch.unit,findings:[{finding:'synthetic material defect',sources:['source'],explanation:'unsupported claim'}]}];
  const result=await runUnits({...x.f.options,catalog,adoption:signed({...x.f.options.adoption.data,catalog:digest(catalog),materialCorrections}),anchor:r.anchor,verifyRemote:async()=>({provenance:{head,base:catalog.base,prNumber:1}})});
  assert.equal(result.status,'correction_required');assert.equal(result.reason,'material_correction_required');assert.equal(x.f.calls(),1);
+});
+
+test('material source discovered in original review is compared by Git blobs and requires current contract coverage',async()=>{
+ const raw={verdict:'rejected',summary:'discovered.js contains a material defect',findings:['discovered.js defect'],reviewedDomains:['guides'],segments:[]};
+ const x=await incompatibleFixture(raw,f=>{
+  writeFileSync(join(f.options.root,'discovered.js'),'old');execFileSync('git',['add','.'],{cwd:f.options.root});execFileSync('git',['commit','-qm','existing unindexed source'],{cwd:f.options.root});
+  const head=execFileSync('git',['rev-parse','HEAD'],{cwd:f.options.root,encoding:'utf8'}).trim();f.options.catalog.candidate=head;f.options.adoption=signed({...f.options.adoption.data,catalog:digest(f.options.catalog)});f.options.verifyRemote=async()=>({provenance:{head,base:f.options.catalog.base,prNumber:1}});
+ });
+ const r=await reconcileCompletedResults(x.args);
+ writeFileSync(join(x.f.options.root,'discovered.js'),'corrected');execFileSync('git',['add','.'],{cwd:x.f.options.root});execFileSync('git',['commit','-qm','correct discovered source'],{cwd:x.f.options.root});
+ const head=execFileSync('git',['rev-parse','HEAD'],{cwd:x.f.options.root,encoding:'utf8'}).trim();
+ const catalog=structuredClone(x.f.options.catalog);catalog.candidate=head;
+ const correction={prefix:x.dispatch.prefix,previousCandidate:x.dispatch.candidate,candidate:head,unit:x.dispatch.unit,findings:[{finding:raw.findings[0],sources:['discovered.js'],explanation:'corrected discovered source'}]};
+ const args={...x.f.options,catalog,anchor:r.anchor,verifyRemote:async()=>({provenance:{head,base:catalog.base,prNumber:1}})};
+ const absent=await runUnits({...args,adoption:signed({...x.f.options.adoption.data,catalog:digest(catalog),materialCorrections:[correction]})});assert.equal(absent.status,'correction_required');
+ catalog.contracts[0].files.push('discovered.js');const clean=setup();
+ const resumed=await runUnits({...args,adapter:clean.options.adapter,adoption:signed({...x.f.options.adoption.data,catalog:digest(catalog),materialCorrections:[correction]})});assert.equal(resumed.pilotComplete,true);
 });
