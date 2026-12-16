@@ -116,7 +116,7 @@ suite('DAS 4.4.4 real PostgreSQL16 — persistent uncertainty and cache boundari
       const recusa = jest.fn(async () => { throw Object.assign(Error('documento não comprovado'), { code: 'SN_DAS_CUSTODIA_PENDENTE' }); });
       await expect(comContextoSerpro({ atualizar: true }, () => new SerproHttpClient().post(route, payload, { validarDocumento: recusa })))
         .rejects.toMatchObject({ code: 'SN_DAS_CUSTODIA_PENDENTE' });
-      expect((await fresh.serproRespostaCache.findUnique({ where: { chave: signature } })).resposta).toEqual(accepted.data);
+      expect((await fresh.serproRespostaCache.findUnique({ where: { chave: signature } })).resposta).toEqual({ tipo: 'ALTAN_DAS_CACHE_V1', reservaId: reservation.id, resposta: accepted.data });
       expect((await rows(fresh, signature)).find(row => row.id === reservation.id).status).toBe('reservada');
       const recuperar = jest.fn(async document => document);
       expect(await new SerproHttpClient().post(route, payload, { validarDocumento: recuperar })).toEqual(accepted.data);
@@ -131,7 +131,7 @@ suite('DAS 4.4.4 real PostgreSQL16 — persistent uncertainty and cache boundari
       await autorizarDespacho(reservation);
       await concluirChamada(reservation, { erroCodigo: 'SERPRO_TIMEOUT' });
       const accepted = response();
-      await guardarResposta(payload, route, accepted);
+      await guardarResposta(payload, route, accepted, db, { reservaId: reservation.id });
       const before = await rows(db, signature);
       await expect(new SerproHttpClient().post(route, payload)).rejects.toMatchObject({ code: 'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA' });
       expect(await rows(db, signature)).toEqual(before);
@@ -158,7 +158,7 @@ suite('DAS 4.4.4 real PostgreSQL16 — persistent uncertainty and cache boundari
       expect(dispatches.find(result => result.status === 'rejected').reason).toMatchObject({ code: 'SERPRO_CHAMADA_EM_ANDAMENTO' });
       await concluirChamada(winner, { erroCodigo: 'SERPRO_TIMEOUT' });
       const second = await reserve(b.payload, other);
-      const accepted = response(); await guardarResposta(a.payload, route, accepted);
+      const accepted = response(); await guardarResposta(a.payload, route, accepted, db, { reservaId: winner.id });
       expect(await lerResposta(a.payload, route, other)).toEqual(accepted.data);
       await expect(lerResposta(b.payload, route, other)).rejects.toMatchObject({ code: 'SERPRO_CHAMADA_EM_ANDAMENTO' });
       expect((await rows(other, a.signature)).filter(row => row.status === 'incerta')).toHaveLength(1);

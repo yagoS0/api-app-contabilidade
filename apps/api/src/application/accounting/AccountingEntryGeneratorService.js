@@ -223,8 +223,7 @@ export function resolveAmount(circular, amountSource) {
   // a PROVISÃO usa o PRINCIPAL (valor original) — os juros/multa ficam só destacados na circular.
   const tributo = AMOUNT_SOURCE_TO_TRIBUTO[amountSource];
   // O principal declarado não é substituído pela composição da arrecadação.
-  if (tributo === "DAS" && circular?.pgdasNumeroDeclaracao && circular.pgdasDeclaracaoFileId
-    && circular.serproSyncStatus === "SUCCESS") return parseDecimal(circular.dasTotal);
+  if (tributo === "DAS" && circular?.pgdasNumeroDeclaracao && circular.pgdasDeclaracaoFileId) return parseDecimal(circular.dasTotal);
   if (tributo && circular?.acrescimos && typeof circular.acrescimos === "object") {
     const principal = parseDecimal(circular.acrescimos?.[tributo]?.principal);
     if (principal != null) return principal;

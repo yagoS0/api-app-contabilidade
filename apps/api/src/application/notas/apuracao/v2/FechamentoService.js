@@ -8,7 +8,7 @@ import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from '../
 import { compararVersoesPgdas, identificarDeclaracaoNoIndice } from '../../../../modules/fiscal/domain/evidenciaDocumentalPgdas.js';
 import { comDocumentosRbt12 } from '../../../../composition/composicaoRbt12.js';
 import { sugestaoAtividadesPgdas } from '../../../../composition/sugestaoAtividadesPgdas.js';
-import { autorizarHistoricoSn } from '../../../../composition/custodiaSn.js';
+import { autorizarHistoricoSn, exigirCustodiaDasVigente } from '../../../../composition/custodiaSn.js';
 import { comFontesDaRevisaoFs12 } from '../../../../composition/fontesConferenciaFs12.js';
 import { transacaoCoordenadaFs12, transacaoCoordenadaCommitAutomatico } from '../../../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { executarFiscalFs12, recuperarPedidoFiscalFs12, recuperarFiscalFs12, exigirRuntimeFs12, avaliarAptidaoFiscalOperacoes } from '../../../../composition/execucaoFs12.js';
@@ -1371,24 +1371,34 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
     // Falha de captura não libera uma guia anterior como resultado desta consulta.
     if (!guiaSincronizada?.id) throw new Error("DAS pendente de recuperação documental da declaração.");
 
-    const dasGuide = await prisma.guide.findFirst({
-      where: { id: guiaSincronizada.id, portalClientId, competencia, tipo: 'SIMPLES', source: 'SERPRO', parcelamentoId: null,
-        status: 'PROCESSED', pdfBytes: { not: null }, NOT: { pdfBytes: Buffer.alloc(0) } },
-      orderBy: { updatedAt: "desc" },
-      // Full immutable documentary evidence is needed before releasing this version.
-
-    });
-    if (!dasGuide) {
-      out.guia = { skipped: true, reason: "das_guide_nao_encontrada" };
-    } else {
-      exigirCustodiaDas(dasGuide);
-      if (liberarReenvio && dasGuide.status === "PROCESSED") {
-        const released = await prisma.guide.updateMany({
-          where: { id: dasGuide.id,hash:dasGuide.hash,updatedAt:dasGuide.updatedAt,pdfBytes:dasGuide.pdfBytes },
+    const dasGuide = await prisma.$transaction(async tx => {
+      // Serialize reopening with declaration changes as well as guide replacement.
+      await tx.$queryRaw`SELECT id FROM company_monthly_circulars
+        WHERE "portalClientId" = ${portalClientId} AND competencia = ${competencia} FOR UPDATE`;
+      exigirCustodiaDas(guiaSincronizada);
+      const atual = await tx.guide.findFirst({
+        where: { id: guiaSincronizada.id, portalClientId, competencia, tipo: 'SIMPLES', source: 'SERPRO', parcelamentoId: null,
+          status: 'PROCESSED', pdfBytes: { not: null }, NOT: { pdfBytes: Buffer.alloc(0) } },
+        orderBy: { updatedAt: "desc" },
+      });
+      if (!atual) return null;
+      if (atual.hash !== guiaSincronizada.hash
+        || new Date(atual.updatedAt).getTime() !== new Date(guiaSincronizada.updatedAt).getTime()
+        || !Buffer.from(atual.pdfBytes).equals(Buffer.from(guiaSincronizada.pdfBytes)))
+        throw Object.assign(new Error('O DAS mudou desde a sincronização.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});
+      await exigirCustodiaDasVigente(guiaSincronizada,tx);
+      if (liberarReenvio) {
+        const released = await tx.guide.updateMany({
+          where: { id: atual.id,hash:atual.hash,updatedAt:atual.updatedAt,pdfBytes:atual.pdfBytes },
           data: { emailStatus: "PENDING", emailAttempts: 0, emailLastError: null, emailSentAt: null, emailNextRetryAt: null },
         });
         if(released.count!==1)throw Object.assign(new Error('O DAS mudou antes da liberação.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});
       }
+      return atual;
+    }, { isolationLevel: 'Serializable' });
+    if (!dasGuide) {
+      out.guia = { skipped: true, reason: "das_guide_nao_encontrada" };
+    } else {
       out.guia = {
         guideId: dasGuide.id,
         status: dasGuide.status,

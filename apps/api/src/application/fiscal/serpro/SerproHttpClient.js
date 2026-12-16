@@ -50,13 +50,15 @@ export class SerproHttpClient {
       && SERVICOS_PGDAS_CONCLUSIVOS.has(data?.pedidoDados?.idServico);
     await conferirContextoCicloFiscal();
     await conferirContribuinteCicloFiscal(data?.contribuinte?.numero);
-    const salva = fs12 ? null : await lerResposta(data, path);
+    const cache = fs12 ? null : await lerResposta(data, path, undefined, { comReserva: emissaoDas });
+    const salva = emissaoDas && cache !== null ? cache.resposta : cache;
     if (salva !== null) {
       // O cache admite somente HTTP 200; corpo conflitante não autoriza nova chamada.
       const erro = conferirPgdas ? erroRespostaPgdasInconclusiva({ status: 200, data: salva }) : null;
       if (erro) throw erro;
       if (emissaoDas) {
         const reserva = await reservaDocumentoDas(data,path);
+        if(reserva && reserva.id!==cache.reservaId)throw Object.assign(new Error('A reserva mudou desde a leitura da resposta DAS.'),{code:'SERPRO_CHAMADA_EM_ANDAMENTO',status:409});
         const documento = await validarDas(salva,reserva);
         if(reserva) await concluirChamada(reserva,{httpStatus:200,recuperada:true});
         return documento;
@@ -144,7 +146,7 @@ export class SerproHttpClient {
     // Persistir antes de liberar a reserva e antes de interpretar PDF/gerar lançamentos.
     // Se falhar, a reserva permanece em aberto e impede uma repetição silenciosa.
     const erroPgdas = conferirPgdas ? erroRespostaPgdasInconclusiva(response) : null;
-    try { if(fs12) response=await observe(response); else if (!erroPgdas) await guardarResposta(data, path, response); }
+    try { if(fs12) response=await observe(response); else if (!erroPgdas) await guardarResposta(data, path, response, undefined, { reservaId: autorizacao.id }); }
     catch (cause) {
       if(fs12)throw cause;
       const erro = new Error("A resposta SERPRO não pôde ser guardada. Confira a tentativa anterior antes de repetir.");

@@ -37,7 +37,7 @@ test.each([{ pa: 202610 }, { _periodoApuracao: '202610' }])('legado %j mantém c
 });
 test.each(['CONSDECLARACAO13', 'GERARDAS12', 'GERARDASCOBRANCA17'])('serviço documental %s preservado', async idServico => {
   const p = payload({ pa: 202611 }); p.pedidoDados.idServico = idServico;
-  lerResposta.mockResolvedValue({ documento: true });
+  lerResposta.mockImplementation(async (_payload, _rota, _db, options) => options?.comReserva ? { resposta: { documento: true }, reservaId: null } : { documento: true });
   const validarDocumento = jest.fn(async resposta => resposta);
   await expect(client.post('/Consultar', p, { validarDocumento })).resolves.toEqual({ documento: true });
   if (idServico !== 'CONSDECLARACAO13') expect(validarDocumento).toHaveBeenCalledWith({ documento: true }, { reservaId: null, payload: p, rota: '/Consultar' });

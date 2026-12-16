@@ -31,6 +31,7 @@
   },
   "files": [
     "apps/api/scripts/piloto-correcao.test.mjs",
+    "apps/api/src/application/accounting/AccountingEntryGeneratorService.js",
     "apps/api/src/application/fiscal/serpro/CaptureSerproGuidesService.js",
     "apps/api/src/application/fiscal/serpro/SerproCallGuard.js",
     "apps/api/src/application/fiscal/serpro/SerproHttpClient.js",
@@ -55,6 +56,8 @@
     "apps/api/src/application/fiscal/serpro/__tests__/fs12B32Transporte.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/lote17Das.postgres.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/lote17Http.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/lote17Residual004.postgres.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/lote17Residual004Documents.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/serproReserva.test.js",
     "apps/api/src/application/guides/CicloEnvioGuiasService.js",
     "apps/api/src/application/guides/EntregaExternaGuiaService.js",
@@ -67,6 +70,7 @@
     "apps/api/src/application/guides/__tests__/entregaExternaGuia.test.js",
     "apps/api/src/application/guides/__tests__/leituraDocumentalCaracterizacao.test.js",
     "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
+    "apps/api/src/application/notas/apuracao/v2/__tests__/lote17Residual004Fechamento.test.js",
     "apps/api/src/application/operacoes/OperationsDocuments.js",
     "apps/api/src/application/operacoes/__tests__/OperationsBatchService.postgres.test.js",
     "apps/api/src/application/operacoes/__tests__/OperationsExecution.test.js",
@@ -78,6 +82,7 @@
     "apps/api/src/application/whatsapp/__tests__/envioDocumentoGuiaWhatsapp.test.js",
     "apps/api/src/application/whatsapp/__tests__/envioGuiaWhatsapp.test.js",
     "apps/api/src/composition/__tests__/conciliacaoDas445.postgres.test.js",
+    "apps/api/src/composition/__tests__/lote17Residual004Cache445.postgres.test.js",
     "apps/api/src/composition/custodiaSn.js",
     "apps/api/src/composition/documentosPgdas.js",
     "apps/api/src/modules/fiscal/application/__tests__/persistirDocumentoDas.test.js",
@@ -85,6 +90,9 @@
     "apps/api/src/modules/fiscal/domain/__tests__/evidenciaDocumentalPgdas.test.js",
     "apps/api/src/modules/fiscal/domain/disponibilidadeDocumentosPgdas.js",
     "apps/api/src/modules/fiscal/domain/evidenciaDocumentalPgdas.js",
+    "apps/api/src/modules/fiscal/domain/evidenciasConciliacaoDas445.js",
+    "apps/api/src/modules/fiscal/domain/respostaCacheDas.js",
+    "apps/api/src/modules/fiscal/infrastructure/prisma/circularDasCapturado.js",
     "apps/api/src/modules/fiscal/infrastructure/prisma/custodiaSn.js",
     "apps/api/src/modules/fiscal/publicPgdas.js",
     "apps/api/src/modules/guides/domain/disponibilidadeDocumentoEntrega.js",
@@ -171,5 +179,19 @@
     "Validador DAS preserva formatos planos/aninhados/JSON e alias dados.numero já consumidos pelo parser, mantendo recusa de conteúdo, identidade, datas e estados incompatíveis.",
     "Harness adicional de CI carrega a implementação real da guarda documental; fixture manual tem origem explícita, hashes fixos legado/novo preservados e negativo sem custódia impede leitura. Somente teste, revisão QA independente,25/25 local e26/26 PostgreSQL."
   ],
-  "architectureNote": "O leitor compartilhado chama dinamicamente a composição de custódia apenas para a compatibilidade histórica. A dependência tardia reutiliza a autorização SQL existente e evita inicializar composição/Prisma nos leitores legados; não adiciona serviço, migração ou fonte de verdade. Envio continua sujeito à versão vigente."
+  "architectureNote": "O leitor compartilhado chama dinamicamente a composição de custódia apenas para a compatibilidade histórica. A dependência tardia reutiliza a autorização SQL existente e evita inicializar composição/Prisma nos leitores legados; não adiciona serviço, migração ou fonte de verdade. Envio continua sujeito à versão vigente.",
+  "residual004": {
+    "rejectedCandidate": "6a43f60c13575d5b4f831f1f29c1d6f4c215cada",
+    "evidence": "output/governanca2-335/revisoes-oficiais/004-domain-das-capture-accounting.result.json",
+    "baseline": "output/governanca2-335/lote17/residual004/qa/baseline1.json",
+    "baselineResult": "Dez falhas funcionais em três suítes, sem falha de infraestrutura, antes das correções.",
+    "corrections": [
+      "Cache DAS vincula o corpo à reserva exata de origem. Cache legado ou de outra reserva não reconcilia pendência; HTTP confere novamente a identidade antes da validação. Leitura histórica da conciliação preservada.",
+      "Todo modo somenteDocumentos preserva dasPago e dasStatus, mesmo sem capacidade validacaoDocumental explícita e com índice ausente ou divergente.",
+      "Fechamento exige igualdade com hash/bytes/updatedAt da guia sincronizada, custódia da declaração vigente e CAS em transação Serializable com bloqueio da circular antes de reabrir envio.",
+      "Declaração persistida protege o principal contra total com acréscimos e composição antiga independentemente de SUCCESS, RUNNING ou ERROR."
+    ],
+    "operationalImpact": "Nenhuma nova regra: concretização das identidades, preservação de pagamento/principal e versões já aprovadas. Sem schema, migration, UI, funcionalidade ou alteração de governança.",
+    "status": "Validação local em andamento; revisão independente e gates do novo candidato obrigatórios. Não representa aprovação."
+  }
 }

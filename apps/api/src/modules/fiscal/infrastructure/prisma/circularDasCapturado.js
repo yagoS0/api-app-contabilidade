@@ -14,7 +14,7 @@ export async function gravarCircularDasCapturado({
   const atual = await prisma.companyMonthlyCircular.findUnique({ where });
   // Uma declaração já persistida é a fonte do principal. Captura documental não
   // substitui suas receitas/metadata pelo total da guia (que inclui acréscimos).
-  if (atual?.pgdasNumeroDeclaracao && atual.pgdasDeclaracaoFileId && atual.serproSyncStatus === "SUCCESS") {
+  if (atual?.pgdasNumeroDeclaracao && atual.pgdasDeclaracaoFileId) {
     return atual;
   }
   const escrita = {
