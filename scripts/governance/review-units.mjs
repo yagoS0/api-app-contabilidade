@@ -198,6 +198,7 @@ export function validateUnitBindings(entries) {
 export function validateSegments(result, contracts, domains) {
  assert.ok(['approved','rejected','inconclusive'].includes(result.verdict));
  assert.ok(result.summary?.trim() && Array.isArray(result.findings));
+ assert.ok(Array.isArray(result.reviewedDomains)&&Array.isArray(result.segments),'missing coverage arrays');
  assert.deepEqual([...result.reviewedDomains].sort(), [...domains].sort(), 'missing affected domain');
  assert.deepEqual(result.segments.map(s=>s.contract).sort(), [...contracts].sort(), 'exact contract IDs and cardinality required');
  for(const s of result.segments) {
