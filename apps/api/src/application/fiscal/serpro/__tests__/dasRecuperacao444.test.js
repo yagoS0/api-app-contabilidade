@@ -57,7 +57,7 @@ beforeEach(() => {
   axios.request.mockResolvedValue({ status: 200, data: body, headers: {} });
   prisma.portalClient.findUnique.mockResolvedValue(company);
   prisma.guide.findFirst.mockResolvedValue(null); prisma.guide.deleteMany.mockResolvedValue({ count: 0 });
-    prisma.companyMonthlyCircular.findUnique.mockResolvedValue({id:'circular-444',pgdasNumeroDeclaracao:'123'});
+    prisma.companyMonthlyCircular.findUnique.mockResolvedValue({id:'circular-444',pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'declaracao-123'});
   prisma.companyMonthlyCircular.updateMany.mockResolvedValue({count:1});
   prisma.companyMonthlyCircular.upsert.mockResolvedValue({ id: 'circular-444' });
   prisma.guide.findUnique.mockImplementation(async()=>{const call=createOrUpdateGuideFromProcessing.mock.results.at(-1);return call?call.value:null;});
@@ -93,6 +93,8 @@ describe.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('DAS 4.4.4 %s', serviceId =>
     autorizarChamada.mockRejectedValue(Object.assign(Error('pending'), { code: 'SERPRO_CHAMADA_EM_ANDAMENTO' }));
     const result = await capture();
     expect(result).toMatchObject({ guide: { guideId: 'guide-444', companyId: company.id }, accounting: { ok: true } });
+    expect(generateEntriesFromCircular).toHaveBeenCalledWith(expect.objectContaining({ versaoFiscal: { numeroDeclaracao: '123', pgdasDeclaracaoFileId: 'declaracao-123' } }));
+    expect(prisma.companyMonthlyCircular.updateMany).not.toHaveBeenCalled();
     expect(createOrUpdateGuideFromProcessing).toHaveBeenCalledTimes(2);
     expect(createOrUpdateGuideFromProcessing.mock.results.every(r => r.type === "return")).toBe(true);
     expect(axios.request).toHaveBeenCalledTimes(1); expect(autorizarChamada).toHaveBeenCalledTimes(1);
