@@ -1277,7 +1277,7 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
           where: { id: String(guideId), portalClientId: String(companyId), liberadaCliente: true, status: { not: STATUS_DOCUMENTO } },
         });
         if (!guide) return res.status(404).json({ error: "not_found" });
-        const buf = await getGuidePdfBuffer(guide);
+        const buf = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id });
         if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
         const fileName = guide.sourcePath || `guia-${guide.competencia || "sem-competencia"}.pdf`;
         return res.json({

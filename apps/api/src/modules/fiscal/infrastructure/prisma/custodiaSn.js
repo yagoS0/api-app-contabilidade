@@ -9,13 +9,43 @@ export const negarLeituraSn = () => { throw Object.assign(new Error('Acesso fisc
 
 // No root-CNPJ lookup, mutable composition or request-supplied authorization.
 export async function autorizarLeituraCustodiaSn(db, entrada) {
+  return lerCustodiaAutorizadaSn(db, entrada);
+}
+
+// The digest comes only from an exact persisted document, never from the request.
+export async function autorizarGuiaCustodiadaSn(db, entrada, guia) {
+  const prova = await lerCustodiaAutorizadaSn(db, entrada, async tx => {
+    const atual = await tx.guide.findUnique({ where: { id: guia.id } });
+    if (!atual || atual.portalClientId !== entrada.portalClientId || atual.competencia !== entrada.competencia
+      || atual.source !== 'SERPRO' || atual.tipo !== 'SIMPLES' || atual.status !== 'PROCESSED'
+      || atual.parcelamentoId || atual.parcelaId || atual.hash !== guia.hash
+      || String(atual.updatedAt) !== String(guia.updatedAt)
+      || !Buffer.from(atual.pdfBytes || []).equals(Buffer.from(guia.pdfBytes || []))) negarLeituraSn();
+    const documentos = await tx.$queryRaw`SELECT a.identificador_oficial AS digest
+      FROM public.sn_documento a JOIN public.documents d ON d.id=a.documento_id
+      WHERE a.guia_id=${guia.id} AND d."guideId"=a.guia_id
+        AND a.portal_id=${entrada.portalClientId} AND d."portalClientId"=a.portal_id
+        AND a.pa=${entrada.competencia + '-01'}::date AND a.tipo='DAS'
+        AND a.hash=${guia.hash} AND d."contentHash"=a.hash
+        AND a.prova_validacao=a.hash AND a.validado_em IS NOT NULL`;
+    if (documentos.length !== 1 || !/^[a-f0-9]{64}$/.test(documentos[0]?.digest || '')) negarLeituraSn();
+    return documentos[0].digest;
+  });
+  const documentos = prova?.documentos.filter(d => d.tipo === 'DAS' && d.hash === guia.hash
+    && d.storageKey === `database:Guide:${guia.id}:${guia.hash}`);
+  if (documentos?.length !== 1) negarLeituraSn();
+  return prova;
+}
+
+async function lerCustodiaAutorizadaSn(db, entrada, obterDigest) {
   if (!entrada.autorId || !entrada.portalClientId || !/^\d{4}-(0[1-9]|1[0-2])$/.test(entrada.competencia || '')) negarLeituraSn();
   if (Object.hasOwn(entrada, 'numeroDeclaracao') && (entrada.numeroDeclaracao == null || !String(entrada.numeroDeclaracao).trim())) negarLeituraSn();
-  const digest = entrada.numeroDeclaracao == null ? null : hashDespachoSn(String(entrada.numeroDeclaracao));
+  let digest = entrada.numeroDeclaracao == null ? null : hashDespachoSn(String(entrada.numeroDeclaracao));
   let rows;
   try {
     rows = await transacaoSn(db, async tx => {
       await contextoSn(tx, entrada);
+      if (obterDigest) digest = await obterDigest(tx);
       return tx.$queryRaw`SELECT * FROM public.sn_autorizar_leitura(
         ${entrada.portalClientId},${entrada.autorId},${entrada.competencia + '-01'}::date,${digest})`;
     });

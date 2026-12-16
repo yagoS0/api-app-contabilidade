@@ -76,7 +76,7 @@ suite('DAS 4.4.4 real PostgreSQL16 — persistent uncertainty and cache boundari
       const after = await rows(fresh, signature);
       expect(after.filter(row => row.status === 'incerta')).toHaveLength(1);
       expect(after.filter(row => row.status === 'recusada_cooldown')).toHaveLength(1);
-      expect(await lerResposta(payload, route, fresh)).toBeNull();
+      await expect(lerResposta(payload, route, fresh)).rejects.toMatchObject({ code: 'SERPRO_CHAMADA_EM_ANDAMENTO' });
       expect(axios.request).toHaveBeenCalledTimes(1);
     });
 
@@ -91,36 +91,41 @@ suite('DAS 4.4.4 real PostgreSQL16 — persistent uncertainty and cache boundari
       const fresh = connection();
       expect((await rows(fresh, signature))[0].id).toBe(reservation.id);
       expect(await fresh.appSetting.findUnique({ where: { key: `serpro_dispatch:${reservation.id}` } })).not.toBeNull();
-      expect(await lerResposta(payload, route, fresh)).toBeNull();
+      await expect(lerResposta(payload, route, fresh)).rejects.toMatchObject({ code: 'SERPRO_CHAMADA_EM_ANDAMENTO' });
       expect(await fresh.guide.count({ where: { portalClientId: portal.id } })).toBe(0);
       await expect(reserve(payload, fresh)).rejects.toMatchObject({ code: 'SERPRO_CHAMADA_EM_ANDAMENTO' });
       expect(axios.request).toHaveBeenCalledTimes(1);
     });
 
-    test('ledger outage after HTTP/cache: valid DAS cache bypasses pending reservation without finalizing it', async () => {
+    test('ledger outage after HTTP/cache requires documentary callback before reconciling the same reservation', async () => {
       const { portal, payload, signature } = await fixture(serviceId);
       const accepted = response(); axios.request.mockResolvedValueOnce(accepted);
+      // Transporte real; callback documental é uma borda simulada nesta suíte. Custódia real tem prova lote17.
+      const validarDocumento = jest.fn(async document => document);
       const fail = jest.spyOn(db.serproChamada, 'updateMany').mockRejectedValueOnce(Error('synthetic ledger outage'));
-      await expect(new SerproHttpClient().post(route, payload)).rejects.toMatchObject({ code: 'SERPRO_REGISTRO_INDETERMINADO', status: 409 });
+      await expect(new SerproHttpClient().post(route, payload, { validarDocumento })).rejects.toMatchObject({ code: 'SERPRO_REGISTRO_INDETERMINADO', status: 409 });
       fail.mockRestore();
       const [reservation] = await rows(db, signature);
       expect(reservation.status).toBe('reservada');
       await db.$disconnect();
       const fresh = connection();
       expect(await lerResposta(payload, route, fresh)).toEqual(accepted.data);
-      expect(await new SerproHttpClient().post(route, payload, { raw: true })).toEqual({ status: 200, data: accepted.data, headers: {} });
+      await expect(new SerproHttpClient().post(route, payload, { raw: true })).rejects.toMatchObject({ code: 'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA' });
       expect(await rows(fresh, signature)).toEqual([reservation]);
       expect(await fresh.guide.count({ where: { portalClientId: portal.id } })).toBe(0);
-      expect(axios.request).toHaveBeenCalledTimes(1);
-      // Only invalidate this synthetic cache via its existing explicit update context.
-      await expect(comContextoSerpro({ atualizar: true }, () => new SerproHttpClient().post(route, payload)))
-        .rejects.toMatchObject({ code: 'SERPRO_CHAMADA_EM_ANDAMENTO' });
-      expect(await fresh.serproRespostaCache.findUnique({ where: { chave: signature } })).toBeNull();
+      const recusa = jest.fn(async () => { throw Object.assign(Error('documento não comprovado'), { code: 'SN_DAS_CUSTODIA_PENDENTE' }); });
+      await expect(comContextoSerpro({ atualizar: true }, () => new SerproHttpClient().post(route, payload, { validarDocumento: recusa })))
+        .rejects.toMatchObject({ code: 'SN_DAS_CUSTODIA_PENDENTE' });
+      expect((await fresh.serproRespostaCache.findUnique({ where: { chave: signature } })).resposta).toEqual(accepted.data);
       expect((await rows(fresh, signature)).find(row => row.id === reservation.id).status).toBe('reservada');
+      const recuperar = jest.fn(async document => document);
+      expect(await new SerproHttpClient().post(route, payload, { validarDocumento: recuperar })).toEqual(accepted.data);
+      expect(recuperar).toHaveBeenCalledWith(accepted.data, { reservaId: reservation.id, payload, rota: route });
+      expect(await rows(fresh, signature)).toEqual([expect.objectContaining({ id: reservation.id, status: 'ok', httpStatus: 200 })]);
       expect(axios.request).toHaveBeenCalledTimes(1);
     });
 
-    test('incerta with cache: valid response is readable, expiration does not release signature', async () => {
+    test('incerta preserves cached evidence after expiration and requires documentary validation without HTTP', async () => {
       const { payload, signature } = await fixture(serviceId);
       const reservation = await reserve(payload);
       await autorizarDespacho(reservation);
@@ -128,15 +133,18 @@ suite('DAS 4.4.4 real PostgreSQL16 — persistent uncertainty and cache boundari
       const accepted = response();
       await guardarResposta(payload, route, accepted);
       const before = await rows(db, signature);
-      expect(await new SerproHttpClient().post(route, payload)).toEqual(accepted.data);
+      await expect(new SerproHttpClient().post(route, payload)).rejects.toMatchObject({ code: 'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA' });
       expect(await rows(db, signature)).toEqual(before);
-      // Expire only the UUID fixture's row, not the production TTL or clock policy.
       await db.serproRespostaCache.update({ where: { chave: signature }, data: { expiraEm: new Date(Date.now() - 1000) } });
-      await expect(new SerproHttpClient().post(route, payload)).rejects.toMatchObject({ code: 'SERPRO_CHAMADA_EM_ANDAMENTO' });
+      expect(await lerResposta(payload, route)).toEqual(accepted.data);
+      await expect(new SerproHttpClient().post(route, payload)).rejects.toMatchObject({ code: 'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA' });
       expect((await rows(db, signature)).find(row => row.id === reservation.id).status).toBe('incerta');
+      const validarDocumento = jest.fn(async document => document);
+      expect(await new SerproHttpClient().post(route, payload, { validarDocumento })).toEqual(accepted.data);
+      expect(validarDocumento).toHaveBeenCalledWith(accepted.data, { reservaId: reservation.id, payload, rota: route });
+      expect(await rows(db, signature)).toEqual([expect.objectContaining({ id: reservation.id, status: 'ok', httpStatus: 200 })]);
       expect(axios.request).not.toHaveBeenCalled();
     });
-
     test('two connections contend for canonical signature; another company has separate reservation and cache', async () => {
       const a = await fixture(serviceId), b = await fixture(serviceId), other = connection();
       const reordered = { pedidoDados: { dados: { periodoApuracao: '202610' }, idServico: serviceId, idSistema: 'PGDASD' }, contribuinte: { tipo: 2, numero: a.portal.cnpj } };
@@ -152,7 +160,7 @@ suite('DAS 4.4.4 real PostgreSQL16 — persistent uncertainty and cache boundari
       const second = await reserve(b.payload, other);
       const accepted = response(); await guardarResposta(a.payload, route, accepted);
       expect(await lerResposta(a.payload, route, other)).toEqual(accepted.data);
-      expect(await lerResposta(b.payload, route, other)).toBeNull();
+      await expect(lerResposta(b.payload, route, other)).rejects.toMatchObject({ code: 'SERPRO_CHAMADA_EM_ANDAMENTO' });
       expect((await rows(other, a.signature)).filter(row => row.status === 'incerta')).toHaveLength(1);
       expect(await rows(other, b.signature)).toEqual([expect.objectContaining({ id: second.id, portalClientId: b.portal.id, status: 'reservada' })]);
       expect(axios.request).not.toHaveBeenCalled();

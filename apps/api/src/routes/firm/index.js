@@ -3848,7 +3848,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           where: { id: String(guideId), portalClientId: String(companyId) },
         });
         if (!guide) return res.status(404).json({ error: "not_found" });
-        const buf = await getGuidePdfBuffer(guide);
+        const buf = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id });
         if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
         res.setHeader("Content-Type", "application/pdf");
         // Q8.A.6: sanitiza filename pra evitar header injection (CRLF, aspas).
@@ -3929,7 +3929,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           where: { id: String(guideId), portalClientId: String(companyId) },
         });
         if (!guide) return res.status(404).json({ error: "not_found" });
-        const buf = await getGuidePdfBuffer(guide);
+        const buf = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id });
         if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
         const fileName = guide.sourcePath || `guia-${guide.competencia || "sem-competencia"}.pdf`;
         return res.json({
@@ -3981,7 +3981,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           return res.status(403).json({ error: "forbidden" });
         }
 
-        const fileBuffer = await getGuidePdfBuffer(guide);
+        const fileBuffer = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id });
         if (!fileBuffer?.length) {
           return res.status(400).json({ error: "guide_pdf_not_available" });
         }

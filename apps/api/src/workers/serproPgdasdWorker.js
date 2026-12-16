@@ -117,9 +117,12 @@ async function executarPgdasd(options = {}) {
         if (company.regimeTributario === "SIMPLES") {
           const [circular, guide] = await Promise.all([
             prisma.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: company.id, competencia } } }),
-            prisma.guide.findFirst({ where: whereDasSalvo(company.id, competencia), orderBy: { updatedAt: "desc" }, select: { id: true, pdfBytes: true } }),
+            prisma.guide.findFirst({ where: whereDasSalvo(company.id, competencia), orderBy: { updatedAt: "desc" } }),
           ]);
           documentos = await consultarDisponibilidadePgdas(circular, guide, company, competencia);
+          const reservaPendente = await prisma.serproChamada.findFirst({where:{cnpj:String(company.cnpj || '').replace(/\D/g,''),competencia,
+            idSistema:'PGDASD',idServico:{in:['GERARDAS12','GERARDASCOBRANCA17']},status:{in:['reservada','incerta']}}});
+          if (reservaPendente) documentos = {...documentos,das:false};
           if (circular?.pgdasNumeroDeclaracao && !documentos.extrato) {
             results.push({ companyId: company.id, competencia, status: 'aguardando_conferencia' });
             extratoResults.push({ companyId: company.id, competencia, status: 'documento_local_indisponivel', requerAcao: true });
@@ -221,14 +224,9 @@ async function executarPgdasd(options = {}) {
           return;
         }
 
-        // Stage 1: Captura inicial (apenas no/após fetchDay e se ainda não houver guia para a competência)
-        // eslint-disable-next-line no-await-in-loop
-        const existingForCompetencia = await prisma.guide.findFirst({
-          where: whereDasSalvo(company.id, competencia),
-          select: { id: true, pdfBytes: true },
-        });
-
-        if (janelaAberta("das") && idsDas.has(company.id) && !documentos?.das && !existingForCompetencia?.pdfBytes?.length) {
+        // Bytes isolados não encerram a obrigação. A captura existente relê a
+        // identidade/custódia e reconcilia a reserva antes de decidir emitir.
+        if (janelaAberta("das") && idsDas.has(company.id) && !documentos?.das) {
           try {
             // eslint-disable-next-line no-await-in-loop
             lease.assertActive(); options.assertActive?.();

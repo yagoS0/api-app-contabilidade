@@ -1,6 +1,10 @@
+// Custódia é borda simulada nesta suíte; provas PG/PDF reais permanecem separadas no lote17.
+jest.mock('../../../../composition/custodiaSn.js', () => ({ registrarCustodiaDasPgdas: jest.fn() }));
+import { registrarCustodiaDasPgdas } from '../../../../composition/custodiaSn.js';
+let mockGuide = null;
 // Characterization only: these assertions describe the legacy boundary, not new recovery rules.
 jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: {
-  portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn(), deleteMany: jest.fn() },
+  portalClient: { findUnique: jest.fn() }, serproChamada: { findFirst: jest.fn() }, guide: { findUnique: jest.fn(), findFirst: jest.fn(), deleteMany: jest.fn() },
   companyMonthlyCircular: { findFirst: jest.fn(), findUnique: jest.fn(), upsert: jest.fn(), updateMany: jest.fn() },
 } }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn() }));
@@ -26,20 +30,29 @@ const input = { portalClientId: company.id, competencia: '2026-10', serviceId: '
 let post, trace;
 function response() { return { dados: JSON.stringify({ pdf: bytes.toString('base64'), numeroDocumento: 'DAS-44', valorTotal: 125.50, dataVencimento: '20261120' }) }; }
 beforeEach(() => {
-  jest.clearAllMocks(); trace = [];
+  jest.clearAllMocks();
+  mockGuide = null;
+  prisma.serproChamada.findFirst.mockResolvedValue(null);
+  prisma.guide.findUnique.mockImplementation(async () => mockGuide);
+  registrarCustodiaDasPgdas.mockImplementation(async (entrada, guia) => {
+    trace.push('custody');
+    mockGuide = { ...guia, status: 'PROCESSED', emailStatus: 'PENDING', extracted: { ...guia.extracted, preparacaoCustodiaDas: false,
+      custodiaDas: { numeroDeclaracao: entrada.numeroDeclaracao, portalClientId: entrada.portalClientId, competencia: entrada.competencia, hash: guia.hash, modo: 'legado' } } };
+    return [];
+  }); trace = [];
   prisma.portalClient.findUnique.mockResolvedValue(company);
   prisma.guide.findFirst.mockResolvedValue(null);
   prisma.guide.deleteMany.mockImplementation(async () => { trace.push('cleanup'); return { count: 0 }; });
   prisma.companyMonthlyCircular.findFirst.mockResolvedValue({ id: 'circular' });
-  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ id: 'circular', lockedAt: '2026-11-01', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: null, pgdasDeclaracaoFileId: null, serproSyncStatus: null });
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ id: 'circular', lockedAt: '2026-11-01', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: null, serproSyncStatus: null });
   prisma.companyMonthlyCircular.upsert.mockImplementation(async () => { trace.push('circular'); return { id: 'circular' }; });
   prisma.companyMonthlyCircular.updateMany.mockImplementation(async () => { trace.push('circular'); return { count: 1 }; });
   getResolvedSerproCredentials.mockResolvedValue({ certificate: { document: '98765432000198' } });
   post = jest.fn(async () => { trace.push('provider'); return response(); });
-  SerproHttpClient.mockImplementation(() => ({ post }));
+  SerproHttpClient.mockImplementation(() => ({ post: async (path, payload, options) => options.validarDocumento(await post(path, payload)) }));
   createOrUpdateGuideFromProcessing.mockImplementation(async data => {
     trace.push('document');
-    return { ...data.parsed, ...data, id: data.existingGuideId || 'guide-new', valor: data.parsed.valor, competencia: data.parsed.competencia, tipo: 'SIMPLES' };
+    return (mockGuide = { ...data.parsed, ...data, id: data.existingGuideId || 'guide-new', valor: data.parsed.valor, competencia: data.parsed.competencia, tipo: 'SIMPLES' });
   });
   generateEntriesFromCircular.mockImplementation(async () => { trace.push('accounting'); return { ok: true, generatedEntries: [] }; });
 });
@@ -52,19 +65,21 @@ test.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('actual service builds /Emitir e
   });
   expect(createOrUpdateGuideFromProcessing).toHaveBeenCalledWith(expect.objectContaining({
     portalClientId: company.id, legacyCompanyId: 'legacy-a', pdfBytes: bytes,
-    hash: createHash('sha256').update(bytes).digest('hex'), status: 'PROCESSED', source: 'SERPRO', paymentStatus: 'OPEN',
+    hash: createHash('sha256').update(bytes).digest('hex'), status: 'PENDING', source: 'SERPRO', paymentStatus: 'OPEN',
     sourceFileId: `serpro:pgdasd:${serviceId}:${company.cnpj}:2026-10:DAS-44`,
     parsed: expect.objectContaining({ competencia: '2026-10', tipo: 'SIMPLES', valor: 125.5, vencimento: '2026-11-20T00:00:00.000Z' }),
   }));
   expect(result).toMatchObject({ company: { id: company.id }, guide: { guideId: 'guide-new', companyId: company.id }, accounting: { ok: true }, integration: { servico: serviceId } });
-  expect(trace).toEqual(['provider', 'document', 'circular', 'accounting', 'cleanup']);
+  expect(trace).toEqual(['provider', 'document', 'custody', 'circular', 'accounting']);
   expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled();
-  expect(prisma.companyMonthlyCircular.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'circular', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: null, pgdasDeclaracaoFileId: null, serproSyncStatus: null } }));
-  expect(prisma.guide.deleteMany).toHaveBeenCalledWith({ where: { portalClientId: company.id, competencia: '2026-10', tipo: 'SIMPLES', source: 'SERPRO', status: 'PROCESSED', parcelamentoId: null, NOT: { id: 'guide-new' } } });
+  expect(prisma.companyMonthlyCircular.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'circular', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: null, serproSyncStatus: null } }));
+  expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
+  expect(registrarCustodiaDasPgdas).toHaveBeenCalledTimes(1);
+  expect(result.guide.status).toBe('PROCESSED');
 });
 
 test('stored PDF is reused, scoped to company/month and excluding installments, without provider or writes', async () => {
-  prisma.guide.findFirst.mockResolvedValue({ id: 'stored', portalClientId: company.id, competencia: '2026-10', tipo: 'SIMPLES', pdfBytes: bytes, paymentStatus: 'PAID', hash: 'previous' });
+  prisma.guide.findFirst.mockResolvedValue({ id: 'stored', portalClientId: company.id, competencia: '2026-10', tipo: 'SIMPLES', pdfBytes: bytes, source: 'SERPRO', status: 'PROCESSED', paymentStatus: 'PAID', hash: createHash('sha256').update(bytes).digest('hex'), extracted: { custodiaDas: { numeroDeclaracao: '123', portalClientId: company.id, competencia: '2026-10', hash: createHash('sha256').update(bytes).digest('hex') } } });
   expect(await capturePgdasGuideForCompany(input)).toMatchObject({ reutilizado: true, integration: { chamadaSerpro: false }, guide: { guideId: 'stored', paymentStatus: 'PAID' } });
   expect(prisma.guide.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ portalClientId: company.id, competencia: '2026-10', parcelamentoId: null }), orderBy: { updatedAt: 'desc' } }));
   expect(SerproHttpClient).not.toHaveBeenCalled(); expect(createOrUpdateGuideFromProcessing).not.toHaveBeenCalled();
@@ -76,8 +91,9 @@ test('storageKey alone does not establish reusable local PDF', async () => {
 test.each([{ atualizar: true }, { existingGuideId: 'stored' }, { dataConsolidacao: '20261114' }])('explicit request bypasses reuse: %j', async extra => {
   await capturePgdasGuideForCompany({ ...input, ...extra });
   expect(post).toHaveBeenCalledTimes(1);
-  expect(prisma.guide.findFirst).toHaveBeenCalledTimes(1);
-  expect(prisma.guide.findFirst.mock.calls[0][0].where).toHaveProperty('sourceFileId');
+  expect(prisma.guide.findFirst).toHaveBeenCalledTimes(2);
+  expect(prisma.guide.findFirst.mock.calls[0][0].where).toEqual({ portalClientId: company.id, competencia: '2026-10', tipo: 'SIMPLES', source: 'SERPRO', parcelamentoId: null, status: { in: ['PENDING', 'PROCESSED'] } });
+  expect(prisma.guide.findFirst.mock.calls[1][0].where).toHaveProperty('sourceFileId');
 });
 test('same source identity preserves paid metadata while replacing documentary bytes', async () => {
   prisma.guide.findFirst.mockResolvedValue({ id: 'stored', paymentStatus: 'PAID', paymentStatusSource: 'MANUAL', paymentConfirmedAt: new Date('2026-11-01') });
@@ -113,10 +129,12 @@ test('circular failure follows document write; there is no compensating document
   await expect(capturePgdasGuideForCompany(input)).rejects.toThrow('circular unavailable');
   expect(createOrUpdateGuideFromProcessing).toHaveBeenCalledTimes(1); expect(generateEntriesFromCircular).not.toHaveBeenCalled(); expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
 });
-test('provision failure returns partial accounting outcome and still completes duplicate cleanup', async () => {
+test('provision failure returns partial accounting outcome and preserves prior document history', async () => {
   generateEntriesFromCircular.mockRejectedValue(Object.assign(Error('closed period'), { code: 'MES_FECHADO' }));
   expect(await capturePgdasGuideForCompany(input)).toMatchObject({ guide: { guideId: 'guide-new' }, accounting: { ok: false, error: 'MES_FECHADO', reason: 'closed period' } });
-  expect(prisma.guide.deleteMany).toHaveBeenCalledTimes(1);
+  expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
+  expect(generateEntriesFromCircular).toHaveBeenCalledTimes(1);
+  expect(trace).toEqual(['provider', 'document', 'custody', 'circular']);
 });
 test('document-only path does not update circular/provision or delete prior guides', async () => {
   expect(await capturePgdasGuideForCompany({ ...input, somenteDocumentos: true })).toMatchObject({ circular: { lockedAt: '2026-11-01' }, accounting: { skipped: true, somenteDocumentos: true } });

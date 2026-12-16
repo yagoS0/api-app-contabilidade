@@ -9,6 +9,7 @@ import request from 'supertest';
 import { getGuidePdfBuffer } from '../../../modules/guides/infrastructure/documentos/leituraPdfGuia.js';
 import { GuideStorageService } from '../../../application/guides/GuideStorageService.js';
 import { normalizeCompetencia, normalizeGuideType } from '../../../application/guides/guideContract.js';
+import * as custodiaHistorica from '../../../composition/custodiaSn.js';
 import { STATUS_DOCUMENTO } from '../../../application/guides/lib/documentoNaoArrecadatorio.js';
 
 const rotas = [
@@ -28,31 +29,38 @@ function montar([, arquivo, metodo, rota], guia) {
     companyFirmAccess: { findUnique: jest.fn(async () => ({ id: 'acesso' })) },
   };
   const atualizar = jest.fn();
+  const leitor = jest.fn((...args) => getGuidePdfBuffer(...args));
   const middleware = jest.fn((_req, _res, next) => next());
   const access = () => middleware;
   const a = express();
   a.use(express.json());
   a.use((req, _res, next) => { req.auth = { user: { id: 'u', role: 'admin' } }; next(); });
   const args = ['router','prisma','getGuidePdfBuffer','requireClientCompanyAccess','requireFirmCompanyAccess','requireAccountType','STATUS_DOCUMENTO','normalizeCompetencia','normalizeGuideType','atualizarGuiaComEvidencia'];
-  new Function(...args, source.slice(start, end))(a,db,getGuidePdfBuffer,access,access,access,STATUS_DOCUMENTO,normalizeCompetencia,normalizeGuideType,atualizar);
+  new Function(...args, source.slice(start, end))(a,db,leitor,access,access,access,STATUS_DOCUMENTO,normalizeCompetencia,normalizeGuideType,atualizar);
   const errors = [];
   a.use((error, _req, res, _next) => { errors.push(error); res.status(500).json({ error: 'erro_do_ensaio' }); });
-  return { a, db, atualizar, middleware, errors };
+  return { a, db, atualizar, middleware, errors, leitor };
 }
 async function chamar(ctx, rota) {
   return request(ctx.a)[rota[2]](rota[4]).send({ companyId: 'c', competencia: '2026-10', tipo: 'SIMPLES' }).timeout({ response: 1000, deadline: 1500 });
 }
 const base = { id: 'g', portalClientId: 'c', competencia: '2026-10', status: 'PROCESSED', liberadaCliente: true, source: 'SERPRO', tipo: 'SIMPLES', pdfBytes: Buffer.from('%PDF-1.4 documento sem custódia'), hash: 'sem-prova' };
 beforeEach(() => jest.clearAllMocks());
+afterEach(() => jest.restoreAllMocks());
 describe.each(rotas)('%s encerra recusa documental', (...rota) => {
   test.each([
     ['DAS sem custódia', base, 'SN_DAS_CUSTODIA_PENDENTE'],
     ['origem ausente', { ...base, source: undefined }, 'GUIA_CONTEXTO_INCOMPLETO'],
     ['SERPRO sem tipo', { ...base, tipo: undefined }, 'GUIA_CONTEXTO_INCOMPLETO'],
+    ['marcador inválido', { ...base, extracted: { custodiaDas: { hash: 'inválido' } } }, 'SN_DAS_CUSTODIA_PENDENTE'],
   ])('%s responde 409 sem bytes ou escrita', async (_nome, guia, code) => {
+    const autorizarHistorico = jest.spyOn(custodiaHistorica, 'autorizarDownloadDasHistorico');
     const ctx = montar(rota, guia);
     const response = await chamar(ctx, rota);
     expect(response.status).toBe(409);
+    expect(ctx.leitor).toHaveBeenCalledTimes(1);
+    expect(ctx.leitor).toHaveBeenCalledWith(guia, { autorId: 'u' });
+    if (guia.extracted?.custodiaDas) expect(autorizarHistorico).not.toHaveBeenCalled();
     expect(response.body).toEqual({ error: code });
     expect(response.headers['content-type']).toMatch(/application\/json/);
     expect(response.headers['content-disposition']).toBeUndefined();

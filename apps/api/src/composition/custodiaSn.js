@@ -2,7 +2,7 @@ import { exigirCustodiaDas, custodiaDasConfere } from '../modules/fiscal/publicP
 import { createHash } from 'node:crypto';
 import { prisma } from '../infrastructure/db/prisma.js';
 import { persistenciaSnAtiva, transacaoSn } from '../modules/fiscal/infrastructure/prisma/persistenciaSn.js';
-import { custodiarDocumentosSn, autorizarLeituraCustodiaSn, negarLeituraSn } from '../modules/fiscal/infrastructure/prisma/custodiaSn.js';
+import { custodiarDocumentosSn, autorizarLeituraCustodiaSn, autorizarGuiaCustodiadaSn, negarLeituraSn } from '../modules/fiscal/infrastructure/prisma/custodiaSn.js';
 import { lerDownloadDocumentoPgdas } from './documentosPgdas.js';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import { identidadeDocumentoPgdasConfere } from '../modules/fiscal/domain/identidadeDocumentoPgdas.js';
@@ -90,4 +90,15 @@ export async function exigirCustodiaDasVigente(guia, db = prisma) {
   if(!custodiaDasConfere(atual,circular?.pgdasNumeroDeclaracao) || atual.hash!==guia.hash
     || atual.extracted.custodiaDas.numeroDeclaracao!==guia.extracted.custodiaDas.numeroDeclaracao)
     throw Object.assign(new Error('O DAS não corresponde à declaração vigente para envio.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});
+}
+
+// Historical download only: retain the original immutable declaration proof.
+export async function autorizarDownloadDasHistorico(guia, autorId, db = prisma) {
+  const recusarDownload = () => { throw Object.assign(new Error('DAS sem custódia da versão fiscal exata.'), { code: 'SN_DAS_CUSTODIA_PENDENTE', status: 409 }); };
+  if (!persistenciaSnAtiva() || guia?.extracted?.custodiaDas != null) recusarDownload();
+  const bytes = Buffer.from(guia?.pdfBytes || []);
+  if (!autorId || !guia?.id || guia.status !== 'PROCESSED' || !bytes.length || bytes.length > 8 * 1024 * 1024
+    || !bytes.subarray(0, 1024).includes(Buffer.from('%PDF-'))
+    || createHash('sha256').update(bytes).digest('hex') !== guia.hash) recusarDownload();
+  await autorizarGuiaCustodiadaSn(db, { autorId, portalClientId: guia.portalClientId, competencia: guia.competencia }, guia);
 }

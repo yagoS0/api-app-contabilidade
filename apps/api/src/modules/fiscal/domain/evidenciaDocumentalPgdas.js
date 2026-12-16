@@ -73,13 +73,17 @@ export function validarExtratoDocumentalPgdas(dados, contexto, envelope) {
   if (numero(dados.numeroDeclaracao ?? dados.idDeclaracao) !== contexto.numeroDeclaracao) throw falha('PGDAS_DECLARACAO_DIVERGENTE', 'O extrato não identifica a declaração confirmada na consulta.');
 }
 
-// Apenas os nós documentais consumidos pelo contrato DAS; não varrer o envelope
-// de contratante/autorPedidoDados, cujos números não identificam o contribuinte.
+// Preserva respostas planas e aninhadas; o eco de identidade do pedido não
+// substitui a identidade documental nem fornece números de documento.
 function nosDocumentaisDas(value) {
-  if (typeof value === 'string') { try { value = JSON.parse(value); } catch { throw falha('PGDAS_DAS_INCOMPLETO', 'Dados documentais inválidos.'); } }
+  if (typeof value === 'string') {
+    if (!/^[\[{]/.test(value.trim())) return [];
+    try { value = JSON.parse(value); } catch { throw falha('PGDAS_DAS_INCOMPLETO', 'Dados documentais inválidos.'); }
+  }
   if (Array.isArray(value)) return value.flatMap(nosDocumentaisDas);
   if (!value || typeof value !== 'object') return [];
-  return [value, ...(['detalhamentoDas'].flatMap(key => value[key] == null ? [] : nosDocumentaisDas(value[key])))];
+  return [value, ...Object.entries(value).flatMap(([key, child]) =>
+    /^(contratante|autorPedidoDados|contribuinte|pedidoDados)$/i.test(key) ? [] : nosDocumentaisDas(child))];
 }
 function dataDocumentalValida(value) {
   const raw = String(value ?? '').trim();
@@ -95,8 +99,10 @@ function dataDocumentalValida(value) {
 export function validarDasDocumentalPgdas(raw, mapped, contexto) {
   if (raw?.status != null && Number(raw.status) !== 200) throw falha('PGDAS_DOCUMENTO_INCONCLUSIVO', 'O serviço não confirmou o DAS solicitado.');
   if (Array.isArray(raw?.mensagens) && raw.mensagens.some(m => !['Sucesso-PGDASD', '[Sucesso-PGDASD]'].includes(m?.codigo))) throw falha('PGDAS_DOCUMENTO_INCONCLUSIVO', 'O provedor retornou ocorrência incompatível com a confirmação do DAS.');
-  const nos = nosDocumentaisDas(dadosDoEnvelope(raw));
-  const numeros = [];
+  const nos = nosDocumentaisDas(raw);
+  // The legacy generic alias is scoped to the provider's data payload only.
+  const numeros = nosDocumentaisDas(raw?.dados ?? raw?.Dados)
+    .filter(no => no.numero != null).map(no => numero(no.numero));
   const datas = [];
   for (const no of nos) {
     validarIdentidadeDocumentalPgdas(no, contexto);

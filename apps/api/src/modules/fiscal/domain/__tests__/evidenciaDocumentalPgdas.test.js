@@ -155,3 +155,27 @@ describe('comparação segura de versões persistidas', () => {
     expect(compararVersoesPgdas({ ...contexto, snapshot: { ...local, estado }, circular: { ...oficial, pgdasNumeroDeclaracao: '999' } }).divergente).toBe(false);
   });
 });
+
+describe('lote17 — formatos preservados sem usar ecos como prova documental', () => {
+  const contexto = { cnpj: '12345678000199', competencia: '2026-10', numeroDeclaracao: '123' };
+  const documento = { numeroDocumento: 'DAS-1', cnpj: contexto.cnpj, periodoApuracao: '202610', numeroDeclaracao: '123', dataVencimento: '20261120', valorTotal: 100 };
+  const mapped = { pdfBuffer: Buffer.from('%PDF-1.4'), numeroDocumento: 'DAS-1', parsed: { valor: 100, vencimento: '2026-11-20T00:00:00.000Z' } };
+  test.each(['contratante','autorPedidoDados','contribuinte','pedidoDados'])('eco exclusivo em %s não comprova documento', key => {
+    expect(() => validarDasDocumentalPgdas({ [key]: documento }, mapped, contexto)).toThrow(expect.objectContaining({ code: 'PGDAS_DAS_INCOMPLETO' }));
+  });
+  test.each([
+    [{ cnpj: '99999999000199' }, 'PGDAS_IDENTIDADE_DIVERGENTE'],
+    [{ numeroDeclaracao: 'outra' }, 'PGDAS_DECLARACAO_DIVERGENTE'],
+  ])('identidade conflitante em nó aninhado válido é recusada: %j', (divergencia, code) => {
+    expect(() => validarDasDocumentalPgdas({ dados: { documentos: [documento, { ...documento, ...divergencia }] } }, mapped, contexto))
+      .toThrow(expect.objectContaining({ code }));
+  });
+  test('numero genérico apenas no envelope não supre número documental', () => {
+    expect(() => validarDasDocumentalPgdas({ numero: 'DAS-1', dados: { dataVencimento: '20261120' } }, mapped, contexto))
+      .toThrow(expect.objectContaining({ code: 'PGDAS_DAS_INCOMPLETO' }));
+  });
+  test.each(['dados','Dados'])('alias numero dentro de %s mantém formato legítimo', key => {
+    const { numeroDocumento, ...resto } = documento;
+    expect(() => validarDasDocumentalPgdas({ [key]: JSON.stringify({ ...resto, numero: numeroDocumento }) }, mapped, contexto)).not.toThrow();
+  });
+});
