@@ -268,6 +268,7 @@
       "evidence": "output/governanca2-335/lote17/residual005/golden441-comparacao.json",
       "status": "Expectativa aprovada focalmente; reexecução do lote13 e complemento14–38 obrigatórios."
     },
-    "characterization44": "Dublê declarado completo preserva envelope/documento e versão fiscal no gerador; circular declarada não é sobrescrita. Falha de leitura pós-custódia e MES_FECHADO mantidas. 20/20 focais; revisão técnica18 e fiscal19 favoráveis. Sem impacto operacional ou alteração runtime; negativos parciais005/golden441 e valores443/005PG preservados."
+    "characterization44": "Dublê declarado completo preserva envelope/documento e versão fiscal no gerador; circular declarada não é sobrescrita. Falha de leitura pós-custódia e MES_FECHADO mantidas. 20/20 focais; revisão técnica18 e fiscal19 favoráveis. Sem impacto operacional ou alteração runtime; negativos parciais005/golden441 e valores443/005PG preservados.",
+    "documentaryCoordination": "capturaDocumental: fonte declarada completa, geração vinculada à versão sem sobrescrita; somenteDocumentos preservado. 2/2 e revisões técnica18/fiscal19 favoráveis. Sem runtime ou impacto operacional."
   }
 }

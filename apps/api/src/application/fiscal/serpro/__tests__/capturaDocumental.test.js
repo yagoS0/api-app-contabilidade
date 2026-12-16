@@ -2,7 +2,7 @@ jest.mock('../../../../composition/custodiaSn.js',()=>({registrarCustodiaDasPgda
 jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: {
  portalClient: { findUnique: jest.fn(async () => ({ id: 'a', cnpj: '12345678000199' })) },
  serproChamada:{findFirst:jest.fn(async()=>null)}, guide: { findUnique:jest.fn(async()=>({id:'g'})), findFirst: jest.fn(async () => null), deleteMany: jest.fn() },
- companyMonthlyCircular: { findUnique: jest.fn(async () => ({ id: 'circular-a', lockedAt: '2026-10-01', receitaBruta: 900, updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: null, serproSyncStatus: null })), upsert: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 1 })) },
+ companyMonthlyCircular: { findUnique: jest.fn(async () => ({ id: 'circular-a', lockedAt: '2026-10-01', receitaBruta: 900, updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: 'declaracao-123', serproSyncStatus: null })), upsert: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 1 })) },
 } }));
 jest.mock('../reutilizarGuia.js', () => ({ reutilizarGuia: jest.fn(async () => null) }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: async () => ({ certificate: { document: '12345678000199' } }) }));
@@ -33,10 +33,10 @@ test('captura documental salva DAS sem sobrescrever circular, gerar lançamentos
  expect(gravarAcrescimoCircular).not.toHaveBeenCalled();
  expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
 });
-test('captura explícita legada conserva geração contábil', async () => {
+test('captura com declaração completa conserva geração contábil sem sobrescrever a fonte', async () => {
  await capturePgdasGuideForCompany({ portalClientId: 'a', competencia: '2026-10' });
  expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled();
- expect(prisma.companyMonthlyCircular.updateMany).toHaveBeenCalledTimes(1);
- expect(prisma.companyMonthlyCircular.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'circular-a', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: null, serproSyncStatus: null } }));
+ expect(prisma.companyMonthlyCircular.updateMany).not.toHaveBeenCalled();
+ expect(generateEntriesFromCircular).toHaveBeenCalledWith(expect.objectContaining({ versaoFiscal: { numeroDeclaracao: '123', pgdasDeclaracaoFileId: 'declaracao-123' } }));
  expect(generateEntriesFromCircular).toHaveBeenCalledTimes(1);
 });
