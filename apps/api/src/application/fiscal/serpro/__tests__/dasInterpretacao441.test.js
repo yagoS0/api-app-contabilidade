@@ -1,8 +1,9 @@
-// Golden behavior captured on 010e094 before the interpretation extraction.
+// Interpretation golden captured on 010e094; persistence trace explicitly updated for the authorized conditional DAS write.
+// Parsing scenarios and result assertions remain; the database double models the current CAS contract.
 // Production capture, SerproPgdasdService, hash and DTO are real. HTTP, PDF text and writes are doubles.
 jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: {
   portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn(), deleteMany: jest.fn() },
-  companyMonthlyCircular: { findFirst: jest.fn(), findUnique: jest.fn(), upsert: jest.fn() },
+  companyMonthlyCircular: { findFirst: jest.fn(), findUnique: jest.fn(), upsert: jest.fn(), updateMany: jest.fn() },
 } }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn() }));
 jest.mock('../SerproHttpClient.js', () => ({ SerproHttpClient: jest.fn() }));
@@ -38,8 +39,9 @@ beforeEach(() => {
   prisma.guide.findFirst.mockImplementation(read('guideLookup', null));
   prisma.guide.deleteMany.mockImplementation(read('cleanup', { count: 0 }));
   prisma.companyMonthlyCircular.findFirst.mockImplementation(read('circularLookup', { id: 'circular-441' }));
-  prisma.companyMonthlyCircular.findUnique.mockImplementation(read('circularRead', { id: 'circular-441' }));
+  prisma.companyMonthlyCircular.findUnique.mockImplementation(read('circularRead', { id: 'circular-441', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: null, pgdasDeclaracaoFileId: null, serproSyncStatus: null }));
   prisma.companyMonthlyCircular.upsert.mockImplementation(read('circularWrite', { id: 'circular-441' }));
+  prisma.companyMonthlyCircular.updateMany.mockImplementation(read('circularConditionalWrite', { count: 1 }));
   getResolvedSerproCredentials.mockImplementation(read('credentials', { certificate: { document: '98765432000198' } }));
   post = jest.fn(async (...args) => { trace.push({ operation: 'provider', args }); return payload; });
   SerproHttpClient.mockImplementation(() => ({ post }));
@@ -116,6 +118,7 @@ test.each(cases)('legacy interpretation, DTO and effect sequence: %s', async (na
     if (error.details) expect(error.details).toBe(payload);
     expect(createOrUpdateGuideFromProcessing).not.toHaveBeenCalled();
     expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled();
+    expect(prisma.companyMonthlyCircular.updateMany).not.toHaveBeenCalled();
     expect(generateEntriesFromCircular).not.toHaveBeenCalled();
     expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
   }
