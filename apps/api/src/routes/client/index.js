@@ -1269,23 +1269,29 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
   router.get(
     "/companies/:companyId/guides/:guideId/download",
     requireClientCompanyAccess(),
-    async (req, res) => {
-      const { companyId, guideId } = req.params || {};
-      const guide = await prisma.guide.findFirst({
-        // Portal Cliente (#3.1): cliente só baixa guia liberada.
-        where: { id: String(guideId), portalClientId: String(companyId), liberadaCliente: true, status: { not: STATUS_DOCUMENTO } },
-      });
-      if (!guide) return res.status(404).json({ error: "not_found" });
-      const buf = await getGuidePdfBuffer(guide);
-      if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
-      const fileName = guide.sourcePath || `guia-${guide.competencia || "sem-competencia"}.pdf`;
-      return res.json({
-        url: null,
-        contentBase64: buf.toString("base64"),
-        fileName,
-        mimeType: "application/pdf",
-        expiresIn: null,
-      });
+    async (req, res, next) => {
+      try {
+        const { companyId, guideId } = req.params || {};
+        const guide = await prisma.guide.findFirst({
+          // Portal Cliente (#3.1): cliente só baixa guia liberada.
+          where: { id: String(guideId), portalClientId: String(companyId), liberadaCliente: true, status: { not: STATUS_DOCUMENTO } },
+        });
+        if (!guide) return res.status(404).json({ error: "not_found" });
+        const buf = await getGuidePdfBuffer(guide);
+        if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
+        const fileName = guide.sourcePath || `guia-${guide.competencia || "sem-competencia"}.pdf`;
+        return res.json({
+          url: null,
+          contentBase64: buf.toString("base64"),
+          fileName,
+          mimeType: "application/pdf",
+          expiresIn: null,
+        });
+      } catch (error) {
+        if (['GUIA_CONTEXTO_INCOMPLETO', 'SN_DAS_CUSTODIA_PENDENTE'].includes(error?.code))
+          return res.status(409).json({ error: error.code });
+        return next(error);
+      }
     }
   );
 

@@ -56,7 +56,7 @@ test('retomada no mesmo minuto não recupera horário anterior', async () => {
 });
 
 test.each(['pausa', 'rede'])('e-mail reservado: %s preserva histórico e só falha transitória agenda retry', async kind => {
-  const guides = ['a', 'b'].map(portalClientId => ({ id: `g-${portalClientId}`, portalClientId, tipo: 'DAS', competencia: '2026-10', emailAttempts: 0, createdAt: now }));
+  const guides = ['a', 'b'].map(portalClientId => ({ id: `g-${portalClientId}`, portalClientId, source: 'LOCAL', tipo: 'DAS', competencia: '2026-10', emailAttempts: 0, createdAt: now }));
   let companyPaused = false;
   prisma.appSetting = { findUnique: jest.fn(async ({ where }) => where.key === 'company_automation_policy:a' && companyPaused
     ? { value: { paused: true, version: 1, reason: 'Conferir', updatedBy: 'u', updatedAt: now.toISOString(), resumedAt: null } } : null) };

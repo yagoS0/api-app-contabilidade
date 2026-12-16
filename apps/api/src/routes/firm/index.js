@@ -3841,22 +3841,28 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
   router.get(
     "/companies/:companyId/guides/:guideId/file",
     requireFirmCompanyAccess(),
-    async (req, res) => {
-      const { companyId, guideId } = req.params || {};
-      const guide = await prisma.guide.findFirst({
-        where: { id: String(guideId), portalClientId: String(companyId) },
-      });
-      if (!guide) return res.status(404).json({ error: "not_found" });
-      const buf = await getGuidePdfBuffer(guide);
-      if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
-      res.setHeader("Content-Type", "application/pdf");
-      // Q8.A.6: sanitiza filename pra evitar header injection (CRLF, aspas).
-      res.setHeader(
-        "Content-Disposition",
-        `inline; filename="${sanitizeFilename(guide.sourcePath || `guia-${guideId}.pdf`)}"`
-      );
-      res.setHeader("Cache-Control", "private, max-age=300");
-      return res.send(buf);
+    async (req, res, next) => {
+      try {
+        const { companyId, guideId } = req.params || {};
+        const guide = await prisma.guide.findFirst({
+          where: { id: String(guideId), portalClientId: String(companyId) },
+        });
+        if (!guide) return res.status(404).json({ error: "not_found" });
+        const buf = await getGuidePdfBuffer(guide);
+        if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
+        res.setHeader("Content-Type", "application/pdf");
+        // Q8.A.6: sanitiza filename pra evitar header injection (CRLF, aspas).
+        res.setHeader(
+          "Content-Disposition",
+          `inline; filename="${sanitizeFilename(guide.sourcePath || `guia-${guideId}.pdf`)}"`
+        );
+        res.setHeader("Cache-Control", "private, max-age=300");
+        return res.send(buf);
+      } catch (error) {
+        if (['GUIA_CONTEXTO_INCOMPLETO', 'SN_DAS_CUSTODIA_PENDENTE'].includes(error?.code))
+          return res.status(409).json({ error: error.code });
+        return next(error);
+      }
     },
   );
 
@@ -3916,107 +3922,119 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
   router.get(
     "/companies/:companyId/guides/:guideId/download",
     requireFirmCompanyAccess(),
-    async (req, res) => {
-      const { companyId, guideId } = req.params || {};
-      const guide = await prisma.guide.findFirst({
-        where: { id: String(guideId), portalClientId: String(companyId) },
-      });
-      if (!guide) return res.status(404).json({ error: "not_found" });
-      const buf = await getGuidePdfBuffer(guide);
-      if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
-      const fileName = guide.sourcePath || `guia-${guide.competencia || "sem-competencia"}.pdf`;
-      return res.json({
-        url: null,
-        contentBase64: buf.toString("base64"),
-        fileName,
-        mimeType: "application/pdf",
-        expiresIn: null,
-      });
+    async (req, res, next) => {
+      try {
+        const { companyId, guideId } = req.params || {};
+        const guide = await prisma.guide.findFirst({
+          where: { id: String(guideId), portalClientId: String(companyId) },
+        });
+        if (!guide) return res.status(404).json({ error: "not_found" });
+        const buf = await getGuidePdfBuffer(guide);
+        if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
+        const fileName = guide.sourcePath || `guia-${guide.competencia || "sem-competencia"}.pdf`;
+        return res.json({
+          url: null,
+          contentBase64: buf.toString("base64"),
+          fileName,
+          mimeType: "application/pdf",
+          expiresIn: null,
+        });
+      } catch (error) {
+        if (['GUIA_CONTEXTO_INCOMPLETO', 'SN_DAS_CUSTODIA_PENDENTE'].includes(error?.code))
+          return res.status(409).json({ error: error.code });
+        return next(error);
+      }
     }
   );
 
   router.post(
     "/guides/:guideId/manual-assign",
     requireAccountType("FIRM"),
-    async (req, res) => {
-      const { guideId } = req.params || {};
-      const body = req.body || {};
-      const portalCompanyId = String(body.companyId || body.portalId || "").trim();
-      const competencia = normalizeCompetencia(body.competencia);
-      const tipo = normalizeGuideType(body.tipo);
-      if (!portalCompanyId) return res.status(400).json({ error: "company_id_required" });
-      if (!competencia) return res.status(400).json({ error: "competencia_invalid" });
-
-      const guide = await prisma.guide.findUnique({ where: { id: String(guideId) } });
-      if (!guide) return res.status(404).json({ error: "not_found" });
-      const portal = await prisma.portalClient.findUnique({
-        where: { id: portalCompanyId },
-        select: { id: true, razao: true, cnpj: true, companyId: true },
-      });
-      if (!portal?.id) return res.status(404).json({ error: "portal_company_not_found" });
-
-      const access = await prisma.companyFirmAccess.findUnique({
-        where: {
-          companyId_userId: {
-            companyId: portalCompanyId,
-            userId: String(req.auth.user.id),
-          },
-        },
-      });
-      const appRole = String(req.auth.user.role || "").toLowerCase();
-      if (!access && !["admin", "contador"].includes(appRole)) {
-        return res.status(403).json({ error: "forbidden" });
-      }
-
-      const fileBuffer = await getGuidePdfBuffer(guide);
-      if (!fileBuffer?.length) {
-        return res.status(400).json({ error: "guide_pdf_not_available" });
-      }
-
-      const updated = await atualizarGuiaComEvidencia(prisma, guide.id, () => ({
-          portalClientId: portal.id,
-          legacyCompanyId: portal.companyId || null,
-          competencia,
-          tipo,
-          driveInboxFolderId: null,
-          driveFinalFolderId: null,
-          driveFinalFileId: null,
-          storageProvider: "DATABASE",
-          storageKey: null,
-          storageUrl: null,
-          pdfBytes: fileBuffer,
-          hash: hashPdf(fileBuffer),
-          status: "PROCESSED",
-          emailStatus: "PENDING",
-          emailAttempts: 0,
-          emailLastError: null,
-          emailSentAt: null,
-          emailNextRetryAt: null,
-          reviewedByUserId: String(req.auth.user.id),
-          reviewedAt: new Date(),
-          errors: [],
-      }));
-
-      // Regra de negócio: para empresa + competência + tipo, manter apenas a última PROCESSED.
-      await prisma.guide.deleteMany({
-        where: {
-          portalClientId: portal.id,
-          competencia,
-          tipo,
-          status: "PROCESSED",
-          NOT: { id: updated.id },
-        },
-      });
-
-      // Q5: gera provisão a partir da guia recém-atribuída.
+    async (req, res, next) => {
       try {
-        const { generateProvisionsFromGuide } = await import("../../application/accounting/GuideToProvisionService.js");
-        await generateProvisionsFromGuide({ guideId: updated.id });
-      } catch (provErr) {
-        log.warn({ err: provErr?.message || provErr, guideId: updated.id }, "Falha ao gerar provisão pós-manual-assign");
-      }
+        const { guideId } = req.params || {};
+        const body = req.body || {};
+        const portalCompanyId = String(body.companyId || body.portalId || "").trim();
+        const competencia = normalizeCompetencia(body.competencia);
+        const tipo = normalizeGuideType(body.tipo);
+        if (!portalCompanyId) return res.status(400).json({ error: "company_id_required" });
+        if (!competencia) return res.status(400).json({ error: "competencia_invalid" });
 
-      return res.json({ ok: true, guide: toGuideResponse(updated, { publico: PUBLICO.ESCRITORIO }) });
+        const guide = await prisma.guide.findUnique({ where: { id: String(guideId) } });
+        if (!guide) return res.status(404).json({ error: "not_found" });
+        const portal = await prisma.portalClient.findUnique({
+          where: { id: portalCompanyId },
+          select: { id: true, razao: true, cnpj: true, companyId: true },
+        });
+        if (!portal?.id) return res.status(404).json({ error: "portal_company_not_found" });
+
+        const access = await prisma.companyFirmAccess.findUnique({
+          where: {
+            companyId_userId: {
+              companyId: portalCompanyId,
+              userId: String(req.auth.user.id),
+            },
+          },
+        });
+        const appRole = String(req.auth.user.role || "").toLowerCase();
+        if (!access && !["admin", "contador"].includes(appRole)) {
+          return res.status(403).json({ error: "forbidden" });
+        }
+
+        const fileBuffer = await getGuidePdfBuffer(guide);
+        if (!fileBuffer?.length) {
+          return res.status(400).json({ error: "guide_pdf_not_available" });
+        }
+
+        const updated = await atualizarGuiaComEvidencia(prisma, guide.id, () => ({
+            portalClientId: portal.id,
+            legacyCompanyId: portal.companyId || null,
+            competencia,
+            tipo,
+            driveInboxFolderId: null,
+            driveFinalFolderId: null,
+            driveFinalFileId: null,
+            storageProvider: "DATABASE",
+            storageKey: null,
+            storageUrl: null,
+            pdfBytes: fileBuffer,
+            hash: hashPdf(fileBuffer),
+            status: "PROCESSED",
+            emailStatus: "PENDING",
+            emailAttempts: 0,
+            emailLastError: null,
+            emailSentAt: null,
+            emailNextRetryAt: null,
+            reviewedByUserId: String(req.auth.user.id),
+            reviewedAt: new Date(),
+            errors: [],
+        }));
+
+        // Regra de negócio: para empresa + competência + tipo, manter apenas a última PROCESSED.
+        await prisma.guide.deleteMany({
+          where: {
+            portalClientId: portal.id,
+            competencia,
+            tipo,
+            status: "PROCESSED",
+            NOT: { id: updated.id },
+          },
+        });
+
+        // Q5: gera provisão a partir da guia recém-atribuída.
+        try {
+          const { generateProvisionsFromGuide } = await import("../../application/accounting/GuideToProvisionService.js");
+          await generateProvisionsFromGuide({ guideId: updated.id });
+        } catch (provErr) {
+          log.warn({ err: provErr?.message || provErr, guideId: updated.id }, "Falha ao gerar provisão pós-manual-assign");
+        }
+
+        return res.json({ ok: true, guide: toGuideResponse(updated, { publico: PUBLICO.ESCRITORIO }) });
+      } catch (error) {
+        if (['GUIA_CONTEXTO_INCOMPLETO', 'SN_DAS_CUSTODIA_PENDENTE'].includes(error?.code))
+          return res.status(409).json({ error: error.code });
+        return next(error);
+      }
     }
   );
 

@@ -51,6 +51,9 @@
     "apps/api/src/application/guides/GuideService.js",
     "apps/api/src/application/guides/__tests__/CicloEnvioGuiasService.test.js",
     "apps/api/src/application/guides/__tests__/GuideCompanyEmailCiclo.test.js",
+    "apps/api/src/application/guides/__tests__/GuideDueEmail.test.js",
+    "apps/api/src/application/guides/__tests__/cicloOperacionalCaracterizacao.test.js",
+    "apps/api/src/application/guides/__tests__/leituraDocumentalCaracterizacao.test.js",
     "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
     "apps/api/src/application/operacoes/OperationsDocuments.js",
     "apps/api/src/application/operacoes/__tests__/OperationsBatchService.postgres.test.js",
@@ -66,6 +69,12 @@
     "apps/api/src/modules/fiscal/publicPgdas.js",
     "apps/api/src/modules/guides/domain/disponibilidadeDocumentoEntrega.js",
     "apps/api/src/modules/guides/infrastructure/documentos/leituraPdfGuia.js",
+    "apps/api/src/routes/client/__tests__/documentoGuiaDownload41.test.js",
+    "apps/api/src/routes/client/index.js",
+    "apps/api/src/routes/firm/__tests__/guiaEmailDestinatariosExecucao.test.js",
+    "apps/api/src/routes/firm/__tests__/lote17DownloadHttp.test.js",
+    "apps/api/src/routes/firm/index.js",
+    "apps/api/src/workers/__tests__/pausaCicloFiscalWorkers.test.js",
     "apps/api/src/workers/guideEmailWorker.js",
     "docs/governance/changes/apuracao-335-lote17-20261216.json"
   ],
@@ -133,6 +142,7 @@
     "Evolução documental autorizada é registrada com identidade e arquivos persistidos antes da captura subsequente, sem flexibilizar CAS ou política de automação.",
     "Documentos manuais LOCAL/UPLOAD são reutilizados por conteúdo PDF, hash, empresa, competência, declaração e custódia estruturada aplicável. Origem ou bytes isolados não bastam.",
     "Reserva incerta impede conclusão de Operações; documento manual válido não reconcilia uma reserva por si só.",
-    "Testes que esperavam finalização anterior à validação ou ignoravam reservas passam a caracterizar a recusa e recuperação corretas; evidências antigas são preservadas."
+    "Testes que esperavam finalização anterior à validação ou ignoravam reservas passam a caracterizar a recusa e recuperação corretas; evidências antigas são preservadas.",
+    "Quatro consumidores HTTP encerram recusa documental conhecida em409 e encaminham erros inesperados; leitura LOCAL/UPLOAD semtipo para identificação preservada, sem promover estado ou liberar envio. A lógica legada de atribuição/exclusão manual permanece fora desta aprovação."
   ]
 }

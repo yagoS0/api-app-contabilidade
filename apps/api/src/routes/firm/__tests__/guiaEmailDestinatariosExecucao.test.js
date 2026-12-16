@@ -39,7 +39,7 @@ let guias;
 let contatos;
 let app;
 let fetchOriginal;
-const guia = (id = "g1", empresa = "emp1") => ({ id, portalClientId: empresa, status: "PROCESSED", tipo: "SIMPLES", competencia: "2026-08", emailStatus: "PENDING", emailAttempts: 0, emailSentAt: null });
+const guia = (id = "g1", empresa = "emp1") => ({ id, portalClientId: empresa, source: "LOCAL", status: "PROCESSED", tipo: "SIMPLES", competencia: "2026-08", emailStatus: "PENDING", emailAttempts: 0, emailSentAt: null });
 const contato = (email, extra = {}) => ({ id: "contato1", portalClientId: "emp1", nome: "Teste", email, ativo: true, ...extra });
 
 beforeEach(() => {

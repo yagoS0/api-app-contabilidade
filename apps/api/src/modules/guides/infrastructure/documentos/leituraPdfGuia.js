@@ -4,7 +4,7 @@ import { GuideStorageService } from '../../../../application/guides/GuideStorage
 
 export async function getGuidePdfBuffer(guide) {
   if (!guide) return null;
-  if(!guide.source || !guide.tipo)throw Object.assign(new Error('Identidade do documento não comprovada.'),{code:'GUIA_CONTEXTO_INCOMPLETO'});
+  if(!guide.source || (!guide.tipo && !['UPLOAD','LOCAL'].includes(guide.source)))throw Object.assign(new Error('Identidade do documento não comprovada.'),{code:'GUIA_CONTEXTO_INCOMPLETO'});
   exigirGuiaArrecadatoria(guide);
   exigirCustodiaDas(guide);
   const raw = guide.pdfBytes;

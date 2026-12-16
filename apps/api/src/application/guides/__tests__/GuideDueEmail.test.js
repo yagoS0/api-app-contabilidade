@@ -10,7 +10,7 @@ import { prisma } from "../../../infrastructure/db/prisma.js";
 import { EmailService } from "../../../infrastructure/mail/EmailService.js";
 import { sendCompanyGuidesEmail, sendLatestGuidesEmailByCompany } from "../GuideCompanyEmailService.js";
 import { assinaturaGuias } from "../loteVencimento.js";
-const guides = ["das", "parcela"].map((id, i) => ({ id, portalClientId: "c", tipo: "SIMPLES", competencia: i ? "2026-09" : "2026-08",
+const guides = ["das", "parcela"].map((id, i) => ({ id, portalClientId: "c", source: "LOCAL", tipo: "SIMPLES", competencia: i ? "2026-09" : "2026-08",
   vencimento: new Date("2026-09-20Z"), valor: 100, hash: id, paymentStatus: "OPEN", status: "PROCESSED", emailStatus: "PENDING", updatedAt: new Date("2026-09-01Z") }));
 const input = { portalClientId: "c", mesVencimento: "2026-09", selectedGuideIds: ["das", "parcela"], assinatura: assinaturaGuias(guides) };
 const send = jest.fn();
