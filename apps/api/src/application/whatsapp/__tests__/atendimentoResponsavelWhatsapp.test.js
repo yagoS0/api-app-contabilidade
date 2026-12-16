@@ -193,7 +193,7 @@ async function fixtureComMenu(permissoesAssistente = ['GUIAS'], guias = [{ guide
       const conteudo = PDF_GUIA;
       let guia = await f.client.guide.findUnique({ where: { id: input.guideId } });
       if (!guia) guia = await f.client.guide.create({ data: { id: input.guideId, portalClientId: ctx.sessao.portalClientId, tipo: guias.find(g => g.guideId === input.guideId)?.tipoCodigo || 'SIMPLES',
-        competencia: '2026-08', vencimento: '2026-09-20', valor: 100, status: 'PROCESSED', liberadaCliente: true,
+        source: 'LOCAL', competencia: '2026-08', vencimento: '2026-09-20', valor: 100, status: 'PROCESSED', liberadaCliente: true,
         hash: createHash('sha256').update(conteudo).digest('hex') } });
       await ctx.enviarDocumento({ conteudo, guideId: guia.id, revisaoDocumento: revisaoDocumentoGuia(guia),
         nomeArquivo: `${input.guideId}.pdf`, legenda: `Aqui está sua guia ${input.guideId}.` }); return { ok: true, enviado: true };

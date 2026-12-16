@@ -3,7 +3,7 @@ import { criarEntregaExternaGuia, revisaoEntrega, entregaExternaVigente, reserva
 import { foiEnviadaComLegado, STATUS_TERMINAL } from '../EnvioGuiaService.js';
 
 function setup() {
-  const g = { id: 'g', portalClientId: 'c', status: 'PROCESSED', hash: 'pdf', pdfBytes: Buffer.from('%PDF-1.4\nTeste'), tipo: 'SIMPLES', competencia: '2026-10', updatedAt: new Date(), paymentStatus: 'OPEN' };
+  const g = { id: 'g', portalClientId: 'c', source: 'LOCAL', status: 'PROCESSED', hash: 'pdf', pdfBytes: Buffer.from('%PDF-1.4\nTeste'), tipo: 'SIMPLES', competencia: '2026-10', updatedAt: new Date(), paymentStatus: 'OPEN' };
   const envios = [], tentativas = [], auditoria = new Map();
   const db = { companyFirmAccess: { findUnique: jest.fn(async () => ({ status: 'ACTIVE', role: 'ACCOUNTANT' })) },
     guide: { findFirst: jest.fn(async ({ where }) => where.id === g.id && where.portalClientId === g.portalClientId ? { ...g } : null), findUnique: jest.fn(async () => ({ ...g })), updateMany: jest.fn(async () => ({ count: 1 })) },
