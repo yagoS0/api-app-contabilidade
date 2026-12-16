@@ -6,7 +6,7 @@ jest.mock('../../../../composition/documentosPgdas.js', () => ({ consultarDispon
 import { syncPgdasByCompetencia } from '../SerproPgdasDeclaracaoService.js';
 import { prisma } from '../../../../infrastructure/db/prisma.js';
 import { getResolvedSerproCredentials } from '../SerproRuntimeSettings.js';
-jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: { $transaction: jest.fn(), portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn() }, companyMonthlyCircular: { findUnique: jest.fn(), upsert: jest.fn(), update: jest.fn() } } }));
+jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: { $transaction: jest.fn(), $queryRaw: jest.fn(async()=>[]), portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn() }, companyMonthlyCircular: { findUnique: jest.fn(), upsert: jest.fn(), update: jest.fn(), updateMany: jest.fn(async()=>({count:1})) } } }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn(async () => { throw new Error('PARADA_ANTES_HTTP'); }) }));
 const input = { portalClientId: 'c1', competencia: '2026-08' };
 test('revalidação documental explícita não reutiliza extrato completo de mesmo número', async () => {

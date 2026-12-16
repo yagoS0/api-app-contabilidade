@@ -71,20 +71,15 @@ suite('stabilization PostgreSQL',()=>{
     expect(await generate()).toMatchObject({ok:false,reason:'mes_fechado'});
     expect((await entries(portal)).find(e=>e.eventType==='DAS_SIMPLES').lines.map(x=>Number(x.valor))).toEqual([120,120]);
   });
-  test('concurrent declaration cannot be overwritten by stale capture',async()=>{
-    const {PrismaClient}=await import('@prisma/client'); const other=new PrismaClient();
-    const portal=await company();
-    await db.companyMonthlyCircular.create({data:{portalClientId:portal.id,competencia,dasTotal:90,pgdasNumeroDeclaracao:'123'}});
-    const original=db.companyMonthlyCircular.updateMany.bind(db.companyMonthlyCircular);
-    const spy=jest.spyOn(db.companyMonthlyCircular,'updateMany').mockImplementationOnce(async args=>{
-      await other.companyMonthlyCircular.update({where:where(portal),data:{dasTotal:100,pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'decl',serproSyncStatus:'SUCCESS'}});
-      return original(args);
-    });
-    try {
-      mockPost.mockResolvedValue(response());
-      await expect(capture(portal)).rejects.toMatchObject({code:'DAS_CIRCULAR_CONFLITO'});
-      expect(Number((await db.companyMonthlyCircular.findUnique({where:where(portal)})).dasTotal)).toBe(100);
-    } finally {spy.mockRestore(); await other.$disconnect();}
+  test('concurrent declaration cannot receive stale split or generation',async()=>{
+    const {PrismaClient}=await import('@prisma/client');const other=new PrismaClient(),portal=await company();
+    await db.companyMonthlyCircular.create({data:{portalClientId:portal.id,competencia,dasTotal:90,pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'decl-A'}});
+    let replacement;
+    pdfParse.mockImplementationOnce(async()=>{replacement=await other.companyMonthlyCircular.update({where:where(portal),data:{dasTotal:100,pgdasNumeroDeclaracao:'124',pgdasDeclaracaoFileId:'decl-B',serproSyncStatus:'SUCCESS'}});return {text:'Totais\n100,00 5,00 10,00 115,00'};});
+    try {mockPost.mockResolvedValue(response());const result=await capture(portal);
+      expect(result.accounting).toMatchObject({ok:false,reason:'declaracao_incompleta'});
+      expect(await db.companyMonthlyCircular.findUnique({where:where(portal)})).toEqual(replacement);expect(await entries(portal)).toEqual([]);
+    } finally {await other.$disconnect();}
   });
 
   test.each(['GERARDAS12','GERARDASCOBRANCA17'])('%s inconclusive HTTP202 persists and blocks after reconnect',async idServico=>{

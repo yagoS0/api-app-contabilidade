@@ -55,6 +55,8 @@
     "apps/api/src/application/fiscal/serpro/__tests__/dasRecuperacao444.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.postgres.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/extratoContabilizacaoPendente.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/extratoReutilizacao.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/fs12B32Transporte.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/lote17Das.postgres.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/lote17Http.test.js",
@@ -63,6 +65,7 @@
     "apps/api/src/application/fiscal/serpro/__tests__/lote17Residual005.postgres.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/lote17Residual005.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/lote17Residual005Sync.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
     "apps/api/src/application/fiscal/serpro/__tests__/serproReserva.test.js",
     "apps/api/src/application/guides/CicloEnvioGuiasService.js",
     "apps/api/src/application/guides/EntregaExternaGuiaService.js",
@@ -218,6 +221,26 @@
     ],
     "fixtures": "443 passa a usar fonte declarada completa/principal100; expectativas vulneráveis115/135 não representam regra válida. Negativo parcialB, concorrência, fonteGUIA, erros e não limpeza preservados.",
     "operationalImpact": "Nenhuma nova regra ou funcionalidade; aplicação de R01/R02/R04–R06/R10/R16/R19/R20 e seção42. Sem schema, migrations, UI ou governança.",
-    "status": "Focais e integração concluídos; gates e revisão do commit pendentes. Não autoriza integração/publicação."
+    "status": "Focais e integração concluídos; gates e revisão do commit pendentes. Não autoriza integração/publicação.",
+    "fixtureValidation": {
+      "runtime": "5ca5b3f1f5fd321672b317bcf8ca99105e2985df",
+      "files": [
+        "apps/api/src/application/fiscal/serpro/__tests__/custodiaRetryIndependent.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/dasDocumento442.postgres.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/dasPersistencia44.postgres.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.postgres.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/extratoContabilizacaoPendente.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/extratoReutilizacao.test.js",
+        "apps/api/src/application/fiscal/serpro/__tests__/pgdasSomenteDocumentos.test.js",
+        "apps/api/src/workers/__tests__/serproPgdasdAgenda.test.js"
+      ],
+      "independentReviewers": [
+        "/root/encerramento19_tecnico",
+        "/root/encerramento19_fiscal"
+      ],
+      "status": "Delta de fixtures aprovado focalmente; nenhum runtime alterado. GateAPI anterior reprovado preservado; nova execução obrigatória.",
+      "evidence": "output/governanca2-335/lote17/residual005/fixtures-after5ca5.patch",
+      "operationalImpact": "Nenhum: dublês completos, fonte declarada necessária, concorrência na fronteira vigente e histórico sem autoatribuição de vigência."
+    }
   }
 }

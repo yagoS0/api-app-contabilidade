@@ -148,6 +148,7 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
 
   test.each([true, false])('somenteDocumentos=%s preserves paid document, payment proof and links without duplicate accounting', async somenteDocumentos => {
     const portal = await company(), { guide } = await seed(portal);
+    await db.companyMonthlyCircular.update({where:{id:portal.fixtureCircular.id},data:{pgdasDeclaracaoFileId:'decl',dasTotal:100}});
     const pagaAntes = await db.guide.update({ where: { id: guide.id }, data: { paymentStatus: 'PAID', paymentStatusSource: 'MANUAL', paymentConfirmedAt: new Date('2026-11-10T12:00:00Z'), comprovantePdfFileId: 'comprovante-sintetico', lancamentoId: 'lancamento-sintetico', emailStatus: 'SENT', emailAttempts: 3 } });
     mockPost.mockResolvedValue(response().payload);
     const result = await capture(portal, { atualizar: true, somenteDocumentos });

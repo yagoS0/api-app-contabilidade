@@ -95,6 +95,7 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
 
   test('accounting failure after document persistence leaves guide and circular, with explicit accounting error', async () => {
     const portal = await company(), r = response(); mockPost.mockResolvedValue(r.payload);
+    await db.companyMonthlyCircular.update({where:{id:portal.fixtureCircular.id},data:{pgdasDeclaracaoFileId:'decl',dasTotal:100}});
     generateEntriesFromCircular.mockRejectedValue(Object.assign(new Error('synthetic accounting failure'), { code: 'SYNTHETIC_ACCOUNTING_FAILURE' }));
     const result = await capture(portal);
     expect(result.accounting).toMatchObject({ ok: false, error: 'SYNTHETIC_ACCOUNTING_FAILURE' });

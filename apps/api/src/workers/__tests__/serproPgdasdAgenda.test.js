@@ -118,10 +118,11 @@ test("consulta negativa aguarda conferência sem repetir chamadas", async () => 
   expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
   expect(syncPgdasByCompetencia).not.toHaveBeenCalled();
 });
-test("DAS pronto não impede recuperar extrato ausente", async () => {
+test("DAS histórico sem declaração vigente não impede recuperar extrato ausente", async () => {
   prisma.guide.findFirst.mockImplementation(selecionarDocumento(documentoCustodiado()));
   await runSerproPgdasdWorkerOnce({ routines: ["das", "extrato"], competencia: "2026-08" });
-  expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
+  expect(capturePgdasGuideForCompany).toHaveBeenCalledTimes(1);
+  expect(capturePgdasGuideForCompany).toHaveBeenCalledWith({portalClientId:"empresa",competencia:"2026-08",somenteDocumentos:true});
   expect(syncPgdasByCompetencia).toHaveBeenCalledTimes(1);
 });
 

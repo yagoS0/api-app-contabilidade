@@ -8,7 +8,7 @@ jest.mock('../../../../composition/documentosPgdas.js', () => ({
 jest.mock("../../../../infrastructure/db/prisma.js", () => ({ prisma: {
  appSetting: { upsert: jest.fn(async ({create}) => create) },
  portalClient: { findUnique: jest.fn(async () => ({ id: "c", cnpj: "11222333000181" })) },
- companyMonthlyCircular: { findUnique: jest.fn(async () => null), upsert: jest.fn(async () => ({ id: "circ" })), update: jest.fn(async ({data}) => ({id:"circ", ...data})) },
+ companyMonthlyCircular: { updateMany: jest.fn(async()=>({count:1})), findUnique: jest.fn(async () => null), upsert: jest.fn(async () => ({ id: "circ" })), update: jest.fn(async ({data}) => ({id:"circ", ...data})) },
  apuracaoSnapshot: { updateMany: jest.fn(async () => ({ count: 0 })) },
  guide: {
   findFirst: jest.fn(async () => null),

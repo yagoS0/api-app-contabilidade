@@ -30,6 +30,7 @@ function fixture(extra = {}, semContas = false) {
       createMany: jest.fn(async ({ data }) => { for (const line of data) entries.find(e => e.id === line.entryId).lines.push(line); return { count: data.length }; }),
     },
   });
+  prisma.$queryRaw = jest.fn(async () => []);
   prisma.$transaction = jest.fn(async fn => fn(prisma));
   return { circular, entries, sync: (options = {}) => syncPgdasByCompetencia({ portalClientId: "c", competencia: "2026-09", ...options }) };
 }

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { custodiaDasConfere } from '../../../../modules/fiscal/domain/disponibilidadeDocumentosPgdas.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -7,12 +9,13 @@ const readSource = path => process.env.CUSTODIA_COMPARE_SHA ? execFileSync('git'
 const source = readSource('apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js');
 const section = source.slice(source.indexOf('async function ensureDasGuideRecord('), source.indexOf('function parseSerproDados('));
 function fixture({ local = true, context = {}, custody } = {}) {
-  const guide = { id: 'guide-a', portalClientId: 'portal-a', competencia: '2026-11', tipo: 'SIMPLES', source: 'SERPRO', status: 'PROCESSED', cnpj: 'synthetic', pdfBytes: Buffer.from('synthetic') };
-  const db = { serproChamada:{findFirst:jest.fn(async()=>null)}, guide: { findFirst: jest.fn(async () => local ? guide : null), findUnique: jest.fn(async () => guide) } };
+  const guide = { id: 'guide-a', portalClientId: 'portal-a', competencia: '2026-11', tipo: 'SIMPLES', source: 'SERPRO', status: 'PROCESSED', cnpj: '11222333000181', pdfBytes: Buffer.from('synthetic') };
+  guide.hash=createHash('sha256').update(guide.pdfBytes).digest('hex');guide.extracted={custodiaDas:{numeroDeclaracao:'declaration-a',portalClientId:guide.portalClientId,competencia:guide.competencia,hash:guide.hash}};
+  const db = {portalClient:{findUnique:jest.fn(async()=>({cnpj:guide.cnpj}))},companyMonthlyCircular:{findUnique:jest.fn(async()=>({pgdasNumeroDeclaracao:'declaration-a',pgdasDeclaracaoFileId:'file-A'}))}, serproChamada:{findFirst:jest.fn(async()=>null)}, guide: { findFirst: jest.fn(async () => local ? guide : null), findUnique: jest.fn(async () => guide) } };
   const capture = jest.fn(async () => { if(!local) await register({},guide); return { guide: { guideId: guide.id } }; });
   const register = custody || jest.fn(async () => ['document-a']);
   const paid = jest.fn(), open = jest.fn();
-  const run = new Function('prisma', 'contextoSerproAtual', 'registrarCustodiaDasPgdas', 'capturePgdasGuideForCompany', 'SERPRO_PGDASD_SERVICE_NORMAL', 'markGuidePaidBySerpro', 'markGuideOpenBySerpro', section + ';return ensureDasGuideRecord;')(db, () => ({ atualizar: true, reconsultarAposTransmissao: true, userId: 'user-a', ...context }), register, capture, 'normal', paid, open);
+  const run = new Function('custodiaDasConfere','prisma', 'contextoSerproAtual', 'registrarCustodiaDasPgdas', 'capturePgdasGuideForCompany', 'SERPRO_PGDASD_SERVICE_NORMAL', 'markGuidePaidBySerpro', 'markGuideOpenBySerpro', section + ';return ensureDasGuideRecord;')(custodiaDasConfere,db, () => ({ atualizar: true, reconsultarAposTransmissao: true, userId: 'user-a', ...context }), register, capture, 'normal', paid, open);
   const input = { portalClientId: 'portal-a', competencia: '2026-11', numeroDeclaracao: 'declaration-a', dasIndex: { dasPago: false } };
   return { run, input, guide, db, capture, register, paid, open };
 }
