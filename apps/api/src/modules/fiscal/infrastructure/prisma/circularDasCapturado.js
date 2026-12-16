@@ -7,10 +7,17 @@ export function lerCircularDasCapturado({ portalClientId, competencia }) {
   });
 }
 
-export function gravarCircularDasCapturado({
+export async function gravarCircularDasCapturado({
   portalClient, normalizedCompetencia, mapped, resolvedServiceId, procuradorCnpj, now,
 }) {
-  return prisma.companyMonthlyCircular.upsert({
+  const where = { portalClientId_competencia: { portalClientId: portalClient.id, competencia: normalizedCompetencia } };
+  const atual = await prisma.companyMonthlyCircular.findUnique({ where });
+  // Uma declaração já persistida é a fonte do principal. Captura documental não
+  // substitui suas receitas/metadata pelo total da guia (que inclui acréscimos).
+  if (atual?.pgdasNumeroDeclaracao && atual.pgdasDeclaracaoFileId && atual.serproSyncStatus === "SUCCESS") {
+    return atual;
+  }
+  const escrita = {
     where: {
       portalClientId_competencia: {
         portalClientId: portalClient.id,
@@ -51,7 +58,19 @@ export function gravarCircularDasCapturado({
         capturedAt: now.toISOString(),
       },
     },
+  };
+  if (!atual) {
+    // Não sobrescrever uma circular criada entre a leitura e a criação.
+    return prisma.companyMonthlyCircular.upsert({ where, create: escrita.create, update: {} });
+  }
+  const gravada = await prisma.companyMonthlyCircular.updateMany({
+    where: { id: atual.id, updatedAt: atual.updatedAt,
+      pgdasNumeroDeclaracao: atual.pgdasNumeroDeclaracao,
+      pgdasDeclaracaoFileId: atual.pgdasDeclaracaoFileId, serproSyncStatus: atual.serproSyncStatus },
+    data: escrita.update,
   });
+  if (gravada.count !== 1) throw Object.assign(new Error("Circular alterada durante captura do DAS."), { code: "DAS_CIRCULAR_CONFLITO" });
+  return prisma.companyMonthlyCircular.findUnique({ where });
 }
 
 // Campos fiscais capturados; a composição fornece esta capacidade à coordenação contábil.

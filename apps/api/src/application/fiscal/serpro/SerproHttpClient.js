@@ -8,7 +8,7 @@ import { getResolvedSerproCredentials } from "./SerproRuntimeSettings.js";
 import { autorizarChamada, autorizarDespacho, concluirChamada } from "./SerproCallGuard.js";
 import { lerResposta, guardarResposta } from "./SerproRespostaCache.js";
 
-const SERVICOS_PGDAS_CONCLUSIVOS = new Set(['TRANSDECLARACAO11', 'CONSDECLARACAO13', 'CONSULTIMADECREC14']);
+const SERVICOS_PGDAS_CONCLUSIVOS = new Set(['TRANSDECLARACAO11', 'CONSDECLARACAO13', 'CONSULTIMADECREC14', 'GERARDAS12', 'GERARDASCOBRANCA17']);
 
 function erroRespostaPgdasInconclusiva(response) {
   const status = statusHttpPgdas(response.status);
@@ -142,8 +142,8 @@ export class SerproHttpClient {
     }
     // Finalização fora do catch de rede: falha do ledger não vira segunda finalização nem retry fiscal.
     await concluirChamada(autorizacao, { httpStatus: response.status,
-      erroCodigo: response.status >= 400 ? `HTTP_${response.status}` : null,
-      erroMensagem: response.status >= 400 ? "Resposta HTTP de erro do provedor." : null });
+      erroCodigo: erroPgdas?.code || (response.status >= 400 ? `HTTP_${response.status}` : null),
+      erroMensagem: erroPgdas?.message || (response.status >= 400 ? "Resposta HTTP de erro do provedor." : null) });
     if (erroPgdas) throw erroPgdas;
     return raw ? { status: response.status, data: response.data, headers: response.headers } : response.data;
   }

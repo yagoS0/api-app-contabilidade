@@ -1364,15 +1364,14 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
 
   // (b) guia DAS: emite/atualiza o PDF e devolve os dados pra tela mostrar na hora.
   try {
-    const { capturePgdasGuideForCompany } = await import("../../../fiscal/serpro/CaptureSerproGuidesService.js");
     // Uma tentativa já realizada pode ter persistido/contabilizado o DAS antes
     // de falhar na custódia. Preservar a pendência sem repetir efeito externo.
     if (erroSincronizacaoGuia) throw Object.assign(new Error(erroSincronizacaoGuia.message), { code: erroSincronizacaoGuia.code });
     // Falha de captura não libera uma guia anterior como resultado desta consulta.
-    if (!guiaSincronizada) await capturePgdasGuideForCompany({ portalClientId, competencia, atualizar });
+    if (!guiaSincronizada?.id) throw new Error("DAS pendente de recuperação documental da declaração.");
 
     const dasGuide = await prisma.guide.findFirst({
-      where: { portalClientId, competencia, tipo: 'SIMPLES', source: 'SERPRO', parcelamentoId: null,
+      where: { id: guiaSincronizada.id, portalClientId, competencia, tipo: 'SIMPLES', source: 'SERPRO', parcelamentoId: null,
         status: 'PROCESSED', pdfBytes: { not: null }, NOT: { pdfBytes: Buffer.alloc(0) } },
       orderBy: { updatedAt: "desc" },
       select: { id: true, status: true, valor: true, vencimento: true, emailStatus: true },

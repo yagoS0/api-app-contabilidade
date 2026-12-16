@@ -176,7 +176,7 @@ export async function autorizarDespacho(autorizacao, client = prisma) {
 }
 export async function concluirChamada(autorizacao, { httpStatus = null, erroCodigo = null, erroMensagem = null, abortadaAuth = false } = {}, client = prisma) {
   if (!autorizacao?.id) throw medicaoIndisponivel();
-  const status = abortadaAuth ? "abortada_auth" : erroCodigo && httpStatus == null ? "incerta" : erroCodigo || httpStatus >= 400 ? "erro" : "ok";
+  const status = abortadaAuth ? "abortada_auth" : erroCodigo && (httpStatus == null || erroCodigo === "SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA") ? "incerta" : erroCodigo || httpStatus >= 400 ? "erro" : "ok";
   try {
     const r = await client.serproChamada.updateMany({ where: { id: autorizacao.id, status: "reservada" }, data: {
       status, httpStatus, erroCodigo, erroMensagem: erroMensagem ? String(erroMensagem).slice(0, 300) : null,

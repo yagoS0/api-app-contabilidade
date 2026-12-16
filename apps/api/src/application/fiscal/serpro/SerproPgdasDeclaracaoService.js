@@ -240,6 +240,7 @@ async function tryEnsureDasGuideRecord(params) {
 }
 
 async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCnpj, dasIndex, numeroDeclaracao }) {
+  if (!String(numeroDeclaracao || "").trim()) throw Object.assign(new Error("DAS sem prova da versão fiscal exata."), { code: "SN_DAS_CUSTODIA_PENDENTE" });
   let guide = await prisma.guide.findFirst({
     where: {
       portalClientId,
@@ -613,7 +614,7 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
           },
         },
       });
-      return { company, circular: updated, accounting: { ok: true, generatedEntries: [] }, dados };
+      return { company, circular: updated, guide: null, guideFetchError: { code: "SN_DAS_CUSTODIA_PENDENTE", message: "Declaração incompleta; DAS pendente de recuperação documental." }, accounting: { ok: true, generatedEntries: [] }, dados };
     }
 
     const declaracaoFile = await saveBase64Pdf({
