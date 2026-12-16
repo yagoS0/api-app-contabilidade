@@ -44,7 +44,7 @@ beforeEach(() => {
   prisma.guide.findFirst.mockResolvedValue(null);
   prisma.guide.deleteMany.mockImplementation(async () => { trace.push('cleanup'); return { count: 0 }; });
   prisma.companyMonthlyCircular.findFirst.mockResolvedValue({ id: 'circular' });
-  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ id: 'circular', lockedAt: '2026-11-01', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: null, serproSyncStatus: null });
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ id: 'circular', lockedAt: '2026-11-01', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: 'declaracao-123', serproSyncStatus: null });
   prisma.companyMonthlyCircular.upsert.mockImplementation(async () => { trace.push('circular'); return { id: 'circular' }; });
   prisma.companyMonthlyCircular.updateMany.mockImplementation(async () => { trace.push('circular'); return { count: 1 }; });
   getResolvedSerproCredentials.mockResolvedValue({ certificate: { document: '98765432000198' } });
@@ -70,9 +70,10 @@ test.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('actual service builds /Emitir e
     parsed: expect.objectContaining({ competencia: '2026-10', tipo: 'SIMPLES', valor: 125.5, vencimento: '2026-11-20T00:00:00.000Z' }),
   }));
   expect(result).toMatchObject({ company: { id: company.id }, guide: { guideId: 'guide-new', companyId: company.id }, accounting: { ok: true }, integration: { servico: serviceId } });
-  expect(trace).toEqual(['provider', 'document', 'custody', 'circular', 'accounting']);
+  expect(trace).toEqual(['provider', 'document', 'custody', 'accounting']);
   expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled();
-  expect(prisma.companyMonthlyCircular.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'circular', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: null, serproSyncStatus: null } }));
+  expect(prisma.companyMonthlyCircular.updateMany).not.toHaveBeenCalled();
+  expect(generateEntriesFromCircular).toHaveBeenCalledWith(expect.objectContaining({ versaoFiscal: { numeroDeclaracao: '123', pgdasDeclaracaoFileId: 'declaracao-123' } }));
   expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
   expect(registrarCustodiaDasPgdas).toHaveBeenCalledTimes(1);
   expect(result.guide.status).toBe('PROCESSED');
@@ -125,7 +126,12 @@ test('provider success followed by document write failure propagates, without ci
   expect(post).toHaveBeenCalledTimes(1); expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled(); expect(prisma.companyMonthlyCircular.updateMany).not.toHaveBeenCalled(); expect(generateEntriesFromCircular).not.toHaveBeenCalled(); expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
 });
 test('circular failure follows document write; there is no compensating document write here', async () => {
-  prisma.companyMonthlyCircular.updateMany.mockRejectedValueOnce(Error('circular unavailable'));
+  const custody = registrarCustodiaDasPgdas.getMockImplementation();
+  registrarCustodiaDasPgdas.mockImplementationOnce(async (...args) => {
+    const result = await custody(...args);
+    prisma.companyMonthlyCircular.findUnique.mockRejectedValueOnce(Error('circular unavailable'));
+    return result;
+  });
   await expect(capturePgdasGuideForCompany(input)).rejects.toThrow('circular unavailable');
   expect(createOrUpdateGuideFromProcessing).toHaveBeenCalledTimes(1); expect(generateEntriesFromCircular).not.toHaveBeenCalled(); expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
 });
@@ -134,7 +140,7 @@ test('provision failure returns partial accounting outcome and preserves prior d
   expect(await capturePgdasGuideForCompany(input)).toMatchObject({ guide: { guideId: 'guide-new' }, accounting: { ok: false, error: 'MES_FECHADO', reason: 'closed period' } });
   expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
   expect(generateEntriesFromCircular).toHaveBeenCalledTimes(1);
-  expect(trace).toEqual(['provider', 'document', 'custody', 'circular']);
+  expect(trace).toEqual(['provider', 'document', 'custody']);
 });
 test('document-only path does not update circular/provision or delete prior guides', async () => {
   expect(await capturePgdasGuideForCompany({ ...input, somenteDocumentos: true })).toMatchObject({ circular: { lockedAt: '2026-11-01' }, accounting: { skipped: true, somenteDocumentos: true } });
