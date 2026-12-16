@@ -615,8 +615,9 @@ export async function createOrUpdateGuideFromProcessing({
   }
 
   // Se "PRESERVE", busca o emailStatus atual da guia para manter o estado de envio
+  const preparacaoCustodia = source === "SERPRO" && extracted?.preparacaoCustodiaDas === true && normalizeGuideType(parsed?.tipo) === "SIMPLES";
   let preservedEmail = null;
-  if (emailStatusOverride === "PRESERVE" && existingGuideId) {
+  if ((emailStatusOverride === "PRESERVE" || preparacaoCustodia) && existingGuideId) {
     const current = await prisma.guide.findUnique({
       where: { id: String(existingGuideId) },
       select: { emailStatus: true, emailSentAt: true, emailAttempts: true, emailLastError: true, emailNextRetryAt: true },
@@ -625,7 +626,9 @@ export async function createOrUpdateGuideFromProcessing({
   }
 
   let resolvedEmailStatus;
-  if (emailStatusOverride === "PRESERVE" && preservedEmail) {
+  if (preparacaoCustodia) {
+    resolvedEmailStatus = null;
+  } else if (emailStatusOverride === "PRESERVE" && preservedEmail) {
     resolvedEmailStatus = preservedEmail.emailStatus;
   } else if (typeof emailStatusOverride === "string" && emailStatusOverride !== "PRESERVE") {
     resolvedEmailStatus = emailStatusOverride;
@@ -649,7 +652,7 @@ export async function createOrUpdateGuideFromProcessing({
     driveFinalFolderId: driveFinalFolderId || null,
     driveFinalFileId: driveFinalFileId || null,
     // Hash só é persistido para guias finalizadas em PROCESSED.
-    hash: status === "PROCESSED" ? hash || null : null,
+    hash: status === "PROCESSED" || (source === "SERPRO" && extracted?.preparacaoCustodiaDas === true && normalizeGuideType(parsed?.tipo) === "SIMPLES") ? hash || null : null,
     status: status || "PENDING",
     emailStatus: resolvedEmailStatus,
     emailAttempts: preservedEmail ? preservedEmail.emailAttempts : 0,
@@ -657,7 +660,7 @@ export async function createOrUpdateGuideFromProcessing({
     emailSentAt: preservedEmail ? preservedEmail.emailSentAt : null,
     emailNextRetryAt: preservedEmail ? preservedEmail.emailNextRetryAt : null,
     errors: errors || [],
-    extracted: extracted || parsed || {},
+    extracted: preparacaoCustodia ? {...extracted,emailStatusAnteriorCustodia:preservedEmail?.emailStatus || null} : extracted || parsed || {},
     paymentStatus: paymentStatus || "OPEN",
     paymentStatusSource: paymentStatusSource || null,
     paymentConfirmedAt: paymentConfirmedAt || null,
@@ -730,6 +733,7 @@ export async function createOrUpdateGuideFromProcessing({
       ...data,
       extracted: {
         ...data.extracted,
+        ...(preparacaoCustodia && anterior.extracted?.preparacaoCustodiaDas ? {emailStatusAnteriorCustodia:anterior.extracted.emailStatusAnteriorCustodia || null} : {}),
         ...(anterior.extracted?.contabilizacaoPendente ? { contabilizacaoPendente: anterior.extracted.contabilizacaoPendente } : {}),
         ...(anterior.extracted?.recalculoGuia ? { recalculoGuia: anterior.extracted.recalculoGuia } : {}),
         ...(anterior.extracted?.comprovante ? { comprovante: anterior.extracted.comprovante } : {}),

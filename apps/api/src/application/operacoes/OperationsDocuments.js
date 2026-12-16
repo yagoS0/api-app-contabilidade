@@ -73,15 +73,11 @@ export async function completarDocumentosOperacao(db, { portalClientId, competen
   }
   if ((await read()).das) out.guia = { ok: true, reutilizado: before.das };
   else {
-    try {
-      const capture = deps.capture || (await import('../fiscal/serpro/CaptureSerproGuidesService.js')).capturePgdasGuideForCompany;
-      await capture({ portalClientId, competencia, somenteDocumentos: true });
-      out.guia = { ok: (await read()).das };
-      if (!out.guia.ok) out.guia.skipped = true;
-    } catch (error) {
-      if (await interromper(error)) return out;
-      out.guia = { skipped: true, reason: 'DAS não confirmado. Confira os documentos da empresa.' };
-    }
+    // A sincronização é a única coordenadora da captura e custódia da versão.
+    // Falha documental não autoriza uma segunda emissão por caminho alternativo.
+    out.guia = { ok: false, skipped: true, reason: 'DAS pendente de recuperação documental da declaração.' };
+    return out;
+
   }
   return out;
 }

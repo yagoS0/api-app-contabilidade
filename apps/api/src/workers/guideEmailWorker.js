@@ -1,3 +1,4 @@
+import { exigirCustodiaDasVigente } from '../composition/custodiaSn.js';
 import { conferirParcelasParaEnvio, bloqueioEnvioParcela, SELECT_PARCELA_ENVIO } from "../application/guides/GuiaParcelaEnvioGuard.js";
 import { log } from "../config.js";
 import { conferirAutomacaoCicloFiscal } from '../application/fiscal/AutomacaoCicloFiscalService.js';
@@ -157,6 +158,7 @@ async function processOneGuide({ guide, emailService, operationsGuard = null }) 
     try {
       await validarDestinatariosAtuais(source.portalClientId, to);
       await conferirParcelasParaEnvio([source]);
+      await exigirCustodiaDasVigente(source);
       await conferirContextoCicloFiscal(prisma, { requireCompany: true, portalClientId: source.portalClientId });
       if (operationsGuard) await operationsGuard.beforeDispatch({ guide: source, canal: 'EMAIL', destino: to, pdfBytes: fileBuffer });
       const receipt = await emailService.send({
@@ -167,6 +169,7 @@ async function processOneGuide({ guide, emailService, operationsGuard = null }) 
         ...(operationsGuard ? { beforeDispatch: async () => {
           await validarDestinatariosAtuais(source.portalClientId, to);
           await conferirParcelasParaEnvio([source]);
+      await exigirCustodiaDasVigente(source);
           await conferirContextoCicloFiscal(prisma, { requireCompany: true, portalClientId: source.portalClientId });
           await operationsGuard.beginDispatch({ guide: source, canal: 'EMAIL', destino: to, pdfBytes: fileBuffer });
           operationsStarted = true;

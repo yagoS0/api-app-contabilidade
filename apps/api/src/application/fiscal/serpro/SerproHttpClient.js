@@ -5,7 +5,7 @@ import { conferirTransporteCicloFiscal as conferirContextoCicloFiscal, conferirC
 import { mapSerproError } from "./SerproErrorMapper.js";
 import { SerproAuthService } from "./SerproAuthService.js";
 import { getResolvedSerproCredentials } from "./SerproRuntimeSettings.js";
-import { autorizarChamada, autorizarDespacho, concluirChamada } from "./SerproCallGuard.js";
+import { autorizarChamada, autorizarDespacho, concluirChamada, reservaDocumentoDas } from "./SerproCallGuard.js";
 import { lerResposta, guardarResposta } from "./SerproRespostaCache.js";
 
 const SERVICOS_PGDAS_CONCLUSIVOS = new Set(['TRANSDECLARACAO11', 'CONSDECLARACAO13', 'CONSULTIMADECREC14', 'GERARDAS12', 'GERARDASCOBRANCA17']);
@@ -38,10 +38,15 @@ export class SerproHttpClient {
     return `${normalizedBaseUrl}/${normalizedPath.replace(/^\/+/, "")}`;
   }
 
-  async request({ method = "POST", path = "", data, headers = {}, params, raw = false, validateStatus }) {
+  async request({ method = "POST", path = "", data, headers = {}, params, raw = false, validateStatus, validarDocumento }) {
+    const emissaoDas = data?.pedidoDados?.idSistema === 'PGDASD' && ['GERARDAS12','GERARDASCOBRANCA17'].includes(data?.pedidoDados?.idServico);
+    const validarDas = async (resposta, reserva) => {
+      if (typeof validarDocumento !== 'function') throw Object.assign(new Error('Emissão DAS sem conclusão documental comprovada.'), {code:'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA'});
+      return validarDocumento(resposta,{reservaId:reserva?.id || null,payload:data,rota:path});
+    };
     const fs12=prepararTransporteComandoFs12({payload:data,rota:path,method,params});
     // Raw e FS12 preservam seus contratos próprios de transporte e custódia.
-    const conferirPgdas = !raw && !fs12 && data?.pedidoDados?.idSistema === 'PGDASD'
+    const conferirPgdas = (!raw || emissaoDas) && !fs12 && data?.pedidoDados?.idSistema === 'PGDASD'
       && SERVICOS_PGDAS_CONCLUSIVOS.has(data?.pedidoDados?.idServico);
     await conferirContextoCicloFiscal();
     await conferirContribuinteCicloFiscal(data?.contribuinte?.numero);
@@ -50,6 +55,12 @@ export class SerproHttpClient {
       // O cache admite somente HTTP 200; corpo conflitante não autoriza nova chamada.
       const erro = conferirPgdas ? erroRespostaPgdasInconclusiva({ status: 200, data: salva }) : null;
       if (erro) throw erro;
+      if (emissaoDas) {
+        const reserva = await reservaDocumentoDas(data,path);
+        const documento = await validarDas(salva,reserva);
+        if(reserva) await concluirChamada(reserva,{httpStatus:200,recuperada:true});
+        return documento;
+      }
       return raw ? { status: 200, data: salva, headers: {} } : salva;
     }
     // GUARDA DE CUSTO — antes de qualquer coisa, inclusive antes de autenticar. Este é o único
@@ -111,7 +122,7 @@ export class SerproHttpClient {
       }
       // Q43.2: no modo raw, o chamador quer inspecionar QUALQUER status (ex.: SITFIS 304 no /Apoiar,
       // que o axios teima em lançar mesmo com validateStatus). Se houver response, devolve-a em vez de lançar.
-      if (raw && error?.response) {
+      if (raw && error?.response && !emissaoDas) {
         await concluirChamada(autorizacao, { httpStatus: error.response.status,
           erroCodigo: error.response.status >= 400 ? `HTTP_${error.response.status}` : null,
           erroMensagem: error.response.status >= 400 ? "Resposta HTTP de erro do provedor." : null });
@@ -140,6 +151,16 @@ export class SerproHttpClient {
       erro.code = "SERPRO_REGISTRO_INDETERMINADO";
       throw erro;
     }
+    if (emissaoDas && !erroPgdas && response.status === 200) {
+      let documento;
+      try { documento = await validarDas(response.data,autorizacao); }
+      catch(error) {
+        await concluirChamada(autorizacao,{httpStatus:200,erroCodigo:'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA',erroMensagem:error.message});
+        throw error;
+      }
+      await concluirChamada(autorizacao,{httpStatus:200});
+      return documento;
+    }
     // Finalização fora do catch de rede: falha do ledger não vira segunda finalização nem retry fiscal.
     await concluirChamada(autorizacao, { httpStatus: response.status,
       erroCodigo: erroPgdas?.code || (response.status >= 400 ? `HTTP_${response.status}` : null),
@@ -157,6 +178,7 @@ export class SerproHttpClient {
       params: options.params,
       raw: options.raw,
       validateStatus: options.validateStatus,
+      validarDocumento: options.validarDocumento,
     });
   }
 }

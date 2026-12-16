@@ -1,3 +1,5 @@
+jest.mock('pdf-parse/lib/pdf-parse.js',()=>jest.fn());
+import custodyPdf from 'pdf-parse/lib/pdf-parse.js';
 // Baseline 4.4.3: capture, circular/acrescimos writer and accounting generator use real PostgreSQL.
 // Provider, credentials, PDF text/line extraction and automatic guide-provision hook are doubles.
 // Individual failure tests additionally inject failures at the named persistence boundary.
@@ -20,7 +22,11 @@ async function company() {
   return db.portalClient.create({ data: { id, razao: 'DAS443 SYNTHETIC', cnpj: BigInt('0x' + id.replace(/-/g, '').slice(0, 10)).toString().padStart(14, '0') } });
 }
 const where = portal => ({ portalClientId_competencia: { portalClientId: portal.id, competencia } });
-const capture = (portal, extra = {}) => capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra });
+const capture = async (portal, extra = {}) => {
+ const circular=await db.companyMonthlyCircular.findUnique({where:where(portal)});
+ custodyPdf.mockResolvedValue({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: ${circular?.pgdasNumeroDeclaracao || '123'}`});
+ return capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra });
+};
 function response(number = randomUUID(), valor = 115) {
   return { pdf: Buffer.from('%PDF-SYNTHETIC-' + randomUUID() + '-'.repeat(100)).toString('base64'), numeroDocumento: number, valorTotal: valor, vencimento: '20261120' };
 }
@@ -36,7 +42,7 @@ suite('stabilization PostgreSQL',()=>{
   });
   beforeEach(() => {
     jest.restoreAllMocks(); mockPost.mockReset();
-    SerproHttpClient.mockImplementation(() => ({ post: mockPost }));
+    SerproHttpClient.mockImplementation(() => ({ post: async (path,payload,options) => options.validarDocumento({status:200,dados:await mockPost(path,payload)}) }));
     pdfParse.mockReset().mockResolvedValue({ text: 'Totais\n100,00 5,00 10,00 115,00' });
   });
   afterAll(async () => { jest.restoreAllMocks(); await db.$disconnect(); });
@@ -68,7 +74,7 @@ suite('stabilization PostgreSQL',()=>{
   test('concurrent declaration cannot be overwritten by stale capture',async()=>{
     const {PrismaClient}=await import('@prisma/client'); const other=new PrismaClient();
     const portal=await company();
-    await db.companyMonthlyCircular.create({data:{portalClientId:portal.id,competencia,dasTotal:90}});
+    await db.companyMonthlyCircular.create({data:{portalClientId:portal.id,competencia,dasTotal:90,pgdasNumeroDeclaracao:'123'}});
     const original=db.companyMonthlyCircular.updateMany.bind(db.companyMonthlyCircular);
     const spy=jest.spyOn(db.companyMonthlyCircular,'updateMany').mockImplementationOnce(async args=>{
       await other.companyMonthlyCircular.update({where:where(portal),data:{dasTotal:100,pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'decl',serproSyncStatus:'SUCCESS'}});

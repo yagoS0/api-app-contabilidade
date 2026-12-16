@@ -1,0 +1,104 @@
+{
+  "id": "apuracao-335-lote17-20261216",
+  "authorization": "Autorização expressa lote corretivo17/27/55,16/12/2026; memória canônica e51ff60e",
+  "baseline": "f3f6a8a5859fa5b6b43b493a3a21e79fd4166a7b",
+  "risk": "critical",
+  "scope": "Resolver quatroP1 da revisão003 sem funcionalidades,UI,schema ou reestruturação de governança",
+  "rules": [
+    "R01",
+    "R02",
+    "R04",
+    "R05",
+    "R06",
+    "R10",
+    "R11",
+    "R19",
+    "R20",
+    "R25",
+    "R26",
+    "seção42"
+  ],
+  "operationalImpact": "Concretiza regras existentes: sucesso HTTP não conclui emissão fiscal; reserva e resposta sobrevivem a falhas; disponibilidade/envio exigem custódia da versão correta",
+  "owners": {
+    "runtime": [
+      "/root",
+      "/root/lote17_backend"
+    ],
+    "tests": "/root/lote17_qa",
+    "fiscal": "/root/lote17_fiscal",
+    "review": "/root/lote17_review"
+  },
+  "files": [
+    "apps/api/src/application/fiscal/serpro/CaptureSerproGuidesService.js",
+    "apps/api/src/application/fiscal/serpro/SerproCallGuard.js",
+    "apps/api/src/application/fiscal/serpro/SerproHttpClient.js",
+    "apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js",
+    "apps/api/src/application/fiscal/serpro/SerproPgdasdService.js",
+    "apps/api/src/application/fiscal/serpro/SerproRespostaCache.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/dasContabilidade443.postgres.test.js",
+    "apps/api/src/application/fiscal/serpro/__tests__/estabilizacaoDasPilot.postgres.test.js",
+    "apps/api/src/application/guides/CicloEnvioGuiasService.js",
+    "apps/api/src/application/guides/EntregaExternaGuiaService.js",
+    "apps/api/src/application/guides/GuideCompanyEmailService.js",
+    "apps/api/src/application/guides/GuideService.js",
+    "apps/api/src/application/notas/apuracao/v2/FechamentoService.js",
+    "apps/api/src/application/operacoes/OperationsDocuments.js",
+    "apps/api/src/application/whatsapp/EnvioGuiaWhatsappService.js",
+    "apps/api/src/composition/custodiaSn.js",
+    "apps/api/src/modules/fiscal/application/persistirDocumentoDas.js",
+    "apps/api/src/modules/fiscal/domain/disponibilidadeDocumentosPgdas.js",
+    "apps/api/src/modules/fiscal/publicPgdas.js",
+    "apps/api/src/modules/guides/domain/disponibilidadeDocumentoEntrega.js",
+    "apps/api/src/modules/guides/infrastructure/documentos/leituraPdfGuia.js",
+    "apps/api/src/workers/guideEmailWorker.js"
+  ],
+  "contracts": [
+    {
+      "owner": "fiscal/serpro",
+      "change": "Bloqueio por obrigação entre serviços12/17 e datas; cachependente preservado; conclusão somente após callback documental; recuperaçãocomvínculodareservaantes/depoisefeitos",
+      "consumers": [
+        "CaptureSerproGuidesService",
+        "SerproPgdasDeclaracaoService",
+        "Operações",
+        "individual",
+        "lote",
+        "worker",
+        "WhatsApprecálculo"
+      ]
+    },
+    {
+      "owner": "fiscal/custódia",
+      "change": "GuidePENDING combytes/hashpreservados;PDF/identidade e custódia antespromoçãoCAS; recuperação conclui contabilidade+ledger semnovoHTTP",
+      "consumers": [
+        "GuideService",
+        "persistirDocumentoDas",
+        "FechamentoService",
+        "OperationsDocuments"
+      ]
+    },
+    {
+      "owner": "guides/communication",
+      "change": "Integridadehistórica separada da declaração vigente paraenvio;seleçãocompleta deidentidade;revalidação antesdespacho",
+      "consumers": [
+        "getGuidePdfBuffer",
+        "GuideCompanyEmailService",
+        "guideEmailWorker",
+        "EnvioGuiaWhatsappService",
+        "EntregaExternaGuiaService",
+        "CicloEnvioGuiasService",
+        "portal",
+        "firm",
+        "assistente"
+      ]
+    }
+  ],
+  "architecture": "Reutiliza composition/custodiaSn e transacaoSn existentes como integração entre validação fiscal e Guide; nenhuma tabela/enum/runtime de governança novo. Guardas documentais compartilhadas pela fronteira pública fiscal, com custódia/transação na composição existente.",
+  "validation": {
+    "baseline": "QuatroP1 reproduzidos antes de corrigir;logs unitários e PostgreSQL preservados em output/governanca2-335/lote17/qa",
+    "status": "under-validation",
+    "evidence": "output/governanca2-335/lote17/checkpoint.md",
+    "limitations": "Provedores/PDFs simulados; prova RLS/custódia estruturada deve ser distinguida de mocks; aprovação global depende de gates e revisões autenticadas."
+  },
+  "preservation": "c512868e/f3f6a8a, journal único, pareceres e falhas mantidos; nenhuma aprovação fabricada",
+  "rollback": "Suspender despachos/escritores, preservar respostas,preparações,documentos,reservas e fatoscontábeis; não reemitir por timeout nem apagar evidências. Merge/deploy/migrationsprodutivas/atosreais proibidos semautorizaçãofinal."
+}

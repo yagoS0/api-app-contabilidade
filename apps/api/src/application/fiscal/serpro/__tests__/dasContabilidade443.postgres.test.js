@@ -1,3 +1,5 @@
+jest.mock('pdf-parse/lib/pdf-parse.js',()=>jest.fn());
+import custodyPdf from 'pdf-parse/lib/pdf-parse.js';
 // Baseline 4.4.3: capture, circular/acrescimos writer and accounting generator use real PostgreSQL.
 // Provider, credentials, PDF text/line extraction and automatic guide-provision hook are doubles.
 // Individual failure tests additionally inject failures at the named persistence boundary.
@@ -20,7 +22,11 @@ async function company() {
   return db.portalClient.create({ data: { id, razao: 'DAS443 SYNTHETIC', cnpj: BigInt('0x' + id.replace(/-/g, '').slice(0, 10)).toString().padStart(14, '0') } });
 }
 const where = portal => ({ portalClientId_competencia: { portalClientId: portal.id, competencia } });
-const capture = (portal, extra = {}) => capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra });
+const capture = async (portal, extra = {}) => {
+ await db.companyMonthlyCircular.upsert({where:where(portal),create:{portalClientId:portal.id,competencia,pgdasNumeroDeclaracao:'123'},update:{pgdasNumeroDeclaracao:'123'}});
+ custodyPdf.mockResolvedValue({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123`});
+ return capturePgdasGuideForCompany({portalClientId:portal.id,competencia,serviceId:'GERARDAS12',...extra});
+};
 function response(number = randomUUID(), valor = 115) {
   return { pdf: Buffer.from('%PDF-SYNTHETIC-' + randomUUID() + '-'.repeat(100)).toString('base64'), numeroDocumento: number, valorTotal: valor, vencimento: '20261120' };
 }
@@ -35,7 +41,7 @@ suite('DAS accounting contract baseline 4.4.3 — PostgreSQL16', () => {
   });
   beforeEach(() => {
     jest.restoreAllMocks(); mockPost.mockReset();
-    SerproHttpClient.mockImplementation(() => ({ post: mockPost }));
+    SerproHttpClient.mockImplementation(() => ({ post: async (path,payload,options) => options.validarDocumento({status:200,dados:await mockPost(path,payload)}) }));
     pdfParse.mockReset().mockResolvedValue({ text: 'Totais\n100,00 5,00 10,00 115,00' });
   });
   afterAll(async () => { jest.restoreAllMocks(); await db.$disconnect(); });
@@ -90,7 +96,11 @@ suite('DAS accounting contract baseline 4.4.3 — PostgreSQL16', () => {
 
   test('generation transaction failure is returned partially after committed document and circular; reuse does not repair', async () => {
     const portal = await company(); mockPost.mockResolvedValue(response());
-    const transaction = jest.spyOn(db, '$transaction').mockRejectedValueOnce(Object.assign(new Error('synthetic transaction conflict'), { code: 'P2034' }));
+        const originalTransaction=db.$transaction.bind(db);
+    const transaction=jest.spyOn(db,'$transaction').mockImplementation((fn,options)=>originalTransaction(async tx=>{
+      const scoped=Object.create(tx);scoped.accountingEntry={...tx.accountingEntry,findFirst:async()=>{throw Object.assign(Error('synthetic transaction conflict'),{code:'P2034'});}};
+      return fn(scoped);
+    },options));
     const result = await capture(portal);
     transaction.mockRestore();
     expect(result.accounting).toEqual({ ok: false, error: 'P2034', reason: 'synthetic transaction conflict' });
@@ -101,16 +111,12 @@ suite('DAS accounting contract baseline 4.4.3 — PostgreSQL16', () => {
     expect(await entries(portal)).toEqual([]); expect(mockPost).toHaveBeenCalledTimes(1);
   });
 
-  test('circular upsert failure leaves document without circular or provision', async () => {
-    const portal = await company(); mockPost.mockResolvedValue(response());
-    const error = Object.assign(new Error('synthetic upsert failure'), { code: 'P2002' });
-    const write = jest.spyOn(db.companyMonthlyCircular, 'upsert').mockRejectedValueOnce(error);
-    await expect(capture(portal)).rejects.toBe(error); write.mockRestore();
-    expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(1);
-    expect(await db.companyMonthlyCircular.findUnique({ where: where(portal) })).toBeNull();
-    expect(await entries(portal)).toEqual([]);
+  test('missing declaration refuses capture before circular, document or provision writes',async()=>{
+    const portal=await company();mockPost.mockResolvedValue(response());
+    await expect(capturePgdasGuideForCompany({portalClientId:portal.id,competencia})).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});
+    expect(mockPost).not.toHaveBeenCalled();expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(0);
+    expect(await db.companyMonthlyCircular.findUnique({where:where(portal)})).toBeNull();expect(await entries(portal)).toEqual([]);
   });
-
   test('failed split update is swallowed and real generator uses full document total', async () => {
     const portal = await company(); mockPost.mockResolvedValue(response());
     const original = db.companyMonthlyCircular.update.bind(db.companyMonthlyCircular);
@@ -127,12 +133,9 @@ suite('DAS accounting contract baseline 4.4.3 — PostgreSQL16', () => {
     expect(circular.acrescimos).toBeNull();
   });
 
-  test('somenteDocumentos with missing circular persists only guide', async () => {
-    const portal = await company(); mockPost.mockResolvedValue(response());
-    const result = await capture(portal, { somenteDocumentos: true });
-    expect(result.circular).toBeNull(); expect(result.accounting).toEqual({ skipped: true, somenteDocumentos: true });
-    expect(await db.companyMonthlyCircular.findUnique({ where: where(portal) })).toBeNull();
-    expect(await entries(portal)).toEqual([]);
-    expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(1);
-  });
-});
+  test('somenteDocumentos without declaration refuses all effects',async()=>{
+    const portal=await company();mockPost.mockResolvedValue(response());
+    await expect(capturePgdasGuideForCompany({portalClientId:portal.id,competencia,somenteDocumentos:true})).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});
+    expect(mockPost).not.toHaveBeenCalled();expect(await db.companyMonthlyCircular.findUnique({where:where(portal)})).toBeNull();expect(await entries(portal)).toEqual([]);
+    expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(0);
+  });});

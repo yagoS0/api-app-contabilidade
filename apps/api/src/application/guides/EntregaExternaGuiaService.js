@@ -1,3 +1,5 @@
+import { exigirCustodiaDasVigente } from '../../composition/custodiaSn.js';
+import { exigirCustodiaDas } from '../../modules/fiscal/publicPgdas.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { exigirGuiaArrecadatoria } from './lib/documentoNaoArrecadatorio.js';
 import { prisma } from '../../infrastructure/db/prisma.js';
@@ -25,6 +27,8 @@ export async function reservarSemEntregaExterna(db, guias, reservar, reenvioExpl
       if (!lock.count) throw erro('GUIA_ALTERADA', 'A guia mudou. Atualize antes de enviar.');
       const atual = await tx.guide.findUnique({ where: { id: g.id } });
       exigirGuiaArrecadatoria(atual);
+      exigirCustodiaDas(atual);
+      await exigirCustodiaDasVigente(atual,tx);
       if (!reenvioExplicito && await externaDaGuia(atual, tx)) throw erro('GUIA_ENTREGA_EXTERNA', 'Esta revisão já tem envio externo registrado.');
     }
     return reservar(tx);
@@ -39,11 +43,12 @@ export function criarEntregaExternaGuia({ db = prisma, agora = () => new Date() 
   async function guia(companyId, guideId, tx) {
     const g = await tx.guide.findFirst({ where: { id: guideId, portalClientId: companyId } });
     if (!g) throw erro('guia_nao_encontrada', 'Guia não encontrada.', 404);
+    await exigirCustodiaDasVigente(g,tx);
     if (!documentoValido(g)) throw erro('guia_indisponivel', 'Confira o documento válido antes de registrar a entrega.');
     return g;
   }
   async function conferirPdf(g) {
-    const bytes = g.pdfBytes?.length ? Buffer.from(g.pdfBytes) : await (await import('./GuideService.js')).getGuidePdfBuffer(g);
+    const bytes = await (await import('./GuideService.js')).getGuidePdfBuffer(g);
     if (!bytes?.length || Buffer.from(bytes).subarray(0, 5).toString() !== '%PDF-') throw erro('guia_indisponivel', 'O PDF da guia não está disponível. Confira o documento antes de registrar a entrega.');
   }
   async function previa(companyId, guideId, user) {

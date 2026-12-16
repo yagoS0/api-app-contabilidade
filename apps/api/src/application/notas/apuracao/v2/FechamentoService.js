@@ -1,3 +1,4 @@
+import { exigirCustodiaDas } from '../../../../modules/fiscal/publicPgdas.js';
 import { validarAtividadesTributariasPgdas } from '../../../../modules/fiscal/publicPgdas.js';
 import { despacharSn, modoPersistenciaSn, conferirModoComandoSn } from '../../../../composition/despachoSn.js';
 import { prepararCalculoSn, gravarCalculoSn, fecharCalculoSn, exigirViaCalculoSn, conferirReplaySn, congelarCalculoSn } from '../../../../composition/apuracaoSn.js';
@@ -1374,16 +1375,19 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
       where: { id: guiaSincronizada.id, portalClientId, competencia, tipo: 'SIMPLES', source: 'SERPRO', parcelamentoId: null,
         status: 'PROCESSED', pdfBytes: { not: null }, NOT: { pdfBytes: Buffer.alloc(0) } },
       orderBy: { updatedAt: "desc" },
-      select: { id: true, status: true, valor: true, vencimento: true, emailStatus: true },
+      // Full immutable documentary evidence is needed before releasing this version.
+
     });
     if (!dasGuide) {
       out.guia = { skipped: true, reason: "das_guide_nao_encontrada" };
     } else {
+      exigirCustodiaDas(dasGuide);
       if (liberarReenvio && dasGuide.status === "PROCESSED") {
-        await prisma.guide.update({
-          where: { id: dasGuide.id },
+        const released = await prisma.guide.updateMany({
+          where: { id: dasGuide.id,hash:dasGuide.hash,updatedAt:dasGuide.updatedAt,pdfBytes:dasGuide.pdfBytes },
           data: { emailStatus: "PENDING", emailAttempts: 0, emailLastError: null, emailSentAt: null, emailNextRetryAt: null },
         });
+        if(released.count!==1)throw Object.assign(new Error('O DAS mudou antes da liberação.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});
       }
       out.guia = {
         guideId: dasGuide.id,

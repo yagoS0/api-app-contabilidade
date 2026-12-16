@@ -3,7 +3,7 @@ export { recuperarDocumentosPgdas, consultarDocumentosPgdas } from './applicatio
 
 export { identificarDeclaracaoNoIndice, validarExtratoDocumentalPgdas, validarDasDocumentalPgdas } from './domain/evidenciaDocumentalPgdas.js';
 
-export { documentosPgdas } from './domain/disponibilidadeDocumentosPgdas.js';
+export { documentosPgdas, custodiaDasConfere, exigirCustodiaDas } from './domain/disponibilidadeDocumentosPgdas.js';
 export { competenciaDoDocumentoPgdas, identidadeDocumentoPgdasConfere } from './domain/identidadeDocumentoPgdas.js';
 export { consultarFolhaDocumentalPgdas } from './application/consultarFolhaDocumentalPgdas.js';
 export { parseAtividadesPgdas, atividadesDoExtratoPgdas } from './domain/atividadesDoExtratoPgdas.js';

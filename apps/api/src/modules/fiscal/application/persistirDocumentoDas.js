@@ -36,15 +36,17 @@ export async function persistirDocumentoDas({
     driveFinalFileId: null,
     pdfBytes: mapped.pdfBuffer,
     hash: hashPdf(mapped.pdfBuffer),
-    status: "PROCESSED",
+    status: "PENDING",
     errors: [],
     ...preservedPayment,
-    emailStatusOverride,
+    emailStatusOverride: undefined,
     serproLastCheckedAt: now,
     serproLastCheckResult: labels.checkResult,
     serproLastSeenAt: now,
     serproService: resolvedServiceId,
     extracted: {
+      preparacaoCustodiaDas: true,
+      emailStatusAposCustodia: emailStatusOverride || null,
       integrationSource: "SERPRO_PGDASD",
       sistema: "PGDASD",
       servico: resolvedServiceId,
@@ -54,6 +56,7 @@ export async function persistirDocumentoDas({
       contribuinteCnpj: portalClient.cnpj,
       referencia: normalizedCompetencia,
       rawPayload: mapped.rawPayload,
+      ...(mapped.operacaoDas ? {operacaoDas:mapped.operacaoDas} : {}),
     },
   });
 

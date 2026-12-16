@@ -1,3 +1,5 @@
+import { exigirCustodiaDasVigente } from '../../composition/custodiaSn.js';
+import { exigirCustodiaDas } from '../../modules/fiscal/publicPgdas.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { prisma } from '../../infrastructure/db/prisma.js';
 import { conferirContextoCicloFiscal } from '../fiscal/automacaoCicloFiscalContext.js';
@@ -67,6 +69,8 @@ export function createCicloEnvioGuiasService(deps = {}) {
       const guide = current.guides.find(g => g.id === item.guide.id);
       if (current.dto.items.find(g => g.guideId === item.guide.id)?.reason) throw fail('ENVIO_GUIAS_REVISAO_NECESSARIA', 'Confira a guia antes do envio.');
       if (!guide || guide.status !== 'PROCESSED' || guide.paymentStatus === 'PAID' || revisaoDocumentoEnvio(guide) !== item.documentRevision) throw fail('ENVIO_GUIAS_DOCUMENTO_ALTERADO', 'A guia mudou durante o preparo.');
+      exigirCustodiaDas(guide);
+      await exigirCustodiaDasVigente(guide,db);
       await conferirParcelasParaEnvio([guide], { client: db });
       const destinations = item.target.channel === 'EMAIL' ? current.destinations.emails : current.destinations.telefones.map(c => c.telefoneE164);
       if (!destinations.includes(item.target.destination)) throw fail('ENVIO_GUIAS_DESTINO_ALTERADO', 'O destinatário mudou durante o preparo.');

@@ -1,3 +1,4 @@
+import { exigirCustodiaDasVigente } from '../../composition/custodiaSn.js';
 import { conferirParcelasParaEnvio, bloqueioEnvioParcela, SELECT_PARCELA_ENVIO } from "./GuiaParcelaEnvioGuard.js";
 import { reservarSemEntregaExterna } from './EntregaExternaGuiaService.js';
 import { registrarEnvio, marcarEnviando, marcarEnviado, marcarFalhou, marcarIndeterminado, enviosPorGuia } from './EnvioGuiaService.js';
@@ -168,6 +169,7 @@ export async function sendLatestGuidesEmailByCompany({ portalClientId, to, maxFi
     // Os anexos podem demorar a carregar. Um contato removido nesse intervalo não recebe.
     to = await validarDestinatariosAtuais(portal.id, to);
     await conferirParcelasParaEnvio(toSend);
+    for(const guide of toSend)await exigirCustodiaDasVigente(guide);
     await email.send({ to, subject, html, attachments });
 
     const sentAt = new Date();
@@ -380,6 +382,7 @@ export async function sendCompanyGuidesEmail({ portalClientId, competencia, mesV
         || g.competencia !== guides.find((x) => x.id === g.id)?.competencia)) throw loteAlterado();
     }
     await conferirParcelasParaEnvio(guides);
+    for(const guide of guides)await exigirCustodiaDasVigente(guide);
     await email.send({ to, subject, html, attachments });
 
     const sentAt = new Date();
@@ -459,6 +462,7 @@ export async function enviarGuiasExatasDoCiclo({ portalClientId, guides, destino
       beforeDispatch: async () => {
         await validateTo(portalClientId, to);
         await conferirParcelasParaEnvio(guides, { client: db });
+        for(const guide of guides)await exigirCustodiaDasVigente(guide,db);
         await beforeDispatch({ stage: 'dispatch' });
         dispatched = true;
       } });

@@ -8,8 +8,8 @@ const source = readSource('apps/api/src/application/fiscal/serpro/SerproPgdasDec
 const section = source.slice(source.indexOf('async function ensureDasGuideRecord('), source.indexOf('function parseSerproDados('));
 function fixture({ local = true, context = {}, custody } = {}) {
   const guide = { id: 'guide-a', portalClientId: 'portal-a', competencia: '2026-11', tipo: 'SIMPLES', source: 'SERPRO', status: 'PROCESSED', cnpj: 'synthetic', pdfBytes: Buffer.from('synthetic') };
-  const db = { guide: { findFirst: jest.fn(async () => local ? guide : null), findUnique: jest.fn(async () => guide) } };
-  const capture = jest.fn(async () => ({ guide: { guideId: guide.id } }));
+  const db = { serproChamada:{findFirst:jest.fn(async()=>null)}, guide: { findFirst: jest.fn(async () => local ? guide : null), findUnique: jest.fn(async () => guide) } };
+  const capture = jest.fn(async () => { if(!local) await register({},guide); return { guide: { guideId: guide.id } }; });
   const register = custody || jest.fn(async () => ['document-a']);
   const paid = jest.fn(), open = jest.fn();
   const run = new Function('prisma', 'contextoSerproAtual', 'registrarCustodiaDasPgdas', 'capturePgdasGuideForCompany', 'SERPRO_PGDASD_SERVICE_NORMAL', 'markGuidePaidBySerpro', 'markGuideOpenBySerpro', section + ';return ensureDasGuideRecord;')(db, () => ({ atualizar: true, reconsultarAposTransmissao: true, userId: 'user-a', ...context }), register, capture, 'normal', paid, open);
@@ -39,12 +39,12 @@ test.each(['missing declaration', 'wrong hash', 'wrong portal', 'oversized PDF',
   await expect(f.run(f.input)).rejects.toBe(error);
   expect(f.capture).not.toHaveBeenCalled(); expect(f.open).not.toHaveBeenCalled(); expect(f.paid).not.toHaveBeenCalled();
 });
-test('legacy null custody does not suppress explicit update', async () => {
-  const f = fixture({ custody: jest.fn(async () => null) }); await f.run(f.input);
-  expect(f.capture).toHaveBeenCalledTimes(1);
+test('completed legacy custody revalidates locally without an external repeat', async () => {
+  const f = fixture({ custody: jest.fn(async () => []) }); await f.run(f.input);
+  expect(f.capture).not.toHaveBeenCalled();expect(f.register).toHaveBeenCalledTimes(1);
 });
-test('manual update outside recovery preserves capture contract', async () => {
-  const f = fixture({ context: { reconsultarAposTransmissao: false } }); await f.run(f.input);
+test('pending operation outside recovery delegates full capture contract', async () => {
+  const f = fixture({ local:false,context: { reconsultarAposTransmissao: false } }); await f.run(f.input);
   expect(f.capture).toHaveBeenCalledTimes(1); expect(f.register).toHaveBeenCalledTimes(1);
 });
 test('first capture followed by custody failure is not promoted as available', async () => {
@@ -60,7 +60,7 @@ test('sync failure after capture and accounting prevents a second external captu
     .replace('const { capturePgdasGuideForCompany } = await import("../../../fiscal/serpro/CaptureSerproGuidesService.js");', '');
   const capture = jest.fn(); const ledger = [];
   const sync = jest.fn(async () => { capture(); ledger.push('provision'); throw new Error('metadata persistence failure'); });
-  const db = { guide: { findFirst: jest.fn(), update: jest.fn() } };
+  const db = { serproChamada:{findFirst:jest.fn(async()=>null)}, guide: { findFirst: jest.fn(), update: jest.fn() } };
   const run = new Function('prisma', 'contextoSerproAtual', 'syncPgdasByCompetencia', 'capturePgdasGuideForCompany', body + ';return sincronizarExtratoEGuia;')(db, () => ({ reconsultarAposTransmissao: true }), sync, capture);
   const result = await run({ portalClientId: 'portal-a', competencia: '2026-11', atualizar: true });
   expect(capture).toHaveBeenCalledTimes(1); expect(ledger).toEqual(['provision']);

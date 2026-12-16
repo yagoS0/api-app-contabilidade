@@ -1,3 +1,6 @@
+import { custodiaDasConfere } from '../../../modules/fiscal/publicPgdas.js';
+import { concluirChamada, reservaDocumentoDas } from './SerproCallGuard.js';
+import { registrarCustodiaDasPgdas } from '../../../composition/custodiaSn.js';
 import { validarDasDocumentalPgdas } from '../../../modules/fiscal/publicPgdas.js';
 import { contabilizarDasCapturadoComLegado } from "../../../composition/contabilidadeDasCapturado.js";
 import { persistirDocumentoDasComGuias } from "../../../composition/persistenciaDocumentoDas.js";
@@ -8,9 +11,8 @@ import {
   toGuideResponse,
   PUBLICO,
 } from "../../guides/GuideService.js";
-import { normalizeCompetencia, WHERE_GUIA_SEM_PARCELAMENTO } from "../../guides/guideContract.js";
+import { normalizeCompetencia } from "../../guides/guideContract.js";
 import { getResolvedSerproCredentials } from "./SerproRuntimeSettings.js";
-import { reutilizarGuia } from "./reutilizarGuia.js";
 import { comContextoSerpro, contextoSerproAtual } from "./serproCallContext.js";
 import {
   SerproPgdasdService,
@@ -100,13 +102,34 @@ export async function capturePgdasGuideForCompany({
     throw err;
   }
 
-  if (!contextoSerproAtual().atualizar && !validacaoDocumental) {
-    const salva = await reutilizarGuia({ portalClientId: normalizedCompanyId, competencia: normalizedCompetencia, tipo: "SIMPLES" });
-    if (salva) return { ...salva, company: portalClient };
+  if (!validacaoDocumental) {
+    const circular = await prisma.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:normalizedCompanyId,competencia:normalizedCompetencia}}});
+    const numeroDeclaracao = String(circular?.pgdasNumeroDeclaracao || '').trim();
+    if(!numeroDeclaracao) throw Object.assign(new Error('DAS sem identidade declaratória comprovada.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});
+    validacaoDocumental = {numeroDeclaracao,autorizar:async()=>{
+      const atual=await prisma.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:normalizedCompanyId,competencia:normalizedCompetencia}}});
+      const empresa=await prisma.portalClient.findUnique({where:{id:normalizedCompanyId},select:{cnpj:true}});
+      if(String(atual?.pgdasNumeroDeclaracao || '')!==numeroDeclaracao || onlyDigits(empresa?.cnpj)!==onlyDigits(portalClient.cnpj))
+        throw Object.assign(new Error('A versão fiscal mudou durante a recuperação.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});
+    }};
   }
-  if (validacaoDocumental) await validacaoDocumental.autorizar();
-  const runtime = await getResolvedSerproCredentials();
-  const procuradorCnpj = onlyDigits(contratanteCnpj || runtime.certificate.document);
+  if(!String(validacaoDocumental.numeroDeclaracao || '').trim() || typeof validacaoDocumental.autorizar !== 'function')
+    throw Object.assign(new Error('DAS sem identidade declaratória comprovada.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});
+  await validacaoDocumental.autorizar();
+  const salva = await prisma.guide.findFirst({where:{portalClientId:normalizedCompanyId,competencia:normalizedCompetencia,
+    tipo:'SIMPLES',source:'SERPRO',parcelamentoId:null,status:{in:['PENDING','PROCESSED']}},orderBy:{updatedAt:'desc'}});
+  const pendente = await prisma.serproChamada.findFirst({where:{cnpj:onlyDigits(portalClient.cnpj),competencia:normalizedCompetencia,
+    idSistema:'PGDASD',idServico:{in:[SERPRO_PGDASD_SERVICE_NORMAL,SERPRO_PGDASD_SERVICE_COBRANCA]},status:{in:['reservada','incerta']}}});
+  if(!contextoSerproAtual().atualizar && !pendente && custodiaDasConfere(salva,validacaoDocumental.numeroDeclaracao)) {
+    await validacaoDocumental.autorizar();
+    return {company:portalClient,guide:toGuideResponse(salva,{publico:PUBLICO.ESCRITORIO}),
+      circular:await prisma.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:normalizedCompanyId,competencia:normalizedCompetencia}}}),
+      accounting:{ok:true,generatedEntries:[]},reutilizado:true,integration:{origem:'ARQUIVO_SALVO',chamadaSerpro:false}};
+  }
+  const recuperacaoLocal = Boolean(salva?.extracted?.rawPayload && String(salva.extracted.pgdasNumeroDeclaracao || '')===String(validacaoDocumental.numeroDeclaracao)
+    && (salva.extracted.preparacaoCustodiaDas || pendente));
+  const runtime = recuperacaoLocal ? {certificate:{document:salva.extracted.contratanteCnpj}} : await getResolvedSerproCredentials();
+  const procuradorCnpj = onlyDigits(recuperacaoLocal ? runtime.certificate.document : contratanteCnpj || runtime.certificate.document);
   if (!procuradorCnpj || procuradorCnpj.length !== 14) {
     const err = new Error("serpro_procurador_cnpj_not_configured");
     err.code = "SERPRO_PROCURADOR_CNPJ_NOT_CONFIGURED";
@@ -114,25 +137,11 @@ export async function capturePgdasGuideForCompany({
   }
 
   const service = new SerproPgdasdService();
-  const resolvedServiceId = resolvePgdasdServiceId({
+  const resolvedServiceId = recuperacaoLocal ? salva.serproService : resolvePgdasdServiceId({
     competencia: normalizedCompetencia,
     serviceId,
   });
-  const response =
-    resolvedServiceId === SERPRO_PGDASD_SERVICE_COBRANCA
-      ? await service.emitirDasCobranca({
-          contratanteCnpj: procuradorCnpj,
-          contribuinteCnpj: portalClient.cnpj,
-          periodoApuracao: normalizedCompetencia,
-          dataConsolidacao,
-        })
-      : await service.emitirDasNormal({
-          contratanteCnpj: procuradorCnpj,
-          contribuinteCnpj: portalClient.cnpj,
-          periodoApuracao: normalizedCompetencia,
-          dataConsolidacao,
-        });
-
+  const concluirDocumento = async (response, operacaoDas = null) => {
   const mapped = await interpretarRespostaDasComPdf({
     response,
     contribuinteCnpj: portalClient.cnpj,
@@ -144,6 +153,7 @@ export async function capturePgdasGuideForCompany({
     await validacaoDocumental.autorizar();
     // Identidade recebida da consulta oficial autenticada, nunca do corpo HTTP.
     mapped.pgdasNumeroDeclaracao = validacaoDocumental.numeroDeclaracao;
+    mapped.operacaoDas = operacaoDas;
   }
 
   const sourceFileId = buildGuideSourceFileId({
@@ -155,7 +165,7 @@ export async function capturePgdasGuideForCompany({
 
   const labels = mapGuideLabels(resolvedServiceId);
 
-  const { guide, now } = await persistirDocumentoDasComGuias({
+  const { guide: preparada, now } = await persistirDocumentoDasComGuias({
     existingGuideId,
     portalClient,
     mapped,
@@ -167,6 +177,10 @@ export async function capturePgdasGuideForCompany({
     procuradorCnpj,
   });
 
+  await validacaoDocumental.autorizar();
+  await registrarCustodiaDasPgdas({portalClientId:normalizedCompanyId,competencia:normalizedCompetencia,
+    numeroDeclaracao:validacaoDocumental.numeroDeclaracao,cnpj:portalClient.cnpj,autorId:contextoSerproAtual().userId},preparada);
+  const guide=await prisma.guide.findUnique({where:{id:preparada.id}});
   const { circular, accounting } = await contabilizarDasCapturadoComLegado({
     portalClient,
     normalizedCompetencia,
@@ -177,33 +191,6 @@ export async function capturePgdasGuideForCompany({
     somenteDocumentos,
   });
 
-  // Limpa DAS duplicado da mesma competência — a captura pode rodar de novo (recálculo, retentativa)
-  // e a guia nova substitui a anterior.
-  //
-  // ⚠ `parcelamentoId: null` NÃO É DETALHE — sem ele isto APAGA PARCELA DE PARCELAMENTO.
-  // A parcela é gravada com exatamente os três valores filtrados aqui — `tipo:"SIMPLES"`,
-  // `source:"SERPRO"`, `status:"PROCESSED"` (`CaptureSerproParcelaService.js:89,92,97`) — porque a
-  // parcela do Simples é indistinguível do DAS do mês por tipo; o que as separa é só o vínculo.
-  //
-  // O estrago não era hipotético nem raro: quem dispara é a captura NORMAL do DAS, que roda toda vez
-  // que se busca o extrato da competência. Ela levava junto a parcela daquele mês e, com ela,
-  // `lancamentoId`, `baixada`, `dataBaixa` e — por cascade — todo o `TributoParcela`. O parcelamento
-  // perdia a parcela e o vínculo com o lançamento contábil já feito, sem uma linha de aviso.
-  //
-  // É a mesma regra que `guideCompliance` e o rótulo da guia já aplicam: **decide o VÍNCULO, nunca o
-  // tipo**. `WHERE_GUIA_SEM_PARCELAMENTO` é a forma compartilhada dessa pergunta — usada aqui para
-  // não virar a quarta cópia local dela.
-  if (!somenteDocumentos) await prisma.guide.deleteMany({
-    where: {
-      portalClientId: portalClient.id,
-      competencia: normalizedCompetencia,
-      tipo: "SIMPLES",
-      source: "SERPRO",
-      status: "PROCESSED",
-      ...WHERE_GUIA_SEM_PARCELAMENTO,
-      NOT: { id: guide.id },
-    },
-  });
 
   return {
     company: {
@@ -222,4 +209,28 @@ export async function capturePgdasGuideForCompany({
       numeroDocumento: mapped.numeroDocumento,
     },
   };
+  };
+  // Complete saved preparation, accounting and its exact reservation locally.
+  if(salva?.extracted?.rawPayload && String(salva.extracted.pgdasNumeroDeclaracao || '')===String(validacaoDocumental.numeroDeclaracao)
+    && (salva.extracted.preparacaoCustodiaDas || pendente)) {
+    const operacao=salva.extracted.operacaoDas;
+    if(pendente && (!operacao?.reservaId || operacao.reservaId!==pendente.id))
+      throw Object.assign(new Error('Preparação não vinculada à reserva pendente.'),{code:'SERPRO_CHAMADA_EM_ANDAMENTO'});
+    if(pendente) {
+      const vinculada=await reservaDocumentoDas(operacao.payload,operacao.rota);
+      if(!vinculada || vinculada.id!==pendente.id)throw Object.assign(new Error('Resposta local não corresponde à reserva original.'),{code:'SERPRO_REGISTRO_INDETERMINADO'});
+    }
+    existingGuideId=salva.id;
+    const resultado=await concluirDocumento(salva.extracted.rawPayload,operacao);
+    if(pendente) {
+      const reserva=await reservaDocumentoDas(operacao.payload,operacao.rota);
+      if(!reserva || reserva.id!==operacao.reservaId)throw Object.assign(new Error('A reserva documental mudou.'),{code:'SERPRO_REGISTRO_INDETERMINADO'});
+      await concluirChamada(reserva,{httpStatus:200,recuperada:true});
+    }
+    return {...resultado,reutilizado:true};
+  }
+  const params={contratanteCnpj:procuradorCnpj,contribuinteCnpj:portalClient.cnpj,periodoApuracao:normalizedCompetencia,
+    dataConsolidacao,validarDocumento:concluirDocumento};
+  return resolvedServiceId === SERPRO_PGDASD_SERVICE_COBRANCA ? service.emitirDasCobranca(params) : service.emitirDasNormal(params);
+
 }

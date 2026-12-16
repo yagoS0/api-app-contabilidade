@@ -240,57 +240,24 @@ async function tryEnsureDasGuideRecord(params) {
 }
 
 async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCnpj, dasIndex, numeroDeclaracao }) {
-  if (!String(numeroDeclaracao || "").trim()) throw Object.assign(new Error("DAS sem prova da versão fiscal exata."), { code: "SN_DAS_CUSTODIA_PENDENTE" });
-  let guide = await prisma.guide.findFirst({
-    where: {
-      portalClientId,
-      competencia,
-      tipo: "SIMPLES",
-      source: "SERPRO",
-      parcelamentoId: null,
-      status: "PROCESSED",
-    },
-    orderBy: { updatedAt: "desc" },
-  });
-
-  // Na recuperação pós-transmissão, uma cópia da versão fiscal exata pode
-  // completar a custódia sem repetir emissão nem contabilização. Atualização
-  // manual fora deste contexto mantém o contrato de recálculo existente.
-  let custodiaConfirmada = false;
-  if (guide?.pdfBytes?.length && contextoSerproAtual().reconsultarAposTransmissao) {
-    try {
-      const prova = await registrarCustodiaDasPgdas({ portalClientId, competencia, numeroDeclaracao,
-        cnpj: guide.cnpj, autorId: contextoSerproAtual().userId }, guide);
-      custodiaConfirmada = Array.isArray(prova) && prova.length > 0;
-    } catch (error) {
-      // O erro de custódia agrega versão, identidade, integridade e persistência.
-      // Nenhum desses retornos comprova autorização para repetir captura paga.
-      throw error;
-    }
-  }
-
-  if (!guide?.pdfBytes?.length || (contextoSerproAtual().atualizar && !custodiaConfirmada)) {
-    const captured = await capturePgdasGuideForCompany({
-      portalClientId,
-      competencia,
-      contratanteCnpj,
-      serviceId: SERPRO_PGDASD_SERVICE_NORMAL,
-    });
-    guide = await prisma.guide.findUnique({ where: { id: captured.guide.guideId } });
-  }
-
-  if (!guide) return null;
-
-  if (!custodiaConfirmada) await registrarCustodiaDasPgdas({ portalClientId, competencia, numeroDeclaracao,
-    cnpj: guide.cnpj, autorId: contextoSerproAtual().userId }, guide);
-
-  if (dasIndex?.dasPago) {
-    await markGuidePaidBySerpro({ guideId: guide.id });
+  if (!String(numeroDeclaracao || '').trim()) throw Object.assign(new Error('DAS sem prova da versão fiscal exata.'), {code:'SN_DAS_CUSTODIA_PENDENTE'});
+  let guide=await prisma.guide.findFirst({where:{portalClientId,competencia,tipo:'SIMPLES',source:'SERPRO',parcelamentoId:null,
+    status:{in:['PROCESSED','PENDING']}},orderBy:{updatedAt:'desc'}});
+  const versaoSalva=guide?.extracted?.custodiaDas?.numeroDeclaracao || guide?.extracted?.pgdasNumeroDeclaracao;
+  if(versaoSalva && String(versaoSalva)!==String(numeroDeclaracao))guide=null;
+  const reservaPendente=guide && await prisma.serproChamada.findFirst({where:{cnpj:String(guide.cnpj || '').replace(/\D/g,''),competencia,
+    idSistema:'PGDASD',idServico:{in:['GERARDAS12','GERARDASCOBRANCA17']},status:{in:['reservada','incerta']}}});
+  if(guide?.pdfBytes?.length && guide.status==='PROCESSED' && !guide.extracted?.preparacaoCustodiaDas && !reservaPendente) {
+    // Revalidate a completed exact version without a new external operation.
+    await registrarCustodiaDasPgdas({portalClientId,competencia,numeroDeclaracao,cnpj:guide.cnpj,autorId:contextoSerproAtual().userId},guide);
   } else {
-    await markGuideOpenBySerpro({ guideId: guide.id });
+    const captured=await capturePgdasGuideForCompany({portalClientId,competencia,contratanteCnpj,serviceId:SERPRO_PGDASD_SERVICE_NORMAL});
+    guide=await prisma.guide.findUnique({where:{id:captured.guide.guideId}});
   }
-
-  return prisma.guide.findUnique({ where: { id: guide.id } });
+  if(!guide)return null;
+  if(dasIndex?.dasPago)await markGuidePaidBySerpro({guideId:guide.id});
+  else await markGuideOpenBySerpro({guideId:guide.id});
+  return prisma.guide.findUnique({where:{id:guide.id}});
 }
 
 function parseSerproDados(responseData) {

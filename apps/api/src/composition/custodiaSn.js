@@ -1,6 +1,7 @@
+import { exigirCustodiaDas, custodiaDasConfere } from '../modules/fiscal/publicPgdas.js';
 import { createHash } from 'node:crypto';
 import { prisma } from '../infrastructure/db/prisma.js';
-import { persistenciaSnAtiva } from '../modules/fiscal/infrastructure/prisma/persistenciaSn.js';
+import { persistenciaSnAtiva, transacaoSn } from '../modules/fiscal/infrastructure/prisma/persistenciaSn.js';
 import { custodiarDocumentosSn, autorizarLeituraCustodiaSn, negarLeituraSn } from '../modules/fiscal/infrastructure/prisma/custodiaSn.js';
 import { lerDownloadDocumentoPgdas } from './documentosPgdas.js';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
@@ -32,7 +33,6 @@ export async function lerDocumentoCustodiadoSn(entrada, fonte, tipo, ler = lerDo
 // A guide without exact declaration identity is a pending custody item, never
 // silently attached to the latest declaration of the period.
 export async function registrarCustodiaDasPgdas(entrada, guia, db = prisma) {
-  if (!persistenciaSnAtiva()) return null;
   const buffer = guia?.pdfBytes ? Buffer.from(guia.pdfBytes) : null;
   const negar = () => { throw Object.assign(new Error('DAS sem prova da versão fiscal exata.'), { code: 'SN_DAS_CUSTODIA_PENDENTE' }); };
   if (!buffer?.length || buffer.length > 8 * 1024 * 1024 || !entrada.numeroDeclaracao
@@ -42,8 +42,23 @@ export async function registrarCustodiaDasPgdas(entrada, guia, db = prisma) {
   const pdf = await pdfParse(new Uint8Array(buffer), { max: 50 });
   if (pdf.numpages > 50 || pdf.text?.length > 2 * 1024 * 1024
     || !identidadeDocumentoPgdasConfere(pdf.text, entrada)) negar();
-  return custodiarDocumentosSn(db, entrada, [{ tipo: 'DAS', guiaId: guia.id,
-    buffer, hash: guia.hash, storageKey: `database:Guide:${guia.id}:${guia.hash}` }]);
+  return transacaoSn(db, async tx => {
+    const atual = await tx.guide.findUnique({where:{id:guia.id}});
+    const circular = await tx.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:entrada.portalClientId,competencia:entrada.competencia}}});
+    if (!atual || atual.hash !== guia.hash || String(atual.updatedAt) !== String(guia.updatedAt)
+      || !Buffer.from(atual.pdfBytes || []).equals(buffer)
+      || String(circular?.pgdasNumeroDeclaracao || '') !== String(entrada.numeroDeclaracao)) negar();
+    const ids = persistenciaSnAtiva() ? await custodiarDocumentosSn(tx, entrada, [{ tipo:'DAS',guiaId:guia.id,
+      buffer,hash:guia.hash,storageKey:`database:Guide:${guia.id}:${guia.hash}` }]) : [];
+    const custodiaDas = {numeroDeclaracao:String(entrada.numeroDeclaracao),portalClientId:entrada.portalClientId,
+      competencia:entrada.competencia,hash:guia.hash,modo:persistenciaSnAtiva()?'estruturada':'legado'};
+    const preparacao = atual.extracted?.preparacaoCustodiaDas === true;
+    const emailStatus = preparacao ? (atual.extracted?.emailStatusAposCustodia === 'PRESERVE' ? atual.extracted?.emailStatusAnteriorCustodia || null : 'PENDING') : atual.emailStatus;
+    const r = await tx.guide.updateMany({where:{id:guia.id,hash:guia.hash,updatedAt:atual.updatedAt,pdfBytes:buffer},
+      data:{status:'PROCESSED',emailStatus,extracted:{...(atual.extracted || {}),preparacaoCustodiaDas:false,custodiaDas}}});
+    if(r.count !== 1) negar();
+    return ids;
+  });
 }
 
 export async function registrarCustodiaPgdas(entrada, arquivos, db = prisma) {
@@ -61,4 +76,18 @@ export async function registrarCustodiaPgdas(entrada, arquivos, db = prisma) {
       buffer: r.buffer, hash: createHash('sha256').update(r.buffer).digest('hex') });
   }
   return custodiarDocumentosSn(db, entrada, documentos);
+}
+
+// Downloads may read a valid historical version. Dispatch must use the current
+// declaration and re-read the exact bytes after any preparatory reservation.
+export async function exigirCustodiaDasVigente(guia, db = prisma) {
+  if(guia?.id && (!guia.source || !guia.tipo))guia=await db.guide.findUnique({where:{id:guia.id}});
+  if(!guia?.source || !guia?.tipo)throw Object.assign(new Error('Identidade documental não comprovada para envio.'),{code:'GUIA_CONTEXTO_INCOMPLETO'});
+  if(guia?.source!=='SERPRO' || guia.tipo!=='SIMPLES' || guia.parcelamentoId || guia.parcelaId)return;
+  exigirCustodiaDas(guia);
+  const atual=await db.guide.findUnique({where:{id:guia.id}});
+  const circular=await db.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:guia.portalClientId,competencia:guia.competencia}}});
+  if(!custodiaDasConfere(atual,circular?.pgdasNumeroDeclaracao) || atual.hash!==guia.hash
+    || atual.extracted.custodiaDas.numeroDeclaracao!==guia.extracted.custodiaDas.numeroDeclaracao)
+    throw Object.assign(new Error('O DAS não corresponde à declaração vigente para envio.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});
 }
