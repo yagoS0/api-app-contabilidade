@@ -83,6 +83,9 @@ const real = new Set([
   'application/guides/linhaDigitavelArrecadacao.js',
   'modules/guides/public.js',
   'modules/fiscal/domain/disponibilidadeDocumentosPgdas.js',
+  'modules/fiscal/domain/disponibilidadeEnvioDas.js',
+  'modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js',
+  'application/fiscal/serpro/pgdasDocumentos.js',
   'modules/guides/infrastructure/prisma/leituraRecolhimentosFolhaFiscal.js',
   'application/guides/lib/comprovantePagamento.js',
   'modules/guides/domain/classificacaoDocumento.js',
@@ -132,13 +135,14 @@ function load(id) {
   // This isolated composition consumes only the documentary custody exports.
   // Load their actual implementation, not a permissive stub or the unrelated
   // fiscal use cases re-exported by the production facade.
-  if (id === 'modules/fiscal/publicPgdas.js') id = 'modules/fiscal/domain/disponibilidadeDocumentosPgdas.js';
+  // The isolated facade links the real custody and send-eligibility domains.
   if (!carregando.has(id)) carregando.set(id, criarModulo(id));
   return carregando.get(id);
 }
 async function criarModulo(id) {
   let mod;
-  if (doubles.has(id)) mod = synthetic(id, doubles.get(id));
+  if (id === 'modules/fiscal/publicPgdas.js') mod = new vm.SourceTextModule("export * from './domain/disponibilidadeDocumentosPgdas.js'; export * from './domain/disponibilidadeEnvioDas.js';", {context,identifier:id});
+  else if (doubles.has(id)) mod = synthetic(id, doubles.get(id));
   else {
     assert.ok(real.has(id), 'Atualize a composição isolada da especificação para importar ' + id);
     mod = new vm.SourceTextModule(await readFile(path.join(src,id),'utf8'), {
