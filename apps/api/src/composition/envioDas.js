@@ -36,8 +36,12 @@ function canalDoPreviewConcluido(row, item, canal, envios) {
   if (['ACEITO','CONCLUIDO'].includes(row.dispatches?.[item.guideId]?.[canal]?.status)) return true;
   const targets = canal==='WHATSAPP' ? (item.destinatarios?.telefones || []).map(c=>c.telefoneE164) : item.destinatarios?.emails || [];
   if (!row.reservadaEm || !targets.length) return false;
-  return targets.every(destino=>envios.some(e=>e.guideId===item.guideId && e.canal===canal && e.destino===destino
-    && ['enviado','entregue','lido'].includes(e.status) && e.historicoTentativas?.some(t=>t.id===e.tentativaAtualId
+  return targets.every(destino=>envios.some(e=>canal==='WHATSAPP' && row.claim
+    && row.whatsappReservations?.[item.guideId]?.[destino]?.claim===row.claim
+    && row.whatsappReservations[item.guideId][destino].envioId===e.id
+    && row.whatsappReservations[item.guideId][destino].arquivoHash===item.arquivoHash
+    && e.guideId===item.guideId && e.canal===canal && e.destino===destino
+    && e.historicoTentativas?.some(t=>t.id===row.whatsappReservations[item.guideId][destino].tentativaId
       && ['enviado','entregue','lido'].includes(t.status) && t.arquivoSha256===item.arquivoHash
       && new Date(t.criadoEm).getTime() >= new Date(row.reservadaEm).getTime())));
 }

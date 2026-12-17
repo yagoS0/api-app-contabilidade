@@ -1,3 +1,4 @@
+import { createOperationsGuideEvidence } from '../../application/operacoes/OperationsGuideEvidence.js';
 import { registrarEnvio, marcarEnviando } from '../../application/guides/EnvioGuiaService.js';
 import { contextoPedidoManualEnvio, pedidoManualEnvioAtual } from '../../application/tasks/ManualTaskService.js';
 import { PrismaClient } from '@prisma/client';
@@ -5,7 +6,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { revisaoConferenciaDas } from '../../modules/fiscal/publicPgdas.js';
 import { chaveCoordenacaoFs12 } from '../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { cancelarEnvioDas, revisaoCancelamentoEnvioDas, conferirEnvioDasAntesEfeito, pendenciasEnvioDas } from '../envioDas.js';
-import { reservarSemEntregaExterna } from '../../application/guides/EntregaExternaGuiaService.js';
+import { reservarSemEntregaExterna, revisaoEntrega } from '../../application/guides/EntregaExternaGuiaService.js';
 import { reabrirFechamento } from '../../application/notas/apuracao/v2/FechamentoService.js';
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 suite('Lote33: mutex e cancelamento com duas conexões PostgreSQL',()=>{
@@ -66,7 +67,7 @@ suite('Lote33: mutex e cancelamento com duas conexões PostgreSQL',()=>{
  await expect(reabrirFechamento(f.entrada,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_PENDENTE'});
  const current=await db.envioGuiaTentativa.create({data:{envioGuiaId:send.id,status:'enviado',arquivoSha256:f.guia.hash,criadoEm:new Date(reserved.getTime()+1)}});
  await db.envioGuia.update({where:{id:send.id},data:{tentativaAtualId:current.id}});
- expect((await pendenciasEnvioDas(db,f.entrada)).pendencias).toHaveLength(0);
+ expect((await pendenciasEnvioDas(db,f.entrada)).pendencias).toHaveLength(1);
  await db.appSetting.update({where:{key},data:{value:{...row,items:[{...row.items[0],destinatarios:{...row.items[0].destinatarios,telefones:[{telefoneE164:'+5511888880000'}]}}]}}});
  await expect(reabrirFechamento(f.entrada,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_PENDENTE'});
  });
@@ -95,6 +96,80 @@ suite('Lote33: mutex e cancelamento com duas conexões PostgreSQL',()=>{
  await expect(reabrirFechamento(f.entrada,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_PENDENTE'});
  await db.envioGuia.create({data:{guideId:f.guia.id,canal:'EMAIL',destino:'sintetico@example.invalid',status:'enviado'}});
  expect((await reabrirFechamento(f.entrada,db)).ok).toBe(true);
+ });
+
+ test('009 conferencia legada permanece valida apos reserva PG alterar updatedAt',async()=>{
+ const f=await seed();const reviewed=new Date('2026-12-02');
+ const legacy=await db.guide.update({where:{id:f.guia.id},data:{extracted:{},reviewedByUserId:f.user.id,reviewedAt:reviewed,updatedAt:reviewed}});
+ await conferirEnvioDasAntesEfeito(legacy,db);
+ const reserved=await reserve({...f,guia:legacy});
+ expect(reserved.updatedAt.getTime()).not.toBe(reviewed.getTime());
+ await expect(conferirEnvioDasAntesEfeito(reserved,db)).resolves.toBeUndefined();
+ });
+
+ test('009 preview exige sua propria tentativa WA; capability reserva exata libera somente o dono',async()=>{
+ const f=await seed();const destino='+5511999990000';
+ const service=createOperationsGuideEvidence({db,recipients:async()=>({emails:[],telefones:[{telefoneE164:destino}]})});
+ const input={userId:f.user.id,companyId:f.id,competencia,items:[{guideId:f.guia.id,reenviarConfirmado:true}],whatsappRequested:true};
+ const preview=await service.preview(input);expect(preview.items).toHaveLength(1);
+ const capability=await service.reserve({...input,token:preview.token});
+ const independent=await registrarEnvio({guideId:f.guia.id,canal:'WHATSAPP',destino,tx:db});
+ const r1=await marcarEnviando(independent.envio.id,db);
+ await db.envioGuiaTentativa.update({where:{id:r1.tentativaId},data:{status:'enviado',arquivoSha256:f.guia.hash}});
+ await db.envioGuia.update({where:{id:independent.envio.id},data:{status:'enviado'}});
+ await expect(reabrirFechamento(f.entrada,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_PENDENTE'});
+ await registrarEnvio({guideId:f.guia.id,canal:'WHATSAPP',destino,reenviar:true,tx:db});
+ const r2=await capability.reserveWhatsapp({guide:f.guia,canal:'WHATSAPP',destino},tx=>marcarEnviando(independent.envio.id,tx));
+ expect(r2.reservado).toBe(true);expect(r2.tentativaId).not.toBe(r1.tentativaId);
+ const row=(await db.appSetting.findUnique({where:{key:'operations_guide_preview:'+preview.token}})).value;
+ expect(row.whatsappReservations[f.guia.id][destino]).toMatchObject({claim:row.claim,tentativaId:r2.tentativaId});
+ await db.envioGuiaTentativa.update({where:{id:r2.tentativaId},data:{status:'enviado',arquivoSha256:f.guia.hash}});
+ await db.envioGuia.update({where:{id:independent.envio.id},data:{status:'enviado'}});
+ for(const field of ['claim','tentativaId','arquivoHash']){
+   const altered=structuredClone(row);altered.whatsappReservations[f.guia.id][destino][field]='independente';
+   await db.appSetting.update({where:{key:'operations_guide_preview:'+preview.token},data:{value:altered}});
+   expect((await pendenciasEnvioDas(db,f.entrada)).pendencias).toHaveLength(1);
+ }
+ await db.appSetting.update({where:{key:'operations_guide_preview:'+preview.token},data:{value:row}});
+ expect((await pendenciasEnvioDas(db,f.entrada)).pendencias).toHaveLength(0);
+ await expect(capability.reserveWhatsapp({guide:f.guia,canal:'WHATSAPP',destino},tx=>marcarEnviando(independent.envio.id,tx))).rejects.toMatchObject({code:'OPERATIONS_PREVIEW_CHANGED'});
+ await registrarEnvio({guideId:f.guia.id,canal:'WHATSAPP',destino,reenviar:true,tx:db});
+ const r3=await marcarEnviando(independent.envio.id,db);
+ expect(r3.tentativaId).not.toBe(r2.tentativaId);
+ await expect(reabrirFechamento(f.entrada,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_EM_ANDAMENTO'});
+ await db.envioGuiaTentativa.update({where:{id:r3.tentativaId},data:{status:'falhou'}});
+ await db.envioGuia.update({where:{id:independent.envio.id},data:{status:'falhou'}});
+ expect((await pendenciasEnvioDas(db,f.entrada)).pendencias).toHaveLength(0);
+ expect((await reabrirFechamento(f.entrada,db)).ok).toBe(true);
+
+ });
+
+ test.each(['valor','pdf','empresa','declaracao'])('009 conferencia legada preservada nao permite alteracao material %s',async mode=>{
+ const f=await seed();const stamp=new Date('2026-12-02');
+ const legacy=await db.guide.update({where:{id:f.guia.id},data:{extracted:{},reviewedByUserId:f.user.id,reviewedAt:stamp,updatedAt:stamp}});
+ const reserved=await reserve({...f,guia:legacy});
+ if(mode==='valor')await db.guide.update({where:{id:f.guia.id},data:{valor:101}});
+ if(mode==='pdf')await db.guide.update({where:{id:f.guia.id},data:{pdfBytes:Buffer.from('%PDF-alterado')}});
+ if(mode==='declaracao')await db.apuracaoSnapshot.update({where:{portalClientId_competencia:{portalClientId:f.id,competencia}},data:{numeroDeclaracao:'B',transmitidoEm:new Date()}});
+ const expected=mode==='empresa'?{...reserved,portalClientId:randomUUID()}:reserved;
+ await expect(conferirEnvioDasAntesEfeito(expected,db)).rejects.toBeDefined();
+ });
+
+ test('009 conferencia legada ja alterada nao e promovida pela reserva',async()=>{
+ const f=await seed();const stamp=new Date('2026-12-02');
+ const altered=await db.guide.update({where:{id:f.guia.id},data:{extracted:{},reviewedByUserId:f.user.id,reviewedAt:stamp,updatedAt:new Date(stamp.getTime()+1)}});
+ await expect(reserve({...f,guia:altered})).rejects.toMatchObject({code:'SN_DAS_CONFERENCIA_PENDENTE'});
+ const saved=await db.guide.findUnique({where:{id:f.guia.id}});expect(saved.extracted.conferenciaManualDas).toBeUndefined();expect(saved.emailStatus).toBe('PENDING');
+ });
+ test('009 capability WA nao ignora entrega externa sem reenvio explicitamente confirmado',async()=>{
+ const f=await seed();const destino='+5511999990000';
+ const external=await db.envioGuia.create({data:{guideId:f.guia.id,canal:'EXTERNO',status:'declarado_externo'}});
+ const t=await db.envioGuiaTentativa.create({data:{envioGuiaId:external.id,status:'declarado_externo',snapshot:{guideId:f.guia.id,companyId:f.id,atorId:f.user.id,registradoEm:new Date().toISOString(),revisaoDocumento:revisaoEntrega(f.guia)}}});
+ await db.envioGuia.update({where:{id:external.id},data:{tentativaAtualId:t.id}});
+ const service=createOperationsGuideEvidence({db,recipients:async()=>({emails:[],telefones:[{telefoneE164:destino}]})});
+ const input={userId:f.user.id,companyId:f.id,competencia,items:[{guideId:f.guia.id}],whatsappRequested:true};
+ const p=await service.preview(input);const capability=await service.reserve({...input,token:p.token});const callback=jest.fn();
+ await expect(capability.reserveWhatsapp({guide:f.guia,canal:'WHATSAPP',destino},callback)).rejects.toMatchObject({code:'GUIA_ENTREGA_EXTERNA'});expect(callback).not.toHaveBeenCalled();
  });
 
 });

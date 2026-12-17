@@ -1,6 +1,6 @@
 import { lerConsultaIndicePgdas } from '../modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js';
 import { contextoSerproAtual } from '../application/fiscal/serpro/serproCallContext.js';
-import { exigirCustodiaDas, custodiaDasConfere, disponibilidadeEnvioDas, dasMensal } from '../modules/fiscal/publicPgdas.js';
+import { exigirCustodiaDas, custodiaDasConfere, disponibilidadeEnvioDas, dasMensal, conferenciaManualDasValida, revisaoConferenciaDas, referenciaDeclaratoriaDas } from '../modules/fiscal/publicPgdas.js';
 import { createHash } from 'node:crypto';
 import { prisma } from '../infrastructure/db/prisma.js';
 import { persistenciaSnAtiva, transacaoSn } from '../modules/fiscal/infrastructure/prisma/persistenciaSn.js';
@@ -118,6 +118,27 @@ export async function exigirCustodiaDasVigente(guia, db = prisma) {
   const antes = await ler(); validar(antes);
   const depois = await ler(); validar(depois);
   if (JSON.stringify(antes) !== JSON.stringify(depois)) throw Object.assign(new Error('A revisão do DAS mudou antes do envio.'), { code: 'SN_DAS_CUSTODIA_PENDENTE', status: 409 });
+}
+
+// Called only under the existing fiscal/guide reservation locks. Preserve a validated
+// legacy review before transport bookkeeping changes updatedAt; never infer a review.
+export async function preservarConferenciaManualNaReserva(guia, tx) {
+  if (guia.extracted?.conferenciaManualDas || !conferenciaManualDasValida(guia)) return;
+  await exigirCustodiaDasVigente(guia, tx);
+  const chave = { portalClientId_competencia: { portalClientId: guia.portalClientId, competencia: guia.competencia } };
+  const [circular, snapshot, company] = await Promise.all([
+    tx.companyMonthlyCircular.findUnique({where:chave}), tx.apuracaoSnapshot.findUnique({where:chave}),
+    tx.portalClient.findUnique({where:{id:guia.portalClientId}}),
+  ]);
+  const consulta = await lerConsultaIndicePgdas(tx, guia, company, circular, snapshot);
+  if (disponibilidadeEnvioDas(guia,{circular,snapshot,consulta}).estado !== 'ENVIAR')
+    throw Object.assign(new Error('A conferência fiscal mudou.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});
+  const result = await tx.guide.updateMany({where:{id:guia.id,portalClientId:guia.portalClientId,updatedAt:guia.updatedAt,hash:guia.hash},data:{
+    updatedAt:guia.updatedAt,
+    extracted:{...(guia.extracted || {}),conferenciaManualDas:{autorId:guia.reviewedByUserId,conferidaEm:new Date(guia.reviewedAt).toISOString(),
+      numeroDeclaracao:referenciaDeclaratoriaDas({circular,snapshot,consulta}),revisao:revisaoConferenciaDas(guia)}},
+  }});
+  if (result.count !== 1) throw Object.assign(new Error('O documento mudou durante a reserva.'),{code:'GUIA_ALTERADA'});
 }
 
 // Historical download only: retain the original immutable declaration proof.

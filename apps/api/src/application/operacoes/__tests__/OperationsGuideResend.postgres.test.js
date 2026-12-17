@@ -1,3 +1,4 @@
+import { sendLatestGuidesEmailByCompany } from '../../guides/GuideCompanyEmailService.js';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID,createHash } from 'node:crypto';
 import {revisaoConferenciaDas} from '../../../modules/fiscal/publicPgdas.js';
@@ -12,7 +13,7 @@ import { runGuideEmailWorkerSelected } from '../../../workers/guideEmailWorker.j
 const raw=process.env.TEST_OPERATIONS_PG_URL;
 let mockPg;const mockTransport=jest.fn(async()=>({id:'synthetic-only'}));
 const mockSend=jest.fn(async payload=>{await payload.beforeDispatch?.();return mockTransport();});let mockLoadPdf;
-(raw?test:test.skip).each(['after-auth','concurrency','timeout','legacy-sending','legacy-indeterminate'])('PG %s: real selected consumer, persisted claim and fake transport',async mode=>{
+(raw?test:test.skip).each(['after-auth','concurrency','timeout','legacy-sending','legacy-indeterminate','legacy-reviewed'])('PG %s: real selected consumer, persisted claim and fake transport',async mode=>{
  assertRotinasPostgresDestination({raw});
  const pg=new PrismaClient({datasources:{db:{url:raw}}});mockPg=pg;
  try{
@@ -32,6 +33,7 @@ const mockSend=jest.fn(async payload=>{await payload.beforeDispatch?.();return m
   await pg.companyFirmAccess.create({data:{companyId:portalId,userId,role:'ACCOUNTANT',status:'ACTIVE'}});
   await pg.contatoWhatsapp.create({data:{id:contactId,portalClientId:portalId,nome:'Teste',email:'synthetic@example.test',ativo:true}});
   const bytes=Buffer.from('%PDF-synthetic-'+guideId);const guideData={id:guideId,portalClientId:portalId,competencia:'2026-10',tipo:'SIMPLES',status:'PROCESSED',paymentStatus:'OPEN',source:'LOCAL',valor:100,hash:createHash('sha256').update(bytes).digest('hex'),pdfBytes:bytes,vencimento:new Date('2026-11-20')};guideData.extracted={conferenciaManualDas:{autorId:userId,conferidaEm:new Date().toISOString(),numeroDeclaracao:'',revisao:revisaoConferenciaDas(guideData)}};const guide=await pg.guide.create({data:guideData});
+  if(mode==='legacy-reviewed'){const date=guide.updatedAt;Object.assign(guide,await pg.guide.update({where:{id:guideId},data:{extracted:{},reviewedByUserId:userId,reviewedAt:date,updatedAt:date}}));}
   const service=createOperationsGuideEvidence({db:pg});
   const p=await service.preview(input);tokens.push(p.token);expect(p.items[0].destinatarios.emails).toEqual(['synthetic@example.test']);
   const reservations=await Promise.allSettled([service.reserve({...input,token:p.token}),service.reserve({...input,token:p.token})]);
@@ -41,6 +43,13 @@ const mockSend=jest.fn(async payload=>{await payload.beforeDispatch?.();return m
   mockLoadPdf=async()=>guide.pdfBytes;
   const sent=await runGuideEmailWorkerSelected({guideIds:[guideId],operationsGuard:guard});
   expect(sent.sent).toBe(1);expect(mockSend).toHaveBeenCalledTimes(1);
+  if(mode==='legacy-reviewed'){
+    const current=await pg.guide.findUnique({where:{id:guideId}});expect(current.updatedAt.getTime()).not.toBe(guide.reviewedAt.getTime());expect(current.extracted.conferenciaManualDas.autorId).toBe(userId);
+    const stamp=new Date();await pg.guide.update({where:{id:guideId},data:{emailStatus:'PENDING',extracted:{},reviewedAt:stamp,reviewedByUserId:userId,updatedAt:stamp}});
+    const manual=await sendLatestGuidesEmailByCompany({portalClientId:portalId,to:'synthetic@example.test'});
+    expect(manual.sentNow).toBe(1);expect(mockSend).toHaveBeenCalledTimes(2);
+    expect((await pg.guide.findUnique({where:{id:guideId}})).extracted.conferenciaManualDas.autorId).toBe(userId);return;
+  }
   await expect(service.reserve({...input,token:p.token})).rejects.toBeDefined();
   for(const mutation of ['pdf','permission','payload']){
    const next=await service.preview(input);tokens.push(next.token);expect(next.token).toBeTruthy();

@@ -1,5 +1,5 @@
 import { coordenarEnvioDas, exigirEnvioDasNaoCancelado } from '../../composition/envioDas.js';
-import { exigirCustodiaDasVigente } from '../../composition/custodiaSn.js';
+import { exigirCustodiaDasVigente, preservarConferenciaManualNaReserva } from '../../composition/custodiaSn.js';
 import { exigirCustodiaDas } from '../../modules/fiscal/publicPgdas.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { exigirGuiaArrecadatoria } from './lib/documentoNaoArrecadatorio.js';
@@ -34,6 +34,7 @@ export async function reservarSemEntregaExterna(db, guias, reservar, reenvioExpl
       exigirCustodiaDas(atual);
       await exigirCustodiaDasVigente(atual,tx);
       if (!reenvioExplicito && await externaDaGuia(atual, tx)) throw erro('GUIA_ENTREGA_EXTERNA', 'Esta revisão já tem envio externo registrado.');
+      await preservarConferenciaManualNaReserva(atual,tx);
     }
     return reservar(tx);
   });

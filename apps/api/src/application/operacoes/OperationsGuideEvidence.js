@@ -178,6 +178,21 @@ export function createOperationsGuideEvidence({ db = prisma, recipients = destin
     }
     return {
       beforeDispatch: args => verify(db, args),
+      async reserveWhatsapp(args, reserveAttempt) {
+        if (args.canal !== 'WHATSAPP' || !args.destino) throw fail();
+        return db.$transaction(tx => reservarSemEntregaExterna(tx, [args.guide], async locked => {
+          const { row, expected } = await verify(locked, args);
+          if (row.whatsappReservations?.[args.guide.id]?.[args.destino]) throw fail();
+          const result = await reserveAttempt(locked);
+          if (!result.reservado) return result;
+          const attempt = await locked.envioGuiaTentativa.findUnique({ where: { id: result.tentativaId }, include: { envioGuia: true } });
+          if (!attempt || attempt.status !== 'enviando' || attempt.envioGuia.tentativaAtualId !== attempt.id
+            || attempt.envioGuia.guideId !== args.guide.id || attempt.envioGuia.canal !== 'WHATSAPP' || attempt.envioGuia.destino !== args.destino) throw fail();
+          await locked.appSetting.update({ where: { key: key(token) }, data: { value: { ...row, whatsappReservations: { ...row.whatsappReservations,
+            [args.guide.id]: { ...row.whatsappReservations?.[args.guide.id], [args.destino]: { claim, envioId: attempt.envioGuiaId, tentativaId: attempt.id, arquivoHash: expected.arquivoHash } } } } } });
+          return result;
+        }, saved.items.find(i => i.guideId === args.guide.id)?.reenviarConfirmado === true), { isolationLevel: 'Serializable', timeout: 20000 });
+      },
       // Same document row lock as the existing delivery reservation; the claim and own SENDING
       // are committed together. A caller never supplies a database or an ownership waiver.
       async reserveEmail(args, reserveGuide) {

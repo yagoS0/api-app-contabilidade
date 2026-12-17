@@ -82,3 +82,62 @@ test.each(['INCOMPLETE','NOT_FOUND'])('consulta %s sem identidade preserva diver
  expect(persisted.serproSyncStatus).toBe(mode);
  expect(markGuidePaidBySerpro).not.toHaveBeenCalled();expect(generateEntriesFromCircular).not.toHaveBeenCalled();expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
 });
+
+test.each([false,true])('009 divergencia B parcial preservada no fluxo financeiro/documental %s',async somenteDocumentos=>{
+ const stamp=new Date('2026-12-01');let saved={id:'circ',portalClientId:'c',competencia:pa,pgdasNumeroDeclaracao:'A',pgdasDeclaracaoFileId:'A-file',pgdasReciboFileId:'A-rec',serproSyncStatus:'SUCCESS',serproLastSyncAt:stamp,updatedAt:stamp,metadata:{declaracaoConfirmadaEm:stamp.toISOString()},dasTotal:100,receitaBruta:1000};
+ prisma.companyMonthlyCircular.findUnique.mockImplementation(async()=>({...saved}));
+ prisma.companyMonthlyCircular.update.mockImplementation(async({data})=>saved={...saved,...data});
+ prisma.companyMonthlyCircular.updateMany=jest.fn(async({data})=>{saved={...saved,...data};return {count:1};});
+ SerproHttpClient.mockImplementation(()=>({post:async()=>({dados:JSON.stringify({numeroDeclaracao:'B'})})}));
+ const execute=syncPgdasByCompetencia({portalClientId:'c',competencia:pa,atualizar:true,somenteDocumentos});
+ if(somenteDocumentos)await execute;else await expect(execute).rejects.toMatchObject({code:'DAS_PAGAMENTO_INDISPONIVEL'});
+ expect(saved).toMatchObject({pgdasNumeroDeclaracao:'A',pgdasDeclaracaoFileId:'A-file',dasTotal:100,metadata:{declaracaoConfirmadaEm:stamp.toISOString(),declaracaoPendente:'B'}});
+ const bytes=Buffer.from('%PDF');const guide={portalClientId:'c',competencia:pa,tipo:'SIMPLES',source:'SERPRO',status:'PROCESSED',pdfBytes:bytes,hash:createHash('sha256').update(bytes).digest('hex')};guide.extracted={custodiaDas:{numeroDeclaracao:'A',portalClientId:'c',competencia:pa,hash:guide.hash}};
+ expect(disponibilidadeEnvioDas(guide,{circular:saved}).estado).toBe('ATUALIZAR_DAS');
+});
+
+function circularFinanceira009() {
+ const stamp=new Date('2026-12-01T00:00:00Z');
+ let saved={id:'circ',portalClientId:'c',competencia:pa,pgdasNumeroDeclaracao:'A',pgdasDeclaracaoFileId:'A-file',pgdasReciboFileId:'A-rec',serproSyncStatus:'SUCCESS',serproLastSyncAt:stamp,updatedAt:stamp,metadata:{declaracaoConfirmadaEm:stamp.toISOString()},dasTotal:100,receitaBruta:1000};
+ const matches=where=>!where.updatedAt||Number(where.updatedAt)===Number(saved.updatedAt);
+ const write=data=>{saved={...saved,...data,updatedAt:new Date(Number(saved.updatedAt)+1)};return {...saved};};
+ prisma.companyMonthlyCircular.findUnique.mockImplementation(async()=>({...saved,metadata:{...saved.metadata}}));
+ prisma.companyMonthlyCircular.update.mockImplementation(async({where,data})=>{if(!matches(where))throw Object.assign(Error('CAS conflict'),{code:'P2025'});return write(data);});
+ prisma.companyMonthlyCircular.updateMany=jest.fn(async({where,data})=>{if(!matches(where)||where.pgdasNumeroDeclaracao!==saved.pgdasNumeroDeclaracao||where.pgdasDeclaracaoFileId!==saved.pgdasDeclaracaoFileId)return {count:0};write(data);return {count:1};});
+ return {get:()=>saved,write};
+}
+function semEfeitosFinanceiros009(){
+ expect(generateEntriesFromCircular).not.toHaveBeenCalled();
+ expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
+ expect(markGuidePaidBySerpro).not.toHaveBeenCalled();
+ expect(marcarSemFaturamento).not.toHaveBeenCalled();
+}
+test('009 PDF B com índice de A mantém A financeira e B pendente',async()=>{
+ const state=circularFinanceira009();
+ pdfParse.mockResolvedValue({text:'Receita Bruta Informada: R$ 1.000,00\nImposto Apurado: R$ 100,00'});
+ SerproHttpClient.mockImplementation(()=>({post:async(_route,body)=>({dados:JSON.stringify(body.pedidoDados.idServico==='CONSDECLARACAO13'?indice('A'):{numeroDeclaracao:'B',declaracao:{pdf:'JVBERi0x'},recibo:{pdf:'JVBERi0x'}})})}));
+ await expect(syncPgdasByCompetencia({portalClientId:'c',competencia:pa,atualizar:true})).rejects.toMatchObject({code:'DAS_PAGAMENTO_INDISPONIVEL'});
+ expect(state.get()).toMatchObject({pgdasNumeroDeclaracao:'A',pgdasDeclaracaoFileId:'A-file',pgdasReciboFileId:'A-rec',dasTotal:100,receitaBruta:1000,metadata:{declaracaoPendente:'B'}});
+ semEfeitosFinanceiros009();
+});
+test('009 erro posterior sem identidade conserva divergência B já observada',async()=>{
+ const state=circularFinanceira009();
+ SerproHttpClient.mockImplementation(()=>({post:async()=>({dados:JSON.stringify({numeroDeclaracao:'B'})})}));
+ await expect(syncPgdasByCompetencia({portalClientId:'c',competencia:pa,atualizar:true})).rejects.toMatchObject({code:'DAS_PAGAMENTO_INDISPONIVEL'});
+ SerproHttpClient.mockImplementation(()=>({post:async()=>{throw Object.assign(Error('synthetic network'),{code:'ETIMEDOUT'});}}));
+ await expect(syncPgdasByCompetencia({portalClientId:'c',competencia:pa,atualizar:true})).rejects.toMatchObject({code:'ETIMEDOUT'});
+ expect(state.get()).toMatchObject({pgdasNumeroDeclaracao:'A',pgdasDeclaracaoFileId:'A-file',dasTotal:100,metadata:{declaracaoPendente:'B'}});
+ semEfeitosFinanceiros009();
+});
+test('009 erro de B não sobrescreve confirmação C concorrente nem sua pendência D',async()=>{
+ const state=circularFinanceira009();
+ SerproHttpClient.mockImplementation(()=>({post:async(_route,body)=>{
+  if(body.pedidoDados.idServico==='CONSDECLARACAO13')return {dados:JSON.stringify(indice('A'))};
+  state.write({pgdasNumeroDeclaracao:'C',pgdasDeclaracaoFileId:'C-file',pgdasReciboFileId:'C-rec',dasTotal:300,serproSyncStatus:'SUCCESS',metadata:{declaracaoConfirmadaEm:'2026-12-02T00:00:00Z',declaracaoPendente:'D'}});
+  return {dados:JSON.stringify({numeroDeclaracao:'B'})};
+ }}));
+ await expect(syncPgdasByCompetencia({portalClientId:'c',competencia:pa,atualizar:true})).rejects.toMatchObject({code:'DAS_PAGAMENTO_INDISPONIVEL'});
+ expect(state.get()).toMatchObject({pgdasNumeroDeclaracao:'C',pgdasDeclaracaoFileId:'C-file',pgdasReciboFileId:'C-rec',dasTotal:300,serproSyncStatus:'SUCCESS',metadata:{declaracaoConfirmadaEm:'2026-12-02T00:00:00Z',declaracaoPendente:'D'}});
+ expect(prisma.companyMonthlyCircular.updateMany).toHaveBeenCalled();
+ semEfeitosFinanceiros009();
+});

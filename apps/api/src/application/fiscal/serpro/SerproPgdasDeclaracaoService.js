@@ -542,6 +542,7 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
   const preservado=circular.metadata?.dasFinanceiroPreservado;
   // This records the previous persisted state, not a confirmation of the new declaration.
   if(preservado && ['dasPago','dasStatus','dasNumeroDocumento','dasDataEmissao'].every(k=>preservado[k]===financeiroAnterior[k]))financeiroAnterior.numeroDeclaracao=preservado.numeroDeclaracao;
+  let declaracaoObservada = null;
   try {
     const runtime = await getResolvedSerproCredentials();
     const procuradorCnpj = onlyDigits(contratanteCnpj || runtime.certificate.document);
@@ -574,6 +575,7 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
     );
 
     const dados = parseSerproDados(response);
+    declaracaoObservada = dados?.numeroDeclaracao ? String(dados.numeroDeclaracao) : null;
     dasIndex = dados?.numeroDeclaracao ? parseDasIndexResponse(declarationIndexResponse,{numeroDeclaracao:dados.numeroDeclaracao,cnpj:company.cnpj,competencia:competenciaStorage}) : null;
     if (validacaoDocumental) {
       validarExtratoDocumentalPgdas(dados, { ...validacaoDocumental, cnpj: company.cnpj, competencia: competenciaStorage }, response);
@@ -837,6 +839,7 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
       data: {
         serproSyncStatus: "ERROR",
         serproLastError: error?.message || "Erro ao sincronizar PGDAS-D.",
+        ...(declaracaoObservada ? { metadata: { ...(circular.metadata || {}), declaracaoPendente: declaracaoObservada } } : {}),
         serproLastSyncAt: new Date(),
       },
     });

@@ -7,7 +7,7 @@ import { enviarGuiasExatasDoCiclo } from '../GuideCompanyEmailService.js';
 import { comAutomacaoCicloFiscal, comAutomacaoEmpresa } from '../../fiscal/automacaoCicloFiscalContext.js';
 
 const url=process.env.TEST_CICLO_PG_URL;
-(url?test:test.skip)('PostgreSQL: serviço, reserva exata e transporte fictício concorrentes; reinício preserva identidade e não repete',async()=>{
+(url?test:test.skip).each(['estruturada','legada'])('PostgreSQL %s: serviço, reserva exata e transporte fictício concorrentes; reinício preserva identidade e não repete',async(reviewMode)=>{
  const parsed=new URL(url);
  if(!['127.0.0.1','localhost'].includes(parsed.hostname)||!parsed.pathname.endsWith('_governance_test'))throw new Error('Banco descartável loopback obrigatório.');
  const pg=new PrismaClient({datasources:{db:{url}}});
@@ -31,7 +31,8 @@ const url=process.env.TEST_CICLO_PG_URL;
   await pg.appSetting.create({data:{key:monthlyKey,value:{state:{applicable:false,responsible:'Contador fictício',dueDate:null,note:'Teste',reason:'Sem obrigação nesta competência fictícia'},changedAt:scheduledAt,changedBy:'test-accountant'}}});
   await pg.appSetting.create({data:{key:configKey,value:{enabled:true,selectionToken:'synthetic-selection'}}});
   const bytes=Buffer.from('%PDF-test-only-'+guideId);  const manual=await pg.guide.create({data:{id:guideId,portalClientId:id,competencia:'2026-10',tipo:'SIMPLES',source:'LOCAL',status:'PROCESSED',valor:'100.00',hash:createHash('sha256').update(bytes).digest('hex'),pdfBytes:bytes,vencimento:new Date('2026-11-20'),emailStatus:'PENDING'}});
-  await pg.guide.update({where:{id:guideId},data:{extracted:{conferenciaManualDas:{autorId:'test-accountant',conferidaEm:new Date().toISOString(),numeroDeclaracao:'',revisao:revisaoConferenciaDas(manual)}}}});
+  if(reviewMode==='legada')await pg.guide.update({where:{id:guideId},data:{reviewedByUserId:'test-accountant',reviewedAt:manual.updatedAt,updatedAt:manual.updatedAt}});
+  else await pg.guide.update({where:{id:guideId},data:{extracted:{conferenciaManualDas:{autorId:'test-accountant',conferidaEm:new Date().toISOString(),numeroDeclaracao:'',revisao:revisaoConferenciaDas(manual)}}}});
   const concurrent=await Promise.allSettled([execute(),execute()]);
   expect(concurrent.some(r=>r.status==='fulfilled')).toBe(true);
   for(const r of concurrent.filter(r=>r.status==='rejected')) expect(serializacaoFs12(r.reason) || ['P2002','ENVIO_GUIAS_CONCORRENTE'].includes(r.reason.code)).toBe(true);

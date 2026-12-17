@@ -844,3 +844,11 @@ describe('guarda do envio automático no consumidor WhatsApp',()=>{
  expect(envioDasCancelado(guide)).toBe(false);
  expect(()=>envioDasCancelado({...guide,extracted:{cancelamentoEnvioDas:{revisaoDocumento:'revisao-anterior'}}})).toThrow(RangeError);
  });
+
+ test('009 consumidor WhatsApp usa reserva da capability antes de transportar',async()=>{
+   cenarioLimpo();const cliente=clienteFalso();let owned=false;
+   const guard={beforeDispatch:jest.fn(async()=>{}),reserveWhatsapp:jest.fn(async(args,reserve)=>{expect(args).toMatchObject({guide:GUIA,canal:'WHATSAPP',destino:CONTATO.telefoneE164});const result=await reserve(prisma);owned=result.reservado;return result;})};
+   const original=cliente.enviarGuia.getMockImplementation();cliente.enviarGuia.mockImplementation(async(...args)=>{expect(owned).toBe(true);return original(...args);});
+   const result=await enviarGuiaPorWhatsapp({guide:GUIA,contato:CONTATO,canal:TEMPLATE_APROVADO,cliente,carregarPdf:pdf,operationsGuard:guard});
+   expect(result.enviada).toBe(true);expect(guard.reserveWhatsapp).toHaveBeenCalledTimes(1);expect(cliente.enviarGuia).toHaveBeenCalledTimes(1);
+ });

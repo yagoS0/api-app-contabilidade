@@ -62,6 +62,19 @@ export function createCicloEnvioGuiasService(deps = {}) {
         if (!state.warnings.some(old => old.id === w.id)) state.warnings.push(w);
       }
       const fresh = selected.filter(item => !state.attempts.some(a => a.guideId === item.guide.id && a.channel === item.target.channel));
+      // Materialize only an already valid legacy review, under the same reservation
+      // locks, before capturing the cycle's immutable document revision.
+      for (const guideId of new Set(fresh.map(item => item.guide.id))) {
+        const original = fresh.find(item => item.guide.id === guideId);
+        if (!original.guide.extracted?.conferenciaManualDas && original.guide.reviewedByUserId && original.guide.reviewedAt) {
+          const current = await tx.guide.findUnique({where:{id:guideId}});
+          if (!current || revisaoDocumentoEnvio(current) !== original.documentRevision) throw fail('ENVIO_GUIAS_DOCUMENTO_ALTERADO', 'A guia mudou antes da reserva.');
+          const prepared = await reservarSemEntregaExterna(tx,[current], locked => locked.guide.findUnique({where:{id:guideId}}));
+          for (const item of fresh.filter(i => i.guide.id === guideId)) {
+            item.guide = prepared; item.documentRevision = revisaoDocumentoEnvio(prepared);
+          }
+        }
+      }
       for (const item of fresh) state.attempts.push({ id: randomUUID(), owner, guideId: item.guide.id, documentRevision: item.documentRevision,
         channel: item.target.channel, destination: item.target.destination, configHash: snapshot.configHash, agendaHash: snapshot.agendaHash, releaseOrigin: 'AUTOMACAO', releaseActorId: snapshot.config.updatedBy || null, status: 'STARTED', startedAt });
       if (fresh.length) state.lastAttempt = { id: owner, status: 'STARTED', startedAt };

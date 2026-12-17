@@ -392,7 +392,9 @@ export async function enviarGuiaPorWhatsapp({
     mensagem: "Existe uma tentativa sem desfecho confirmado. Confira o histórico antes de qualquer novo envio.", podeTentarDeNovo: false,
   };
 
-  const { reservado, tentativaId } = automacao?.reservation || await reservarSemEntregaExterna(prisma, [guide], tx => marcarEnviando(envio.id, tx), reenviar === true);
+  const { reservado, tentativaId } = automacao?.reservation || (operationsGuard
+    ? await operationsGuard.reserveWhatsapp({ guide, canal: 'WHATSAPP', destino: contato.telefoneE164 }, tx => marcarEnviando(envio.id, tx))
+    : await reservarSemEntregaExterna(prisma, [guide], tx => marcarEnviando(envio.id, tx), reenviar === true));
   if (!reservado) {
     // Outra requisição já está mandando ESTA guia. Recusar aqui é o que impede a segunda cópia de
     // chegar ao cliente — e é recusa nomeada, não erro genérico.
