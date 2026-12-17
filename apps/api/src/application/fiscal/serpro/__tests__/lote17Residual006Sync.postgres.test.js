@@ -1,3 +1,4 @@
+import {revisaoConferenciaDas} from '../../../../modules/fiscal/publicPgdas.js';
 import PDFDocument from 'pdfkit';
 import {createHash} from 'node:crypto';
 import {capturePgdasGuideForCompany} from '../CaptureSerproGuidesService.js';
@@ -70,7 +71,7 @@ suite('006 real PostgreSQL circular and snapshot races',()=>{
   const {company,circular:original}=await fixture();const circular=await db.companyMonthlyCircular.update({where:{id:original.id},data:{pgdasNumeroDeclaracao:'123'}});
   const bytes=await new Promise(resolve=>{const doc=new PDFDocument({compress:false}),parts=[];doc.on('data',p=>parts.push(p));doc.on('end',()=>resolve(Buffer.concat(parts)));doc.text('CNPJ: '+company.cnpj+'\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123');doc.end();});
   const base={portalClientId:company.id,cnpj:company.cnpj,competencia,tipo:'SIMPLES',status:'PROCESSED',pdfBytes:bytes,hash:createHash('sha256').update(bytes).digest('hex')};
-  const valid=await db.guide.create({data:{...base,source:'UPLOAD',updatedAt:new Date('2026-11-01')}});
+  const valid=await db.guide.create({data:{...base,source:'UPLOAD',updatedAt:new Date('2026-11-01'),extracted:{conferenciaManualDas:{autorId:'contador-sintetico',conferidaEm:'2026-11-01T00:00:00Z',numeroDeclaracao:'123',revisao:revisaoConferenciaDas({...base,source:'UPLOAD'})}}}});
   await db.guide.create({data:{...base,source:'LOCAL',hash:createHash('sha256').update(randomUUID()).digest('hex'),updatedAt:new Date('2026-11-02')}});
   const oldBytes=Buffer.concat([bytes,Buffer.from('\n%historical')]),oldHash=createHash('sha256').update(oldBytes).digest('hex');
   await db.guide.create({data:{...base,pdfBytes:oldBytes,hash:oldHash,source:'SERPRO',updatedAt:new Date('2026-11-03'),extracted:{custodiaDas:{numeroDeclaracao:'456',portalClientId:company.id,competencia,hash:oldHash}}}});

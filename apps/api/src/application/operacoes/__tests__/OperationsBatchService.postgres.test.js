@@ -1,3 +1,4 @@
+import { revisaoConferenciaDas } from '../../../modules/fiscal/publicPgdas.js';
 import { getRbt12 } from '../../notas/apuracao/v2/RbtExtratoService.js';
 import { createFirmPortalRouter } from '../../../routes/firm/index.js';
 // Credenciais exclusivamente sintéticas; preparação, persistência e guarda são reais.
@@ -315,7 +316,7 @@ test.each(['complete', 'pause-between-documents'])('PostgreSQL consumidor integr
     }
     throw Error(`Transporte inesperado: ${service}`);
   });
-  if (mode === 'complete') for (const id of f.ids) { const manualBytes=Buffer.from(await syntheticPdf(id),'base64'); await pg.guide.create({ data: { portalClientId: id, competencia: pa, tipo: 'SIMPLES', status: 'PROCESSED', pdfBytes: manualBytes, hash: createHash('sha256').update(manualBytes).digest('hex'), source: 'LOCAL' } }); }
+  if (mode === 'complete') for (const id of f.ids) { const manualBytes=Buffer.from(await syntheticPdf(id),'base64'); const guia=await pg.guide.create({ data: { portalClientId: id, competencia: pa, tipo: 'SIMPLES', status: 'PROCESSED', pdfBytes: manualBytes, hash: createHash('sha256').update(manualBytes).digest('hex'), source: 'LOCAL' } }); await pg.guide.update({where:{id:guia.id},data:{extracted:{conferenciaManualDas:{autorId:f.userId,conferidaEm:new Date().toISOString(),revisao:revisaoConferenciaDas(guia),numeroDeclaracao:'declaration-'+id}}}}); }
   const accepted = await f.accept(await f.preview());
   await f.queue[0]();
   const result = await f.service.get({ userId: f.userId, batchId: accepted.id });
@@ -495,7 +496,7 @@ test('HTTP async + PostgreSQL: liberar, executar 202, GET tarefa, replay e docum
     throw Error(`Fiscal call not allowed in fixture: ${service}`);
   });
   const manualBytes=Buffer.from(await syntheticPdf(id),'base64');
-  await pg.guide.create({ data: { portalClientId: id, competencia: pa, tipo: 'SIMPLES', status: 'PROCESSED', pdfBytes: manualBytes, hash: createHash('sha256').update(manualBytes).digest('hex'), source: 'LOCAL' } });
+  const guia=await pg.guide.create({ data: { portalClientId: id, competencia: pa, tipo: 'SIMPLES', status: 'PROCESSED', pdfBytes: manualBytes, hash: createHash('sha256').update(manualBytes).digest('hex'), source: 'LOCAL' } }); await pg.guide.update({where:{id:guia.id},data:{extracted:{conferenciaManualDas:{autorId:f.userId,conferidaEm:new Date().toISOString(),revisao:revisaoConferenciaDas(guia),numeroDeclaracao:'http-'+id}}}});
   const app = express(); app.use(express.json());
   app.use((req, _res, next) => { req.auth = authenticated ? { user: { id: f.userId, role: 'user', accountType: 'FIRM' } } : null; next(); });
   app.use(createOperationsRouter({ prisma: pg, requireFirmCompanyAccess }));
