@@ -283,6 +283,7 @@
       "financeiro1:9/9; postgres-sync-final1:10/10; pagamento-pg1:16/16; HTTP PostgreSQL:19/19",
       "golden441:42 DTOs/efeitos preservados, uma leitura adicional por caso; hash05e7b86d1f60c0732cf96e984e6691142b719517bcb6385d0a0fdd9dfe417018 revisado independentemente",
       "Regressões anteriores preservadas; focal-final1 aprovado. API integral pendente"
-    ]
+    ],
+    "reuseIndicator": "Gate11 preservado reprovado: guia manual existente validada após extrato era informada como não reutilizada. Inventário inicial de id/hash fica separado da disponibilidade; somente guia final válida e id/hash iguais indica reaproveitamento. Sem emissão ou promoção antecipada; negativos de hash, guia nova, invalidez e reserva preservados.15/15 focais, incluindo guia inicialmente válida substituída, e1/1 cenárioPG corrigido,12filtrados não contados. Sem impacto nas regras."
   }
 }

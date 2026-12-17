@@ -36,10 +36,10 @@ export async function completarDocumentosOperacao(db, { portalClientId, competen
       db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } }),
       db.portalClient.findUnique({ where: { id: portalClientId }, select: { id: true, cnpj: true } }),
     ]);
-    const {guide,disponibilidade}=await selecionarDasDisponivel({db,circular,company,competencia,disponibilidade:deps.disponibilidade || consultarDisponibilidadePgdas});
+    const {guide,identidades,disponibilidade}=await selecionarDasDisponivel({db,circular,company,competencia,disponibilidade:deps.disponibilidade || consultarDisponibilidadePgdas});
     const pendente = await db.serproChamada.findFirst({where:{cnpj:String(company?.cnpj || '').replace(/\D/g,''),competencia,
       idSistema:'PGDASD',idServico:{in:['GERARDAS12','GERARDASCOBRANCA17']},status:{in:['reservada','incerta']}}});
-    return {...disponibilidade,das:disponibilidade.das && !pendente,guiaId:guide?.id,guiaHash:guide?.hash};
+    return {...disponibilidade,das:disponibilidade.das && !pendente,guiaId:guide?.id,guiaHash:guide?.hash,identidades};
   };
   const before = await read(), out = { extrato: { ok: before.extrato, reutilizado: before.extrato }, guia: { ok: before.das, reutilizado: before.das } };
   const interromper = async error => {
@@ -80,7 +80,7 @@ export async function completarDocumentosOperacao(db, { portalClientId, competen
     }
   }
   const current = await read();
-  if (current.das) out.guia = { ok: true, reutilizado: before.das || Boolean(before.guiaId && before.guiaId === current.guiaId && before.guiaHash === current.guiaHash) };
+  if (current.das) out.guia = { ok: true, reutilizado: Boolean(current.guiaHash && before.identidades.some(g=>g.id===current.guiaId && g.hash===current.guiaHash)) };
   else {
     // A sincronização é a única coordenadora da captura e custódia da versão.
     // Falha documental não autoriza uma segunda emissão por caminho alternativo.

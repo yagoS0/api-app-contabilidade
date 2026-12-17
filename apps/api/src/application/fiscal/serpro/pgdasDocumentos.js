@@ -22,9 +22,10 @@ export function whereDasSalvo(portalClientId, competencia) {
 export async function selecionarDasDisponivel({db,circular,company,competencia,disponibilidade,sources,apenasGuia=false}) {
   const candidates=await db.guide.findMany({where:{...whereDasSalvo(company.id,competencia),...(sources?{source:{in:sources}}:{})},orderBy:{updatedAt:'desc'}});
 
+  const identidades=candidates.map(({id,hash})=>({id,hash}));
   for(const guide of candidates){
     const checked=await disponibilidade(circular,guide,company,competencia);
-    if(checked.das)return {guide,disponibilidade:checked};
+    if(checked.das)return {guide,identidades,disponibilidade:checked};
   }
-  return {guide:null,disponibilidade:apenasGuia?{das:false}:await disponibilidade(circular,null,company,competencia)};
+  return {guide:null,identidades,disponibilidade:apenasGuia?{das:false}:await disponibilidade(circular,null,company,competencia)};
 }
