@@ -1,3 +1,4 @@
+import {adaptarGuias} from './fixtureCandidatosDas.js';
 // Custódia é borda simulada nesta suíte; provas PG/PDF reais permanecem separadas no lote17.
 jest.mock('../../../../composition/custodiaSn.js', () => ({ registrarCustodiaDasPgdas: jest.fn() }));
 import { registrarCustodiaDasPgdas } from '../../../../composition/custodiaSn.js';
@@ -147,3 +148,5 @@ test('public parsing exports retain their contracts and reference behavior', () 
   expect(parsePossibleDate('20261301')).toBeNull();
 });
 
+
+beforeEach(()=>adaptarGuias(prisma));

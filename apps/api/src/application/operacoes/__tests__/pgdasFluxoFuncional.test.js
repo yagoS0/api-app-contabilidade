@@ -1,3 +1,4 @@
+import {adaptarGuias} from '../../fiscal/serpro/__tests__/fixtureCandidatosDas.js';
 // Fronteira documental simulada; leitura de conteúdo/identidade tem testes do adaptador real.
 jest.mock('../../../composition/documentosPgdas.js', () => ({ consultarDisponibilidadePgdas: async (c, g) =>
   jest.requireActual('../../../modules/fiscal/publicPgdas.js').documentosPgdas(c, g, { declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId } }) }));
@@ -10,6 +11,7 @@ function fixture() {
   let guide = null;
   const db = { serproChamada: { findFirst: jest.fn(async () => null) }, portalClient: { findUnique: jest.fn(async () => ({ id: 'p1', cnpj: '12345678000190' })) }, companyMonthlyCircular: { findUnique: jest.fn(async () => circular) },
     guide: { findFirst: jest.fn(async () => guide) }, apuracaoSnapshot: { findUnique: jest.fn(async () => null) } };
+  adaptarGuias(db);
   return { db, extrato: () => { circular = { ...circular, pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r' }; },
     das: () => {
       const pdfBytes = Buffer.from('%PDF-fixture'), hash = createHash('sha256').update(pdfBytes).digest('hex');

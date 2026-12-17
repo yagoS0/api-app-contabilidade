@@ -1,5 +1,5 @@
 import { consultarDisponibilidadePgdas } from '../../composition/documentosPgdas.js';
-import { whereDasSalvo } from '../fiscal/serpro/pgdasDocumentos.js';
+import { selecionarDasDisponivel } from '../fiscal/serpro/pgdasDocumentos.js';
 import { comContextoSerpro, contextoSerproAtual } from '../fiscal/serpro/serproCallContext.js';
 
 const documentIdentity = circular => ({ id: circular?.id || null, portalClientId: circular?.portalClientId || null,
@@ -32,12 +32,11 @@ export const motivosBloqueioDocumental = {
 
 export async function completarDocumentosOperacao(db, { portalClientId, competencia, indiceExistente }, deps = {}) {
   const read = async () => {
-    const [circular, guide, company] = await Promise.all([
+    const [circular, company] = await Promise.all([
       db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } }),
-      db.guide.findFirst({ where: whereDasSalvo(portalClientId, competencia) }),
       db.portalClient.findUnique({ where: { id: portalClientId }, select: { id: true, cnpj: true } }),
     ]);
-    const disponibilidade = await (deps.disponibilidade || consultarDisponibilidadePgdas)(circular, guide, company, competencia);
+    const {guide,disponibilidade}=await selecionarDasDisponivel({db,circular,company,competencia,disponibilidade:deps.disponibilidade || consultarDisponibilidadePgdas});
     const pendente = await db.serproChamada.findFirst({where:{cnpj:String(company?.cnpj || '').replace(/\D/g,''),competencia,
       idSistema:'PGDASD',idServico:{in:['GERARDAS12','GERARDASCOBRANCA17']},status:{in:['reservada','incerta']}}});
     return {...disponibilidade,das:disponibilidade.das && !pendente,guiaId:guide?.id,guiaHash:guide?.hash};

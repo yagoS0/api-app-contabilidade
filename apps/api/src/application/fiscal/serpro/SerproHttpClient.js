@@ -10,12 +10,12 @@ import { lerResposta, guardarResposta } from "./SerproRespostaCache.js";
 
 const SERVICOS_PGDAS_CONCLUSIVOS = new Set(['TRANSDECLARACAO11', 'CONSDECLARACAO13', 'CONSULTIMADECREC14', 'GERARDAS12', 'GERARDASCOBRANCA17']);
 
-function erroRespostaPgdasInconclusiva(response) {
+function erroRespostaPgdasInconclusiva(response, emissaoDas = false) {
   const status = statusHttpPgdas(response.status);
   const statusCorpo = response.data?.status;
   // 202 significa retorno incompleto. O corpo não pode promover o HTTP real
   // a sucesso ou recusa, inclusive quando contém uma mensagem ajustável.
-  if (!(status >= 200 && status < 300 && status !== 200)
+  if (!(emissaoDas && status >= 500) && !(status >= 200 && status < 300 && status !== 200)
     && status !== null
     && !(response.data && Object.prototype.hasOwnProperty.call(response.data, 'status')
       && (statusHttpPgdas(statusCorpo) === null || statusHttpPgdas(statusCorpo) !== status))) return null;
@@ -54,7 +54,7 @@ export class SerproHttpClient {
     const salva = emissaoDas && cache !== null ? cache.resposta : cache;
     if (salva !== null) {
       // O cache admite somente HTTP 200; corpo conflitante não autoriza nova chamada.
-      const erro = conferirPgdas ? erroRespostaPgdasInconclusiva({ status: 200, data: salva }) : null;
+      const erro = conferirPgdas ? erroRespostaPgdasInconclusiva({ status: 200, data: salva }, emissaoDas) : null;
       if (erro) throw erro;
       if (emissaoDas) {
         const reserva = await reservaDocumentoDas(data,path);
@@ -131,7 +131,7 @@ export class SerproHttpClient {
         return { status: error.response.status, data: error.response.data, headers: error.response.headers };
       }
       const mapeado = (conferirPgdas && error?.response
-        ? erroRespostaPgdasInconclusiva(error.response) : null) || mapSerproError(error);
+        ? erroRespostaPgdasInconclusiva(error.response, emissaoDas) : null) || mapSerproError(error);
       // Erros também contam preventivamente para o teto; cobrança depende do extrato do provedor.
       await concluirChamada(autorizacao, {
         httpStatus: error?.response?.status ?? null,
@@ -145,7 +145,7 @@ export class SerproHttpClient {
     }
     // Persistir antes de liberar a reserva e antes de interpretar PDF/gerar lançamentos.
     // Se falhar, a reserva permanece em aberto e impede uma repetição silenciosa.
-    const erroPgdas = conferirPgdas ? erroRespostaPgdasInconclusiva(response) : null;
+    const erroPgdas = conferirPgdas ? erroRespostaPgdasInconclusiva(response, emissaoDas) : null;
     try { if(fs12) response=await observe(response); else if (!erroPgdas) await guardarResposta(data, path, response, undefined, { reservaId: autorizacao.id }); }
     catch (cause) {
       if(fs12)throw cause;

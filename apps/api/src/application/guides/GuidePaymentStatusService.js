@@ -42,7 +42,10 @@ async function atualizarPagamentoDaDeclaracao(guideId, construirDados, esperado)
     return atualizarGuiaComEvidencia(tx,guideId,atual=>{
       if(atual.portalClientId!==esperado.portalClientId || atual.competencia!==esperado.competencia
         || atual.hash!==esperado.hash || !esperado.updatedAt || new Date(atual.updatedAt).getTime()!==new Date(esperado.updatedAt).getTime()
-        || String(atual.extracted?.custodiaDas?.numeroDeclaracao || '')!==esperado.numeroDeclaracao)recusar();
+        || (esperado.source && atual.source!==esperado.source)
+        || (esperado.numeroDocumento && String(atual.extracted?.numeroDocumento ?? atual.extracted?.numeroDoc ?? atual.extracted?.numeroDas ?? '').trim()!==esperado.numeroDocumento)
+        || (!(['LOCAL','UPLOAD'].includes(esperado.source) && atual.source===esperado.source)
+          && String(atual.extracted?.custodiaDas?.numeroDeclaracao || '')!==esperado.numeroDeclaracao))recusar();
       return construirDados(atual);
     },{include:{parcelamento:{select:SELECT_PARCELAMENTO_DA_GUIA}}});
   },{isolationLevel:'Serializable'});
@@ -117,9 +120,9 @@ export async function markGuidePaidBySerpro({ guideId, esperado }) {
 // Q40: pagamento confirmado pelo comprovante oficial (PAGTOWEB/COMPARRECADACAO).
 // Diferente de markGuidePaidBySerpro (que usa a heurística "sem débito = pago"): aqui o
 // SERPRO devolveu o comprovante de arrecadação, então gravamos paymentConfirmedAt + o PDF.
-export async function markGuidePaidByComprovante({ guideId, comprovantePdfFileId = null, comprovante = null }) {
+export async function markGuidePaidByComprovante({ guideId, comprovantePdfFileId = null, comprovante = null, esperado }) {
   const now = new Date();
-  return atualizarGuiaComEvidencia(prisma, guideId, anterior => ({
+  return atualizarPagamentoDaDeclaracao(guideId, anterior => ({
     paymentStatus: "PAID",
     paymentStatusSource: "SERPRO",
     // Baixa registrada conserva data/autoria; evidência divergente continua separada.
@@ -129,7 +132,7 @@ export async function markGuidePaidByComprovante({ guideId, comprovantePdfFileId
     serproLastCheckResult: "COMPROVANTE_FOUND",
     ...(comprovantePdfFileId ? { comprovantePdfFileId } : {}),
     ...(comprovante ? { extracted: { ...(anterior.extracted || {}), comprovante: comprovanteParaRegistro(comprovante) } } : {}),
-  }), { include: { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } } });
+  }), esperado);
 }
 
 export async function markGuideOverdueBySerpro({ guideId }) {

@@ -1,3 +1,4 @@
+import {adaptarGuias} from './fixtureCandidatosDas.js';
 // Custódia é borda simulada nesta suíte; provas PG/PDF reais permanecem separadas no lote17.
 jest.mock('../../../../composition/custodiaSn.js', () => ({ registrarCustodiaDasPgdas: jest.fn() }));
 import { registrarCustodiaDasPgdas } from '../../../../composition/custodiaSn.js';
@@ -120,7 +121,7 @@ test.each([null, { id: 'existing-circular', pgdasNumeroDeclaracao: '123', fechad
     expect(trace).toEqual(['circularRead']); expect(post).not.toHaveBeenCalled(); expect(createOrUpdateGuideFromProcessing).not.toHaveBeenCalled(); expect(generateEntriesFromCircular).not.toHaveBeenCalled(); return;
   }
   const result = await capturePgdasGuideForCompany({ ...input, somenteDocumentos: true });
-  expect(trace).toEqual(['circularRead', 'circularRead', 'provider', 'circularRead', 'documentWrite', 'circularRead', 'custody', 'circularRead']);
+  expect(trace).toEqual(['circularRead', 'circularRead', 'circularRead', 'provider', 'circularRead', 'documentWrite', 'circularRead', 'custody', 'circularRead']);
   expect(result.circular).toBe(value);
   expect(result.accounting).toEqual({ skipped: true, somenteDocumentos: true });
   expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled();
@@ -157,3 +158,4 @@ test('missing circular refuses before provider, document or accounting writes', 
  expect(prisma.companyMonthlyCircular.updateMany).not.toHaveBeenCalled();
  expect(generateEntriesFromCircular).not.toHaveBeenCalled();
 });
+beforeEach(()=>adaptarGuias(prisma));

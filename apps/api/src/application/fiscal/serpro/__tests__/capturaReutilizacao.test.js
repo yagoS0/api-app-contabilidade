@@ -1,3 +1,4 @@
+import {adaptarGuias} from './fixtureCandidatosDas.js';
 import {createHash} from 'node:crypto';
 jest.mock('pdf-parse/lib/pdf-parse.js',()=>jest.fn(async()=>({numpages:1,text:'CNPJ: 12345678000199\nPeriodo de Apuracao: 08/2026\nNumero Declaracao: 123'})));
 import { capturePgdasGuideForCompany } from "../CaptureSerproGuidesService.js";
@@ -33,3 +34,5 @@ test("upload processado é reutilizado sem emissão nem alteração da guia", as
   expect(await capturePgdasGuideForCompany(input)).toMatchObject({ reutilizado: true, guide: { guideId: "upload" }, integration: { chamadaSerpro: false } });
   expect(SerproPgdasdService).not.toHaveBeenCalled();
 });
+
+beforeEach(()=>adaptarGuias(prisma));

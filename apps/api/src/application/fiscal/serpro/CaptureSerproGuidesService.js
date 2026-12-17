@@ -1,5 +1,5 @@
 import { consultarDisponibilidadePgdas } from '../../../composition/documentosPgdas.js';
-import { whereDasSalvo } from './pgdasDocumentos.js';
+import { whereDasSalvo, selecionarDasDisponivel } from './pgdasDocumentos.js';
 import { custodiaDasConfere } from '../../../modules/fiscal/publicPgdas.js';
 import { concluirChamada, reservaDocumentoDas } from './SerproCallGuard.js';
 import { registrarCustodiaDasPgdas } from '../../../composition/custodiaSn.js';
@@ -128,15 +128,13 @@ export async function capturePgdasGuideForCompany({
       circular:await prisma.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:normalizedCompanyId,competencia:normalizedCompetencia}}}),
       accounting:{ok:true,generatedEntries:[]},reutilizado:true,integration:{origem:'ARQUIVO_SALVO',chamadaSerpro:false}};
   }
-  if (!contextoSerproAtual().atualizar && !pendente) {
-    const manual = await prisma.guide.findFirst({where:{...whereDasSalvo(normalizedCompanyId,normalizedCompetencia),source:{in:['LOCAL','UPLOAD']}},orderBy:{updatedAt:'desc'}});
-    if (manual) {
-      const circular = await prisma.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:normalizedCompanyId,competencia:normalizedCompetencia}}});
-      if ((await consultarDisponibilidadePgdas(circular,manual,portalClient,normalizedCompetencia)).das) {
-        await validacaoDocumental.autorizar();
-        return {company:portalClient,guide:toGuideResponse(manual,{publico:PUBLICO.ESCRITORIO}),circular,
-          accounting:{ok:true,generatedEntries:[]},reutilizado:true,integration:{origem:'ARQUIVO_SALVO',chamadaSerpro:false}};
-      }
+  if (!pendente && !atualizar && !existingGuideId && !dataConsolidacao) {
+    const circular=await prisma.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:normalizedCompanyId,competencia:normalizedCompetencia}}});
+    const {guide:manual,disponibilidade}=await selecionarDasDisponivel({db:prisma,circular,company:portalClient,competencia:normalizedCompetencia,sources:['LOCAL','UPLOAD'],apenasGuia:true,disponibilidade:consultarDisponibilidadePgdas});
+    if(manual && disponibilidade.das){
+      await validacaoDocumental.autorizar();
+      return {company:portalClient,guide:toGuideResponse(manual,{publico:PUBLICO.ESCRITORIO}),circular,
+        accounting:{ok:true,generatedEntries:[]},reutilizado:true,integration:{origem:'ARQUIVO_SALVO',chamadaSerpro:false}};
     }
   }
   const recuperacaoLocal = Boolean(salva?.extracted?.rawPayload && String(salva.extracted.pgdasNumeroDeclaracao || '')===String(validacaoDocumental.numeroDeclaracao)

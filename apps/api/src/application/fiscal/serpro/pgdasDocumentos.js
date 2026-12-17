@@ -17,3 +17,14 @@ export function whereDasSalvo(portalClientId, competencia) {
     AND: [{ pdfBytes: { not: null } }, { NOT: { pdfBytes: Buffer.alloc(0) } }],
   };
 }
+
+// A first row is not proof that every other admissible document is unavailable.
+export async function selecionarDasDisponivel({db,circular,company,competencia,disponibilidade,sources,apenasGuia=false}) {
+  const candidates=await db.guide.findMany({where:{...whereDasSalvo(company.id,competencia),...(sources?{source:{in:sources}}:{})},orderBy:{updatedAt:'desc'}});
+
+  for(const guide of candidates){
+    const checked=await disponibilidade(circular,guide,company,competencia);
+    if(checked.das)return {guide,disponibilidade:checked};
+  }
+  return {guide:null,disponibilidade:apenasGuia?{das:false}:await disponibilidade(circular,null,company,competencia)};
+}

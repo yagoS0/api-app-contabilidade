@@ -15,8 +15,8 @@ function fixture({ local = true, context = {}, custody } = {}) {
   const capture = jest.fn(async () => { if(!local) await register({},guide); return { guide: { guideId: guide.id } }; });
   const register = custody || jest.fn(async () => ['document-a']);
   const paid = jest.fn(), open = jest.fn();
-  const run = new Function('custodiaDasConfere','prisma', 'contextoSerproAtual', 'registrarCustodiaDasPgdas', 'capturePgdasGuideForCompany', 'SERPRO_PGDASD_SERVICE_NORMAL', 'markGuidePaidBySerpro', 'markGuideOpenBySerpro', section + ';return ensureDasGuideRecord;')(custodiaDasConfere,db, () => ({ atualizar: true, reconsultarAposTransmissao: true, userId: 'user-a', ...context }), register, capture, 'normal', paid, open);
-  const input = { portalClientId: 'portal-a', competencia: '2026-11', numeroDeclaracao: 'declaration-a', dasIndex: { dasPago: false } };
+  const run = new Function('selecionarDasDisponivel','consultarDisponibilidadePgdas','custodiaDasConfere','prisma', 'contextoSerproAtual', 'registrarCustodiaDasPgdas', 'capturePgdasGuideForCompany', 'SERPRO_PGDASD_SERVICE_NORMAL', 'markGuidePaidBySerpro', 'markGuideOpenBySerpro', section + ';return ensureDasGuideRecord;') (async()=>({guide:null,disponibilidade:{das:false}}),async()=>({das:false}),custodiaDasConfere,db, () => ({ atualizar: true, reconsultarAposTransmissao: true, userId: 'user-a', ...context }), register, capture, 'normal', paid, open);
+  const input = { portalClientId: 'portal-a', competencia: '2026-11', numeroDeclaracao: 'declaration-a', dasIndex: { numeroDeclaracao:'declaration-a', dasPago: false } };
   return { run, input, guide, db, capture, register, paid, open };
 }
 test('recovery uses exact locally validated custody without forced capture', async () => {

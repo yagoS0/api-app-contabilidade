@@ -1,3 +1,4 @@
+import {adaptarGuias} from './fixtureCandidatosDas.js';
 jest.mock('../../../../composition/custodiaSn.js',()=>({registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
 // Characterization, not recovery authorization. HTTP client/cache/capture are real; persistence,
 // reservation, credentials, PDF parsing and accounting are explicit doubles in this suite.
@@ -139,3 +140,5 @@ describe.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('DAS 4.4.4 %s', serviceId =>
     expect(axios.request).toHaveBeenCalledTimes(1);
   });
 });
+
+beforeEach(()=>adaptarGuias(prisma));

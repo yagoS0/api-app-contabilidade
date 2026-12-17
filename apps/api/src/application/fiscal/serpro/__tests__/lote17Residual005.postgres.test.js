@@ -38,7 +38,7 @@ import axios from 'axios';
 import { guardarResposta, chaveResposta } from '../SerproRespostaCache.js';
 import { resolveAmount } from '../../../accounting/AccountingEntryGeneratorService.js';
 
-import { markGuidePaidBySerpro, markGuideOpenBySerpro } from '../../../guides/GuidePaymentStatusService.js';
+import { markGuidePaidBySerpro, markGuideOpenBySerpro, markGuidePaidByComprovante } from '../../../guides/GuidePaymentStatusService.js';
 import { gravarAcrescimosDasCapturado } from '../../../../modules/fiscal/infrastructure/prisma/circularDasCapturado.js';
 import { PrismaClient } from '@prisma/client';
 suite('005 real PostgreSQL, synthetic providers, exact declaration',()=>{
@@ -60,7 +60,7 @@ suite('005 real PostgreSQL, synthetic providers, exact declaration',()=>{
   expect((await generateEntriesFromCircular({portalClientId:portal.id,competencia,fonteValor:'EXTRATO'})).ok).toBe(true);
   expect((await entries(portal)).find(e=>e.eventType==='DAS_SIMPLES').lines.map(x=>Number(x.valor))).toEqual([100,100]);
  });
- test.each([markGuidePaidBySerpro,markGuideOpenBySerpro])('payment intent rejects replacement B on another connection',async mark=>{
+ test.each([markGuidePaidBySerpro,markGuideOpenBySerpro,markGuidePaidByComprovante])('payment intent rejects replacement B on another connection',async mark=>{
   const {portal,guide,esperado}=await ready();await other.companyMonthlyCircular.update({where:where(portal),data:{pgdasNumeroDeclaracao:'456',pgdasDeclaracaoFileId:'file-B'}});
   await expect(mark({guideId:guide.id,esperado})).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(guide);
  });
@@ -110,5 +110,23 @@ suite('005 real PostgreSQL, synthetic providers, exact declaration',()=>{
   const replacement=await other.guide.update({where:{id:guide.id},data:{updatedAt:new Date(revision.getTime()+1),emailStatus:'SENT'}});
   await expect(registrarCustodiaDasPgdas({portalClientId:portal.id,competencia,numeroDeclaracao:'123',cnpj:portal.cnpj},snapshot)).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});
   expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(replacement);
+ });
+
+ test.each(['SERPRO','UPLOAD'])('006 exact document payment writer accepts validated source %s',async source=>{
+  const {guide,esperado}=await ready();
+  const extracted={...guide.extracted,numeroDocumento:'DOC-006'};if(source==='UPLOAD')delete extracted.custodiaDas;
+  const current=await db.guide.update({where:{id:guide.id},data:{source,extracted}});
+  const result=await markGuidePaidByComprovante({guideId:guide.id,esperado:{...esperado,source,numeroDocumento:'DOC-006',updatedAt:current.updatedAt}});
+  expect(result).toMatchObject({paymentStatus:'PAID'});
+ });
+ test.each(['document','source','revision'])('006 payment writer refuses changed %s without any mutation',async mode=>{
+  const {guide,esperado}=await ready();
+  const current=await db.guide.update({where:{id:guide.id},data:{extracted:{...guide.extracted,numeroDocumento:'DOC-006'}}});
+  const expected={...esperado,source:current.source,numeroDocumento:'DOC-006',updatedAt:current.updatedAt};
+  if(mode==='document')expected.numeroDocumento='OTHER';
+  if(mode==='source')expected.source='UPLOAD';
+  if(mode==='revision')expected.updatedAt=new Date(current.updatedAt.getTime()-1);
+  await expect(markGuidePaidByComprovante({guideId:guide.id,esperado:expected})).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});
+  expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(current);
  });
 });

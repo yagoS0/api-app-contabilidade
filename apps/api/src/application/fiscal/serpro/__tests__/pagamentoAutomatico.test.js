@@ -1,3 +1,4 @@
+jest.mock('../../../../composition/documentosPgdas.js',()=>({consultarDisponibilidadePgdas:jest.fn(async()=>({das:true,extrato:true}))}));
 jest.mock("../../../../infrastructure/db/prisma.js", () => ({ prisma: { guide: { findUnique: jest.fn(), findMany: jest.fn() }, appSetting: { findUnique: jest.fn(), upsert: jest.fn() } } }));
 jest.mock("../SerproPagtoWebService.js", () => ({ confirmarPagamento: jest.fn() }));
 jest.mock("../SerproPgdasDeclaracaoService.js", () => ({ consultarDasIndexPorCompetencia: jest.fn() }));
@@ -29,16 +30,18 @@ beforeEach(() => {
   prisma.appSetting.upsert.mockImplementation(async ({ create }) => { ledger.set(create.key, create); return create; });
   prisma.guide.findUnique.mockResolvedValue({ id: "g", tipo: "SIMPLES", competencia: "2026-09", vencimento: "2026-09-20", portalClientId: "c", portalClient: { cnpj: "11111111000191" }, paymentStatus: "OPEN" });
   prisma.guide.findMany.mockResolvedValue([{ id: "g", tipo: "SIMPLES", competencia: "2026-09", portalClientId: "c" }]);
-  consultarDasIndexPorCompetencia.mockResolvedValue({ dasPago: false });
+  prisma.companyMonthlyCircular={findUnique:jest.fn(async()=>({id:'circ',pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'file-123'}))};
+  prisma.guide.findUnique.mockResolvedValue({id:'g',tipo:'SIMPLES',competencia:'2026-09',vencimento:'2026-09-20',portalClientId:'c',portalClient:{cnpj:'11111111000191'},paymentStatus:'OPEN',status:'PROCESSED',source:'SERPRO',hash:'hash-123',updatedAt:new Date('2026-09-24T14:00:00Z'),extracted:{numeroDocumento:'123',custodiaDas:{numeroDeclaracao:'123'}}});
+  consultarDasIndexPorCompetencia.mockResolvedValue({ dasPago: false,numeroDeclaracao:'123',numeroDocumento:'123' });
   avisarPagamentoNaoConfirmado.mockResolvedValue({ status: "ENVIADO" });
 });
 afterEach(() => jest.useRealTimers());
 
-test('busca da Circular usa índice do DAS mesmo sem número do documento', async () => {
-  consultarDasIndexPorCompetencia.mockResolvedValue({ dasPago: true });
-  expect(await buscarPagamentoDaGuia({ guideId: 'g' })).toMatchObject({ encontrado: true });
-  expect(consultarDasIndexPorCompetencia).toHaveBeenCalledTimes(1);
-  expect(markGuidePaidByComprovante).toHaveBeenCalled();
+test('busca da Circular recusa pagamento sem identidade documental', async () => {
+  const g=await prisma.guide.findUnique();prisma.guide.findUnique.mockResolvedValue({...g,extracted:{}});
+  await expect(buscarPagamentoDaGuia({guideId:'g'})).rejects.toMatchObject({code:'DAS_PAGAMENTO_INDISPONIVEL'});
+  expect(consultarDasIndexPorCompetencia).not.toHaveBeenCalled();
+  expect(markGuidePaidByComprovante).not.toHaveBeenCalled();
   expect(gerarPagamentoInssFromGuide).not.toHaveBeenCalled();
   expect(avisarPagamentoNaoConfirmado).not.toHaveBeenCalled();
 });
@@ -105,7 +108,7 @@ test("falha técnica não notifica e pago automático faz somente a consulta de 
   consultarDasIndexPorCompetencia.mockRejectedValueOnce(Error("timeout"));
   await runPaymentConfirmationOnce({ portalClientId: "c", scheduledAt });
   expect(avisarPagamentoNaoConfirmado).not.toHaveBeenCalled();
-  consultarDasIndexPorCompetencia.mockResolvedValue({ dasPago: true, numeroDocumento: "123" });
+  consultarDasIndexPorCompetencia.mockResolvedValue({ dasPago: true, numeroDocumento: "123", numeroDeclaracao: "123" });
   await confirmarPagamentoGuia({ guideId: "g", scheduledAt });
   expect(confirmarPagamento).not.toHaveBeenCalled();
 });
