@@ -98,6 +98,28 @@ suite('lote17 durable invariants',()=>{
  if(mode==='refusal')expect(guides[0].emailStatus).not.toBe('PENDING');
  expect(await db.accountingEntry.count({where:{portalClientId:portal.id,competencia}})).toBe(0);
  custodiarDocumentosSn.mockReset();
+ });
+ test('GMR24 lote33: captura real da retificadora B custodia novo DAS, libera B e preserva A historica',async()=>{
+ const portal=await company();const numeroA='123',numeroB='124';
+ const oldBytes=Buffer.from('%PDF-SYNTHETIC-HISTORY-A-'+randomUUID()),oldHash=createHash('sha256').update(oldBytes).digest('hex');
+ const old=await db.guide.create({data:{portalClientId:portal.id,competencia,tipo:'SIMPLES',source:'SERPRO',sourceFileId:'history-A-'+randomUUID(),status:'PROCESSED',emailStatus:'SENT',pdfBytes:oldBytes,hash:oldHash,extracted:{custodiaDas:{numeroDeclaracao:numeroA,portalClientId:portal.id,competencia,hash:oldHash}}}});
+ await db.companyMonthlyCircular.create({data:{portalClientId:portal.id,competencia,pgdasNumeroDeclaracao:numeroB,dasTotal:100,serproSyncStatus:'ERROR',serproLastSyncAt:new Date('2026-12-17'),metadata:{declaracaoConfirmadaEm:'2026-12-16T00:00:00Z'}}});
+ await db.apuracaoSnapshot.create({data:{portalClientId:portal.id,competencia,rbt12:1000,receitaPorTipo:{},idempotencyKey:randomUUID(),estado:'transmitida',numeroDeclaracao:numeroB,transmitidoEm:new Date('2026-12-16')}});
+ await expect(exigirCustodiaDasVigente(old,db)).rejects.toMatchObject({code:'SN_DAS_DESATUALIZADO'});
+ const payload={status:200,dados:{...response('124456'),cnpj:portal.cnpj,periodoApuracao:'202610',numeroDeclaracao:numeroB}};
+ custodyPdf.mockResolvedValue({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: ${numeroB}`});
+ custodiarDocumentosSn.mockResolvedValue(['synthetic-B']);
+ mockPost.mockImplementation(async(_path,_payload,options)=>options.validarDocumento(payload));
+ const result=await capture(portal,{somenteDocumentos:true,atualizar:true});
+ const fresh=await db.guide.findUnique({where:{id:result.guide.guideId}});
+ expect(fresh.id).not.toBe(old.id);expect(fresh.status).toBe('PROCESSED');
+ expect(fresh.extracted.custodiaDas).toMatchObject({numeroDeclaracao:numeroB,portalClientId:portal.id,competencia,hash:fresh.hash});
+ await expect(exigirCustodiaDasVigente(fresh,db)).resolves.toBeUndefined();
+ expect(await db.guide.findUnique({where:{id:old.id}})).toEqual(old);
+ await expect(exigirCustodiaDasVigente(old,db)).rejects.toMatchObject({code:'SN_DAS_DESATUALIZADO'});
+ expect(mockPost).toHaveBeenCalledTimes(1);expect(custodiarDocumentosSn).toHaveBeenCalled();
+ expect(await db.accountingEntry.count({where:{portalClientId:portal.id,competencia}})).toBe(0);
+ custodiarDocumentosSn.mockReset();
  }); test.each([false,true])('HTTP recovery preserves operation and refuses altered payload: tamper=%s',async tamper=>{
  const portal=await company();await db.companyMonthlyCircular.create({data:{portalClientId:portal.id,competencia,pgdasNumeroDeclaracao:'123',dasTotal:100}});
  const payload={status:200,dados:{...response('123456'),cnpj:portal.cnpj,periodoApuracao:'202610',numeroDeclaracao:'123'}};
