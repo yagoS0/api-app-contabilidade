@@ -1,3 +1,6 @@
+import { coordenarEnvioDas, exigirEnvioDasNaoCancelado } from '../../composition/envioDas.js';
+import { exigirCustodiaDasVigente, preservarConferenciaManualNaReserva } from '../../composition/custodiaSn.js';
+import { exigirCustodiaDas } from '../../modules/fiscal/publicPgdas.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { exigirGuiaArrecadatoria } from './lib/documentoNaoArrecadatorio.js';
 import { prisma } from '../../infrastructure/db/prisma.js';
@@ -20,12 +23,18 @@ export async function externaDaGuia(guia, db = prisma) {
 export async function reservarSemEntregaExterna(db, guias, reservar, reenvioExplicito = false) {
   const transacao = fn => typeof db.$transaction === 'function' ? db.$transaction(fn) : fn(db);
   return transacao(async tx => {
+    for (const g of guias) { await exigirEnvioDasNaoCancelado(g,tx); await exigirCustodiaDasVigente(g, tx); }
+    await coordenarEnvioDas(tx, guias);
     for (const g of [...guias].sort((a, b) => a.id.localeCompare(b.id))) {
       const lock = await tx.guide.updateMany({ where: { id: g.id, updatedAt: g.updatedAt }, data: { updatedAt: g.updatedAt } });
       if (!lock.count) throw erro('GUIA_ALTERADA', 'A guia mudou. Atualize antes de enviar.');
       const atual = await tx.guide.findUnique({ where: { id: g.id } });
       exigirGuiaArrecadatoria(atual);
+      await exigirEnvioDasNaoCancelado(atual,tx);
+      exigirCustodiaDas(atual);
+      await exigirCustodiaDasVigente(atual,tx);
       if (!reenvioExplicito && await externaDaGuia(atual, tx)) throw erro('GUIA_ENTREGA_EXTERNA', 'Esta revisão já tem envio externo registrado.');
+      await preservarConferenciaManualNaReserva(atual,tx);
     }
     return reservar(tx);
   });
@@ -36,24 +45,25 @@ export function criarEntregaExternaGuia({ db = prisma, agora = () => new Date() 
     const acesso = await tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: user.id } } });
     if (acesso?.status !== 'ACTIVE' || !['ACCOUNTANT', 'FIRM_ADMIN'].includes(acesso.role)) throw erro('forbidden', 'Acesso de contador necessário nesta empresa.', 403);
   }
-  async function guia(companyId, guideId, tx) {
+  async function guia(companyId, guideId, tx, user) {
     const g = await tx.guide.findFirst({ where: { id: guideId, portalClientId: companyId } });
     if (!g) throw erro('guia_nao_encontrada', 'Guia não encontrada.', 404);
     if (!documentoValido(g)) throw erro('guia_indisponivel', 'Confira o documento válido antes de registrar a entrega.');
+    await exigirCustodiaDasVigente(g,tx,{autorId:user.id});
     return g;
   }
   async function conferirPdf(g) {
-    const bytes = g.pdfBytes?.length ? Buffer.from(g.pdfBytes) : await (await import('./GuideService.js')).getGuidePdfBuffer(g);
+    const bytes = await (await import('./GuideService.js')).getGuidePdfBuffer(g);
     if (!bytes?.length || Buffer.from(bytes).subarray(0, 5).toString() !== '%PDF-') throw erro('guia_indisponivel', 'O PDF da guia não está disponível. Confira o documento antes de registrar a entrega.');
   }
   async function previa(companyId, guideId, user) {
-    await autorizar(companyId, user, db); const g = await guia(companyId, guideId, db);
+    await autorizar(companyId, user, db); const g = await guia(companyId, guideId, db, user);
     await conferirPdf(g);
     return { guideId, companyId, competencia: g.competencia, tipo: g.tipo, revisaoDocumento: revisaoEntrega(g), entregaExterna: await externaDaGuia(g, db) };
   }
   async function registrar(companyId, guideId, user, body = {}) {
     await autorizar(companyId, user, db);
-    const preparado = await guia(companyId, guideId, db);
+    const preparado = await guia(companyId, guideId, db, user);
     await conferirPdf(preparado);
     const hoje = agora().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
     const data = String(body.dataEntrega || '');
@@ -61,10 +71,10 @@ export function criarEntregaExternaGuia({ db = prisma, agora = () => new Date() 
       || !MEIOS_ENTREGA.includes(body.meio) || body.confirmado !== true || !/^[\w-]{8,100}$/.test(body.idempotencyKey || '')) throw erro('entrega_invalida', 'Confira data, meio e confirmação da entrega.', 400);
     return db.$transaction(async tx => {
       await autorizar(companyId, user, tx);
-      let g = await guia(companyId, guideId, tx);
+      let g = await guia(companyId, guideId, tx, user);
       const lock = await tx.guide.updateMany({ where: { id: guideId, portalClientId: companyId, updatedAt: g.updatedAt }, data: { updatedAt: g.updatedAt } });
       if (!lock.count) throw erro('guia_alterada', 'A guia mudou. Atualize a prévia.');
-      g = await guia(companyId, guideId, tx);
+      g = await guia(companyId, guideId, tx, user);
       if (String(preparado.updatedAt) !== String(g.updatedAt) || preparado.storageKey !== g.storageKey || body.revisaoDocumento !== revisaoEntrega(g)) throw erro('guia_alterada', 'O documento mudou. Confira a revisão atual.');
       const key = `guia:entrega-externa:${guideId}:${body.idempotencyKey}`;
       const repetido = await tx.appSetting.findUnique({ where: { key } });

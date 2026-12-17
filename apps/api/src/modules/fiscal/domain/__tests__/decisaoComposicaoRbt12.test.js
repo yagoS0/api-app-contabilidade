@@ -58,3 +58,28 @@ test('comando não aceita valor arbitrário nem ausência de confirmação', () 
   expect(() => validarDecisaoRbt12(e)).not.toThrow();
   expect(() => validarDecisaoRbt12({ ...e, confirmado: false })).toThrow();
 });
+
+test('manual sem documento e decisão documental coexistem sem somar fontes e conservam autoria', () => {
+  const paManual = receitas[0].pa;
+  const manual = { revisao: 3, autorId: 'contador-manual', registradoEm: '2026-12-12T12:00:00Z',
+    serie: [{ pa: paManual, valorInternoCentavos: 0, valorExternoCentavos: 500 }] };
+  const r = compor(decisao, { manual, fontes: [{ ...fontes[0], receitas: receitas.slice(1) }, fontes[1]] });
+  const consumo = prepararConsumoRbt12(r);
+  expect(consumo.elegivelCalculo).toBe(true);
+  expect(consumo.origem).toBe('COMPOSICAO_MANUAL');
+  expect(consumo.receitaJanela).toBe(3350.79);
+  expect(consumo.evidencia.meses.find(m => m.pa === paManual)).toMatchObject({
+    origem: 'MANUAL_APURACAO', manual: { revisao: 3, autorId: 'contador-manual' },
+    declarada: { valorInterno: 0, valorExterno: 5 },
+  });
+  expect(consumo.evidencia.meses.find(m => m.pa === '2026-05').decisao.autorId).toBe('contador-sintetico');
+});
+
+test('decisão documental não oculta divergência de valor manual persistido', () => {
+  const manual = { revisao: 2, autorId: 'contador-manual', registradoEm: '2026-12-12T12:00:00Z',
+    serie: [{ pa: '2026-05', valorInternoCentavos: 100, valorExternoCentavos: 0 }] };
+  const r = compor(decisao, { manual });
+  expect(r.meses.find(m => m.pa === '2026-05').motivos).toContain('MANUAL_DIVERGE_DOCUMENTO');
+  expect(prepararConsumoRbt12(r).elegivelCalculo).toBe(false);
+  expect(r.meses.find(m => m.pa === '2026-05').manual.revisao).toBe(2);
+});

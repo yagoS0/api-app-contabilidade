@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { contextoPedidoManualEnvio } from '../../../application/tasks/ManualTaskService.js';
 import path from 'node:path';
 import express from 'express';
 import request from 'supertest';
@@ -24,7 +25,7 @@ const registros = paths.map(route => {
   return source.slice(start, end);
 }).join('\n');
 const register = new Function('router', 'requireAccountType', 'liberarGuiasCliente',
-  'revogarLiberacaoCliente', 'autorizarEmpresasLiberacaoGuias', 'log', registros);
+  'revogarLiberacaoCliente', 'autorizarEmpresasLiberacaoGuias', 'log', 'contextoPedidoManualEnvio', registros);
 const email = jest.fn();
 const liberar = jest.fn();
 const revogar = jest.fn();
@@ -45,7 +46,7 @@ function app(user = actor) {
   a.use(requireAuth(), requireAccountType('FIRM'));
   const autorizar = baseline ? undefined
     : require('../autorizarEmpresasLiberacaoGuias.js').autorizarEmpresasLiberacaoGuias;
-  register(a, requireAccountType, liberar, revogar, autorizar, { error: jest.fn() });
+  register(a, requireAccountType, liberar, revogar, autorizar, { error: jest.fn() }, contextoPedidoManualEnvio);
   a.use((error, _req, res, _next) => res.status(500).json({ error: 'erro_do_ensaio' }));
   return a;
 }

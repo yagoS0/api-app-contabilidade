@@ -1,3 +1,7 @@
+import { conferirEnvioDasAntesEfeito } from '../../composition/envioDas.js';
+import { coordenarEscopoLocal } from '../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
+import { exigirCustodiaDasVigente } from '../../composition/custodiaSn.js';
+import { exigirCustodiaDas } from '../../modules/fiscal/publicPgdas.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { prisma } from '../../infrastructure/db/prisma.js';
 import { conferirContextoCicloFiscal } from '../fiscal/automacaoCicloFiscalContext.js';
@@ -25,6 +29,7 @@ export function createCicloEnvioGuiasService(deps = {}) {
   async function mutate(portalClientId, competencia, fn) {
     const key = keyOf(portalClientId, competencia);
     return db.$transaction(async tx => {
+      await coordenarEscopoLocal(tx,{portalClientId,competencia});
       await tx.appSetting.upsert({ where: { key }, create: { key, value: stateBase(portalClientId, competencia) }, update: {} });
       const row = await tx.appSetting.findUnique({ where: { key } });
       const lock = await tx.appSetting.updateMany({ where: { key, value: { equals: row.value } }, data: { value: row.value } });
@@ -41,9 +46,13 @@ export function createCicloEnvioGuiasService(deps = {}) {
     assertActive();
     const snapshot = await load(portalClientId, competencia);
     if (!snapshot.dto.enabled || snapshot.dto.paused) return snapshot.dto;
-    const selected = selecionarGuiasNaJanela(snapshot);
+    const selected = [];
+    for (const item of selecionarGuiasNaJanela(snapshot)) {
+      try { await conferirEnvioDasAntesEfeito(item.guide,db); selected.push(item); } catch { /* Inelegível não adquire tentativa de transporte. */ }
+    }
     const owner = randomUUID(), startedAt = now().toISOString();
-    const claimed = await mutate(portalClientId, competencia, state => {
+    const claimed = await mutate(portalClientId, competencia, async (state, tx) => {
+      for (const item of selected) await conferirEnvioDasAntesEfeito(item.guide,tx);
       for (const w of state.warnings) {
         if (!w.resolvedAt && snapshot.dto.expectation.state === 'KNOWN' && !snapshot.dto.expectation.missing.length && ['EXPECTATIVA_A_CONFERIR', 'PARTIAL_DEADLINE', 'PARTIAL_DUE', 'COMPLEMENT'].includes(w.code)) { w.resolvedAt = now().toISOString(); w.resolution = 'Cobertura documental conferida no ciclo'; }
       }
@@ -53,6 +62,19 @@ export function createCicloEnvioGuiasService(deps = {}) {
         if (!state.warnings.some(old => old.id === w.id)) state.warnings.push(w);
       }
       const fresh = selected.filter(item => !state.attempts.some(a => a.guideId === item.guide.id && a.channel === item.target.channel));
+      // Materialize only an already valid legacy review, under the same reservation
+      // locks, before capturing the cycle's immutable document revision.
+      for (const guideId of new Set(fresh.map(item => item.guide.id))) {
+        const original = fresh.find(item => item.guide.id === guideId);
+        if (!original.guide.extracted?.conferenciaManualDas && original.guide.reviewedByUserId && original.guide.reviewedAt) {
+          const current = await tx.guide.findUnique({where:{id:guideId}});
+          if (!current || revisaoDocumentoEnvio(current) !== original.documentRevision) throw fail('ENVIO_GUIAS_DOCUMENTO_ALTERADO', 'A guia mudou antes da reserva.');
+          const prepared = await reservarSemEntregaExterna(tx,[current], locked => locked.guide.findUnique({where:{id:guideId}}));
+          for (const item of fresh.filter(i => i.guide.id === guideId)) {
+            item.guide = prepared; item.documentRevision = revisaoDocumentoEnvio(prepared);
+          }
+        }
+      }
       for (const item of fresh) state.attempts.push({ id: randomUUID(), owner, guideId: item.guide.id, documentRevision: item.documentRevision,
         channel: item.target.channel, destination: item.target.destination, configHash: snapshot.configHash, agendaHash: snapshot.agendaHash, releaseOrigin: 'AUTOMACAO', releaseActorId: snapshot.config.updatedBy || null, status: 'STARTED', startedAt });
       if (fresh.length) state.lastAttempt = { id: owner, status: 'STARTED', startedAt };
@@ -67,6 +89,8 @@ export function createCicloEnvioGuiasService(deps = {}) {
       const guide = current.guides.find(g => g.id === item.guide.id);
       if (current.dto.items.find(g => g.guideId === item.guide.id)?.reason) throw fail('ENVIO_GUIAS_REVISAO_NECESSARIA', 'Confira a guia antes do envio.');
       if (!guide || guide.status !== 'PROCESSED' || guide.paymentStatus === 'PAID' || revisaoDocumentoEnvio(guide) !== item.documentRevision) throw fail('ENVIO_GUIAS_DOCUMENTO_ALTERADO', 'A guia mudou durante o preparo.');
+      exigirCustodiaDas(guide);
+      await conferirEnvioDasAntesEfeito(guide,db);
       await conferirParcelasParaEnvio([guide], { client: db });
       const destinations = item.target.channel === 'EMAIL' ? current.destinations.emails : current.destinations.telefones.map(c => c.telefoneE164);
       if (!destinations.includes(item.target.destination)) throw fail('ENVIO_GUIAS_DESTINO_ALTERADO', 'O destinatário mudou durante o preparo.');

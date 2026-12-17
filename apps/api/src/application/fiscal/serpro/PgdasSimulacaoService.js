@@ -1,3 +1,5 @@
+import { montarEstabelecimentosGrupo, validarAtividadesTributariasPgdas } from '../../../modules/fiscal/publicPgdas.js';
+import { statusHttpPgdas } from '../../../modules/fiscal/domain/resultadoPgdas.js';
 // Q15.3 — Simulação e transmissão da declaração PGDAS-D (TRANSDECLARACAO11).
 //
 // Monta o payload `declaracao` conforme o mapa oficial do Integra Contador:
@@ -54,7 +56,7 @@ export class PgdasSimulacaoError extends Error {
 export function buildDeclaracaoPayload({
   contribuinteCnpj, competencia, indicadorTransmissao, regimeApuracao = "COMPETENCIA",
   tipoDeclaracao = 1, atividades = [], receitasBrutasAnteriores = [], folhasSalario = [],
-  valorFixo = {},
+  valorFixo = {}, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados,
 }) {
   const cnpjCompleto = onlyDigits(contribuinteCnpj);
   const pa = paNum(competencia);
@@ -62,30 +64,18 @@ export function buildDeclaracaoPayload({
   // Cabeçalho: receita bruta total do PA por mercado. A segregação interno/externo
   // NO NÍVEL DE ATIVIDADE é feita pelo próprio idAtividade (ex: 1=interno, 3=exterior),
   // não por flag dentro de receitasAtividade.
-  const receitaInterna = round2(atividades.reduce((s, a) => s + Number(a.valorInterno || 0), 0));
-  const receitaExterna = round2(atividades.reduce((s, a) => s + Number(a.valorExterno || 0), 0));
+  validarAtividadesTributariasPgdas(atividades, { competencia });
+  const receitaInterna = round2(atividades.reduce((s, a) => s + Number(Object.prototype.hasOwnProperty.call(a, 'valorInterno') ? a.valorInterno : 0), 0));
+  const receitaExterna = round2(atividades.reduce((s, a) => s + Number(Object.prototype.hasOwnProperty.call(a, 'valorExterno') ? a.valorExterno : 0), 0));
   const isCaixa = String(regimeApuracao).toUpperCase() === "CAIXA";
 
-  // Cada atividade já é mercado-específica (via idAtividade). valorAtividade = o que houver.
-  const linhasAtividade = atividades
-    .map((a) => {
-      const valor = round2(Number(a.valorInterno || 0) + Number(a.valorExterno || 0));
-      if (valor <= 0) return null;
-      return {
-        idAtividade: a.idAtividade,
-        valorAtividade: valor,
-        receitasAtividade: [{
-          valor,
-          // qualificações tributárias (ST, monofásico, etc) entram aqui quando houver
-          ...(Array.isArray(a.qualificacoesTributarias) && a.qualificacoesTributarias.length
-            ? { qualificacoesTributarias: a.qualificacoesTributarias } : {}),
-          ...(Array.isArray(a.isencoes) && a.isencoes.length ? { isencoes: a.isencoes } : {}),
-          ...(Array.isArray(a.reducoes) && a.reducoes.length ? { reducoes: a.reducoes } : {}),
-        }],
-      };
-    })
-    .filter(Boolean);
-
+  const estabelecimentos = montarEstabelecimentosGrupo({
+    competencia,
+    grupoEstabelecimentos: grupoEstabelecimentos || { estabelecimentos: [{ cnpj: cnpjCompleto }] },
+    atividades: grupoEstabelecimentos ? atividades : atividades.map(a => ({ ...a, cnpjEstabelecimento: cnpjCompleto })),
+    totaisEstabelecimentos: grupoEstabelecimentos ? totaisEstabelecimentos : [{ cnpj: cnpjCompleto, valorInterno: receitaInterna, valorExterno: receitaExterna }],
+    totaisConsolidados: grupoEstabelecimentos ? totaisConsolidados : { valorInterno: receitaInterna, valorExterno: receitaExterna },
+  });
   // ⚠ SEM ATIVIDADE, A CHAVE NÃO VAI — é a declaração ZERADA, e a diferença é `[]` vs ausente.
   //
   // Era o ÚNICO defeito do PGDAS-D sem movimento. A empresa sem faturamento montava
@@ -118,11 +108,6 @@ export function buildDeclaracaoPayload({
   // deverão ser preenchidos com valor igual a zero" — e o §6.5 se chama "ATIVIDADES ECONÔMICAS COM
   // RECEITA NO PERÍODO DE APURAÇÃO". Sem receita não há atividade a indicar. Não existe flag de
   // "sem movimento" no PGDAS-D; a inatividade é ANUAL e mora na DEFIS (LC 123/2006 art. 25 §3º).
-  const estabelecimento = {
-    cnpjCompleto,
-    ...(linhasAtividade.length ? { atividades: linhasAtividade } : {}),
-  };
-
   const declaracao = {
     tipoDeclaracao,
     receitaPaCompetenciaInterno: receitaInterna,
@@ -144,12 +129,12 @@ export function buildDeclaracaoPayload({
           })),
         }
       : {}),
-    // Lista vazia → OMITE o campo: a RFB trata folhasSalario presente como "lista informada" e
-    // rejeita quando nenhuma atividade exige Fator-R ("SN-Entregar: Foi informada a lista de Folha…").
+    // A seleção da série pertence à política FS12 da competência. Novembro/dezembro
+    // conservam a série confirmada inclusive quando a atividade não usa Fator R.
     ...(folhasSalario.length
       ? { folhasSalario: folhasSalario.map((f) => ({ pa: paNum(f.pa), valor: round2(f.valor) })) }
       : {}),
-    estabelecimentos: [estabelecimento],
+    estabelecimentos,
   };
 
   return {
@@ -217,11 +202,11 @@ export class PgdasSimulacaoService {
    * É a "verdade" do botão [Calcular] do FechamentoModal.
    */
   async simular({ contratanteCnpj, contribuinteCnpj, competencia, regimeApuracao,
-    atividades, receitasBrutasAnteriores, folhasSalario, valorFixo, tipoDeclaracao = 1, permitirSemMovimento = false }) {
+    atividades, receitasBrutasAnteriores, folhasSalario, valorFixo, tipoDeclaracao = 1, permitirSemMovimento = false, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }) {
     return this._executar({
       contratanteCnpj, contribuinteCnpj, competencia, regimeApuracao,
       atividades, receitasBrutasAnteriores, folhasSalario, valorFixo, tipoDeclaracao,
-      permitirSemMovimento,
+      permitirSemMovimento, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados,
       indicadorTransmissao: false,
     });
   }
@@ -230,11 +215,11 @@ export class PgdasSimulacaoService {
    * Transmissão oficial: indicadorTransmissao=true → declara de fato (gera DAS).
    */
   async transmitir({ contratanteCnpj, contribuinteCnpj, competencia, regimeApuracao,
-    atividades, receitasBrutasAnteriores, folhasSalario, valorFixo, tipoDeclaracao = 1, permitirSemMovimento = false }) {
+    atividades, receitasBrutasAnteriores, folhasSalario, valorFixo, tipoDeclaracao = 1, permitirSemMovimento = false, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados }) {
     return this._executar({
       contratanteCnpj, contribuinteCnpj, competencia, regimeApuracao,
       atividades, receitasBrutasAnteriores, folhasSalario, valorFixo, tipoDeclaracao,
-      permitirSemMovimento,
+      permitirSemMovimento, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados,
       indicadorTransmissao: true,
     });
   }
@@ -257,15 +242,33 @@ export class PgdasSimulacaoService {
       atividades: opts.atividades,
       receitasBrutasAnteriores: opts.receitasBrutasAnteriores || [],
       folhasSalario: opts.folhasSalario || [],
-      valorFixo: opts.valorFixo || {},
+      valorFixo: opts.valorFixo || {}, grupoEstabelecimentos:opts.grupoEstabelecimentos, totaisEstabelecimentos:opts.totaisEstabelecimentos, totaisConsolidados:opts.totaisConsolidados,
     });
 
-    const raw = await this.pgdas.transmitirDeclaracao({
+    let raw;
+    try { raw = await this.pgdas.transmitirDeclaracao({
       contratanteCnpj: opts.contratanteCnpj,
       contribuinteCnpj: opts.contribuinteCnpj,
       periodoApuracao: competencia,
       declaracao,
-    });
+    }); } catch (error) {
+      if (error.recusaAntesDespacho === true) throw error;
+      // A local Error has no HTTP/transport evidence to classify. Preserve its
+      // identity; free text alone never proves a fiscal refusal.
+      if (error.constructor === Error && error.name === 'Error' && error.status == null && error.details == null
+        && error.code == null && error.response == null && error.request == null
+        && error.body == null && error.cause == null && error.isAxiosError !== true) throw error;
+      const body = error.details;
+      const valido = statusHttpPgdas(error.status) !== null && body && typeof body === 'object' && !Array.isArray(body)
+        && (!Object.prototype.hasOwnProperty.call(body, 'status')
+          || (statusHttpPgdas(body.status) !== null && statusHttpPgdas(body.status) === statusHttpPgdas(error.status)));
+      const desfecho = classificarResultadoPgdas(valido ? { ...body, status: error.status } : null, { ...opts, competencia });
+      // Preserve transport diagnostics while attaching the operation-specific proof.
+      // In particular, timeout remains timeout, but never a conclusive refusal.
+      throw new PgdasSimulacaoError(desfecho.recusaComprovada ? desfecho.code : (error.code === 'SERPRO_BUSINESS_ERROR' ? desfecho.code : error.code),
+        desfecho.recusaComprovada ? desfecho.mensagem : error.message,
+        { cause: error, status: error.status, details: body, desfecho, mensagens: desfecho.mensagens });
+    }
 
     const desfecho = classificarResultadoPgdas(raw, { ...opts, competencia });
     if (!['TRANSMITIDA', 'SIMULACAO_CONCLUIDA'].includes(desfecho.estado)) {

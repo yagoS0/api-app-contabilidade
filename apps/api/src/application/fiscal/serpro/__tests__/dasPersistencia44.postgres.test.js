@@ -1,3 +1,5 @@
+jest.mock('pdf-parse/lib/pdf-parse.js', () => jest.fn());
+import custodyPdf from 'pdf-parse/lib/pdf-parse.js';
 // Characterization only: the capture, document funnel and PostgreSQL are real.
 // HTTP, credentials and PDF interpretation are doubles. This does not certify fiscal acceptance.
 jest.mock('../SerproHttpClient.js', () => ({ SerproHttpClient: jest.fn() }));
@@ -32,9 +34,14 @@ function response(id = randomUUID(), valor = 100) {
 async function company() {
   const id = randomUUID();
   const cnpj = BigInt('0x' + id.replace(/-/g, '').slice(0, 10)).toString().padStart(14, '0');
-  return db.portalClient.create({ data: { id, razao: 'DAS44 SYNTHETIC ' + id, cnpj } });
+  const portal = await db.portalClient.create({ data: { id, razao: 'DAS44 SYNTHETIC ' + id, cnpj } });
+  portal.fixtureCircular = await db.companyMonthlyCircular.create({ data: { portalClientId: portal.id, competencia, pgdasNumeroDeclaracao: '123' } });
+  return portal;
 }
-const capture = (portal, extra = {}) => capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra });
+const capture = async (portal, extra = {}) => {
+  custodyPdf.mockResolvedValue({ numpages: 1, text: `CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123` });
+  return capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra });
+};
 
 suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
   beforeAll(async () => {
@@ -48,7 +55,7 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
   });
   beforeEach(() => {
     jest.clearAllMocks(); mockLineGate = null; mockPost.mockReset();
-    SerproHttpClient.mockImplementation(() => ({ post: mockPost }));
+    SerproHttpClient.mockImplementation(() => ({ post: async (path, payload, options) => options.validarDocumento({ status: 200, dados: await mockPost(path, payload) }) }));
     generateEntriesFromCircular.mockReset().mockResolvedValue({ ok: true, generatedEntries: [] });
     generateProvisionsFromGuide.mockReset().mockResolvedValue({ skipped: true });
   });
@@ -88,6 +95,7 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
 
   test('accounting failure after document persistence leaves guide and circular, with explicit accounting error', async () => {
     const portal = await company(), r = response(); mockPost.mockResolvedValue(r.payload);
+    await db.companyMonthlyCircular.update({where:{id:portal.fixtureCircular.id},data:{pgdasDeclaracaoFileId:'decl',dasTotal:100}});
     generateEntriesFromCircular.mockRejectedValue(Object.assign(new Error('synthetic accounting failure'), { code: 'SYNTHETIC_ACCOUNTING_FAILURE' }));
     const result = await capture(portal);
     expect(result.accounting).toMatchObject({ ok: false, error: 'SYNTHETIC_ACCOUNTING_FAILURE' });
@@ -107,7 +115,7 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
     await expect(capture(portal)).rejects.toMatchObject({ code: 'P2002' });
     expect(mockPost).toHaveBeenCalledTimes(1);
     expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(0);
-    expect(await db.companyMonthlyCircular.count({ where: { portalClientId: portal.id } })).toBe(0);
+    expect(await db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: portal.id, competencia } } })).toEqual(portal.fixtureCircular);
     expect(generateEntriesFromCircular).not.toHaveBeenCalled();
     expect(await db.guide.count({ where: { portalClientId: owner.id } })).toBe(1);
   });
@@ -147,11 +155,21 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
       expect(mockPost).not.toHaveBeenCalled();
     } finally { await otherConnection.$disconnect(); }
   });
+  test('missing declaration identity refuses before HTTP, custody or accounting', async () => {
+    const portal = await company();
+    const semIdentidade = await db.companyMonthlyCircular.update({ where: { id: portal.fixtureCircular.id }, data: { pgdasNumeroDeclaracao: null } });
+    mockPost.mockResolvedValue(response().payload);
+    await expect(capture(portal)).rejects.toMatchObject({ code: 'SN_DAS_CUSTODIA_PENDENTE' });
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(generateEntriesFromCircular).not.toHaveBeenCalled();
+    expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(0);
+    expect(await db.companyMonthlyCircular.findUnique({ where: { id: semIdentidade.id } })).toEqual(semIdentidade);
+  });
   test('timeout propagates without creating guide or circular', async () => {
     const portal = await company(); mockPost.mockRejectedValue(Object.assign(new Error('synthetic timeout'), { code: 'ETIMEDOUT' }));
     await expect(capture(portal)).rejects.toMatchObject({ code: 'ETIMEDOUT' });
     expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(0);
-    expect(await db.companyMonthlyCircular.count({ where: { portalClientId: portal.id } })).toBe(0);
+    expect(await db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: portal.id, competencia } } })).toEqual(portal.fixtureCircular);
     expect(generateEntriesFromCircular).not.toHaveBeenCalled();
   });
 });

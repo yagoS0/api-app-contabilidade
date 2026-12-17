@@ -17,3 +17,8 @@ test('isola empresa, limita leitura e não inventa data de pagamento',async()=>{
  expect((await ler([{...guia,extracted:{comprovante:{confiavel:true,principal:100}}}])).out.componentes).toEqual([]);
  expect((await ler(Array.from({length:501},()=>guia))).out.limitado).toBe(true);
 });
+test('guia na janela sem data efetiva permanece lacuna, não zero nem mês de pagamento inferido', async () => {
+ const { out } = await ler([{ ...guia, competencia: '2026-10', extracted: { comprovante: { confiavel: true, principal: 100 } } }]);
+ expect(out.componentes).toEqual([]);
+ expect(out.pendencias[0]).toMatchObject({ mes: null, dataPagamento: null, competenciaGuia: '2026-10', motivo: 'DATA_EFETIVA_RECOLHIMENTO_NAO_COMPROVADA' });
+});

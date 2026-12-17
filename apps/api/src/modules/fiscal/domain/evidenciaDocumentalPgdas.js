@@ -1,5 +1,27 @@
+import { disponibilidadeEnvioDas } from './disponibilidadeEnvioDas.js';
 const digits = value => String(value ?? '').replace(/\D/g, '');
 const numero = value => ['string', 'number'].includes(typeof value) && String(value).trim() ? String(value).trim() : null;
+const valorFiscal = value => value != null && typeof value !== 'boolean' && String(value).trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null;
+
+// Compara fatos já persistidos no mesmo escopo. Identificadores não são uma
+// sequência cronológica: divergência exige conferência, nunca promoção automática.
+export function compararVersoesPgdas({ portalClientId, competencia, snapshot, circular } = {}) {
+  const localValido = Boolean(portalClientId && competencia && snapshot?.portalClientId === portalClientId && snapshot?.competencia === competencia);
+  const oficialValido = Boolean(portalClientId && competencia && circular?.portalClientId === portalClientId && circular?.competencia === competencia);
+  const local = localValido ? numero(snapshot.numeroDeclaracao) : null;
+  const oficial = oficialValido ? numero(circular.pgdasNumeroDeclaracao) : null;
+  const valoresLocais = {
+    receita: local && snapshot.estado === 'transmitida' && valorFiscal(snapshot.receitaInterna) != null && valorFiscal(snapshot.receitaExterna) != null ? Number(snapshot.receitaInterna) + Number(snapshot.receitaExterna) : null,
+    das: local && snapshot.estado === 'transmitida' ? valorFiscal(snapshot.dasRetornadoSerpro) : null,
+  };
+  const valoresOficiais = { receita: oficial ? valorFiscal(circular.receitaBruta) : null, das: oficial ? valorFiscal(circular.dasTotal) : null };
+  const camposDivergentes = local && oficial ? Object.keys(valoresLocais).filter(k => valoresLocais[k] != null && valoresOficiais[k] != null && Math.round(valoresLocais[k] * 100) !== Math.round(valoresOficiais[k] * 100)) : [];
+  const identidadeDivergente = Boolean(local && oficial && local !== oficial);
+  const divergente = identidadeDivergente || camposDivergentes.length > 0;
+  return { portalClientId, competencia, divergente, identidadeDivergente, camposDivergentes,
+    numeroLocal: local, numeroOficial: oficial, valoresLocais, valoresOficiais,
+    ordemComprovada: false, mensagem: divergente ? 'A declaração conhecida na Receita difere da versão local. Confira e sincronize os documentos antes de continuar; o histórico local foi preservado.' : null };
+}
 const falha = (code, message) => Object.assign(new Error(message), { code, status: 409 });
 const dadosDoEnvelope = raw => {
   let dados = raw?.dados ?? raw?.dadosSaida;
@@ -52,13 +74,17 @@ export function validarExtratoDocumentalPgdas(dados, contexto, envelope) {
   if (numero(dados.numeroDeclaracao ?? dados.idDeclaracao) !== contexto.numeroDeclaracao) throw falha('PGDAS_DECLARACAO_DIVERGENTE', 'O extrato não identifica a declaração confirmada na consulta.');
 }
 
-// Apenas os nós documentais consumidos pelo contrato DAS; não varrer o envelope
-// de contratante/autorPedidoDados, cujos números não identificam o contribuinte.
+// Preserva respostas planas e aninhadas; o eco de identidade do pedido não
+// substitui a identidade documental nem fornece números de documento.
 function nosDocumentaisDas(value) {
-  if (typeof value === 'string') { try { value = JSON.parse(value); } catch { throw falha('PGDAS_DAS_INCOMPLETO', 'Dados documentais inválidos.'); } }
+  if (typeof value === 'string') {
+    if (!/^[\[{]/.test(value.trim())) return [];
+    try { value = JSON.parse(value); } catch { throw falha('PGDAS_DAS_INCOMPLETO', 'Dados documentais inválidos.'); }
+  }
   if (Array.isArray(value)) return value.flatMap(nosDocumentaisDas);
   if (!value || typeof value !== 'object') return [];
-  return [value, ...(['detalhamentoDas'].flatMap(key => value[key] == null ? [] : nosDocumentaisDas(value[key])))];
+  return [value, ...Object.entries(value).flatMap(([key, child]) =>
+    /^(contratante|autorPedidoDados|contribuinte|pedidoDados)$/i.test(key) ? [] : nosDocumentaisDas(child))];
 }
 function dataDocumentalValida(value) {
   const raw = String(value ?? '').trim();
@@ -74,8 +100,10 @@ function dataDocumentalValida(value) {
 export function validarDasDocumentalPgdas(raw, mapped, contexto) {
   if (raw?.status != null && Number(raw.status) !== 200) throw falha('PGDAS_DOCUMENTO_INCONCLUSIVO', 'O serviço não confirmou o DAS solicitado.');
   if (Array.isArray(raw?.mensagens) && raw.mensagens.some(m => !['Sucesso-PGDASD', '[Sucesso-PGDASD]'].includes(m?.codigo))) throw falha('PGDAS_DOCUMENTO_INCONCLUSIVO', 'O provedor retornou ocorrência incompatível com a confirmação do DAS.');
-  const nos = nosDocumentaisDas(dadosDoEnvelope(raw));
-  const numeros = [];
+  const nos = nosDocumentaisDas(raw);
+  // The legacy generic alias is scoped to the provider's data payload only.
+  const numeros = nosDocumentaisDas(raw?.dados ?? raw?.Dados)
+    .filter(no => no.numero != null).map(no => numero(no.numero));
   const datas = [];
   for (const no of nos) {
     validarIdentidadeDocumentalPgdas(no, contexto);
@@ -98,9 +126,16 @@ export function validarDasDocumentalPgdas(raw, mapped, contexto) {
 export function projetarEstadoDocumentalPgdas({ company, circular, guide, snapshot, entregaExterna, consulta, disponibilidade } = {}) {
   const evidAltan = snapshot?.simulacaoSerpro?._portalTransmissao?.evidencia;
   const calculo = snapshot?.simulacaoSerpro?._portalCalculo;
+  // A revisão reaberta é persistida atomicamente com a auditoria. Não depende
+  // de o usuário ter recalculado ou mantido o modal aberto.
+  const reaberturaPersistida = Boolean(snapshot?.estado === 'aberta'
+    && /^reaberta:.+/.test(snapshot?.idempotencyKey || '')
+    && company?.id && snapshot.portalClientId === company.id
+    && snapshot.competencia && (!circular?.competencia || circular.competencia === snapshot.competencia)
+    && (!consulta?.competencia || consulta.competencia === snapshot.competencia));
   // Número, PDF e índice não demonstram autoria. Correlacionar o resultado
   // ao snapshot/cálculo reservado, empresa, competência e declaração.
-  const evidenciaCorrelacionada = Boolean(evidAltan?.origem === 'ALTAN'
+  const evidenciaHistoricaCorrelacionada = Boolean(evidAltan?.origem === 'ALTAN'
     && snapshot?.simulacaoSerpro?._portalTransmissao?.resultado === 'TRANSMITIDA'
     && company?.id && snapshot?.portalClientId === company.id && calculo?.portalClientId === company.id
     && digits(company.cnpj).length === 14 && digits(evidAltan.contribuinteCnpj) === digits(company.cnpj)
@@ -108,27 +143,36 @@ export function projetarEstadoDocumentalPgdas({ company, circular, guide, snapsh
     && snapshot?.competencia && evidAltan.competencia === snapshot.competencia && calculo?.competencia === snapshot.competencia
     && (!circular?.competencia || circular.competencia === snapshot.competencia)
     && (!consulta?.competencia || consulta.competencia === snapshot.competencia)
-    && calculo?.calculoId && calculo.calculoId === snapshot.idempotencyKey
+    && calculo?.calculoId && (calculo.calculoId === snapshot.idempotencyKey || reaberturaPersistida)
     && numero(evidAltan.numeroDeclaracao) && numero(evidAltan.numeroDeclaracao) === numero(snapshot.numeroDeclaracao));
-  const numeroDeclaracao = numero(consulta?.numeroDeclaracao) || numero(circular?.pgdasNumeroDeclaracao) || (evidenciaCorrelacionada ? numero(evidAltan.numeroDeclaracao) : null);
-  const numeroHistorico = snapshot?.estado === 'transmitida' ? numero(snapshot.numeroDeclaracao) : null;
+  const evidenciaCorrelacionada = evidenciaHistoricaCorrelacionada && calculo.calculoId === snapshot.idempotencyKey;
+  const origemAnterior = reaberturaPersistida && evidenciaHistoricaCorrelacionada ? 'ALTAN' : null;
+  const numeroDeclaracao = numero(consulta?.numeroDeclaracao) || numero(circular?.pgdasNumeroDeclaracao) || (evidenciaHistoricaCorrelacionada ? numero(evidAltan.numeroDeclaracao) : null);
+  const numeroHistorico = snapshot?.estado === 'transmitida' || reaberturaPersistida ? numero(snapshot.numeroDeclaracao) : null;
   const causalAltan = evidenciaCorrelacionada && numero(evidAltan.numeroDeclaracao) === numeroDeclaracao;
   const origem = numeroDeclaracao ? (causalAltan ? 'ALTAN' : 'DESCONHECIDA') : null;
   const mesmaDeclaracao = numeroDeclaracao && numero(circular?.pgdasNumeroDeclaracao) === numeroDeclaracao;
-  const extratoOk = Boolean(mesmaDeclaracao && disponibilidade?.declaracao?.ok === true && disponibilidade?.recibo?.ok === true);
+  const disponibilidadeSegura = Object.fromEntries(['declaracao', 'recibo'].map(tipo => [tipo, {
+    ...disponibilidade?.[tipo], ok: Boolean(mesmaDeclaracao && disponibilidade?.[tipo]?.ok === true),
+  }]));
+  const extratoOk = disponibilidadeSegura.declaracao.ok && disponibilidadeSegura.recibo.ok;
   const total = circular?.dasTotal;
   const zeroComprovado = extratoOk && total != null && typeof total !== 'boolean' && String(total).trim() !== '' && Number(total) === 0 && !circular?.dasNumeroDocumento;
-  const identidadeGuia = (!company?.id || !guide?.portalClientId || guide.portalClientId === company.id) && (!circular?.competencia || !guide?.competencia || guide.competencia === circular.competencia);
-  const numeroDas = numero(circular?.dasNumeroDocumento);
-  const documentoGuia = numeroDas ? String(guide?.sourceFileId || '').endsWith(`:${numeroDas}`) : Boolean(numeroDeclaracao && guide?.extracted?.pgdasNumeroDeclaracao === numeroDeclaracao);
-  const guiaOk = Boolean(!zeroComprovado && guide?.pdfBytes?.length && identidadeGuia && documentoGuia && (!consulta || mesmaDeclaracao));
+  const provaGuia = disponibilidade?.guia;
+  const manual = ['LOCAL', 'UPLOAD', 'MANUAL'].includes(guide?.source);
+  const guiaOk = Boolean(!zeroComprovado && (manual || mesmaDeclaracao) && guide?.pdfBytes?.length
+    && company?.id && guide.portalClientId === company.id && guide.competencia === (circular?.competencia || snapshot?.competencia || provaGuia?.competencia)
+    && provaGuia?.ok === true && provaGuia.guiaId === guide.id && provaGuia.hash === guide.hash
+    && provaGuia.portalClientId === company.id && provaGuia.competencia === guide.competencia
+    && (manual || provaGuia.numeroDeclaracao === numeroDeclaracao));
+  const envio = disponibilidadeEnvioDas(guide || { tipo: 'SIMPLES', portalClientId: company?.id, competencia: snapshot?.competencia || circular?.competencia }, { snapshot, circular, consulta });
   const documentos = {
-    extrato: { ok: extratoOk, estado: extratoOk ? 'DISPONIVEL' : 'PENDENTE', disponibilidade, declaracaoFileId: mesmaDeclaracao ? circular?.pgdasDeclaracaoFileId || null : null, reciboFileId: mesmaDeclaracao ? circular?.pgdasReciboFileId || null : null },
-    guia: { ok: guiaOk || zeroComprovado, estado: guiaOk ? 'DISPONIVEL' : zeroComprovado ? 'NAO_DEVIDO' : 'PENDENTE', guideId: guiaOk ? guide.id : null, valor: guiaOk && guide.valor != null ? String(guide.valor) : null, vencimento: guiaOk ? guide.vencimento || null : null },
+    extrato: { ok: extratoOk, estado: extratoOk ? 'DISPONIVEL' : 'PENDENTE', disponibilidade: disponibilidadeSegura, declaracaoFileId: mesmaDeclaracao ? circular?.pgdasDeclaracaoFileId || null : null, reciboFileId: mesmaDeclaracao ? circular?.pgdasReciboFileId || null : null },
+    guia: { envio, ok: guiaOk || zeroComprovado, estado: guiaOk ? 'DISPONIVEL' : zeroComprovado ? 'NAO_DEVIDO' : 'PENDENTE', guideId: guiaOk ? guide.id : null, valor: guiaOk && guide.valor != null ? String(guide.valor) : null, vencimento: guiaOk ? guide.vencimento || null : null },
   };
   return { ok: true, numeroDeclaracao, origem, completos: documentos.extrato.ok && documentos.guia.ok,
     partial: !numeroDeclaracao || !documentos.extrato.ok || !documentos.guia.ok,
-    transmissao: { numeroHistorico, declaradaExternaManualmente: Boolean(entregaExterna?.transmitidaEm), confirmada: Boolean(numeroDeclaracao), estado: numeroDeclaracao ? 'CONFIRMADA' : 'VERIFICACAO_PENDENTE', numeroDeclaracao, origem,
+    transmissao: { retificacaoExterna: circular?.metadata?.dasRetificacao?.numeroDeclaracaoAnterior === numeroDeclaracao ? circular.metadata.dasRetificacao : null, numeroHistorico, origemAnterior, reaberturaReferencia: reaberturaPersistida ? snapshot.idempotencyKey : null, revisaoAtualConfirmada: Boolean(causalAltan && snapshot?.estado === 'transmitida'), declaracaoAnterior: Boolean(reaberturaPersistida || (calculo?.reaberturaReferencia && !causalAltan)), declaradaExternaManualmente: Boolean(entregaExterna?.transmitidaEm), confirmada: Boolean(numeroDeclaracao), estado: numeroDeclaracao ? 'CONFIRMADA' : 'VERIFICACAO_PENDENTE', numeroDeclaracao, origem,
       tentativaLocalIncerta: ['erro_transmissao', 'transmitindo'].includes(snapshot?.estado) },
     documentos, pagamento: { estado: guiaOk && guide?.paymentStatus === 'PAID' ? 'PAGO_REGISTRADO' : 'NAO_CONFIRMADO', origem: guiaOk ? guide?.paymentStatusSource || null : null, confirmadoEm: guiaOk ? guide?.paymentConfirmedAt || guide?.clienteConfirmouEm || null : null } };
 }

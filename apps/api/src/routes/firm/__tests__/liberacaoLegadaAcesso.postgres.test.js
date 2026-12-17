@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { contextoPedidoManualEnvio } from '../../../application/tasks/ManualTaskService.js';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
@@ -41,8 +42,8 @@ function appFor(user) {
     if (start < 0) throw Error('Registro real da rota não encontrado.');
     const end = source.indexOf('\n  });', start) + '\n  });'.length;
     const register = new Function('router', 'requireAccountType', 'autorizarEmpresasLiberacaoGuias',
-      'liberarGuiasCliente', 'revogarLiberacaoCliente', 'log', source.slice(start, end));
-    register(app, requireAccountType, autorizarEmpresasLiberacaoGuias, liberarGuiasCliente, revogarLiberacaoCliente, { error() {} });
+      'liberarGuiasCliente', 'revogarLiberacaoCliente', 'log', 'contextoPedidoManualEnvio', source.slice(start, end));
+    register(app, requireAccountType, autorizarEmpresasLiberacaoGuias, liberarGuiasCliente, revogarLiberacaoCliente, { error() {} }, contextoPedidoManualEnvio);
   }
   app.use((error, _req, res, _next) => res.status(500).json({ error: error.code || 'fixture_error' }));
   return app;

@@ -1,3 +1,4 @@
+import {adaptarGuias} from './fixtureCandidatosDas.js';
 // Fronteira de leitura documental simulada; conteúdo e identidade são cobertos pelo leitor real.
 jest.mock('../../../../composition/documentosPgdas.js', () => ({ consultarDisponibilidadePgdas: async (c, g) =>
   jest.requireActual('../../../../modules/fiscal/publicPgdas.js').documentosPgdas(c, g, {
@@ -15,6 +16,8 @@ function fixture(extra = {}, semContas = false) {
   const circular = { id: "circ", portalClientId: "c", competencia: "2026-09", serproSyncStatus: "SUCCESS", pgdasNumeroDeclaracao: "123", pgdasDeclaracaoFileId: "pdf", pgdasReciboFileId: "rec", receitaBruta: 100, receitaServicos: 100, dasTotal: 10, ...extra };
   const entries = [];
   Object.assign(prisma, {
+    apuracaoSnapshot: { findUnique: jest.fn(async () => null) },
+    appSetting: { findMany: jest.fn(async () => []) },
     portalClient: { findUnique: jest.fn(async () => ({ id: "c", cnpj: "11222333000181" })) },
     guide: { findFirst: jest.fn(async () => null) },
     companyMonthlyCircular: { findUnique: jest.fn(async () => ({ ...circular })), update: jest.fn(async ({ data }) => Object.assign(circular, data)) },
@@ -30,6 +33,8 @@ function fixture(extra = {}, semContas = false) {
       createMany: jest.fn(async ({ data }) => { for (const line of data) entries.find(e => e.id === line.entryId).lines.push(line); return { count: data.length }; }),
     },
   });
+  adaptarGuias(prisma);
+  prisma.$queryRaw = jest.fn(async () => []);
   prisma.$transaction = jest.fn(async fn => fn(prisma));
   return { circular, entries, sync: (options = {}) => syncPgdasByCompetencia({ portalClientId: "c", competencia: "2026-09", ...options }) };
 }

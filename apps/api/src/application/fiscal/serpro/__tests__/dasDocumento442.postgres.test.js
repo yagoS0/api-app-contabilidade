@@ -1,3 +1,5 @@
+jest.mock('pdf-parse/lib/pdf-parse.js', () => jest.fn());
+import custodyPdf from 'pdf-parse/lib/pdf-parse.js';
 // Baseline 4.4.2: real capture, document funnel and PostgreSQL; no fiscal HTTP.
 jest.mock('../SerproHttpClient.js', () => ({ SerproHttpClient: jest.fn() }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: async () => ({ certificate: { document: '12345678000199' } }) }));
@@ -26,10 +28,15 @@ function response(number = randomUUID(), amount = 100, revision = randomUUID()) 
 }
 async function company() {
   const id = randomUUID();
-  return db.portalClient.create({ data: { id, razao: 'DAS442 SYNTHETIC ' + id,
+  const portal = await db.portalClient.create({ data: { id, razao: 'DAS442 SYNTHETIC ' + id,
     cnpj: BigInt('0x' + id.replace(/-/g, '').slice(0, 10)).toString().padStart(14, '0') } });
+  portal.fixtureCircular = await db.companyMonthlyCircular.create({ data: { portalClientId: portal.id, competencia, pgdasNumeroDeclaracao: '123' } });
+  return portal;
 }
-const capture = (portal, extra = {}) => capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra });
+const capture = async (portal, extra = {}) => {
+  custodyPdf.mockResolvedValue({ numpages: 1, text: `CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123` });
+  return capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra });
+};
 async function seed(portal) {
   const r = response(); mockPost.mockResolvedValue(r.payload);
   const result = await capture(portal, { somenteDocumentos: true });
@@ -46,7 +53,7 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
   });
   beforeEach(() => {
     jest.restoreAllMocks(); jest.clearAllMocks(); mockPost.mockReset();
-    SerproHttpClient.mockImplementation(() => ({ post: mockPost }));
+    SerproHttpClient.mockImplementation(() => ({ post: async (path, payload, options) => options.validarDocumento({ status: 200, dados: await mockPost(path, payload) }) }));
     generateEntriesFromCircular.mockReset().mockResolvedValue({ ok: true, generatedEntries: [] });
     generateProvisionsFromGuide.mockReset().mockResolvedValue({ skipped: true });
   });
@@ -74,7 +81,7 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
 
   test.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('%s documentary mode preserves a closed circular; SERPRO writer does not apply upload closure guard', async serviceId => {
     const portal = await company(), closedAt = new Date('2026-11-11T12:00:00Z');
-    const circular = await db.companyMonthlyCircular.create({ data: { portalClientId: portal.id, competencia, fechadoContabilEm: closedAt, dasTotal: 77, metadata: { fixture: 'closed' } } });
+    const circular = await db.companyMonthlyCircular.update({ where: { id: portal.fixtureCircular.id }, data: { fechadoContabilEm: closedAt, dasTotal: 77, metadata: { fixture: 'closed' } } });
     const r = response(); mockPost.mockResolvedValue(r.payload);
     const result = await capture(portal, { serviceId, somenteDocumentos: true });
     expect(result.guide.guideId).toBeTruthy();
@@ -97,7 +104,7 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
     });
     try {
       const next = response(r.payload.numeroDocumento, 200); mockPost.mockResolvedValue(next.payload);
-      await capture(portal, { existingGuideId: guide.id, somenteDocumentos: true });
+      await capture(portal, { existingGuideId: guide.id, atualizar: true, somenteDocumentos: true });
       expect(observed).toHaveLength(2);
       expect(observed[1].where.updatedAt.getTime()).toBe(observed[0].where.updatedAt.getTime() + 1000);
       for (const call of observed) { expect(call.where.id).toBe(guide.id); expect(call.data.paymentStatus).toBeUndefined(); }
@@ -118,11 +125,11 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
     });
     try {
       mockPost.mockResolvedValue(response(r.payload.numeroDocumento, 200).payload);
-      await expect(capture(portal, { existingGuideId: guide.id, somenteDocumentos: true })).rejects.toMatchObject({ code: 'GUIA_ALTERADA', status: 409, message: 'A guia mudou durante a atualização. Confira e tente novamente.' });
+      await expect(capture(portal, { existingGuideId: guide.id, atualizar: true, somenteDocumentos: true })).rejects.toMatchObject({ code: 'GUIA_ALTERADA', status: 409, message: 'A guia mudou durante a atualização. Confira e tente novamente.' });
       expect(conflicts).toBe(4);
       const after = await peer.guide.findUnique({ where: { id: guide.id } });
       expect(after.hash).toBe(guide.hash); expect(Number(after.valor)).toBe(100); expect(Buffer.from(after.pdfBytes)).toEqual(r.bytes);
-      expect(await db.companyMonthlyCircular.count({ where: { portalClientId: portal.id } })).toBe(0);
+      expect(await db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: portal.id, competencia } } })).toEqual(portal.fixtureCircular);
       expect(generateEntriesFromCircular).not.toHaveBeenCalled();
     } finally { spy.mockRestore(); await peer.$disconnect(); }
   });
@@ -132,19 +139,22 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
     const second = response(); mockPost.mockResolvedValue(second.payload);
     const created = await capture(portal, { atualizar: true, somenteDocumentos: true });
     mockPost.mockResolvedValue(response(second.payload.numeroDocumento, 200).payload);
-    await expect(capture(portal, { existingGuideId: first.guide.id, somenteDocumentos: true })).rejects.toMatchObject({ code: 'P2002' });
+    await expect(capture(portal, { existingGuideId: first.guide.id, atualizar: true, somenteDocumentos: true })).rejects.toMatchObject({ code: 'P2002' });
     expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(2);
     const original = await db.guide.findUnique({ where: { id: first.guide.id } });
     expect(original.hash).toBe(first.guide.hash); expect(Number(original.valor)).toBe(100);
     expect((await db.guide.findUnique({ where: { id: created.guide.guideId } })).sourceFileId).not.toBe(original.sourceFileId);
   });
 
-  test.each([true, false])('somenteDocumentos=%s preserves its existing duplicate-cleanup semantics, including paid previous guide', async somenteDocumentos => {
+  test.each([true, false])('somenteDocumentos=%s preserves paid document, payment proof and links without duplicate accounting', async somenteDocumentos => {
     const portal = await company(), { guide } = await seed(portal);
-    await db.guide.update({ where: { id: guide.id }, data: { paymentStatus: 'PAID' } });
+    await db.companyMonthlyCircular.update({where:{id:portal.fixtureCircular.id},data:{pgdasDeclaracaoFileId:'decl',dasTotal:100}});
+    const pagaAntes = await db.guide.update({ where: { id: guide.id }, data: { paymentStatus: 'PAID', paymentStatusSource: 'MANUAL', paymentConfirmedAt: new Date('2026-11-10T12:00:00Z'), comprovantePdfFileId: 'comprovante-sintetico', lancamentoId: 'lancamento-sintetico', emailStatus: 'SENT', emailAttempts: 3 } });
     mockPost.mockResolvedValue(response().payload);
     const result = await capture(portal, { atualizar: true, somenteDocumentos });
-    expect(await db.guide.findUnique({ where: { id: guide.id } })).toEqual(somenteDocumentos ? expect.objectContaining({ paymentStatus: 'PAID' }) : null);
+    expect(await db.guide.findUnique({ where: { id: guide.id } })).toEqual(pagaAntes);
+    expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(2);
+    expect(result.guide.guideId).not.toBe(guide.id);
     expect(await db.guide.findUnique({ where: { id: result.guide.guideId } })).toMatchObject({ portalClientId: portal.id, competencia });
     expect(generateEntriesFromCircular).toHaveBeenCalledTimes(somenteDocumentos ? 0 : 1);
   });

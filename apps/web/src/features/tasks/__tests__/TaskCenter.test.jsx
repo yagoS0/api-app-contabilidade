@@ -7,8 +7,22 @@ import { useBackgroundJobs } from "../../companies/list/hooks/useBackgroundJobs"
 import { renderHook } from "@testing-library/react";
 
 test.each([
+  { error: 'TRANSMISSAO_RESULTADO_INCERTO' },
+  { code: 'TRANSMISSAO_PENDENTE_CONFERENCIA' },
+  { estado: 'DESCONHECIDA' },
+])('pendência no envelope prevalece sobre declaração anterior aninhada: %j', pendencia => {
+  const api = { getBackgroundTask: jest.fn() };
+  const result = { ...pendencia, result: { transmissao: { confirmada: true, numeroDeclaracao: 'anterior' } } };
+  render(<MemoryRouter><TaskCenter api={api} background={{ tarefas: [{ jobId: 'retificacao', tipo: 'apuracao-retificacao', status: 'done', result }] }} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: /Tarefas/ }));
+  expect(screen.getByText('Transmissão aguardando confirmação.')).toBeInTheDocument();
+  expect(screen.queryByText(/Declaração confirmada:/)).not.toBeInTheDocument();
+  expect(api.getBackgroundTask).not.toHaveBeenCalled();
+});
+
+test.each([
   ['apuracao-calculo', { calculoId: 'c1', dasValor: 248.92 }, /DAS estimado: R\$\s*248,92/],
-  ['apuracao-transmissao', { numeroDeclaracao: '123', posTransmissao: { guia: { skipped: true } } }, /Guia pendente/],
+  ['apuracao-transmissao', { numeroDeclaracao: '123', transmissao: { confirmada: true, numeroDeclaracao: '123' }, posTransmissao: { guia: { skipped: true } } }, /Guia pendente/],
   ['consulta-fiscal', { ok: true, totalDocs: 2, warning: 'HTTP_429' }, /incompleta/i],
   ['consulta-fiscal', { ok: false, totalDocs: 0, message: 'SSL routines:decryption failed or bad record mac' }, /conexão/i],
 ])('resultado %s explica efeito confirmado sem nova operação', (tipo, result, expected) => {
@@ -80,4 +94,31 @@ test("controle compacto fica na navegação e mantém histórico sem faixa de me
   expect(screen.getByText("Empresa A")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Fechar tarefas" }));
   expect(trigger).toHaveFocus();
+});
+
+
+test.each([
+  { snapshot: { estado: 'transmitindo', numeroDeclaracao: 'anterior' } },
+  { snapshot: { estado: 'erro_transmissao', numeroDeclaracao: 'anterior' } },
+  { estado: 'DESCONHECIDA', numeroDeclaracao: 'anterior' },
+  { estado: 'EM_PROCESSAMENTO', numeroDeclaracao: 'anterior' },
+  { estado: 'RESULTADO_INCERTO', numeroDeclaracao: 'anterior' },
+  { error: 'TRANSMISSAO_RESULTADO_INCERTO', numeroDeclaracao: 'anterior' },
+])('retificação pendente não confirma pelo número anterior: %j', result => {
+  const api = { getBackgroundTask: jest.fn() };
+  render(<MemoryRouter><TaskCenter api={api} background={{ tarefas: [{ jobId: 'retificacao', tipo: 'apuracao-retificacao', status: 'done', result: { ok: true, result } }] }} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: /Tarefas/ }));
+  expect(screen.getByText('Transmissão aguardando confirmação.')).toBeInTheDocument();
+  expect(screen.queryByText(/Declaração confirmada:/)).not.toBeInTheDocument();
+  expect(api.getBackgroundTask).not.toHaveBeenCalled();
+});
+
+test.each([
+  { numeroDeclaracao: 'anterior' },
+  { snapshot: { estado: 'aberta', numeroDeclaracao: 'anterior' } },
+  { transmissao: { confirmada: true, declaracaoAnterior: true, numeroDeclaracao: 'anterior' } },
+])('número histórico não confirma nova retificação: %j', result => {
+  render(<MemoryRouter><TaskCenter api={{}} background={{ tarefas: [{ jobId: 'retificacao', tipo: 'apuracao-retificacao', status: 'done', result }] }} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: /Tarefas/ }));
+  expect(screen.queryByText(/Declaração confirmada:/)).not.toBeInTheDocument();
 });

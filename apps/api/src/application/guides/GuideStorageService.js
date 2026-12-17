@@ -18,6 +18,21 @@ function ensureBuffer(buffer) {
     throw err;
   }
 }
+const limitError = () => Object.assign(new Error('guide_storage_max_bytes_exceeded'), { code: 'GUIDE_STORAGE_MAX_BYTES_EXCEEDED', status: 413 });
+async function boundedBuffer(stream, maxBytes, abort = () => {}) {
+  const chunks = []; let size = 0;
+  try {
+    for await (const chunk of stream) {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += bytes.length;
+      if (size > maxBytes) throw limitError();
+      chunks.push(bytes);
+    }
+    return Buffer.concat(chunks, size);
+  } catch (error) {
+    stream.destroy(); abort(); throw error;
+  }
+}
 
 function normalizeProvider(provider = GUIDE_STORAGE_PROVIDER) {
   const p = String(provider || "LOCAL").toUpperCase();
@@ -120,17 +135,30 @@ export class GuideStorageService {
     });
   }
 
-  async downloadBuffer({ key }) {
+  async downloadBuffer({ key, maxBytes }) {
     if (!key) {
       const err = new Error("guide_storage_key_required");
       err.code = "GUIDE_STORAGE_KEY_REQUIRED";
       throw err;
     }
+    if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1))
+      throw Object.assign(new Error('guide_storage_max_bytes_invalid'), { code: 'GUIDE_STORAGE_MAX_BYTES_INVALID' });
     if (this.provider === "LOCAL") {
       const fullPath = path.resolve(GUIDE_LOCAL_STORAGE_DIR, key);
+      if (maxBytes !== undefined) {
+        if (fs.statSync(fullPath).size > maxBytes) throw limitError();
+        // A leitura continua limitada se o arquivo crescer depois do stat.
+        return boundedBuffer(fs.createReadStream(fullPath, { highWaterMark: Math.min(65536, maxBytes + 1) }), maxBytes);
+      }
       return fs.readFileSync(fullPath);
     }
     const s3 = await this.ensureS3();
+    if (maxBytes !== undefined) {
+      // Um byte adicional distingue arquivo exato de conteúdo truncado. O contador
+      // do stream também protege provedores que não respeitem Range.
+      const request = s3.getObject({ Bucket: GUIDE_STORAGE_BUCKET, Key: key, Range: `bytes=0-${maxBytes}` });
+      return boundedBuffer(request.createReadStream(), maxBytes, () => request.abort());
+    }
     const response = await s3
       .getObject({
         Bucket: GUIDE_STORAGE_BUCKET,

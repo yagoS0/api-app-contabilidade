@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FechamentoModal } from '../FechamentoModal';
 
 function resposta(portalClientId = 'p1', competencia = '2026-11', meses = ['2026-10']) {
@@ -17,6 +17,27 @@ function preparar(extra = {}, fatorR = false) {
   };
 }
 const props = { portalClientId: 'p1', competencia: '2026-11', razao: 'Empresa exemplo', feedback: {}, onClose: jest.fn(), onChanged: jest.fn() };
+
+test('candidato contábil e estorno ficam consultáveis sem preencher ou confirmar folha', async () => {
+  const api = preparar();
+  const out = resposta();
+  out.fs12.documental = { meses: [], composicao: [{ mes: '2026-10', situacao: 'PENDENTE', componentes: [] }],
+    contabilidade: { candidatos: [{ lancamentoId: 'c1', competencia: '2026-10', subtipo: 'PROLABORE',
+      dataRegistro: '2026-10-28', status: 'CONFIRMADO', brutoCentavos: null, retidoCentavos: null, liquidoCentavos: null,
+      linhas: [{ id: 'l1', lado: 'D', conta: 'conta-sintetica', valorCentavos: 731023 }],
+      baixas: [{ id: 'e1', tipo: 'ESTORNO', dataRegistro: '2026-10-30', status: 'CONFIRMADO', linhas: [] }] }] },
+    pendenciasRecolhimentos: [{ guiaId: 'g1', tipo: 'SIMPLES', competenciaGuia: '2026-09',
+      dataPagamento: '2026-10-20', motivo: 'CPP_COMPOSICAO_E_VINCULO_NECESSARIOS' }] };
+  api.getFs12Fechamento.mockResolvedValue(out);
+  render(<FechamentoModal {...props} api={api} />);
+  expect(await screen.findByLabelText('Folha 10/2026')).toHaveValue('');
+  expect(screen.getByText('Lançamentos contábeis para conferência')).toBeInTheDocument();
+  expect(screen.getByText(/Estorno vinculado/)).toBeInTheDocument();
+  expect(screen.getByText(/CPP desconhecida/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Aproveitar folha documental/ })).not.toBeInTheDocument();
+  expect(api.calcularFechamento).not.toHaveBeenCalled();
+  expect(api.transmitirFechamento).not.toHaveBeenCalled();
+});
 
 test('aproveitamento documental é explícito, preserva rascunho e expõe conflitos sem confirmar', async () => {
   const api = preparar();
@@ -117,4 +138,29 @@ test('entrada inválida tem erro associado; foco e Escape conservam modal existe
   expect(campo).toHaveAttribute('aria-invalid', 'true');
   expect(campo).toHaveAccessibleDescription('Informe valor não negativo com até 2 casas.');
   fireEvent.keyDown(window, { key: 'Escape' }); expect(onClose).toHaveBeenCalled();
+});
+
+test('FS12 individual distingue total desconhecido de zero e Escape preserva rascunho e gatilho', async () => {
+  const api = preparar();
+  const onClose = jest.fn();
+  render(<FechamentoModal {...props} api={api} individual onClose={onClose} />);
+  const abrir = await screen.findByRole('button', { name: 'Abrir preenchimento FS12' });
+  expect(screen.queryByRole('dialog', { name: 'FS12' })).not.toBeInTheDocument();
+  abrir.focus();
+  fireEvent.click(abrir);
+  const dialogo = screen.getByRole('dialog', { name: 'FS12' });
+  const campo = await within(dialogo).findByLabelText('Folha 10/2026');
+  const tabela = within(dialogo).getByRole('table', { name: 'Valores FS12' });
+  expect(within(tabela).getByText('Não informado')).toBeInTheDocument();
+  fireEvent.change(campo, { target: { value: '0' } });
+  expect(within(tabela).queryByText('Não informado')).not.toBeInTheDocument();
+  expect(within(tabela).getByRole('row', { name: /Total FS12/ })).toHaveTextContent('0,00');
+  fireEvent.keyDown(campo, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: 'FS12' })).not.toBeInTheDocument();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(abrir).toHaveFocus();
+  fireEvent.click(abrir);
+  expect(within(screen.getByRole('dialog', { name: 'FS12' })).getByLabelText('Folha 10/2026')).toHaveValue('0');
+  expect(api.calcularFechamento).not.toHaveBeenCalled();
+  expect(api.transmitirFechamento).not.toHaveBeenCalled();
 });

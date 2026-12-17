@@ -1,4 +1,7 @@
-import { lerDownloadDocumentoPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas } from '../../composition/documentosPgdas.js';
+import { conferirDasManual } from '../../composition/conferenciaManualDas.js';
+import { lerDownloadDocumentoPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas, restringirEntregaPgdas } from '../../composition/documentosPgdas.js';
+import { autorizarLeituraGrupo } from '../../composition/grupoEstabelecimentosPgdas.js';
+import { lerDocumentoCustodiadoSn, autorizarHistoricoSn } from '../../composition/custodiaSn.js';
 import { prepararAtualizacaoRegimeHistorico, aplicarAtualizacaoRegimeHistorico } from '../../composition/atualizacaoRegimeHistorico.js';
 import { lerAgendaEventosGlobal, salvarAgendaEventosGlobal } from '../../application/fiscal/serpro/AgendaEventosService.js';
 import { createSolicitacoesRouter } from './solicitacoes.js';
@@ -22,7 +25,7 @@ import { dataDoComprovante } from "../../application/guides/lib/comprovantePagam
 import { createLaboratorioRouter } from "./laboratorio.js";
 import { createPendenciasManuaisRouter } from './pendenciasManuais.js';
 import { Router } from "express";
-import { manualTasks, taskSummary, respondWithTask, captureTaskResponse, backgroundRoute, listTaskRecords } from "../../application/tasks/ManualTaskService.js";
+import { contextoPedidoManualEnvio, manualTasks, taskSummary, respondWithTask, captureTaskResponse, backgroundRoute, listTaskRecords } from "../../application/tasks/ManualTaskService.js";
 import { createExportacaoLoteRouter } from "./exportacaoLote.js";
 import { responderFluxoDeCaixa } from "../fluxoDeCaixaHttp.js";
 import { createAtendimentoPushRouter } from "./atendimentoPush.js";
@@ -3724,7 +3727,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
   // POST /guides/batch-send
   // Recebe { items: [{ portalClientId, competencia }] } e dispara 1 e-mail por empresa
   // com todas as guias da competência anexadas (via sendCompanyGuidesEmail).
-  router.post("/guides/batch-send", requireAccountType("FIRM"), async (req, res) => {
+  router.post("/guides/batch-send", requireAccountType("FIRM"), contextoPedidoManualEnvio, async (req, res) => {
     const appRole = String(req.auth?.user?.role || "").toLowerCase();
     if (!["admin", "contador"].includes(appRole)) {
       return res.status(403).json({ error: "forbidden_admin_or_contador_only" });
@@ -3767,7 +3770,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
   // Portal Cliente (#3.1): POST /guides/liberar-cliente
   // Libera as guias da competência para o app do cliente (+ dispara o e-mail). Molde do batch-send.
   // Body: { items: [{ portalClientId, competencia }] }
-  router.post("/guides/liberar-cliente", requireAccountType("FIRM"), async (req, res, next) => {
+  router.post("/guides/liberar-cliente", requireAccountType("FIRM"), contextoPedidoManualEnvio, async (req, res, next) => {
     const appRole = String(req.auth?.user?.role || "").toLowerCase();
     if (!["admin", "contador"].includes(appRole)) {
       return res.status(403).json({ error: "forbidden_admin_or_contador_only" });
@@ -3839,22 +3842,28 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
   router.get(
     "/companies/:companyId/guides/:guideId/file",
     requireFirmCompanyAccess(),
-    async (req, res) => {
-      const { companyId, guideId } = req.params || {};
-      const guide = await prisma.guide.findFirst({
-        where: { id: String(guideId), portalClientId: String(companyId) },
-      });
-      if (!guide) return res.status(404).json({ error: "not_found" });
-      const buf = await getGuidePdfBuffer(guide);
-      if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
-      res.setHeader("Content-Type", "application/pdf");
-      // Q8.A.6: sanitiza filename pra evitar header injection (CRLF, aspas).
-      res.setHeader(
-        "Content-Disposition",
-        `inline; filename="${sanitizeFilename(guide.sourcePath || `guia-${guideId}.pdf`)}"`
-      );
-      res.setHeader("Cache-Control", "private, max-age=300");
-      return res.send(buf);
+    async (req, res, next) => {
+      try {
+        const { companyId, guideId } = req.params || {};
+        const guide = await prisma.guide.findFirst({
+          where: { id: String(guideId), portalClientId: String(companyId) },
+        });
+        if (!guide) return res.status(404).json({ error: "not_found" });
+        const buf = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id });
+        if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
+        res.setHeader("Content-Type", "application/pdf");
+        // Q8.A.6: sanitiza filename pra evitar header injection (CRLF, aspas).
+        res.setHeader(
+          "Content-Disposition",
+          `inline; filename="${sanitizeFilename(guide.sourcePath || `guia-${guideId}.pdf`)}"`
+        );
+        res.setHeader("Cache-Control", "private, max-age=300");
+        return res.send(buf);
+      } catch (error) {
+        if (['GUIA_CONTEXTO_INCOMPLETO', 'SN_DAS_CUSTODIA_PENDENTE'].includes(error?.code))
+          return res.status(409).json({ error: error.code });
+        return next(error);
+      }
     },
   );
 
@@ -3914,107 +3923,131 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
   router.get(
     "/companies/:companyId/guides/:guideId/download",
     requireFirmCompanyAccess(),
-    async (req, res) => {
-      const { companyId, guideId } = req.params || {};
-      const guide = await prisma.guide.findFirst({
-        where: { id: String(guideId), portalClientId: String(companyId) },
-      });
-      if (!guide) return res.status(404).json({ error: "not_found" });
-      const buf = await getGuidePdfBuffer(guide);
-      if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
-      const fileName = guide.sourcePath || `guia-${guide.competencia || "sem-competencia"}.pdf`;
-      return res.json({
-        url: null,
-        contentBase64: buf.toString("base64"),
-        fileName,
-        mimeType: "application/pdf",
-        expiresIn: null,
-      });
+    async (req, res, next) => {
+      try {
+        const { companyId, guideId } = req.params || {};
+        const guide = await prisma.guide.findFirst({
+          where: { id: String(guideId), portalClientId: String(companyId) },
+        });
+        if (!guide) return res.status(404).json({ error: "not_found" });
+        const buf = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id });
+        if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
+        const fileName = guide.sourcePath || `guia-${guide.competencia || "sem-competencia"}.pdf`;
+        return res.json({
+          url: null,
+          contentBase64: buf.toString("base64"),
+          fileName,
+          mimeType: "application/pdf",
+          expiresIn: null,
+        });
+      } catch (error) {
+        if (['GUIA_CONTEXTO_INCOMPLETO', 'SN_DAS_CUSTODIA_PENDENTE'].includes(error?.code))
+          return res.status(409).json({ error: error.code });
+        return next(error);
+      }
     }
   );
+
+  router.post('/guides/:guideId/conferir-das', requireAccountType('FIRM'), async (req, res) => {
+    if (!['admin', 'contador'].includes(String(req.auth?.user?.role || '').toLowerCase())) return res.status(403).json({ error: 'forbidden_admin_or_contador_only' });
+    const scoped = await getGuideWithFirmAccess({ guideId: req.params.guideId, user: req.auth.user });
+    if (!scoped.guide) return res.status(scoped.status).json({ error: scoped.error });
+    req.params.companyId = scoped.guide.portalClientId;
+    return requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' })(req, res, async () => {
+    try { return res.json(await conferirDasManual({ ...req.body, user: req.auth.user, guideId: scoped.guide.id,
+      portalClientId: scoped.guide.portalClientId, autorId: req.auth.user.id })); }
+    catch (err) { return res.status(err.status || 500).json({ error: err.code || 'das_conferencia_failed', message: err.message }); }
+    });
+  });
 
   router.post(
     "/guides/:guideId/manual-assign",
     requireAccountType("FIRM"),
-    async (req, res) => {
-      const { guideId } = req.params || {};
-      const body = req.body || {};
-      const portalCompanyId = String(body.companyId || body.portalId || "").trim();
-      const competencia = normalizeCompetencia(body.competencia);
-      const tipo = normalizeGuideType(body.tipo);
-      if (!portalCompanyId) return res.status(400).json({ error: "company_id_required" });
-      if (!competencia) return res.status(400).json({ error: "competencia_invalid" });
-
-      const guide = await prisma.guide.findUnique({ where: { id: String(guideId) } });
-      if (!guide) return res.status(404).json({ error: "not_found" });
-      const portal = await prisma.portalClient.findUnique({
-        where: { id: portalCompanyId },
-        select: { id: true, razao: true, cnpj: true, companyId: true },
-      });
-      if (!portal?.id) return res.status(404).json({ error: "portal_company_not_found" });
-
-      const access = await prisma.companyFirmAccess.findUnique({
-        where: {
-          companyId_userId: {
-            companyId: portalCompanyId,
-            userId: String(req.auth.user.id),
-          },
-        },
-      });
-      const appRole = String(req.auth.user.role || "").toLowerCase();
-      if (!access && !["admin", "contador"].includes(appRole)) {
-        return res.status(403).json({ error: "forbidden" });
-      }
-
-      const fileBuffer = await getGuidePdfBuffer(guide);
-      if (!fileBuffer?.length) {
-        return res.status(400).json({ error: "guide_pdf_not_available" });
-      }
-
-      const updated = await atualizarGuiaComEvidencia(prisma, guide.id, () => ({
-          portalClientId: portal.id,
-          legacyCompanyId: portal.companyId || null,
-          competencia,
-          tipo,
-          driveInboxFolderId: null,
-          driveFinalFolderId: null,
-          driveFinalFileId: null,
-          storageProvider: "DATABASE",
-          storageKey: null,
-          storageUrl: null,
-          pdfBytes: fileBuffer,
-          hash: hashPdf(fileBuffer),
-          status: "PROCESSED",
-          emailStatus: "PENDING",
-          emailAttempts: 0,
-          emailLastError: null,
-          emailSentAt: null,
-          emailNextRetryAt: null,
-          reviewedByUserId: String(req.auth.user.id),
-          reviewedAt: new Date(),
-          errors: [],
-      }));
-
-      // Regra de negócio: para empresa + competência + tipo, manter apenas a última PROCESSED.
-      await prisma.guide.deleteMany({
-        where: {
-          portalClientId: portal.id,
-          competencia,
-          tipo,
-          status: "PROCESSED",
-          NOT: { id: updated.id },
-        },
-      });
-
-      // Q5: gera provisão a partir da guia recém-atribuída.
+    async (req, res, next) => {
       try {
-        const { generateProvisionsFromGuide } = await import("../../application/accounting/GuideToProvisionService.js");
-        await generateProvisionsFromGuide({ guideId: updated.id });
-      } catch (provErr) {
-        log.warn({ err: provErr?.message || provErr, guideId: updated.id }, "Falha ao gerar provisão pós-manual-assign");
-      }
+        const { guideId } = req.params || {};
+        const body = req.body || {};
+        const portalCompanyId = String(body.companyId || body.portalId || "").trim();
+        const competencia = normalizeCompetencia(body.competencia);
+        const tipo = normalizeGuideType(body.tipo);
+        if (!portalCompanyId) return res.status(400).json({ error: "company_id_required" });
+        if (!competencia) return res.status(400).json({ error: "competencia_invalid" });
 
-      return res.json({ ok: true, guide: toGuideResponse(updated, { publico: PUBLICO.ESCRITORIO }) });
+        const guide = await prisma.guide.findUnique({ where: { id: String(guideId) } });
+        if (!guide) return res.status(404).json({ error: "not_found" });
+        const portal = await prisma.portalClient.findUnique({
+          where: { id: portalCompanyId },
+          select: { id: true, razao: true, cnpj: true, companyId: true },
+        });
+        if (!portal?.id) return res.status(404).json({ error: "portal_company_not_found" });
+
+        const access = await prisma.companyFirmAccess.findUnique({
+          where: {
+            companyId_userId: {
+              companyId: portalCompanyId,
+              userId: String(req.auth.user.id),
+            },
+          },
+        });
+        const appRole = String(req.auth.user.role || "").toLowerCase();
+        if (!access && !["admin", "contador"].includes(appRole)) {
+          return res.status(403).json({ error: "forbidden" });
+        }
+
+        const fileBuffer = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id });
+        if (!fileBuffer?.length) {
+          return res.status(400).json({ error: "guide_pdf_not_available" });
+        }
+
+        const updated = await atualizarGuiaComEvidencia(prisma, guide.id, () => ({
+            portalClientId: portal.id,
+            legacyCompanyId: portal.companyId || null,
+            competencia,
+            tipo,
+            driveInboxFolderId: null,
+            driveFinalFolderId: null,
+            driveFinalFileId: null,
+            storageProvider: "DATABASE",
+            storageKey: null,
+            storageUrl: null,
+            pdfBytes: fileBuffer,
+            hash: hashPdf(fileBuffer),
+            status: "PROCESSED",
+            emailStatus: "PENDING",
+            emailAttempts: 0,
+            emailLastError: null,
+            emailSentAt: null,
+            emailNextRetryAt: null,
+            reviewedByUserId: String(req.auth.user.id),
+            reviewedAt: new Date(),
+            errors: [],
+        }));
+
+        // Regra de negócio: para empresa + competência + tipo, manter apenas a última PROCESSED.
+        if (tipo !== "SIMPLES" || updated.parcelamentoId) await prisma.guide.deleteMany({
+          where: {
+            portalClientId: portal.id,
+            competencia,
+            tipo,
+            status: "PROCESSED",
+            NOT: { id: updated.id },
+          },
+        });
+
+        // Q5: gera provisão a partir da guia recém-atribuída.
+        try {
+          const { generateProvisionsFromGuide } = await import("../../application/accounting/GuideToProvisionService.js");
+          await generateProvisionsFromGuide({ guideId: updated.id });
+        } catch (provErr) {
+          log.warn({ err: provErr?.message || provErr, guideId: updated.id }, "Falha ao gerar provisão pós-manual-assign");
+        }
+
+        return res.json({ ok: true, guide: toGuideResponse(updated, { publico: PUBLICO.ESCRITORIO }) });
+      } catch (error) {
+        if (['GUIA_CONTEXTO_INCOMPLETO', 'SN_DAS_CUSTODIA_PENDENTE'].includes(error?.code))
+          return res.status(409).json({ error: error.code });
+        return next(error);
+      }
     }
   );
 
@@ -4364,7 +4397,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         });
       }
     };
-  router.post("/guides/:guideId/resend-email", requireAccountType("FIRM"), resendGuideHandler);
+  router.post("/guides/:guideId/resend-email", requireAccountType("FIRM"), contextoPedidoManualEnvio, resendGuideHandler);
 
   // Portal Cliente: POST /guides/:guideId/liberar-cliente — libera SÓ esta guia e envia SÓ ela
   // por e-mail (worker por-guia). O empacotamento DAS+INSS fica exclusivo do envio em lote da
@@ -4449,9 +4482,9 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         });
       }
     };
-  router.post("/guides/:guideId/liberar-cliente", requireAccountType("FIRM"), releaseGuideHandler);
+  router.post("/guides/:guideId/liberar-cliente", requireAccountType("FIRM"), contextoPedidoManualEnvio, releaseGuideHandler);
 
-  router.post("/companies/:companyId/guides/send-task", requireFirmCompanyAccess(), async (req, res) => {
+  router.post("/companies/:companyId/guides/send-task", requireFirmCompanyAccess(), contextoPedidoManualEnvio, async (req, res) => {
     if (!somenteAdminOuContador(req, res)) return;
     const companyId = String(req.params.companyId), raw = req.body?.items;
     if (!Array.isArray(raw) || !raw.length || raw.length > 500 || new Set(raw.map(i => i?.guideId)).size !== raw.length) {
@@ -4502,7 +4535,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
 
   router.post(
     "/companies/:companyId/guides/send-email-latest",
-    requireAccountType("FIRM"),
+    requireAccountType("FIRM"), contextoPedidoManualEnvio,
     async (req, res) => {
       const portalCompanyId = String(req.params?.companyId || "").trim();
       if (!portalCompanyId) return res.status(400).json({ error: "company_id_required" });
@@ -4979,13 +5012,16 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           prisma.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: portalCompanyId, competencia } } }),
           prisma.portalClient.findUnique({ where: { id: portalCompanyId }, select: { id: true, cnpj: true } }),
         ]);
-        const documento = await lerDownloadDocumentoPgdas(fonteDocumentoPgdas(circular, company, competencia, tipo), { tipo });
+        const documento = await lerDocumentoCustodiadoSn({ portalClientId: portalCompanyId, competencia,
+          numeroDeclaracao: circular?.pgdasNumeroDeclaracao, autorId: req.auth?.user?.id },
+        fonteDocumentoPgdas(circular, company, competencia, tipo), tipo);
         if (documento.erro) return res.status(documento.erro === 'PDF_AUSENTE' ? 404 : 409).json({ error: documento.erro });
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `inline; filename="pgdas-${tipo}-${competencia}.pdf"`);
         res.setHeader('Cache-Control', 'private, no-store');
         return res.send(documento.buffer);
-      } catch {
+      } catch (error) {
+        if (error.status === 403) return res.status(403).json({ error: 'GRUPO_ACESSO_NEGADO' });
         return res.status(503).json({ error: 'PGDAS_LEITURA_INDISPONIVEL' });
       }    }
   );
@@ -5358,7 +5394,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     }
   );
 
-  router.post("/guides/emails/send-selected", requireAccountType("FIRM"), async (req, res) => {
+  router.post("/guides/emails/send-selected", requireAccountType("FIRM"), contextoPedidoManualEnvio, async (req, res) => {
     const body = req.body || {};
     const requestedIds = Array.isArray(body.guideIds) ? body.guideIds : [];
     const guideIds = [...new Set(requestedIds.map((id) => String(id || "").trim()).filter(Boolean))];
@@ -5694,7 +5730,16 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     const byPc = new Map(circulars.map((c) => [c.portalClientId, c]));
 
     const disponibilidadePorEmpresa = new Map();
-    for (const company of companies) disponibilidadePorEmpresa.set(company.id, await conferirDisponibilidadePgdas(byPc.get(company.id), company, competencia));
+    const entregasIndisponiveis = new Set();
+    for (const company of companies) {
+      try {
+        await autorizarLeituraGrupo({ portalClientId: company.id, competencia, autorId: req.auth?.user?.id });
+        disponibilidadePorEmpresa.set(company.id, await conferirDisponibilidadePgdas(
+          byPc.get(company.id), company, competencia, undefined, { autorId: req.auth?.user?.id }));
+      } catch {
+        entregasIndisponiveis.add(company.id);
+      }
+    }
 
     // Range do mês pra contar notas/somar receita
     const [yy, mm] = competencia.split("-").map(Number);
@@ -5778,7 +5823,18 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
 
     const documentados = await anexarDocumentosMonitoramento(items, prisma, competencia);
     const monitorados = await anexarAlertasMonitoramento(documentados, attachSerproStatusToCompaniesList, competencia);
-    return res.json({ ok: true, competencia, items: monitorados });
+    for (const company of companies) {
+      try {
+        await autorizarLeituraGrupo({ portalClientId: company.id, competencia, autorId: req.auth?.user?.id });
+        const numeros = new Set([byPc.get(company.id)?.pgdasNumeroDeclaracao, snapByPc.get(company.id)?.numeroDeclaracao].filter(Boolean));
+        for (const numeroDeclaracao of numeros) await autorizarHistoricoSn({ portalClientId: company.id,
+          competencia, numeroDeclaracao, autorId: req.auth?.user?.id });
+      } catch {
+        entregasIndisponiveis.add(company.id);
+      }
+    }
+    return res.json({ ok: true, competencia, items: monitorados.map(item => entregasIndisponiveis.has(item.portalClientId)
+      ? restringirEntregaPgdas(items.find(local => local.portalClientId === item.portalClientId)) : item) });
   });
 
   // Q15.6: fila de transmissão em lote ao SERPRO

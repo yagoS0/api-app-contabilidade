@@ -1,0 +1,23 @@
+{
+  "summary": "Estabilização da Apuração Individual. Autorização da circular e sugestão histórica, classificação de respostas, recuperação de comandos, cálculo após consulta do grupo e cobertura comparativa.",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "operationalImpact": "Preservadas as decisões vigentes da Apuração Individual. Restringir acesso à versão e custódia autorizadas, distinguir recusa de incerteza, manter confirmação explícita de ausência de movimento. Sem alteração de regra fiscal, layout, esquema ou ativação.",
+  "rollback": "Suspender operações afetadas e preservar versões, históricos, comandos e migrations. Não restaurar acessos indevidos nem repetir despacho de resultado incerto. Reconciliar antes de retomar.",
+  "tests": [
+    "Plano para o próprio checkpoint: catálogo local completo, perfis PostgreSQL, reserva concorrente, equivalência, demonstração sintética e revisão independente. Resultados efetivos em altan-fase5/estabilizacao/relatorio.md e na memória de coordenação."
+  ],
+  "humanDecisions": [
+    "Autorizadas até dez chamadas em quatro incrementos e uma reserva de duas chamadas para reprovação independente ou regressão direta. Sem autorização para atos reais, integração, publicação, exclusões ou novas migrations."
+  ]
+}

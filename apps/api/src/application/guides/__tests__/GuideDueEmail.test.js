@@ -1,4 +1,6 @@
-jest.mock("../../../infrastructure/db/prisma.js", () => ({ prisma: {
+import {createHash} from 'node:crypto';
+import {revisaoConferenciaDas} from '../../../modules/fiscal/publicPgdas.js';
+jest.mock("../../../infrastructure/db/prisma.js", () => ({ prisma: { companyMonthlyCircular:{findUnique:jest.fn(async()=>null)},apuracaoSnapshot:{findUnique:jest.fn(async()=>null)},appSetting:{findMany:jest.fn(async()=>[])},
   portalClient: { findUnique: jest.fn() }, guide: { findMany: jest.fn(), updateMany: jest.fn(), findUnique: jest.fn() }, envioGuia: { findFirst: jest.fn() }, $transaction: jest.fn(),
 } }));
 jest.mock("../../../infrastructure/mail/EmailService.js", () => ({ EmailService: jest.fn() }));
@@ -10,8 +12,9 @@ import { prisma } from "../../../infrastructure/db/prisma.js";
 import { EmailService } from "../../../infrastructure/mail/EmailService.js";
 import { sendCompanyGuidesEmail, sendLatestGuidesEmailByCompany } from "../GuideCompanyEmailService.js";
 import { assinaturaGuias } from "../loteVencimento.js";
-const guides = ["das", "parcela"].map((id, i) => ({ id, portalClientId: "c", tipo: "SIMPLES", competencia: i ? "2026-09" : "2026-08",
+const guides = ["das", "parcela"].map((id, i) => ({ id, portalClientId: "c", source: "LOCAL", tipo: "SIMPLES", competencia: i ? "2026-09" : "2026-08",
   vencimento: new Date("2026-09-20Z"), valor: 100, hash: id, paymentStatus: "OPEN", status: "PROCESSED", emailStatus: "PENDING", updatedAt: new Date("2026-09-01Z") }));
+for(const guide of guides){guide.pdfBytes=Buffer.from('test-pdf');guide.hash=createHash('sha256').update(guide.pdfBytes).digest('hex');guide.extracted={conferenciaManualDas:{autorId:'contador-sintetico',conferidaEm:'2026-09-01T00:00:00Z',numeroDeclaracao:'',revisao:revisaoConferenciaDas(guide)}};}
 const input = { portalClientId: "c", mesVencimento: "2026-09", selectedGuideIds: ["das", "parcela"], assinatura: assinaturaGuias(guides) };
 const send = jest.fn();
 beforeEach(() => {
@@ -27,7 +30,12 @@ beforeEach(() => {
     const ids = typeof query.where.id === "string" ? [query.where.id] : query.where.id?.in || [];
     return { count: guides.filter(g => ids.includes(g.id)).length };
   });
+  prisma.$queryRaw = jest.fn(async (sql, key) => {
+    if (!sql.join('').includes('INSERT INTO "AppSetting"') || !key?.startsWith('fs12_coord_v1:')) throw new Error('SQL nao suportado pela fixture');
+    return [{ value: { v: 1, revision: 1 } }];
+  });
   prisma.$transaction.mockImplementation((fn) => fn(prisma));
+  send.mockImplementation(async ({ beforeDispatch }) => { await beforeDispatch(); return { id: 'synthetic-accepted' }; });
   EmailService.mockImplementation(() => ({ send }));
 });
 test("anexa os dois PDFs em um e-mail por vencimento, preserva referência em cada nome", async () => {

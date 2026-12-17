@@ -16,7 +16,7 @@
 // baixa de parcela e do estorno.
 
 import { Router } from "express";
-import { respondWithTask } from "../../application/tasks/ManualTaskService.js";
+import { respondWithTask, contextoPedidoManualEnvio } from "../../application/tasks/ManualTaskService.js";
 import { prisma } from "../../infrastructure/db/prisma.js";
 import { requireFirmCompanyAccess } from "../../middlewares/requireFirmCompanyAccess.js";
 import { empresasVisiveis } from "./empresasVisiveis.js";
@@ -43,7 +43,7 @@ export function createWhatsappGuiasRouter({ log } = {}) {
   const liberacao = createGuideReleaseBatchService();
 
   for (const [sufixo, executar] of [["/previa", false], ["", true]]) {
-    router.post(`/guides/liberacao/lote${sufixo}`, async (req, res) => {
+    router.post(`/guides/liberacao/lote${sufixo}`, contextoPedidoManualEnvio, async (req, res) => {
       if (!somenteAdminOuContador(req, res)) return undefined;
       try {
         const input = { items: req.body?.items, assinatura: req.body?.assinatura,
@@ -99,7 +99,7 @@ export function createWhatsappGuiasRouter({ log } = {}) {
    * template não aprovado e integração desligada são consertos diferentes, e a tela precisa dizer
    * qual é. E a guia continua podendo ir por e-mail — a resposta traz `canalSugerido`.
    */
-  router.post("/companies/:companyId/guides/:guideId/enviar-whatsapp", requireFirmCompanyAccess(), createIndividualGuideHandler({ log }));
+  router.post("/companies/:companyId/guides/:guideId/enviar-whatsapp", requireFirmCompanyAccess(), contextoPedidoManualEnvio, createIndividualGuideHandler({ log }));
   /**
    * A PRÉVIA DO LOTE — a tabela que o contador confere. NÃO ENVIA NADA.
    *
@@ -130,7 +130,7 @@ export function createWhatsappGuiasRouter({ log } = {}) {
    * do lote e não viram uma segunda implementação de envio de e-mail aqui dentro.
    * `enviarPorEmail: false` desliga essa parte (o contador quis só o canal novo).
    */
-  router.post("/guides/whatsapp/lote", async (req, res) => {
+  router.post("/guides/whatsapp/lote", contextoPedidoManualEnvio, async (req, res) => {
     if (!somenteAdminOuContador(req, res)) return undefined;
     try {
       const escopo = await escopoDoLote(req);

@@ -13,17 +13,19 @@ it('reúne ações e indicadores no quadro inicial e relê DAS salvo após calcu
     getRelatorioFaturamento: jest.fn(async () => ({relatorio:null})),
   };
   render(<ApuracaoV2Tab api={api} panel={{pendencias:[]}} companyId="empresa" competencia="2026-09"/>);
-  const calcular = await screen.findByRole('button', {name:'Calcular / Fechar'});
+  const calcular = await screen.findByRole('button', {name:'Calcular'});
   await waitFor(() => expect(screen.getAllByText('R$ 23.076,26')[0]).toBeVisible());
   const quadro = screen.getByRole('region', {name:'Resumo e ações da competência'});
-  expect(within(quadro).getByRole('button',{name:'Buscar extrato'})).toBeVisible();
-  expect(calcular.parentElement).toBe(within(quadro).getByRole('button',{name:'Buscar extrato'}).parentElement);
+  expect(within(quadro).queryByRole('button',{name:'Buscar extrato'})).toBeNull();
+  expect(within(quadro).getByRole('button',{name:'Revisar / Fechar'})).toBeDisabled();
+  expect(within(quadro).getByRole('button',{name:'Transmitir'})).toBeDisabled();
   expect(screen.queryByText(/Como a carga efetiva/)).toBeNull();
   expect(screen.queryByText(/soma móvel dos últimos 12 meses/)).toBeNull();
-  expect(within(quadro).getByText('Fat. interno')).toBeVisible();
+  expect(within(quadro).getByText('Receita interna')).toBeVisible();
   expect(within(quadro).getByText('DAS apurado')).toBeVisible();
-  expect(screen.getByRole('button',{name:'Classificar'})).toBeVisible();
-  expect(screen.getAllByRole('table')[0]).toBeVisible();
+  expect(screen.queryByRole('button',{name:'Classificar'})).toBeNull();
+  expect(screen.getByRole('button',{name:'Anexo III'})).toBeVisible();
+  expect(screen.queryByRole('table')).toBeNull();
   fireEvent.click(calcular);
   salvo={estado:'calculada',dasSimuladoSerpro:1849};
   fireEvent.click(screen.getByRole('button',{name:'Salvar cálculo de teste'}));
@@ -41,7 +43,8 @@ it('identifica foto salva desatualizada sem calcular carga com a base nova', asy
  render(<ApuracaoV2Tab api={api} panel={{pendencias:[]}} companyId="empresa" competencia="2026-09"/>);
  expect(await screen.findByText('DAS salvo · revisar base')).toBeVisible();
  expect(screen.getByText('Os dados fiscais mudaram; calcule novamente.')).toBeVisible();
- expect(screen.getByText('Carga efetiva calculada').parentElement).toHaveTextContent('—');
+ expect(screen.queryByText('Carga efetiva calculada')).toBeNull();
+ expect(screen.getByRole('button',{name:'Transmitir'})).toBeDisabled();
 });
 
 it('classificação alterada sinaliza DAS anterior mesmo sem envelope de cálculo salvo', async () => {
@@ -53,6 +56,7 @@ it('classificação alterada sinaliza DAS anterior mesmo sem envelope de cálcul
  render(<ApuracaoV2Tab api={api} panel={{pendencias:[]}} companyId="empresa" competencia="2026-09"/>);
  expect(await screen.findByText('DAS salvo · revisar base')).toBeVisible();
  expect(screen.getByText(/A classificação foi alterada/)).toBeVisible();
- expect(screen.getByText('Carga efetiva calculada').parentElement).toHaveTextContent('—');
+ expect(screen.queryByText('Carga efetiva calculada')).toBeNull();
+ expect(screen.getByRole('button',{name:'Transmitir'})).toBeDisabled();
  expect(screen.getByText('R$ 1.849,00')).toBeVisible();
 });

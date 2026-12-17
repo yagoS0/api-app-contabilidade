@@ -1,18 +1,20 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
+import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { PANEL } from '../../notas/components/notasStyles.shared';
 import './composicaoRbt12.css';
 
 const moeda = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const field = { background: PANEL.field, border: `1px solid ${PANEL.border}`, borderRadius: 6, color: PANEL.text, padding: '8px 12px', width: '100%', boxSizing: 'border-box' };
-const situacoes = { DECLARADA: 'Receita declarada', LACUNA: 'Lacuna', CONFLITO: 'Versões em conflito', ANTERIOR_ABERTURA: 'Anterior à abertura' };
-const motivos = { VIGENCIA_INCONCLUSIVA: 'Vigência a conferir', VALORES_DIVERGENTES: 'Valores declarados divergentes' };
+const situacoes = { MANUAL: 'Informada manualmente', DECLARADA: 'Receita declarada', LACUNA: 'Lacuna', CONFLITO: 'Versões em conflito', ANTERIOR_ABERTURA: 'Anterior à abertura' };
+const motivos = { MANUAL_DIVERGE_DOCUMENTO: 'Preenchimento manual diverge do documento', VIGENCIA_INCONCLUSIVA: 'Vigência a conferir', VALORES_DIVERGENTES: 'Valores declarados divergentes' };
 const versoes = { VIGENTE: 'Vigente', SUBSTITUIDA: 'Substituída', INCONCLUSIVA: 'Vigência a conferir' };
 const erros = { PDF_AUSENTE: 'PDF ausente', VINCULO_DOCUMENTAL_INVALIDO: 'Vínculo documental a conferir', LIMITE_ARQUIVOS: 'Limite de arquivos atingido',
   IDENTIDADE_DOCUMENTAL_NAO_COMPROVADA: 'Empresa, competência ou declaração do documento não comprovada',
   PDF_MUITO_GRANDE: 'Documento excede o limite de leitura', RECEITAS_NAO_LEGIVEIS: 'Receitas não legíveis', PDF_INDISPONIVEL_OU_ILEGIVEL: 'PDF indisponível ou ilegível' };
 
-function ConferenciaMes({ mes, manifesto, salvar, ocupado }) {
+function ConferenciaMes({ mes, manifesto, salvar, ocupado, salvando }) {
   const [fonte, setFonte] = useState('');
   const [referencia, setReferencia] = useState('');
   const [motivo, setMotivo] = useState('');
@@ -22,7 +24,7 @@ function ConferenciaMes({ mes, manifesto, salvar, ocupado }) {
   async function confirmar(event) {
     event.preventDefault();
     const candidato = mes.candidatos[Number(fonte)];
-    if (fonte === '' || !candidato || !confirmado) return;
+    if (ocupado || fonte === '' || !candidato || !confirmado) return;
     const payload = { mesHistorico: mes.pa, fonteId: candidato.fonteId, fonteCompetencia: candidato.fonteCompetencia,
       referencia, motivo, confirmado, manifesto, revisaoEsperada: mes.decisao?.revisao || 0 };
     const conteudo = JSON.stringify(payload);
@@ -49,14 +51,15 @@ function ConferenciaMes({ mes, manifesto, salvar, ocupado }) {
         <label className="composicao-rbt12__aceite"><input type="checkbox" checked={confirmado} onChange={e => setConfirmado(e.target.checked)} /> Conferi a fonte e os dois valores selecionados.</label>
         {erro && <p role="alert">{erro}</p>}
         <Button type="submit" size="sm" disabled={ocupado || fonte === '' || !confirmado || referencia.trim().length < 3 || motivo.trim().length < 3}>
-          {ocupado ? 'Registrando decisão…' : 'Registrar decisão documental'}
+          {salvando ? 'Registrando decisão…' : 'Registrar decisão documental'}
         </Button>
       </fieldset>
     </form>
   </details>;
 }
 
-export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, onChanged }) {
+export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, expandida = false, onChanged }) {
+  const [historicoAberto, setHistoricoAberto] = useState(false);
   const contexto = `${companyId}:${competencia}`;
   const atual = useRef(contexto);
   atual.current = contexto;
@@ -73,14 +76,15 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, on
   const visivel = estado.contexto === contexto ? estado : { carregando: false, dados: null, erro: '' };
   async function consultar() {
     const pedido = ++sequencia.current;
-    setEstado({ contexto, carregando: true, dados: null, erro: '' });
+    setEstado(anterior => ({ contexto, carregando: true, dados: anterior.contexto === contexto ? anterior.dados : null, erro: '' }));
     try {
       const r = await api.getComposicaoRbt12(companyId, competencia);
       if (!r?.ok || r.composicao?.portalClientId !== companyId || r.composicao?.competencia !== competencia || !Array.isArray(r.composicao?.meses) || !Array.isArray(r.composicao?.fontes)) throw Error('Resposta indisponível');
       if (atual.current === contexto && pedido === sequencia.current) setEstado({ contexto, carregando: false, dados: r.composicao, erro: '' });
     } catch {
-      if (atual.current === contexto && pedido === sequencia.current) setEstado({ contexto, carregando: false, dados: null,
-        erro: 'Não foi possível consultar as fontes locais. Confira seu acesso e tente novamente.' });
+      if (atual.current === contexto && pedido === sequencia.current) setEstado(anterior => ({ contexto, carregando: false,
+        dados: anterior.contexto === contexto ? anterior.dados : null,
+        erro: 'Não foi possível consultar as fontes locais. Confira seu acesso e tente novamente.' }));
     }
   }
   const dados = visivel.dados;
@@ -101,8 +105,11 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, on
       }
     } finally { gravando.current = false; setSalvando(false); }
   }
-  return <details className="composicao-rbt12" key={contexto}>
-    <summary>Composição histórica do RBT12</summary>
+  return <>
+    <Button variant="secondary" size="sm" onClick={() => setHistoricoAberto(true)}>Composição da RBT12</Button>
+    {historicoAberto && <ComposicaoConsumida rbt12={baseConsumida?.rbt12} linhas={baseConsumida?.detalhePorMes} aoFechar={() => setHistoricoAberto(false)} />}
+    <details className="composicao-rbt12" key={contexto} open={expandida || undefined}>
+    <summary>Fontes e divergências da RBT12</summary>
     <div className="composicao-rbt12__conteudo">
       <Button variant="secondary" size="sm" onClick={consultar} disabled={visivel.carregando || salvando}>
         {visivel.carregando ? 'Lendo fontes locais…' : dados ? 'Atualizar fontes locais' : 'Consultar fontes locais'}
@@ -110,10 +117,7 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, on
       {visivel.carregando && <p role="status">Recuperando texto e PDFs já armazenados.</p>}
       {visivel.erro && <p role="alert">{visivel.erro}</p>}
       {aviso?.contexto === contexto && <p role="status" tabIndex={-1} ref={avisoRef}>{aviso.texto}</p>}
-      {baseConsumida && <details><summary>Base consumida no cálculo salvo · {moeda(baseConsumida.rbt12)}</summary>
-        <p>Foto do cálculo salvo; consultar fontes atuais não altera esses valores.</p>
-        <ul>{baseConsumida.detalhePorMes?.map(m => <li key={m.pa}>{m.pa} · interno {moeda(m.valorInterno)} · externo {moeda(m.valorExterno)}</li>)}</ul>
-      </details>}
+
       {dados && <>
         <p>{dados.mesesDeclarados}/{dados.mesesExigidos ?? dados.meses.length} meses com receita declarada · Total declarado: {moeda(dados.totalDeclarado)}</p>
         <p>{dados.limite}</p>
@@ -130,6 +134,7 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, on
               <td>{moeda(m.documental)} · {m.quantidadeNotas} nota(s)</td>
               <td>{m.motivos?.length ? m.motivos.map(c => motivos[c] || c).join(' · ') : situacoes[m.situacao] || m.situacao}{m.divergencia && ' · Divergência com notas'}
                 {m.anteriorAbertura && m.situacao !== 'ANTERIOR_ABERTURA' && ' · Anterior à abertura cadastrada'}
+                {m.manual && <span className="composicao-rbt12__fonte">Manual · revisão {m.manual.revisao} · {m.manual.autorId} · {m.manual.registradoEm}</span>}
                 {fonte && <span className="composicao-rbt12__fonte">Declaração {fonte.numeroDeclaracao} · PA {fonte.competencia}</span>}
               </td></tr>;
           })}</tbody></table>
@@ -147,7 +152,7 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, on
             </li>)}</ol>}
           </details>
           {m.podeConferir && typeof api.confirmarDecisaoRbt12 === 'function' && <ConferenciaMes
-            key={`${contexto}:${m.pa}:${dados.manifesto}:${m.decisao?.revisao || 0}`} mes={m} manifesto={dados.manifestoFontes} salvar={salvar} ocupado={salvando || visivel.carregando} />}
+            key={`${contexto}:${m.pa}:${dados.manifestoFontes}:${m.decisao?.revisao || 0}`} mes={m} manifesto={dados.manifestoFontes} salvar={salvar} salvando={salvando} ocupado={salvando || visivel.carregando || !!visivel.erro} />}
         </section>)}
         <details><summary>Fontes e versões consultadas ({dados.fontes.length})</summary>
           {dados.fontes.length === 0 ? <p>Nenhuma declaração vinculada localizada.</p> : <ul>{dados.fontes.map(f => <li key={`${f.competencia}:${f.id}`}>
@@ -158,5 +163,43 @@ export function ComposicaoRbt12({ api, companyId, competencia, baseConsumida, on
         </details>
       </>}
     </div>
-  </details>;
+  </details></>;
+}
+
+export function ComposicaoConsumida({ linhas = [], rbt12, aoFechar }) {
+  const origem = useRef(document.activeElement);
+  useEffect(() => {
+    const pai = origem.current?.closest('[role="dialog"]');
+    if (!pai) return undefined;
+    pai.inert = true;
+    pai.setAttribute('aria-hidden', 'true');
+    const teclado = e => {
+      if (e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); aoFechar(); }
+      if (e.key === 'Tab') {
+        e.stopImmediatePropagation();
+        const dialogo = document.querySelector('[aria-label="Composição da RBT12"][role="dialog"]');
+        const itens = [...dialogo.querySelectorAll('button:not([disabled]), [tabindex="0"]')];
+        e.preventDefault();
+        const indice = itens.indexOf(document.activeElement);
+        itens[(indice + (e.shiftKey ? -1 : 1) + itens.length) % itens.length]?.focus();
+      }
+    };
+    window.addEventListener('keydown', teclado, true);
+    return () => { pai.inert = false; pai.removeAttribute('aria-hidden'); window.removeEventListener('keydown', teclado, true); origem.current?.focus(); };
+  }, [aoFechar]);
+  const meses = [...(Array.isArray(linhas) ? linhas : [])].sort((a, b) => String(a.pa).localeCompare(String(b.pa)));
+  const centavos = valor => (typeof valor === 'number' || typeof valor === 'string') && String(valor).trim() !== '' && Number.isFinite(Number(valor))
+    ? Math.round(Number(valor) * 100) : null;
+  const valores = meses.map(m => {
+    const interno = centavos(m.valorInterno), externo = centavos(m.valorExterno);
+    return interno === null || externo === null ? null : interno + externo;
+  });
+  const total = valores.length && valores.every(v => v !== null) ? valores.reduce((s, v) => s + v, 0) : null;
+  const dinheiro = v => v === null ? 'A conferir' : moeda(v / 100);
+  const tabela = <table className="ap-ind-table" style={{ width: '100%' }}><thead><tr><th scope="col">Competência</th><th scope="col" style={{ textAlign: 'right' }}>Valor</th></tr></thead>
+    <tbody>{meses.map((m, i) => <tr key={m.pa}><th scope="row">{/^\d{4}-\d{2}$/.test(m.pa) ? m.pa.slice(5) + '/' + m.pa.slice(0, 4) : m.pa}</th><td style={{ textAlign: 'right' }}>{dinheiro(valores[i])}</td></tr>)}
+    {!meses.length && <tr><td colSpan={2}>Composição não disponível</td></tr>}</tbody>
+    <tfoot><tr><th scope="row">Total RBT12</th><td style={{ textAlign: 'right' }}>{dinheiro(total === null ? null : centavos(rbt12))}</td></tr>{total !== null && centavos(rbt12) !== null && total !== centavos(rbt12) && <tr><th scope="row">Soma mensal</th><td style={{ textAlign: 'right' }}>{dinheiro(total)}</td></tr>}</tfoot>
+  </table>;
+  return createPortal(<Modal titulo="Composição da RBT12" aoFechar={aoFechar}>{tabela}</Modal>, document.body);
 }

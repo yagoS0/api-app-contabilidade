@@ -1,5 +1,30 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { createHash } from "node:crypto";
 import { prisma } from "../../infrastructure/db/prisma.js";
+
+// Server-only identity of this accepted manual send request. Nested handlers keep
+// its original instant; queued work cannot become a newer request when resumed.
+const pedidoEnvio = new AsyncLocalStorage();
+export const pedidoManualEnvioAtual = () => pedidoEnvio.getStore();
+async function capturarCortesEnvio(where, db = prisma) {
+  const pedido = pedidoEnvio.getStore();
+  if (!pedido || !where) return;
+  const guias = await db.guide.findMany({where,select:{id:true,extracted:true}});
+  for(const g of guias) if (!pedido.cancelamentos.has(g.id)) pedido.cancelamentos.set(g.id,g.extracted?.cancelamentoEnvioDas?.id || g.extracted?.cancelamentoEnvioDas?.canceladoEm || null);
+}
+export async function contextoPedidoManualEnvio(req, _res, next, db = prisma) {
+  if (pedidoEnvio.getStore()) return next();
+  const autorId = req.auth?.user?.id;
+  if (!autorId) return next();
+  const pedido = Object.freeze({id:randomUUID(), autorId:String(autorId), aceitoEm:new Date().toISOString(),cancelamentos:new Map()});
+  return pedidoEnvio.run(pedido, async()=>{
+    const guideId=req.params?.guideId, companyId=req.params?.companyId;
+    const ids=req.body?.guideIds;
+    await capturarCortesEnvio(guideId ? {id:String(guideId)} : companyId ? {portalClientId:String(companyId)} : Array.isArray(ids) && ids.length && ids.length<=500 ? {id:{in:ids.map(String)}} : null,db);
+    return next();
+  }).catch(next);
+}
 
 export const TASK_STALE_MS = 120000;
 const clean = (value) => JSON.parse(JSON.stringify(value ?? null));
@@ -102,6 +127,7 @@ export async function captureTaskResponse(run, progress) {
 }
 
 export async function respondWithTask(req, res, descriptor, run) {
+  if (descriptor.kind === "envio-guias" && descriptor.companyIds?.length) await capturarCortesEnvio({portalClientId:{in:descriptor.companyIds.map(String)}});
   const execute = async (response, progress) => {
     try { return await run(response, progress); }
     catch (err) {

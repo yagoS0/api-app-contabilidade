@@ -1,3 +1,4 @@
+import { consultarDisponibilidadePgdas } from '../../../composition/documentosPgdas.js';
 import { comAutomacaoEmpresa } from '../automacaoCicloFiscalContext.js';
 import { exigirGuiaArrecadatoria } from '../../guides/lib/documentoNaoArrecadatorio.js';
 import { prisma } from "../../../infrastructure/db/prisma.js";
@@ -12,7 +13,7 @@ import { recalcularEstadosParcelasEmAberto } from "../../accounting/parcelamento
 import { confirmarPagamento } from "./SerproPagtoWebService.js";
 import { consultarDasIndexPorCompetencia } from "./SerproPgdasDeclaracaoService.js";
 import { idsComRotinaAtiva } from "./CompanyRotinasService.js";
-import { WHERE_GUIA_SEM_PARCELAMENTO } from "../../guides/guideContract.js";
+import { WHERE_GUIA_SEM_PARCELAMENTO, getGuideNumeroDocumento } from "../../guides/guideContract.js";
 import { INTEGRACAO_SERPRO_PAGTOWEB, INTEGRACAO_SERPRO_PARCELAMENTO } from "../../../config.js";
 import { confirmarPagamentoParcela, confirmarPagamentosParcelasEmLote } from "./SerproParcelaPagamentoService.js";
 import { executarConsultaAutomatica, consultaAutomaticaEncerrada, registrarNegativaAutomatica, elegibilidadeVencimentoAutomatico } from "./ConsultaPagamentoAutomaticaService.js";
@@ -24,12 +25,7 @@ import { diagnosticoConsultaPagamento } from "./diagnosticoConsultaPagamento.js"
 // Exportado para que o probe do PAGAMENTOS71 leia o número pelos MESMOS campos. Uma segunda
 // leitura divergiria justamente no caso raro (`numeroDoc`/`numeroDas` das guias antigas), e o
 // probe concluiria "a guia não tem número" sobre uma guia que o worker enxerga.
-export function getGuideNumeroDocumento(guide) {
-  const extracted = guide?.extracted && typeof guide.extracted === "object" ? guide.extracted : {};
-  const raw = extracted.numeroDocumento ?? extracted.numeroDoc ?? extracted.numeroDas ?? null;
-  const doc = String(raw || "").trim();
-  return doc || null;
-}
+export { getGuideNumeroDocumento } from "../../guides/guideContract.js";
 
 function maskCnpj(cnpj) {
   const d = String(cnpj || "").replace(/\D+/g, "");
@@ -132,22 +128,30 @@ async function confirmarPagamentoGuiaInterna({ guideId, userId = null, logger = 
 async function confirmarPagamentoDas({ guide, contribuinteCnpj, userId, logger, assertActive = () => {}, scheduledAt = null }) {
   let numeroDocumento = null;
   let dasPago = null;
+  const circular=await prisma.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:guide.portalClientId,competencia:guide.competencia}}});
+  const company={id:guide.portalClientId,cnpj:contribuinteCnpj};
+  const unavailable=()=>Object.assign(new Error('Não foi possível vincular o índice de pagamento à versão documental da guia.'),{code:'DAS_PAGAMENTO_INDISPONIVEL'});
+  if(!circular?.pgdasNumeroDeclaracao || !circular.pgdasDeclaracaoFileId || !(await consultarDisponibilidadePgdas(circular,guide,company,guide.competencia,{exigirGuia:true})).das)throw unavailable();
+  const esperado={portalClientId:guide.portalClientId,competencia:guide.competencia,numeroDeclaracao:String(circular.pgdasNumeroDeclaracao),
+    pgdasDeclaracaoFileId:circular.pgdasDeclaracaoFileId,hash:guide.hash,updatedAt:guide.updatedAt,source:guide.source,numeroDocumento:getGuideNumeroDocumento(guide)};
+  if(!esperado.numeroDocumento)throw unavailable();
 
   // Uma consulta atual. O negativo salvo na circular pode anteceder o pagamento do cliente.
   if (guide.competencia) {
     await assertActive();
     const idx = await consultarDasIndexPorCompetencia({
-      portalClientId: guide.portalClientId, competencia: guide.competencia, contribuinteCnpj,
+      portalClientId: guide.portalClientId, competencia: guide.competencia, contribuinteCnpj, numeroDeclaracao:esperado.numeroDeclaracao,
     });
-    if (idx) { numeroDocumento = idx.numeroDocumento; dasPago = idx.dasPago; }
+    if(!idx || idx.numeroDeclaracao!==esperado.numeroDeclaracao || String(idx.numeroDocumento || '')!==esperado.numeroDocumento)throw unavailable();
+    numeroDocumento=idx.numeroDocumento;dasPago=idx.dasPago;
   }
-  numeroDocumento = numeroDocumento || getGuideNumeroDocumento(guide);
+  // No heuristic fallback may associate a payment with another document.
 
   if (typeof dasPago !== "boolean") {
     throw Object.assign(new Error("Não foi possível conferir o pagamento do DAS: índice indisponível."), { code: "DAS_PAGAMENTO_INDISPONIVEL" });
   }
   if (dasPago !== true) {
-    await markGuideOpenBySerpro({ guideId: guide.id });
+    await markGuideOpenBySerpro({ guideId: guide.id, esperado });
     await registrarNegativaAutomatica({ guideId: guide.id, scheduledAt });
     return { ok: true, pago: false, negativaConfirmada: true, guideId: guide.id, mensagem: "DAS ainda não consta pago na Receita." };
   }
@@ -167,7 +171,7 @@ async function confirmarPagamentoDas({ guide, contribuinteCnpj, userId, logger, 
       logger?.warn?.({ code: err?.code, guideId: guide.id }, "PAGTOWEB: comprovante do DAS não obtido (segue como pago)");
     }
   }
-  await markGuidePaidByComprovante({ guideId: guide.id, comprovantePdfFileId, comprovante });
+  await markGuidePaidByComprovante({ guideId: guide.id, comprovantePdfFileId, comprovante, esperado });
   // DAS não gera baixa contábil automática (o contador dá baixa se quiser); a Circular reflete o pago (Q45).
   return { ok: true, pago: true, guideId: guide.id, comprovantePdfFileId, comprovante, origem: "SERPRO", baixa: null };
 }

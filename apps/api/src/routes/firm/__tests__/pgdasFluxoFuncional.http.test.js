@@ -1,7 +1,7 @@
 // A fronteira documental é simulada junto dos conectores; não há leitura real de storage.
 jest.mock('../../../composition/documentosPgdas.js', () => ({ conferirDisponibilidadePgdas: async c => ({
   declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId },
-}) }));
+}), consultarDisponibilidadePgdas: async (c,g,e,pa) => ({ das: Boolean(g?.pdfBytes?.length && g.portalClientId === e.id && g.competencia === pa && g.extracted?.pgdasNumeroDeclaracao === c?.pgdasNumeroDeclaracao) }) }));
 import express from 'express';
 import request from 'supertest';
 
@@ -14,7 +14,7 @@ jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: {
   portalClient: { findUnique: arg => { mockRead('company', arg); return Promise.resolve(arg.where.id === 'p' ? mockState.company : null); } },
   companyMonthlyCircular: { findUnique: arg => { mockRead('circular', arg); return Promise.resolve(mockState.circular); } },
   apuracaoSnapshot: { findUnique: arg => { mockRead('snapshot', arg); return Promise.resolve(mockState.snapshot); } },
-  guide: { findFirst: arg => { mockRead('guide', arg); return Promise.resolve(mockState.guide); } },
+  guide: { findMany: arg => { mockRead('guide', arg); return Promise.resolve(mockState.guide ? [mockState.guide] : []); } },
   entregaObrigacaoArquivo: { findFirst: arg => { mockRead('externa', arg); return Promise.resolve(mockState.externa); } },
   appSetting: {
     findMany: async ({ where }) => Object.entries(mockState.indices).filter(([key]) => key.startsWith(where.key.startsWith)).map(([, value]) => ({ value })),
@@ -125,6 +125,25 @@ test('marcação externa sem índice oficial permanece pendente, sem DAS nem ext
   const r = await request(app()).post(`${base}/documentos`).send({ confirmCompetencia: '2026-11' }).expect(200);
   expect(r.body.result).toMatchObject({ partial: true, consultaOficial: 'DECLARACAO_NAO_ENCONTRADA', transmissao: { confirmada: false } });
   expect(mockExtrato).not.toHaveBeenCalled(); expect(mockGuia).not.toHaveBeenCalled();
+});
+
+test('reconciliação explícita encaminha revalidação ao adaptador com mesmo número e preserva fato local', async () => {
+  await request(app()).post(`${base}/documentos`).send({ confirmCompetencia: '2026-11' }).expect(200);
+  Object.assign(mockState.snapshot, { estado: 'transmitida', numeroDeclaracao: 'EXTERNA-FICTICIA', receitaInterna: 1000, receitaExterna: 0, dasRetornadoSerpro: 60 });
+  Object.assign(mockState.circular, { receitaBruta: 1001, dasTotal: 61 });
+  const snapshot = JSON.stringify(mockState.snapshot);
+  mockExtrato.mockClear(); mockIndice.mockClear(); mockGuia.mockClear();
+  mockExtrato.mockImplementation(async args => {
+    expect(args).toMatchObject({ atualizar: true, somenteDocumentos: true, indiceExistente: indice,
+      validacaoDocumental: { numeroDeclaracao: 'EXTERNA-FICTICIA' } });
+    await args.validacaoDocumental.autorizar();
+    // Uma resposta oficial ainda divergente não modifica a declaração local.
+  });
+  const r = await request(app()).post(`${base}/documentos`).send({ confirmCompetencia: '2026-11', reconciliarVersao: true }).expect(200);
+  expect(r.body.result).toMatchObject({ completos: false, partial: true, origem: 'DESCONHECIDA',
+    pendencias: [expect.objectContaining({ code: 'PGDAS_VALORES_DIVERGENTES' })] });
+  expect(mockExtrato).toHaveBeenCalledTimes(1); expect(mockIndice).toHaveBeenCalledTimes(1);
+  expect(mockGuia).not.toHaveBeenCalled(); expect(JSON.stringify(mockState.snapshot)).toBe(snapshot);
 });
 test('falha extrato interrompe DAS; falha DAS mantém declaração e extrato comprovados', async () => {
   mockExtrato.mockRejectedValueOnce(Object.assign(Error('synthetic failure'), { code: 'PGDAS_IDENTIDADE_DIVERGENTE' }));

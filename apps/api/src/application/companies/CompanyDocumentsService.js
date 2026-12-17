@@ -123,17 +123,20 @@ export async function adicionar({ portalClientId, tipo, nome, validade, uploaded
   return prisma.companyDocument.update({ where: { id: doc.id }, data: { fileKey } });
 }
 
-export async function baixarBuffer({ portalClientId, documentId }) {
+export async function baixarBuffer({ portalClientId, documentId, maxBytes }) {
   const doc = await prisma.companyDocument.findFirst({ where: { id: documentId, portalClientId } });
   if (!doc) throw new CompanyDocumentError("documento_nao_encontrado", "Documento não encontrado.", 404);
+  if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1)) throw new CompanyDocumentError('limite_invalido', 'Limite de leitura inválido.');
+  if (maxBytes !== undefined && doc.bytes > maxBytes) throw new CompanyDocumentError('arquivo_grande', 'Documento acima do limite de leitura.', 413);
   let buffer;
   if (doc.fileKey.startsWith(PREFIXO_DOCUMENTO)) {
     const guia = await prisma.guide.findFirst({ where: { id: doc.fileKey.slice(PREFIXO_DOCUMENTO.length), portalClientId } });
     if (!documentoNaoArrecadatorio(guia) || guia.extracted?.documentoNaoArrecadatorio?.documentId !== doc.id || !guia.pdfBytes?.length) throw new CompanyDocumentError('documento_indisponivel', 'Confira o vínculo do documento reclassificado.', 409);
+    if (maxBytes !== undefined && guia.pdfBytes.length > maxBytes) throw new CompanyDocumentError('arquivo_grande', 'Documento acima do limite de leitura.', 413);
     buffer = Buffer.from(guia.pdfBytes);
     if (createHash('sha256').update(buffer).digest('hex') !== guia.hash) throw new CompanyDocumentError('documento_indisponivel', 'Confira a integridade do documento reclassificado.', 409);
   } else {
-    buffer = await new GuideStorageService().downloadBuffer({ key: doc.fileKey });
+    buffer = await new GuideStorageService().downloadBuffer({ key: doc.fileKey, ...(maxBytes !== undefined ? { maxBytes } : {}) });
   }
   return { doc, buffer };
 }

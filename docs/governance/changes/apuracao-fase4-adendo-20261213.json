@@ -1,0 +1,19 @@
+{
+  "summary": "Registrar §43.2 e proposta de persistência da Fase 4 para matriz e filiais.",
+  "risk": "high",
+  "domains": [
+    "governance",
+    "documentation"
+  ],
+  "operationalImpact": "Decisão aprovada de autonomia operacional e consolidação fiscal por pessoa jurídica. Apenas documentação e sincronização da referência, sem alteração do produto ou dos controles.",
+  "tests": [
+    "15 suítes focais do produto existente, 169 testes aprovados, 3 condicionais de PostgreSQL ignorados.",
+    "Diagnóstico sintético de montagem, segregação, bloqueios e acesso. Falha 403 de não participante reproduzida.",
+    "Aceite P013–P024 documentado com limites. Persistência e concorrência propostas ainda sem validação."
+  ],
+  "rollback": "Preservar o histórico. Sob decisão do proprietário, reverter apenas o delta documental e ressincronizar referência e manifesto.",
+  "humanDecisions": [
+    "Autonomia operacional e consolidação fiscal aprovadas pelo proprietário em 13/12/2026.",
+    "Modelo de persistência e mandato entre organizações pendentes de aprovação."
+  ]
+}

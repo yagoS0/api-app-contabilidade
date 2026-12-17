@@ -1,3 +1,5 @@
+import {adaptarGuias} from './fixtureCandidatosDas.js';
+jest.mock('../../../../composition/custodiaSn.js',()=>({registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
 // Characterization, not recovery authorization. HTTP client/cache/capture are real; persistence,
 // reservation, credentials, PDF parsing and accounting are explicit doubles in this suite.
 // Documentary CAS/paid duplicates/closed periods remain covered by 44/442/443 PostgreSQL suites.
@@ -9,10 +11,10 @@ jest.mock('../SerproAuthService.js', () => ({ SerproAuthService: jest.fn(() => (
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn(async () => ({
   baseUrl: 'https://invalid.test', timeoutMs: 10, certificate: { document: '98765432000198' },
 })) }));
-jest.mock('../SerproCallGuard.js', () => ({ autorizarChamada: jest.fn(), autorizarDespacho: jest.fn(), concluirChamada: jest.fn() }));
+jest.mock('../SerproCallGuard.js', () => ({ autorizarChamada: jest.fn(), autorizarDespacho: jest.fn(), reservaDocumentoDas:jest.fn(async()=>({id:"reservation-444"})), concluirChamada: jest.fn() }));
 jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: {
-  portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn(), deleteMany: jest.fn() },
-  companyMonthlyCircular: { findFirst: jest.fn(), findUnique: jest.fn(), upsert: jest.fn() },
+  portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn(),findUnique:jest.fn(), deleteMany: jest.fn() },
+  companyMonthlyCircular: { findFirst: jest.fn(), findUnique: jest.fn(),updateMany:jest.fn(), upsert: jest.fn() },
   serproChamada: { findFirst: jest.fn() },
   serproRespostaCache: { findUnique: jest.fn(), upsert: jest.fn(), deleteMany: jest.fn() },
   fiscalExecutionLog: { create: jest.fn(), update: jest.fn() },
@@ -37,7 +39,7 @@ import { FiscalManualRunService } from '../../FiscalManualRunService.js';
 
 const company = { id: 'synthetic-444', companyId: 'legacy-444', cnpj: '12345678000199', razao: 'Synthetic 444' };
 const bytes = Buffer.from('%PDF-1.4\n' + 'synthetic fixture '.repeat(20));
-const body = { pdf: bytes.toString('base64'), numeroDocumento: 'DAS-444', valorTotal: 125.5, vencimento: '20261120' };
+const body = {status:200,dados: { pdf: bytes.toString('base64'), numeroDocumento: 'DAS-444', valorTotal: 125.5, vencimento: '20261120' }};
 const payload = serviceId => ({ contribuinte: { numero: company.cnpj }, pedidoDados: {
   idSistema: 'PGDASD', idServico: serviceId, dados: JSON.stringify({ periodoApuracao: '202610' }),
 } });
@@ -56,7 +58,12 @@ beforeEach(() => {
   axios.request.mockResolvedValue({ status: 200, data: body, headers: {} });
   prisma.portalClient.findUnique.mockResolvedValue(company);
   prisma.guide.findFirst.mockResolvedValue(null); prisma.guide.deleteMany.mockResolvedValue({ count: 0 });
+    prisma.companyMonthlyCircular.findUnique.mockResolvedValue({id:'circular-444',pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'declaracao-123'});
+  prisma.companyMonthlyCircular.updateMany.mockResolvedValue({count:1});
   prisma.companyMonthlyCircular.upsert.mockResolvedValue({ id: 'circular-444' });
+  prisma.guide.findUnique.mockImplementation(async()=>{const call=createOrUpdateGuideFromProcessing.mock.results.at(-1);return call?call.value:null;});
+  require('../SerproCallGuard.js').reservaDocumentoDas.mockResolvedValue({id:'reservation-444'});
+  require('../../../../composition/custodiaSn.js').registrarCustodiaDasPgdas.mockResolvedValue([]);
   createOrUpdateGuideFromProcessing.mockImplementation(async data => ({ ...data.parsed, ...data, id: 'guide-444', valor: data.parsed.valor, competencia: data.parsed.competencia, tipo: 'SIMPLES' }));
   generateEntriesFromCircular.mockResolvedValue({ ok: true, generatedEntries: [] });
   prisma.fiscalExecutionLog.create.mockResolvedValue({ id: 'execution-444' });
@@ -79,17 +86,20 @@ describe.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('DAS 4.4.4 %s', serviceId =>
     expect(createOrUpdateGuideFromProcessing).not.toHaveBeenCalled(); expect(cache.size).toBe(0);
   });
 
-  test('ledger finalization failure retains cache; another capture processes locally without reconciling ledger', async () => {
+  test('ledger finalization follows document custody; cached retry reconciles without new transport', async () => {
     const error = Object.assign(Error('synthetic ledger failure'), { code: 'SERPRO_REGISTRO_INDETERMINADO' });
     concluirChamada.mockRejectedValueOnce(error);
     await expect(capture()).rejects.toBe(error);
-    expect(cache.size).toBe(1); expect(createOrUpdateGuideFromProcessing).not.toHaveBeenCalled();
+    expect(cache.size).toBe(1); expect(createOrUpdateGuideFromProcessing).toHaveBeenCalledTimes(1);
     autorizarChamada.mockRejectedValue(Object.assign(Error('pending'), { code: 'SERPRO_CHAMADA_EM_ANDAMENTO' }));
     const result = await capture();
     expect(result).toMatchObject({ guide: { guideId: 'guide-444', companyId: company.id }, accounting: { ok: true } });
-    expect(createOrUpdateGuideFromProcessing).toHaveBeenCalledTimes(1);
+    expect(generateEntriesFromCircular).toHaveBeenCalledWith(expect.objectContaining({ versaoFiscal: { numeroDeclaracao: '123', pgdasDeclaracaoFileId: 'declaracao-123' } }));
+    expect(prisma.companyMonthlyCircular.updateMany).not.toHaveBeenCalled();
+    expect(createOrUpdateGuideFromProcessing).toHaveBeenCalledTimes(2);
+    expect(createOrUpdateGuideFromProcessing.mock.results.every(r => r.type === "return")).toBe(true);
     expect(axios.request).toHaveBeenCalledTimes(1); expect(autorizarChamada).toHaveBeenCalledTimes(1);
-    expect(concluirChamada).toHaveBeenCalledTimes(1); // cache read does not repair the failed finalization
+    expect(concluirChamada).toHaveBeenCalledTimes(2); // cached validation reconciles the same reservation
   });
 
   test('cached response without local guide permits local processing after document failure', async () => {
@@ -98,7 +108,8 @@ describe.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('DAS 4.4.4 %s', serviceId =>
     expect(cache.size).toBe(1); expect(prisma.companyMonthlyCircular.upsert).not.toHaveBeenCalled();
     expect(await capture()).toMatchObject({ guide: { guideId: 'guide-444' } });
     expect(createOrUpdateGuideFromProcessing).toHaveBeenCalledTimes(2);
-    expect(axios.request).toHaveBeenCalledTimes(1); expect(concluirChamada).toHaveBeenCalledTimes(1);
+    expect(axios.request).toHaveBeenCalledTimes(1); expect(concluirChamada).toHaveBeenCalledTimes(2);
+    expect(concluirChamada.mock.calls[0][1].erroCodigo).toBeTruthy();expect(concluirChamada.mock.calls[1][1]).toMatchObject({httpStatus:200,recuperada:true});
   });
 
   test('timeout propagates mapped DTO and finalizes uncertainty once, without caching or retrying', async () => {
@@ -109,12 +120,12 @@ describe.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('DAS 4.4.4 %s', serviceId =>
     expect(cache.size).toBe(0); expect(createOrUpdateGuideFromProcessing).not.toHaveBeenCalled();
   });
 
-  test('raw cache DTO preserves response but does not inspect pending DAS reservations', async () => {
+  test('raw cache refuses a pending emission with divergent signature before transport', async () => {
     const data = payload(serviceId);
     cache.set(chaveResposta(data, '/Emitir'), { resposta: body, expiraEm: new Date(Date.now() + 60000) });
     prisma.serproChamada.findFirst.mockResolvedValue({ id: 'uncertain', status: 'incerta' });
-    expect(await new SerproHttpClient().post('/Emitir', data, { raw: true })).toEqual({ status: 200, data: body, headers: {} });
-    expect(prisma.serproChamada.findFirst).not.toHaveBeenCalled(); expect(autorizarChamada).not.toHaveBeenCalled();
+    await expect(new SerproHttpClient().post('/Emitir', data, { raw: true })).rejects.toMatchObject({code:'SERPRO_CHAMADA_EM_ANDAMENTO'});
+    expect(prisma.serproChamada.findFirst).toHaveBeenCalled(); expect(autorizarChamada).not.toHaveBeenCalled();
     expect(axios.request).not.toHaveBeenCalled(); expect(concluirChamada).not.toHaveBeenCalled();
   });
 
@@ -128,4 +139,10 @@ describe.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('DAS 4.4.4 %s', serviceId =>
     expect(prisma.fiscalExecutionLog.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'execution-444' }, data: expect.objectContaining({ status: 'completed', entriesGenerated: 0 }) }));
     expect(axios.request).toHaveBeenCalledTimes(1);
   });
+});
+
+beforeEach(()=>{
+ prisma.apuracaoSnapshot={findUnique:jest.fn(async()=>null)};
+ prisma.appSetting={findMany:jest.fn(async()=>[])};
+ adaptarGuias(prisma);
 });

@@ -18,10 +18,41 @@ function fixture(comOrigem = true) {
   return { estado: "calculada", idempotencyKey: vinculo.calculoId, atividadesEscolhidas: formulario.atividades, folhaMensal12: formulario.folhaMensal12, dasSimuladoSerpro: "6.00", rbt12: "100.00", simulacaoSerpro: { _portalCalculo: vinculo } };
 }
 const atuais = { portalClientId: "p1", competencia: "2026-10", cnpj: contexto.contribuinteCnpj, regimeApuracao: "COMPETENCIA", contextoOrigem: contexto };
+function transmitida(valor = 100) {
+  const form = { ...formulario, atividades: [{ idAtividade: 1, valorInterno: valor, valorExterno: 0 }] };
+  const vinculo = criarVinculoCalculo({ ...atuais, contribuinteCnpj: atuais.cnpj, formulario: form });
+  return { ...fixture(), portalClientId: 'p1', competencia: '2026-10', estado: 'transmitida',
+    numeroDeclaracao: 'declaracao-1', idempotencyKey: vinculo.calculoId, atividadesEscolhidas: form.atividades,
+    simulacaoSerpro: { _portalCalculo: vinculo, _portalTransmissao: { resultado: 'TRANSMITIDA',
+      evidencia: { origem: 'ALTAN', contribuinteCnpj: atuais.cnpj, competencia: atuais.competencia, numeroDeclaracao: 'declaracao-1' } } } };
+}
+test.each([0, 123.45])('formulário transmitido %s é somente leitura da revisão comprovada', valor => {
+  const s = transmitida(valor);
+  const r = recuperarCalculo(s, { ...atuais, contextoOrigem: { ...contexto, hash: 'b'.repeat(64) } });
+  expect(r.calculoRecuperavel).toBeNull();
+  expect(r.formularioTransmitido).toMatchObject({ portalClientId: 'p1', competencia: '2026-10',
+    revisao: s.idempotencyKey, numeroDeclaracao: 'declaracao-1', formulario: { atividades: [{ valorInterno: valor, valorExterno: 0 }] } });
+  expect(r.formularioTransmitido).not.toHaveProperty('calculoId');
+  r.formularioTransmitido.formulario.atividades[0].valorInterno = 999;
+  expect(s.atividadesEscolhidas[0].valorInterno).toBe(valor);
+});
+test.each(['empresa', 'pa', 'calculo', 'formulario', 'numero', 'cnpj', 'resultado', 'evidencia'])('não projeta formulário transmitido divergente: %s', campo => {
+  const s = transmitida();
+  if (campo === 'empresa') s.portalClientId = 'p2';
+  if (campo === 'pa') s.competencia = '2026-09';
+  if (campo === 'calculo') s.idempotencyKey = 'outra-revisao';
+  if (campo === 'formulario') s.atividadesEscolhidas = [{ valorInterno: 999 }];
+  if (campo === 'numero') s.numeroDeclaracao = 'outra';
+  if (campo === 'cnpj') s.simulacaoSerpro._portalTransmissao.evidencia.contribuinteCnpj = '99999999000199';
+  if (campo === 'resultado') s.simulacaoSerpro._portalTransmissao.resultado = 'RESULTADO_INCERTO';
+  if (campo === 'evidencia') delete s.simulacaoSerpro._portalTransmissao.evidencia;
+  expect(recuperarCalculo(s, atuais)).toMatchObject({ calculoRecuperavel: null, formularioTransmitido: null,
+    calculoRecuperacaoMotivo: expect.stringMatching(/indisponível/) });
+});
 test("recupera resultado e formulário confirmado sem substituir pela sugestão atual", () => {
   const snapshot = fixture();
   const r = recuperarCalculo(snapshot, { ...atuais, atividades: [{ idAtividade: 999 }] });
-  expect(r.calculoRecuperavel).toEqual({ calculoId: snapshot.idempotencyKey, dasValor: 6, rbt12: 100, formulario, estado: "calculada" });
+  expect(r.calculoRecuperavel).toEqual({ calculoId: snapshot.idempotencyKey, dasValor: 6, rbt12: 100, formulario, estado: "calculada", intencao: 'ORIGINAL', tributos: null });
   r.calculoRecuperavel.formulario.atividades[0].valorInterno = 999;
   expect(snapshot.atividadesEscolhidas[0].valorInterno).toBe(100);
 });
@@ -31,6 +62,27 @@ test("legado íntegro conserva resultado visual sem token fiscal", () => {
   expect(r.calculoSalvo).toMatchObject({ dasValor: 6, formulario });
   expect(r.calculoSalvo).not.toHaveProperty("calculoId");
   expect(r.calculoRecuperacaoMotivo).toMatch(/Não pode fechar ou transmitir/);
+});
+
+test('repartição recuperada exige soma íntegra do cálculo validado', () => {
+  const snapshot = fixture();
+  snapshot.simulacaoSerpro.raw = { valoresDevidos: [{ codigoTributo: 1001, valor: 2 }, { codigoTributo: 1010, valor: 4 }] };
+  expect(recuperarCalculo(snapshot, atuais).calculoRecuperavel.tributos).toEqual([
+    { codigo: 1001, nome: 'IRPJ', valor: 2 }, { codigo: 1010, nome: 'ISS', valor: 4 },
+  ]);
+  snapshot.simulacaoSerpro.raw.valoresDevidos[0].valor = 3;
+  expect(recuperarCalculo(snapshot, atuais).calculoRecuperavel.tributos).toBeNull();
+});
+
+test('reabertura íntegra recupera intenção retificadora sem liberar estado incerto ou transmitido', () => {
+  const snapshot = fixture();
+  const { calculoId, ...vinculo } = snapshot.simulacaoSerpro._portalCalculo;
+  vinculo.reaberturaReferencia = 'reaberta:revisao-anterior';
+  snapshot.idempotencyKey = `fech:v1:test:${hashCalculo(vinculo)}`;
+  snapshot.simulacaoSerpro._portalCalculo = { ...vinculo, calculoId: snapshot.idempotencyKey };
+  expect(recuperarCalculo(snapshot, atuais).calculoRecuperavel.intencao).toBe('RETIFICACAO');
+  for (const estado of ['transmitida', 'transmitindo', 'erro_transmissao'])
+    expect(recuperarCalculo({ ...snapshot, estado }, atuais).calculoRecuperavel).toBeNull();
 });
 test.each(["transmitindo", "erro_transmissao", "transmitida", "aberta"])("não recupera estado %s", estado => {
   expect(recuperarCalculo({ ...fixture(), estado }, atuais).calculoRecuperavel).toBeNull();

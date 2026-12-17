@@ -64,7 +64,7 @@ test("duas tentativas concorrentes idênticas reservam somente uma operação", 
 test("chamadas diferentes concorrentes respeitam a última vaga do teto", async () => {
   const client = banco();
   for (let i=0;i<59;i++) client.rows.push({ id:`base${i}`, cnpj:payload.contribuinte.numero, assinatura:`s${i}`, status:"ok", createdAt:new Date() });
-  const outro = { ...payload, pedidoDados: { ...payload.pedidoDados, dados:'{"pa":2}' } };
+  const outro = { ...payload, pedidoDados: { ...payload.pedidoDados, dados:'{"periodoApuracao":"202610"}' } };
   const r = await Promise.allSettled([reservar(client), reservar(client,outro)]);
   expect(r.filter(v=>v.status === "fulfilled")).toHaveLength(1);
   expect(r.find(v=>v.status === "rejected").reason.code).toBe("SERPRO_TETO_DIARIO");

@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { comDocumentosRbt12 } from '../../composition/composicaoRbt12.js';
+import { comFontesDaRevisaoFs12 } from '../../composition/fontesConferenciaFs12.js';
 import { resolverOpcaoDaCompetencia } from '../../composition/opcaoApuracaoCompetencia.js';
 import { prepararBasesSimples } from '../../modules/fiscal/publicFs12.js';
+import { exigirGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { avaliarAptidaoFiscalOperacoes, recuperarFiscalFs12 } from '../../composition/execucaoFs12.js';
 import { regimeComprovado, avaliarAuditoriaNfse } from './OperationsEligibility.js';
 import { auditarCompetencia } from '../notas/auditoria/AuditoriaNotasService.js';
@@ -77,7 +79,7 @@ async function previewInTransaction(tx, companyId, competencia, d, includeBase =
     // RBT nor contacts providers; a saved simulation remains a separate fact.
     let baseAtual = null;
     if (includeBase && i.regime === 'SIMPLES') {
-      const dados = await d.getDados({ portalClientId: companyId, competencia, db: tx, preparacaoAutomatica: true });
+      const dados = await d.getDados({ portalClientId: companyId, competencia, db: tx, autorId: d.autorId, preparacaoAutomatica: true });
       baseAtual = { origem: 'BASE_LOCAL_DA_COMPETENCIA', receita: finite(dados.faturamento?.total) ? Number(dados.faturamento.total) : null,
         semMovimentoDisponivel: dados.semMovimentoDisponivel === true,
         rbt12: finite(dados.rbt12) ? Number(dados.rbt12) : null, rbt12Origem: dados.rbt12Origem || null,
@@ -97,17 +99,17 @@ async function previewInTransaction(tx, companyId, competencia, d, includeBase =
 }
 export async function prepararCalculoOperacoes(db, companyId, competencia, dependencies = {}) {
  identity(companyId, competencia); const d = { ...defaults, ...dependencies };
- return comDocumentosRbt12(async () => {
+ return comFontesDaRevisaoFs12({ portalClientId: companyId, competencia, autorId: dependencies.autorId }, { db, consulta: true }, () => comDocumentosRbt12(async () => {
   const before = await db.$transaction(tx => previewInTransaction(tx, companyId, competencia, d), { isolationLevel: 'RepeatableRead', timeout: 20000 });
   // Prepara os documentos somente para a base Simples, sem I/O sob a transação.
   // A leitura final usa o mapa desta chamada e relê as fontes no mesmo snapshot RR.
-  if (before.regime === 'SIMPLES') await d.getDados({ portalClientId: companyId, competencia, db, preparacaoAutomatica: true });
+  if (before.regime === 'SIMPLES') await d.getDados({ portalClientId: companyId, competencia, db, autorId: d.autorId, preparacaoAutomatica: true });
   return db.$transaction(async tx => {
     const current = await previewInTransaction(tx, companyId, competencia, d, true);
     if (current.revision !== before.revision) throw fail('A base mudou durante a leitura. Atualize a prévia.');
     return current;
   }, { isolationLevel: 'RepeatableRead', timeout: 20000 });
- });
+ }));
 }
 function form(dados, cadastro, aptidaoFiscal, competencia, confirmSemMovimento) {
   const atividades = dados.atividades;
@@ -116,7 +118,7 @@ function form(dados, cadastro, aptidaoFiscal, competencia, confirmSemMovimento) 
   if (!Array.isArray(atividades) || (!atividades.length && !zeroComprovado) || dados.prefillValor?.indefinido || dados.disparidades?.length || dados.semClassificacao > 0 || atividades._semMapeamento?.length || atividades.some(a => !a.idAtividade || !finite(a.valorInterno) || !finite(a.valorExterno))) throw fail('Confira atividades, classificação e distribuição das receitas na Apuração.');
   const total = atividades.reduce((n, a) => n + Number(a.valorInterno) + Number(a.valorExterno), 0);
   if (!(total > 0 || total === 0 && zeroComprovado) || !finite(dados.faturamento?.total) || Math.abs(total - Number(dados.faturamento.total)) > 0.005) throw fail('Receita incompleta ou sem movimento. Confira explicitamente a base na Apuração.');
-  if (!['EXTRATO_PGDAS','RECEITA_CORRENTE_COMPROVADA'].includes(dados.rbt12Origem) || !finite(dados.rbt12)) throw fail('Confira a base completa de receitas anteriores (RBT12).');
+  if (!['EXTRATO_PGDAS','COMPOSICAO_MANUAL','RECEITA_CORRENTE_COMPROVADA'].includes(dados.rbt12Origem) || !finite(dados.rbt12)) throw fail('Confira a base completa de receitas anteriores (RBT12).');
   const fatorR = cadastro.usaFatorR || atividades.some(a => a.sujeitoFatorR !== false);
   // A memória de outra competência não comprova folha atual. O formulário individual
   // permite sua conferência explícita, inclusive zero, sem criar uma dispensa fiscal.
@@ -128,10 +130,12 @@ function form(dados, cadastro, aptidaoFiscal, competencia, confirmSemMovimento) 
     regimeApuracao: 'COMPETENCIA', semMovimento: zeroComprovado && total === 0 };
 }
 export function executarCalculoOperacoes(...args) {
-  return comDocumentosRbt12(() => executarCalculoComDocumentos(...args));
+  const [db, entrada] = args;
+  return comFontesDaRevisaoFs12({ portalClientId: entrada.companyId, competencia: entrada.competencia, autorId: entrada.userId }, { db }, () => comDocumentosRbt12(() => executarCalculoComDocumentos(...args)));
 }
 async function executarCalculoComDocumentos(db, { companyId, competencia, userId, expectedRevision, requestId, confirmCompetencia, confirmSemMovimento = false }, dependencies = {}) {
   identity(companyId, competencia); const d = { ...defaults, ...dependencies, autorId: userId };
+  await exigirGrupoEstabelecimentos({portalClientId:companyId,competencia,autorId:userId},db);
   if (!/^[a-f0-9]{64}$/.test(expectedRevision || '') || !/^[\w-]{8,100}$/.test(requestId || '') || confirmCompetencia !== competencia) throw fail('Confirme a seleção atual e a competência.', 422);
   const key = keyFor(companyId, competencia), requestKey = `${key}:request:${requestId}`;
   const requestHash = hash([userId, expectedRevision, competencia, ...(confirmSemMovimento ? [true] : [])]);
@@ -181,7 +185,7 @@ async function executarCalculoComDocumentos(db, { companyId, competencia, userId
       const primeiroPeriodo = rbtPreparado?.politica?.fase === 'PRIMEIRO_PERIODO';
       if (primeiroPeriodo && (state.collection?.complete !== true || current.auditSummary.status !== 'COMPLETE' || current.outside
         || !current.config?.fontes?.length || current.config.fontes.some(f => f !== 'NFSE'))) throw fail('A receita corrente exige coleta completa e conferência de todas as fontes antes do primeiro cálculo.');
-      const dados = await d.getDados({ portalClientId: companyId, competencia, db: tx, preparacaoAutomatica: true,
+      const dados = await d.getDados({ portalClientId: companyId, competencia, db: tx, autorId: userId, preparacaoAutomatica: true,
         ...(primeiroPeriodo ? { provaReceitaAtual: { coleta: state.collection, contexto: context, semMovimento: confirmSemMovimento === true } } : {}) });
       const formulario = form(dados, current.cadastro, current.aptidaoFiscal, competencia, confirmSemMovimento);
       return { current, context, dados, formulario, hash: hash([current.inputHash, context, current.audit, formulario]) };

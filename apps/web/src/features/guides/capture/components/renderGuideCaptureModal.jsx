@@ -50,6 +50,7 @@ export function GuideCaptureModal({
   onSave,               // (metadata) => Promise<{ok, error?, message?}>
   onClose,
   saving = false,
+  conferirDas = false,
 }) {
   const [form, setForm] = useState({
     tipo: initialMetadata?.tipo || initialTipo || "",
@@ -104,6 +105,7 @@ export function GuideCaptureModal({
 
   async function handleSubmit(e) {
     e?.preventDefault();
+    if (saving || (conferirDas && form.tipo === "SIMPLES" && (!pdfBlobUrl || pdfLoading || pdfError))) return;
     if (!form.tipo) { setError("Selecione o tipo da guia."); return; }
     if (!form.competencia.match(/^\d{4}-\d{2}$/)) {
       setError("Competência deve estar no formato AAAA-MM (ex: 2026-01).");
@@ -111,6 +113,7 @@ export function GuideCaptureModal({
     }
     setError("");
     const payload = {
+      ...(conferirDas && form.tipo === "SIMPLES" ? { confirmarDas: true } : {}),
       tipo: form.tipo,
       competencia: form.competencia,
       valor: form.valor !== "" ? Number(form.valor) : null,
@@ -134,7 +137,7 @@ export function GuideCaptureModal({
 
   return (
     <Modal titulo={title} tamanho="lg" ocupado={saving} aoFechar={onClose} fecharAoClicarFundo={false}
-      rodape={<><Button type="button" variant="secondary" onClick={onClose} disabled={saving}>Cancelar</Button><Button type="submit" form="guide-capture-form" disabled={saving}>{saving ? "Salvando..." : "Salvar guia"}</Button></>}>
+      rodape={<><Button type="button" variant="secondary" onClick={onClose} disabled={saving}>Cancelar</Button><Button type="submit" form="guide-capture-form" disabled={saving || (conferirDas && form.tipo === "SIMPLES" && (!pdfBlobUrl || pdfLoading || Boolean(pdfError)))}>{saving ? "Salvando..." : conferirDas && form.tipo === "SIMPLES" ? "Conferir e salvar guia" : "Salvar guia"}</Button></>}>
       <div className="guide-capture-grid">
         {/* Lado esquerdo: PDF */}
         <div className="guide-capture-pdf">
@@ -168,7 +171,7 @@ export function GuideCaptureModal({
         <form id="guide-capture-form" onSubmit={handleSubmit} style={{ minWidth: 0,
           padding: 0, display: "flex", flexDirection: "column", gap: 14,
         }}>
-          <p style={{ margin: 0, fontSize: "0.875rem", color: PANEL.muted }}>Confira os dados no PDF antes de salvar.</p>
+          <p style={{ margin: 0, fontSize: "0.875rem", color: PANEL.muted }}>{conferirDas && form.tipo === "SIMPLES" ? "Ao conferir e salvar, confirmo que este DAS corresponde à declaração válida desta competência. Não confirma pagamento nem envia a guia." : "Confira os dados no PDF antes de salvar."}</p>
           {error && (
             <div role="alert" style={{
               padding: 10, background: "rgba(255,87,87,0.15)", border: `1px solid ${PANEL.danger}`,

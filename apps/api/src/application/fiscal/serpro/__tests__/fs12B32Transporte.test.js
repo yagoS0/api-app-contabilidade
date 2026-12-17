@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { autorizarChamada, autorizarDespacho, concluirChamada } from '../SerproCallGuard.js';
 import { lerResposta, guardarResposta } from '../SerproRespostaCache.js';
 jest.mock('axios', () => ({ request: jest.fn(), isAxiosError: () => false }));
-jest.mock('../SerproCallGuard.js', () => ({ autorizarChamada: jest.fn(), autorizarDespacho: jest.fn(), concluirChamada: jest.fn() }));
+jest.mock('../SerproCallGuard.js', () => ({ autorizarChamada: jest.fn(), autorizarDespacho: jest.fn(), concluirChamada: jest.fn(), reservaDocumentoDas: jest.fn(async () => null) }));
 jest.mock('../SerproRespostaCache.js', () => ({ lerResposta: jest.fn(), guardarResposta: jest.fn(), chaveResposta: () => 'assinatura-canonica-local' }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn(async () => ({ baseUrl: 'https://invalid.test', timeoutMs: 1000 })) }));
 jest.mock('../../automacaoCicloFiscalContext.js', () => ({ conferirTransporteCicloFiscal: jest.fn(), conferirContribuinteCicloFiscal: jest.fn() }));
@@ -37,8 +37,11 @@ test.each([{ pa: 202610 }, { _periodoApuracao: '202610' }])('legado %j mantém c
 });
 test.each(['CONSDECLARACAO13', 'GERARDAS12', 'GERARDASCOBRANCA17'])('serviço documental %s preservado', async idServico => {
   const p = payload({ pa: 202611 }); p.pedidoDados.idServico = idServico;
-  lerResposta.mockResolvedValue({ documento: true });
-  await expect(client.post('/Consultar', p)).resolves.toEqual({ documento: true });
+  lerResposta.mockImplementation(async (_payload, _rota, _db, options) => options?.comReserva ? { resposta: { documento: true }, reservaId: null } : { documento: true });
+  const validarDocumento = jest.fn(async resposta => resposta);
+  await expect(client.post('/Consultar', p, { validarDocumento })).resolves.toEqual({ documento: true });
+  if (idServico !== 'CONSDECLARACAO13') expect(validarDocumento).toHaveBeenCalledWith({ documento: true }, { reservaId: null, payload: p, rota: '/Consultar' });
+  expect(axios.request).not.toHaveBeenCalled();
 });
 test.each(['simular', 'transmitir'])('%s direto recusa antes do builder e adaptador injetado', async metodo => {
   const transmitirDeclaracao = jest.fn();

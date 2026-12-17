@@ -35,6 +35,13 @@ jest.mock("../../../../../infrastructure/db/prisma.js", () => ({
     portalInvoice: { aggregate: jest.fn(async () => ({ _sum: { total: 0 } })), findMany: jest.fn(async () => []) },
     portalClient: { findUnique: jest.fn(async () => ({ cnpj: "58546710000100" })) },
     cadastroFiscal: { findUnique: jest.fn(async () => ({ regimeApuracao: "COMPETENCIA" })) },
+    // Esta amostra não possui revisão FS12 persistida; a preparação real permanece ativa.
+    apuracaoFs12Revisao: { findFirst: jest.fn(async ({ where, orderBy }) => {
+      expect(where.portalClientId).toBe('p1');
+      expect(['2026-11', '2026-12', '2027-01']).toContain(where.competencia);
+      expect(orderBy).toEqual({ revisao: 'desc' });
+      return null;
+    }) },
     appSetting: { findUnique: jest.fn(async ({ where }) => where.key === 'opcao_apuracao:p1:2026-07' ? { value: { portalClientId: 'p1', competencia: '2026-07', valor: 'COMPETENCIA', revisao: 1, autorId: 'contador-sintetico', referencia: 'Documento sintético conferido', pedidoHash: 'opcao-sintetica-1' } } : null) },
     apuracaoSnapshot: { findUnique: jest.fn(async () => null), update: jest.fn(async () => ({})), create: jest.fn(async () => ({})) },
   },

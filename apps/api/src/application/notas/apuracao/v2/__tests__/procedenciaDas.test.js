@@ -98,7 +98,7 @@ jest.mock("../AliquotaResolver.js", () => ({
 }));
 
 import { prisma } from "../../../../../infrastructure/db/prisma.js";
-import { calcularFechamento, salvarFechamento, transmitirFechamento, reabrirFechamento, conferirTransmissaoFechamento } from "../FechamentoService.js";
+import { calcularFechamento, salvarFechamento, transmitirFechamento, reabrirFechamento, conferirTransmissaoFechamento, conferirReferenciaRetificacao } from "../FechamentoService.js";
 import { calcularApuracaoLocal } from "../MotorApuracaoService.js";
 import { montarRelatorioFaturamento } from "../RelatorioFaturamentoService.js";
 import { salvarConfigMemory } from "../ApuracaoConfigMemoryService.js";
@@ -278,7 +278,79 @@ async function simulacaoSalva() {
   prisma.apuracaoSnapshot.findUnique.mockResolvedValue(snapshot);
   return { snapshot, calculoId: out.calculoId };
 }
+
+describe('Referência de retificação recuperada do servidor', () => {
+  const contexto = { portalClientId: 'sintetica', competencia: '2026-10', retificar: true,
+    snapshot: { id: 'snapshot', numeroDeclaracao: 'original' },
+    vinculo: { reaberturaReferencia: 'reaberta:teste', contribuinteCnpj: '12345678000199' } };
+  const prova = { evento: 'APURACAO_REABERTA', portalClientId: 'sintetica', competencia: '2026-10', snapshotId: 'snapshot', novaRevisao: 'reaberta:teste', estadoAnterior: 'transmitida', numeroDeclaracaoAnterior: 'original', snapshotAnterior: { numeroDeclaracao: 'original' } };
+  const banco = () => ({ appSetting: { findMany: jest.fn(async ({ where }) => where.key.startsWith === 'apuracao_reabertura:' ? [{ value: prova }] : []) }, companyMonthlyCircular: { findUnique: jest.fn(async () => null) } });
+  it('recusa intenção sem vínculo de reabertura', async () => {
+    await expect(conferirReferenciaRetificacao({ ...contexto, vinculo: {} }, banco())).rejects.toMatchObject({ code: 'FS12_INTENCAO_DIVERGENTE' });
+  });
+  it('recusa referência sem auditoria comprovada', async () => {
+    const db = banco(); db.appSetting.findMany.mockResolvedValue([]);
+    await expect(conferirReferenciaRetificacao(contexto, db)).rejects.toMatchObject({ code: 'PGDAS_REFERENCIA_RETIFICACAO_INVALIDA' });
+  });
+  it('aceita somente índice da declaração reaberta, sem ordenar identificadores', async () => {
+    await expect(conferirReferenciaRetificacao({ ...contexto, indice: { dados: [{ numeroDeclaracao: 'original' }] } }, banco())).resolves.toBeUndefined();
+    for (const numeroDeclaracao of ['0001', '9999']) {
+      await expect(conferirReferenciaRetificacao({ ...contexto, indice: { dados: [{ numeroDeclaracao }] } }, banco())).rejects.toMatchObject({ code: 'PGDAS_VERSAO_DIVERGENTE' });
+    }
+  });
+  it('evidência documental divergente impede despacho mesmo com índice anterior igual', async () => {
+    const db = banco(); db.companyMonthlyCircular.findUnique.mockResolvedValue({ pgdasNumeroDeclaracao: 'externa' });
+    await expect(conferirReferenciaRetificacao({ ...contexto, indice: { dados: [{ numeroDeclaracao: 'original' }] } }, db)).rejects.toMatchObject({ code: 'PGDAS_VERSAO_DIVERGENTE' });
+  });
+});
+describe('Retificações sucessivas com consulta histórica', () => {
+  function fixture() {
+    const contexto = { portalClientId: 'sintetica', competencia: '2026-10', retificar: true,
+      snapshot: { id: 'snapshot', numeroDeclaracao: 'B' },
+      vinculo: { reaberturaReferencia: 'reaberta:B', contribuinteCnpj: '12345678000199' } };
+    const anterior = { id: 'snapshot', portalClientId: 'sintetica', competencia: '2026-10', estado: 'transmitida',
+      numeroDeclaracao: 'B', idempotencyKey: 'calculo-B', transmitidoEm: '2026-11-12T12:00:00Z',
+      simulacaoSerpro: { _portalCalculo: { calculoId: 'calculo-B', portalClientId: 'sintetica', competencia: '2026-10', contribuinteCnpj: '12345678000199' },
+        _portalTransmissao: { resultado: 'TRANSMITIDA', evidencia: { origem: 'ALTAN', numeroDeclaracao: 'B', competencia: '2026-10', contribuinteCnpj: '12345678000199' } } } };
+    const prova = { evento: 'APURACAO_REABERTA', userId: 'contador', portalClientId: 'sintetica', competencia: '2026-10', snapshotId: 'snapshot', novaRevisao: 'reaberta:B', revisaoAnterior: 'calculo-B', estadoAnterior: 'transmitida', numeroDeclaracaoAnterior: 'B', snapshotAnterior: anterior };
+    const consulta = { versao: 1, portalClientId: 'sintetica', competencia: '2026-10', cnpj: '12345678000199', servico: 'CONSDECLARACAO13', atorId: 'contador', numeroDeclaracao: 'A', consultadoEm: '2026-11-11T12:00:00Z' };
+    const db = { appSetting: { findMany: jest.fn(async ({ where }) => [{ value: where.key.startsWith === 'apuracao_reabertura:' ? prova : consulta }]) },
+      companyMonthlyCircular: { findUnique: jest.fn(async () => ({ pgdasNumeroDeclaracao: 'B' })) } };
+    return { contexto, anterior, prova, consulta, db };
+  }
+  it('permite B para C após A para B comprovada, sem ordenar números', async () => {
+    const f = fixture(); f.consulta.numeroDeclaracao = '9999';
+    await expect(conferirReferenciaRetificacao(f.contexto, f.db)).resolves.toBeUndefined();
+  });
+  it.each(['tempo ausente', 'tempo igual', 'consulta posterior', 'autoria', 'calculo', 'empresa', 'pa', 'cnpj', 'resultado', 'numero', 'revisao'])('mantém bloqueio com %s', async caso => {
+    const f = fixture();
+    if (caso === 'tempo ausente') { delete f.anterior.transmitidoEm; f.anterior.updatedAt = '2026-11-20T12:00:00Z'; }
+    if (caso === 'tempo igual') f.consulta.consultadoEm = f.anterior.transmitidoEm;
+    if (caso === 'consulta posterior') { f.consulta.numeroDeclaracao = 'C'; f.consulta.consultadoEm = '2026-11-13T12:00:00Z'; }
+    if (caso === 'autoria') delete f.prova.userId;
+    if (caso === 'calculo') f.anterior.simulacaoSerpro._portalCalculo.calculoId = 'outro';
+    if (caso === 'empresa') f.anterior.portalClientId = 'outra';
+    if (caso === 'pa') f.anterior.simulacaoSerpro._portalTransmissao.evidencia.competencia = '2026-09';
+    if (caso === 'cnpj') f.anterior.simulacaoSerpro._portalTransmissao.evidencia.contribuinteCnpj = '00000000000100';
+    if (caso === 'resultado') f.anterior.simulacaoSerpro._portalTransmissao.resultado = 'RESULTADO_INCERTO';
+    if (caso === 'numero') f.anterior.simulacaoSerpro._portalTransmissao.evidencia.numeroDeclaracao = 'A';
+    if (caso === 'revisao') f.prova.revisaoAnterior = 'outra';
+    await expect(conferirReferenciaRetificacao(f.contexto, f.db)).rejects.toMatchObject({ code: 'PGDAS_VERSAO_DIVERGENTE' });
+  });
+  it.each(['circular', 'indice'])('consulta antiga superada não dispensa %s atual', async fonte => {
+    const f = fixture();
+    if (fonte === 'circular') f.db.companyMonthlyCircular.findUnique.mockResolvedValue({ pgdasNumeroDeclaracao: 'C' });
+    else f.contexto.indice = { dados: [{ numeroDeclaracao: 'C' }] };
+    await expect(conferirReferenciaRetificacao(f.contexto, f.db)).rejects.toMatchObject({ code: 'PGDAS_VERSAO_DIVERGENTE' });
+  });
+});
+
 describe('Vínculo entre simulação e fechamento', () => {
+  it('transmissão interativa recusa cálculo ainda não confirmado antes de consultar', async () => {
+    const { calculoId } = await simulacaoSalva();
+    await expect(transmitirFechamento({ ...BASE, calculoId, transmissaoInterativa: true })).rejects.toMatchObject({ code: 'ESTADO_INVALIDO' });
+    expect(mockIndice).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled();
+  });
   it('recusa caixa antes de qualquer consulta externa', async () => {
     await expect(calcularFechamento({...BASE, atividades: ATIVIDADES, regimeApuracao:'CAIXA'})).rejects.toMatchObject({code:'REGIME_APURACAO_NAO_SUPORTADO'});
     expect(mockSimular).not.toHaveBeenCalled(); expect(mockIndice).not.toHaveBeenCalled();
@@ -356,6 +428,15 @@ describe('Vínculo entre simulação e fechamento', () => {
     await reabrirFechamento({ ...BASE, userId: 'contador-1', motivo: '  Receita posterior  ' });
     expect(prisma.$transaction).toHaveBeenCalled();
     expect(prisma.appSetting.create).toHaveBeenCalledWith({ data: expect.objectContaining({ value: expect.objectContaining({ userId: 'contador-1', motivo: 'Receita posterior', revisaoAnterior: 'anterior', numeroDeclaracaoAnterior: 'declaracao-1' }) }) });
+  });
+  it('recálculo legado conserva reabertura no vínculo e recusa comando original', async () => {
+    prisma.apuracaoSnapshot.findUnique.mockResolvedValue({ id: 's1', portalClientId: BASE.portalClientId,
+      competencia: BASE.competencia, estado: 'aberta', idempotencyKey: 'reaberta:referencia-persistida' });
+    const { snapshot, calculoId } = await simulacaoSalva();
+    expect(snapshot.simulacaoSerpro._portalCalculo.reaberturaReferencia).toBe('reaberta:referencia-persistida');
+    prisma.apuracaoSnapshot.findUnique.mockResolvedValue(snapshot);
+    await expect(transmitirFechamento({ ...BASE, calculoId })).rejects.toMatchObject({ code: 'FS12_INTENCAO_DIVERGENTE' });
+    expect(mockTransmitir).not.toHaveBeenCalled();
   });
   it('conflito de revisão impede auditoria e segunda transição', async () => {
     prisma.apuracaoSnapshot.findUnique.mockResolvedValue({ id: 's1', estado: 'transmitida', idempotencyKey: 'anterior' });

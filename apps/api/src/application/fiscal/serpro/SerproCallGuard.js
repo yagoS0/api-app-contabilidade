@@ -2,6 +2,7 @@ import {prepararTransporteComandoFs12,identidadeComandoFs12Atual,associarReserva
   registrarReservaFs12,revalidarFs12NaTx,registrarMarcadorFs12} from '../../../modules/fiscal/publicComandosFs12.js';
 import { conferirModoConsultaDespacho } from './ConsultaPagamentoAutomaticaService.js';
 import crypto from "node:crypto";
+import { persistenciaSnAtiva } from '../../../modules/fiscal/infrastructure/prisma/persistenciaSn.js';
 import { conferirContextoCicloFiscal, conferirTentativaAutomaticaDespacho, tentativaAutomaticaSemDespacho, marcarDespachoTentativaAutomatica } from '../automacaoCicloFiscalContext.js';
 import { bloquearCicloFiscal, AutomacaoCicloFiscalError } from '../AutomacaoCicloFiscalService.js';
 import { prisma } from "../../../infrastructure/db/prisma.js";
@@ -99,7 +100,11 @@ export async function autorizarChamada({ payload, rota }, client = prisma) {
       }
       // Em voo/incerta não é ignorada por forcar nem pelo desligamento dos tetos.
       const assinaturaLegada = crypto.createHash("sha256").update(`${rota}|${JSON.stringify(payload ?? null)}`).digest("hex");
-      const pendente = await tx.serproChamada.findFirst({ where: { assinatura: { in: [id.assinatura, assinaturaLegada] }, status: { in: ["reservada", "incerta"] } }, orderBy: { createdAt: "desc" } });
+      const emissaoDas = id.idSistema === 'PGDASD' && ['GERARDAS12', 'GERARDASCOBRANCA17'].includes(id.idServico);
+      const identidadePendente = emissaoDas
+        ? { cnpj: id.cnpj, competencia: id.competencia, idSistema: 'PGDASD', idServico: { in: ['GERARDAS12', 'GERARDASCOBRANCA17'] } }
+        : { assinatura: { in: [id.assinatura, assinaturaLegada] } };
+      const pendente = await tx.serproChamada.findFirst({ where: { ...identidadePendente, status: { in: ["reservada", "incerta"] } }, orderBy: { createdAt: "desc" } });
       const ultima = pendente || (SERPRO_GUARDA_ATIVA && SERPRO_COOLDOWN_SEGUNDOS > 0 && !(ctx.reconsultarAposTransmissao === true && id.idServico === "CONSDECLARACAO13")
         ? await tx.serproChamada.findFirst({ where: { assinatura: { in: [id.assinatura, assinaturaLegada] }, status: { in: ["ok", "erro"] }, createdAt: { gte: new Date(Date.now() - SERPRO_COOLDOWN_SEGUNDOS * 1000) } }, orderBy: { createdAt: "desc" } }) : null);
       const janela = segundosDeCooldown(ultima);
@@ -128,7 +133,7 @@ export async function autorizarChamada({ payload, rota }, client = prisma) {
       // Same transaction: failed association rolls back the new ledger reservation.
       if(fs12) await associarReservaFs12NaTx(tx,{reserva,payload,rota});
       return { autorizacao: { id: reserva.id, inicio: Date.now(), forcado } };
-    }, { maxWait: 10000, timeout: 15000, isolationLevel: "ReadCommitted" });
+    }, { maxWait: 10000, timeout: 15000, isolationLevel: fs12 && persistenciaSnAtiva() ? 'Serializable' : 'ReadCommitted' });
   } catch (e) { if (e instanceof SerproGuardError || e instanceof AutomacaoCicloFiscalError || e.code?.startsWith('AUTOMACAO_EMPRESA_') || e.code?.startsWith('FS12_') || (fs12 && [400,403,404,409,422].includes(e.status))) throw e; throw medicaoIndisponivel(); }
   if (desfecho.recusa) throw desfecho.recusa;
   if(fs12) registrarReservaFs12(desfecho.autorizacao);
@@ -167,17 +172,17 @@ export async function autorizarDespacho(autorizacao, client = prisma) {
       await tx.appSetting.create({ data: { key, value: fs12Marker } });
       return {fs12Marker:reserva.idSistema==='PGDASD'&&reserva.idServico==='TRANSDECLARACAO11'
         && identidadeComandoFs12Atual() ? fs12Marker : null};
-    }, { maxWait: 10000, timeout: 15000, isolationLevel: 'ReadCommitted' });
+    }, { maxWait: 10000, timeout: 15000, isolationLevel: identidadeComandoFs12Atual() && persistenciaSnAtiva() ? 'Serializable' : 'ReadCommitted' });
   } catch (error) { if (error instanceof SerproGuardError || error.code?.startsWith('FS12_')) throw error; throw medicaoIndisponivel(); }
   if (desfecho.recusa) throw desfecho.recusa;
   if(desfecho.fs12Marker) registrarMarcadorFs12(autorizacao,desfecho.fs12Marker);
   marcarDespachoTentativaAutomatica();
 }
-export async function concluirChamada(autorizacao, { httpStatus = null, erroCodigo = null, erroMensagem = null, abortadaAuth = false } = {}, client = prisma) {
+export async function concluirChamada(autorizacao, { httpStatus = null, erroCodigo = null, erroMensagem = null, abortadaAuth = false, recuperada = false } = {}, client = prisma) {
   if (!autorizacao?.id) throw medicaoIndisponivel();
-  const status = abortadaAuth ? "abortada_auth" : erroCodigo && httpStatus == null ? "incerta" : erroCodigo || httpStatus >= 400 ? "erro" : "ok";
+  const status = abortadaAuth ? "abortada_auth" : erroCodigo && (httpStatus == null || erroCodigo === "SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA") ? "incerta" : erroCodigo || httpStatus >= 400 ? "erro" : "ok";
   try {
-    const r = await client.serproChamada.updateMany({ where: { id: autorizacao.id, status: "reservada" }, data: {
+    const r = await client.serproChamada.updateMany({ where: { id: autorizacao.id, status: recuperada ? { in: ["reservada", "incerta"] } : "reservada" }, data: {
       status, httpStatus, erroCodigo, erroMensagem: erroMensagem ? String(erroMensagem).slice(0, 300) : null,
       duracaoMs: Date.now() - autorizacao.inicio,
     } });
@@ -185,4 +190,13 @@ export async function concluirChamada(autorizacao, { httpStatus = null, erroCodi
   } catch {
     throw new SerproGuardError("SERPRO_REGISTRO_INDETERMINADO", "A tentativa SERPRO não pôde ter seu resultado registrado. Não repita a operação: confira o resultado anterior e restabeleça o registro de consumo.", { reservaId: autorizacao.id });
   }
+}
+
+// Only the exact stored request may finish its pending reservation after the
+// documentary consumer has validated and custodied the saved response.
+export async function reservaDocumentoDas(payload, rota, client = prisma) {
+  const id = identificarChamada(payload, rota);
+  if (id.idSistema !== 'PGDASD' || !['GERARDAS12','GERARDASCOBRANCA17'].includes(id.idServico)) return null;
+  const row = await client.serproChamada.findFirst({where:{assinatura:id.assinatura,cnpj:id.cnpj,competencia:id.competencia,idServico:id.idServico,status:{in:['reservada','incerta']}},orderBy:{createdAt:'desc'}});
+  return row ? {id:row.id,inicio:new Date(row.createdAt).getTime()} : null;
 }

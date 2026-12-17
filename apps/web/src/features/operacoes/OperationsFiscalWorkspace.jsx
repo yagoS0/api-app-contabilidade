@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { EnvioPendenteRetificacao, bloqueioEnvioRetificacao } from '../apuracao/components/EnvioPendenteRetificacao';
 import { Button } from '../../components/ui/Button';
 import { FechamentoModal } from '../apuracao/components/FechamentoModal';
 import { FluxoPgdasPanel } from '../apuracao/components/FluxoPgdasPanel';
@@ -12,6 +13,7 @@ function FiscalWorkspace({ api, item, competencia, onClose, onChanged, onBusyCha
   const [form, setForm] = useState(null), [action, setAction] = useState(null), [reason, setReason] = useState(''), [message, setMessage] = useState('');
   const [fiscalMessages,setFiscalMessages] = useState([]);
   const [adnError, setAdnError] = useState('');
+  const [bloqueioEnvio, setBloqueioEnvio] = useState(null);
   const context = useRef({ api }), generation = useRef(0), lock = useRef(false), heading = useRef(null);
   if (context.current?.api !== api) context.current = { api };
   const occupied = busy || formBusy || externalBusy, allowed = canWrite(item.companyId);
@@ -45,7 +47,11 @@ function FiscalWorkspace({ api, item, competencia, onClose, onChanged, onBusyCha
       setFiscalMessages(out.result?.mensagens || out.result?.transmissao?.mensagens || []);
       setAction(null); setReason(''); setMessage(chosen === 'retificar' ? 'Reabertura registrada. Confira o formulário antes de transmitir a retificadora.' : out.result?.mensagem || 'Conferência concluída. Verifique os fatos e pendências abaixo.');
       await reload(); if (context.current === current && chosen === 'retificar') setForm('retificar');
-    } catch (e) { if (context.current === current) setError(e.message || 'Resultado desconhecido. Recarregue antes de outra ação.'); }
+    } catch (e) { if (context.current === current) {
+      const bloqueio = chosen === 'retificar' && bloqueioEnvioRetificacao(e);
+      if (bloqueio) setBloqueioEnvio(bloqueio);
+      else setError(e.message || 'Resultado desconhecido. Recarregue antes de outra ação.');
+    } }
     finally { lock.current = false; if (context.current === current) setBusy(false); }
   }
   const apt = data?.aptidao, blocked = occupied || reading || !!error || !allowed;
@@ -117,7 +123,10 @@ function FiscalWorkspace({ api, item, competencia, onClose, onChanged, onBusyCha
       <Button variant="secondary" disabled={blocked || apt?.capacidades?.reconciliar !== true} onClick={() => setAction('reconciliar')}>Conferir transmissão</Button>
       <Button variant="secondary" disabled={blocked || apt?.capacidades?.reconciliar !== true} onClick={() => setAction('encerrar')}>Encerrar tentativa não enviada</Button>
     </div>
-    {action && action !== 'adn' && <section aria-label="Confirmar ação fiscal"><p>{action === 'retificar' ? 'Reabrir preserva a declaração anterior. A transmissão da retificadora exige outra confirmação.' : action === 'encerrar' ? 'Confirmar encerramento da tentativa desta empresa e competência exibidas acima. O servidor somente encerrará se comprovar ausência de despacho; uma tentativa enviada ou incerta permanece protegida. Esta ação não transmite nem libera reenvio por ausência de resposta.' : 'Consultar/conferir a tentativa não autoriza reenviá-la. A consulta externa pode consumir o serviço contratado.'}</p>
+    {bloqueioEnvio && <EnvioPendenteRetificacao api={api} companyId={item.companyId} competencia={competencia} bloqueio={bloqueioEnvio} onBusyChange={setExternalBusy}
+      aoVoltar={() => { setBloqueioEnvio(null); setAction(null); }}
+      aoCancelar={async () => { setBloqueioEnvio(null); await reload(); }} />}
+    {action && action !== 'adn' && !bloqueioEnvio && <section aria-label="Confirmar ação fiscal"><p>{action === 'retificar' ? 'Reabrir preserva a declaração anterior. A transmissão da retificadora exige outra confirmação.' : action === 'encerrar' ? 'Confirmar encerramento da tentativa desta empresa e competência exibidas acima. O servidor somente encerrará se comprovar ausência de despacho; uma tentativa enviada ou incerta permanece protegida. Esta ação não transmite nem libera reenvio por ausência de resposta.' : 'Consultar/conferir a tentativa não autoriza reenviá-la. A consulta externa pode consumir o serviço contratado.'}</p>
       {action === 'retificar' && <label>Motivo da reabertura<textarea value={reason} disabled={busy} onChange={e => setReason(e.target.value)} /></label>}
       <Button variant="secondary" disabled={busy} onClick={() => setAction(null)}>Cancelar ação</Button>
       <Button disabled={blocked || action === 'retificar' && !reason.trim()} onClick={perform}>Confirmar {action === 'retificar' ? 'reabertura' : action === 'encerrar' ? 'encerramento sem despacho' : 'conferência'}</Button>
