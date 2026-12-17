@@ -9,7 +9,7 @@ jest.mock('../../../../composition/documentosPgdas.js', () => ({ consultarDispon
 import { syncPgdasByCompetencia } from '../SerproPgdasDeclaracaoService.js';
 import { prisma } from '../../../../infrastructure/db/prisma.js';
 import { getResolvedSerproCredentials } from '../SerproRuntimeSettings.js';
-jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: { $transaction: jest.fn(), $queryRaw: jest.fn(async()=>[]), portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn() }, companyMonthlyCircular: { findUnique: jest.fn(), upsert: jest.fn(), update: jest.fn(), updateMany: jest.fn(async()=>({count:1})) } } }));
+jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: { apuracaoSnapshot: { findUnique: jest.fn(async () => null) }, appSetting: { findMany: jest.fn(async () => []) }, $transaction: jest.fn(), $queryRaw: jest.fn(async()=>[]), portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn() }, companyMonthlyCircular: { findUnique: jest.fn(), upsert: jest.fn(), update: jest.fn(), updateMany: jest.fn(async()=>({count:1})) } } }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn(async () => { throw new Error('PARADA_ANTES_HTTP'); }) }));
 function guia(id,source='SERPRO'){const pdfBytes=Buffer.from('%PDF-fixture'),hash=createHash('sha256').update(pdfBytes).digest('hex');return {id,source,status:'PROCESSED',tipo:'SIMPLES',portalClientId:'c1',competencia:'2026-08',pdfBytes,hash,extracted:source==='SERPRO'?{custodiaDas:{numeroDeclaracao:'123',portalClientId:'c1',competencia:'2026-08',hash}}:{}};}
 const input = { portalClientId: 'c1', competencia: '2026-08' };

@@ -16,6 +16,8 @@ function fixture(extra = {}, semContas = false) {
   const circular = { id: "circ", portalClientId: "c", competencia: "2026-09", serproSyncStatus: "SUCCESS", pgdasNumeroDeclaracao: "123", pgdasDeclaracaoFileId: "pdf", pgdasReciboFileId: "rec", receitaBruta: 100, receitaServicos: 100, dasTotal: 10, ...extra };
   const entries = [];
   Object.assign(prisma, {
+    apuracaoSnapshot: { findUnique: jest.fn(async () => null) },
+    appSetting: { findMany: jest.fn(async () => []) },
     portalClient: { findUnique: jest.fn(async () => ({ id: "c", cnpj: "11222333000181" })) },
     guide: { findFirst: jest.fn(async () => null) },
     companyMonthlyCircular: { findUnique: jest.fn(async () => ({ ...circular })), update: jest.fn(async ({ data }) => Object.assign(circular, data)) },

@@ -7,10 +7,10 @@ jest.mock('../../../../composition/documentosPgdas.js', () => ({
     declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId },
   }) }));
 jest.mock("../../../../infrastructure/db/prisma.js", () => ({ prisma: {
- appSetting: { upsert: jest.fn(async ({create}) => create) },
+ appSetting: { findMany: jest.fn(async () => []), upsert: jest.fn(async ({create}) => create) },
  portalClient: { findUnique: jest.fn(async () => ({ id: "c", cnpj: "11222333000181" })) },
  companyMonthlyCircular: { updateMany: jest.fn(async()=>({count:1})), findUnique: jest.fn(async () => null), upsert: jest.fn(async ({create}) => ({...create,updatedAt:new Date()})), update: jest.fn(async ({data}) => ({id:"circ", ...data})) },
- apuracaoSnapshot: { updateMany: jest.fn(async () => ({ count: 0 })) },
+ apuracaoSnapshot: { findUnique: jest.fn(async () => null), updateMany: jest.fn(async () => ({ count: 0 })) },
  guide: {
   findFirst: jest.fn(async () => null),
   findUnique: jest.fn(async () => ({ id: 'guia-sintetica', portalClientId: 'c', competencia: '2026-09',

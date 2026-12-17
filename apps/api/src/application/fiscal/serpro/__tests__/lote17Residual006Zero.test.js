@@ -9,7 +9,7 @@ import {completarDocumentosOperacao} from '../../../operacoes/OperationsDocument
 const company={id:'c',cnpj:'11222333000181'},competencia='2026-09';
 const circular={id:'circ',portalClientId:'c',competencia,pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'decl',pgdasReciboFileId:'receipt',receitaBruta:0,dasTotal:0,dasNumeroDocumento:null};
 const invalid={id:'invalid',portalClientId:'c',competencia,tipo:'SIMPLES',status:'PROCESSED',source:'UPLOAD',pdfBytes:Buffer.from('invalid'),hash:'wrong'};
-const dbFor=guides=>({guide:{findMany:async()=>guides},portalClient:{findUnique:async()=>company},companyMonthlyCircular:{findUnique:async()=>circular},serproChamada:{findFirst:async()=>null}});
+const dbFor=guides=>({apuracaoSnapshot:{findUnique:async()=>null},appSetting:{findMany:async()=>[]},guide:{findMany:async()=>guides},portalClient:{findUnique:async()=>company},companyMonthlyCircular:{findUnique:async()=>circular},serproChamada:{findFirst:async()=>null}});
 test('zero satisfies the documentary obligation without asserting a valid file',async()=>{
  expect(await consultarDisponibilidadePgdas(circular,invalid,company,competencia)).toMatchObject({das:true,extrato:true});
  expect(await consultarDisponibilidadePgdas(circular,invalid,company,competencia,{exigirGuia:true})).toMatchObject({das:false,extrato:true});
