@@ -1,3 +1,4 @@
+import { disponibilidadeEnvioDas } from './disponibilidadeEnvioDas.js';
 const digits = value => String(value ?? '').replace(/\D/g, '');
 const numero = value => ['string', 'number'].includes(typeof value) && String(value).trim() ? String(value).trim() : null;
 const valorFiscal = value => value != null && typeof value !== 'boolean' && String(value).trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null;
@@ -157,17 +158,21 @@ export function projetarEstadoDocumentalPgdas({ company, circular, guide, snapsh
   const extratoOk = disponibilidadeSegura.declaracao.ok && disponibilidadeSegura.recibo.ok;
   const total = circular?.dasTotal;
   const zeroComprovado = extratoOk && total != null && typeof total !== 'boolean' && String(total).trim() !== '' && Number(total) === 0 && !circular?.dasNumeroDocumento;
-  const identidadeGuia = (!company?.id || !guide?.portalClientId || guide.portalClientId === company.id) && (!circular?.competencia || !guide?.competencia || guide.competencia === circular.competencia);
-  const numeroDas = numero(circular?.dasNumeroDocumento);
-  const documentoGuia = numeroDas ? String(guide?.sourceFileId || '').endsWith(`:${numeroDas}`) : Boolean(numeroDeclaracao && guide?.extracted?.pgdasNumeroDeclaracao === numeroDeclaracao);
-  const guiaOk = Boolean(!zeroComprovado && guide?.pdfBytes?.length && identidadeGuia && documentoGuia && (!consulta || mesmaDeclaracao));
+  const provaGuia = disponibilidade?.guia;
+  const manual = ['LOCAL', 'UPLOAD', 'MANUAL'].includes(guide?.source);
+  const guiaOk = Boolean(!zeroComprovado && (manual || mesmaDeclaracao) && guide?.pdfBytes?.length
+    && company?.id && guide.portalClientId === company.id && guide.competencia === (circular?.competencia || snapshot?.competencia || provaGuia?.competencia)
+    && provaGuia?.ok === true && provaGuia.guiaId === guide.id && provaGuia.hash === guide.hash
+    && provaGuia.portalClientId === company.id && provaGuia.competencia === guide.competencia
+    && (manual || provaGuia.numeroDeclaracao === numeroDeclaracao));
+  const envio = disponibilidadeEnvioDas(guide || { tipo: 'SIMPLES', portalClientId: company?.id, competencia: snapshot?.competencia || circular?.competencia }, { snapshot, circular, consulta });
   const documentos = {
     extrato: { ok: extratoOk, estado: extratoOk ? 'DISPONIVEL' : 'PENDENTE', disponibilidade: disponibilidadeSegura, declaracaoFileId: mesmaDeclaracao ? circular?.pgdasDeclaracaoFileId || null : null, reciboFileId: mesmaDeclaracao ? circular?.pgdasReciboFileId || null : null },
-    guia: { ok: guiaOk || zeroComprovado, estado: guiaOk ? 'DISPONIVEL' : zeroComprovado ? 'NAO_DEVIDO' : 'PENDENTE', guideId: guiaOk ? guide.id : null, valor: guiaOk && guide.valor != null ? String(guide.valor) : null, vencimento: guiaOk ? guide.vencimento || null : null },
+    guia: { envio, ok: guiaOk || zeroComprovado, estado: guiaOk ? 'DISPONIVEL' : zeroComprovado ? 'NAO_DEVIDO' : 'PENDENTE', guideId: guiaOk ? guide.id : null, valor: guiaOk && guide.valor != null ? String(guide.valor) : null, vencimento: guiaOk ? guide.vencimento || null : null },
   };
   return { ok: true, numeroDeclaracao, origem, completos: documentos.extrato.ok && documentos.guia.ok,
     partial: !numeroDeclaracao || !documentos.extrato.ok || !documentos.guia.ok,
-    transmissao: { numeroHistorico, origemAnterior, reaberturaReferencia: reaberturaPersistida ? snapshot.idempotencyKey : null, revisaoAtualConfirmada: Boolean(causalAltan && snapshot?.estado === 'transmitida'), declaracaoAnterior: Boolean(reaberturaPersistida || (calculo?.reaberturaReferencia && !causalAltan)), declaradaExternaManualmente: Boolean(entregaExterna?.transmitidaEm), confirmada: Boolean(numeroDeclaracao), estado: numeroDeclaracao ? 'CONFIRMADA' : 'VERIFICACAO_PENDENTE', numeroDeclaracao, origem,
+    transmissao: { retificacaoExterna: circular?.metadata?.dasRetificacao?.numeroDeclaracaoAnterior === numeroDeclaracao ? circular.metadata.dasRetificacao : null, numeroHistorico, origemAnterior, reaberturaReferencia: reaberturaPersistida ? snapshot.idempotencyKey : null, revisaoAtualConfirmada: Boolean(causalAltan && snapshot?.estado === 'transmitida'), declaracaoAnterior: Boolean(reaberturaPersistida || (calculo?.reaberturaReferencia && !causalAltan)), declaradaExternaManualmente: Boolean(entregaExterna?.transmitidaEm), confirmada: Boolean(numeroDeclaracao), estado: numeroDeclaracao ? 'CONFIRMADA' : 'VERIFICACAO_PENDENTE', numeroDeclaracao, origem,
       tentativaLocalIncerta: ['erro_transmissao', 'transmitindo'].includes(snapshot?.estado) },
     documentos, pagamento: { estado: guiaOk && guide?.paymentStatus === 'PAID' ? 'PAGO_REGISTRADO' : 'NAO_CONFIRMADO', origem: guiaOk ? guide?.paymentStatusSource || null : null, confirmadoEm: guiaOk ? guide?.paymentConfirmedAt || guide?.clienteConfirmouEm || null : null } };
 }

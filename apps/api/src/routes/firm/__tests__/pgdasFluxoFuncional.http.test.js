@@ -1,7 +1,7 @@
 // A fronteira documental é simulada junto dos conectores; não há leitura real de storage.
 jest.mock('../../../composition/documentosPgdas.js', () => ({ conferirDisponibilidadePgdas: async c => ({
   declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId },
-}) }));
+}), consultarDisponibilidadePgdas: async (c,g,e,pa) => ({ das: Boolean(g?.pdfBytes?.length && g.portalClientId === e.id && g.competencia === pa && g.extracted?.pgdasNumeroDeclaracao === c?.pgdasNumeroDeclaracao) }) }));
 import express from 'express';
 import request from 'supertest';
 
@@ -14,7 +14,7 @@ jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: {
   portalClient: { findUnique: arg => { mockRead('company', arg); return Promise.resolve(arg.where.id === 'p' ? mockState.company : null); } },
   companyMonthlyCircular: { findUnique: arg => { mockRead('circular', arg); return Promise.resolve(mockState.circular); } },
   apuracaoSnapshot: { findUnique: arg => { mockRead('snapshot', arg); return Promise.resolve(mockState.snapshot); } },
-  guide: { findFirst: arg => { mockRead('guide', arg); return Promise.resolve(mockState.guide); } },
+  guide: { findMany: arg => { mockRead('guide', arg); return Promise.resolve(mockState.guide ? [mockState.guide] : []); } },
   entregaObrigacaoArquivo: { findFirst: arg => { mockRead('externa', arg); return Promise.resolve(mockState.externa); } },
   appSetting: {
     findMany: async ({ where }) => Object.entries(mockState.indices).filter(([key]) => key.startsWith(where.key.startsWith)).map(([, value]) => ({ value })),

@@ -610,6 +610,12 @@ export function createRealApi() {
         body: JSON.stringify(metadata || {}),
       });
     },
+    async conferirDas(guideId, dados) {
+      return request(`/firm/guides/${guideId}/conferir-das`, { method: "POST", body: JSON.stringify(dados) });
+    },
+    async cancelarRetificacao(companyId, competencia, dados) {
+      return request(`/firm/companies/${companyId}/fechamento/${competencia}/cancelar-retificacao`, { method: "POST", body: JSON.stringify(dados) });
+    },
     async deleteGuide(guideId) {
       return request(`/firm/guides/${guideId}`, { method: "DELETE" });
     },
@@ -2988,8 +2994,8 @@ export function createRealApi() {
       });
     },
     // Q55 — retificação: reabrir uma apuração transmitida + retransmitir como retificadora.
-    async reabrirFechamento(companyId, competencia, motivo) {
-      return request(`/firm/companies/${companyId}/fechamento/${competencia}/reabrir`, { method: "POST", body: JSON.stringify({ motivo }) });
+    async reabrirFechamento(companyId, competencia, motivo, opcoes = {}) {
+      return request(`/firm/companies/${companyId}/fechamento/${competencia}/reabrir`, { method: "POST", body: JSON.stringify({ motivo, ...(opcoes.externa === true ? { externa:true, numeroDeclaracaoEsperado:opcoes.numeroDeclaracaoEsperado } : {}) }) });
     },
     async retificarFechamento(companyId, competencia, confirmCompetencia, calculoId) {
       return background.request(`/firm/companies/${companyId}/fechamento/${competencia}/retificar`, {

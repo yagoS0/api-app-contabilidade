@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { revisaoConferenciaDas } from '../../../modules/fiscal/publicPgdas.js';
 jest.mock("../ConsentimentoWhatsappService.js", () => ({ conferirEnvioConsentido: jest.fn(async () => {}), lerConsentimentoWhatsapp: jest.fn(async () => null), processarConsentimentoWhatsapp: jest.fn(async () => null) }));
 // O ENVIO DA GUIA POR WHATSAPP — o caminho inteiro, sem UMA chamada de rede.
 //
@@ -26,6 +28,9 @@ jest.mock("../../guides/GuideStorageService.js", () => ({ GuideStorageService: j
 jest.mock("../../../infrastructure/db/prisma.js", () => ({
   prisma: {
     portalClient: { findUnique: jest.fn() },
+    appSetting: { findMany: jest.fn(async()=>[]) },
+    companyMonthlyCircular: { findUnique: jest.fn() },
+    apuracaoSnapshot: { findUnique: jest.fn() },
     templateWhatsapp: { findUnique: jest.fn() },
     guide: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
     envioGuia: { findMany: jest.fn(), findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), upsert: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
@@ -59,6 +64,14 @@ const TEMPLATE_APROVADO = {
 const CONTATO = {
   id: "c1", portalClientId: "emp1", nome: "Maria Silva", telefoneE164: "5521999998888",
   optInEm: new Date("2026-01-10"), ativo: true,
+};
+const conferirFixtureDas = guia => {
+  if (guia.tipo !== 'SIMPLES' || guia.parcelamentoId || guia.parcelaId) return guia;
+  const data = new Date('2026-07-01T10:00:00.001Z');
+  Object.assign(guia, { updatedAt: data, reviewedAt: data, reviewedByUserId: 'contador-sintetico' });
+  guia.extracted = { ...(guia.extracted || {}), conferenciaManualDas: { autorId: 'contador-sintetico',
+    conferidaEm: data.toISOString(), revisao: revisaoConferenciaDas(guia), numeroDeclaracao: '' } };
+  return guia;
 };
 const GUIA = {
   id: "g1", portalClientId: "emp1", source: "LOCAL", tipo: "SIMPLES", competencia: "2026-07",
@@ -94,6 +107,8 @@ describe("lote por vencimento", () => {
 
 let fetchNativo;
 const pdf = () => Buffer.from("%PDF-1.4 guia");
+Object.assign(GUIA, { pdfBytes: pdf(), hash: createHash('sha256').update(pdf()).digest('hex') });
+conferirFixtureDas(GUIA);
 
 function clienteFalso(resultado = { wamid: "wamid.OK" }) {
   return {
@@ -106,6 +121,9 @@ function clienteFalso(resultado = { wamid: "wamid.OK" }) {
 
 /** O estado de partida: nenhum envio registrado, contato com opt-in, template aprovado. */
 function cenarioLimpo({ guias = [GUIA], contatos = [CONTATO], template = TEMPLATE_APROVADO, envios = [] } = {}) {
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue(null);
+  prisma.apuracaoSnapshot.findUnique.mockResolvedValue(null);
+  for (const g of guias) conferirFixtureDas(g);
   prisma.guide.findFirst.mockImplementation(async ({ where }) => guias.find(g => g.id === where.id) || null);
   prisma.guide.updateMany.mockResolvedValue({ count: 1 });
   prisma.templateWhatsapp.findUnique.mockResolvedValue(template);
@@ -115,7 +133,7 @@ function cenarioLimpo({ guias = [GUIA], contatos = [CONTATO], template = TEMPLAT
   ));
   prisma.envioGuia.findMany.mockResolvedValue(envios);
   // ⚠ O PDF é buscado POR ID no instante do envio — ver `carregarPdfDaGuia`.
-  prisma.guide.findUnique.mockResolvedValue({ ...GUIA, pdfBytes: pdf(), storageKey: null });
+  prisma.guide.findUnique.mockImplementation(async ({where}) => { const g=guias.find(item=>item.id===where.id); return g ? { ...g, pdfBytes: pdf(), storageKey: null } : null; });
   prisma.contatoWhatsapp.findMany.mockResolvedValue(contatos);
   prisma.contatoWhatsapp.updateMany.mockResolvedValue({ count: 1 });
   prisma.envioGuia.findUnique.mockResolvedValue(null);

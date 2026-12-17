@@ -19,8 +19,8 @@ export function whereDasSalvo(portalClientId, competencia) {
 }
 
 // A first row is not proof that every other admissible document is unavailable.
-export async function selecionarDasDisponivel({db,circular,company,competencia,disponibilidade,sources,apenasGuia=false}) {
-  const candidates=await db.guide.findMany({where:{...whereDasSalvo(company.id,competencia),...(sources?{source:{in:sources}}:{})},orderBy:{updatedAt:'desc'}});
+export async function selecionarDasDisponivel({db,circular,company,competencia,disponibilidade,sources,apenasGuia=false,candidatos}) {
+  const candidates=candidatos ?? await db.guide.findMany({where:{...whereDasSalvo(company.id,competencia),...(sources?{source:{in:sources}}:{})},orderBy:{updatedAt:'desc'}});
 
   const identidades=candidates.map(({id,hash})=>({id,hash}));
   for(const guide of candidates){

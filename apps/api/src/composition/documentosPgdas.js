@@ -31,7 +31,7 @@ export function versaoPgdas(circular, companyId, competencia, hashes = null) {
 
 import { GuideStorageService } from '../application/guides/GuideStorageService.js';
 import { criarLeituraDocumentoPgdas } from '../modules/fiscal/infrastructure/documentos/leituraDocumentoPgdas.js';
-import { documentosPgdas, identidadeDocumentoPgdasConfere } from '../modules/fiscal/publicPgdas.js';
+import { documentosPgdas, conferenciaManualDasValida, disponibilidadeEnvioDas, referenciaDeclaratoriaDas } from '../modules/fiscal/publicPgdas.js';
 import { contextoSerproAtual } from '../application/fiscal/serpro/serproCallContext.js';
 
 export const criarLeitorDocumentoPgdas = (downloadBuffer, parsePdfImpl = pdfParse) => criarLeituraDocumentoPgdas({ downloadBuffer, parsePdf: parsePdfImpl });
@@ -85,30 +85,16 @@ export async function conferirDisponibilidadePgdas(circular, company, competenci
   }
   return disponibilidade;
 }
+// Prova técnica: não concede acesso nem registra custódia ou pagamento.
+export async function validarDasManualPgdas(circular, guide, company, competencia, estadoDas = {}) {
+  if (!company?.id || guide?.portalClientId !== company.id || guide.competencia !== competencia
+    || !conferenciaManualDasValida(guide) || disponibilidadeEnvioDas(guide, { ...estadoDas, circular }).estado !== 'ENVIAR') return null;
+  return { guiaId: guide.id, hash: guide.hash,
+    numeroDeclaracao: referenciaDeclaratoriaDas({ ...estadoDas, circular }) };
+}
 export async function consultarDisponibilidadePgdas(circular, guide, company, competencia, opcoes = {}) {
-  const disponibilidade = await conferirDisponibilidadePgdas(circular, company, competencia);
-  // R16: manual validado satisfaz a mesma necessidade sem uma nova emissão.
-  // A prova é obtida dos bytes persistidos; origem LOCAL sozinha não é prova.
-  if (['LOCAL','UPLOAD'].includes(guide?.source) && guide.status === 'PROCESSED' && guide.tipo === 'SIMPLES'
-    && !guide.parcelamentoId && !guide.parcelaId && guide.portalClientId === company?.id
-    && guide.competencia === competencia && circular?.portalClientId === company?.id
-    && circular.competencia === competencia && circular.pgdasNumeroDeclaracao
-    && guide.pdfBytes?.length && guide.pdfBytes.length <= 8 * 1024 * 1024) {
-    const buffer = Buffer.from(guide.pdfBytes);
-    if (hash(buffer) === guide.hash) {
-      try {
-        const pdf = await pdfParse(new Uint8Array(buffer), { max: 50 });
-        const entrada = { portalClientId:company.id, cnpj:company.cnpj, competencia,
-          numeroDeclaracao:String(circular.pgdasNumeroDeclaracao), autorId:contextoSerproAtual().userId };
-        if (pdf.numpages <= 50 && pdf.text?.length <= 2 * 1024 * 1024 && identidadeDocumentoPgdasConfere(pdf.text, entrada)) {
-          const { autorizarHistoricoSn } = await import('./custodiaSn.js');
-          const prova = await autorizarHistoricoSn(entrada);
-          if (!prova || prova.documentos.some(d => d.tipo === 'DAS' && d.hash === guide.hash
-            && d.storageKey === 'database:Guide:' + guide.id + ':' + guide.hash))
-            disponibilidade.dasManual = { guiaId:guide.id, hash:guide.hash, numeroDeclaracao:entrada.numeroDeclaracao };
-        }
-      } catch { /* Conteúdo ou autorização não comprovados: permanece pendente. */ }
-    }
-  }
-  return documentosPgdas(circular, guide, disponibilidade, opcoes);
+  const disponibilidade = await conferirDisponibilidadePgdas(circular, company, competencia, undefined, opcoes);
+  const manual = await validarDasManualPgdas(circular, guide, company, competencia, opcoes.estadoDas);
+  if (manual) disponibilidade.dasManual = manual;
+  return documentosPgdas(circular, guide, disponibilidade, { ...opcoes, numeroDeclaracaoDas: referenciaDeclaratoriaDas({ ...opcoes.estadoDas, circular }) });
 }

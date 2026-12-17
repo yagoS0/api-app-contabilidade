@@ -1,3 +1,5 @@
+import { lerConsultaIndicePgdas } from '../../modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js';
+import { disponibilidadeEnvioDas, dasMensal } from '../../modules/fiscal/publicPgdas.js';
 import { STATUS_DOCUMENTO } from './lib/documentoNaoArrecadatorio.js';
 import { reconfirmacaoPagamentoTx, listarConfirmacoesPagamento, resumoConfirmacaoPagamento, versaoPagamentoGuia } from './ConfirmacaoPagamentoClienteService.js';
 import crypto from "node:crypto";
@@ -221,10 +223,22 @@ export async function listGuidesByCompany({
   if (simplesCompetencias.length > 0) {
     const circulars = await prisma.companyMonthlyCircular.findMany({
       where: { portalClientId: String(portalClientId), competencia: { in: simplesCompetencias } },
-      select: { competencia: true, dasTotal: true },
+      select: { portalClientId: true, competencia: true, dasTotal: true, pgdasNumeroDeclaracao: true, serproLastSyncAt: true, serproSyncStatus: true, pgdasDeclaracaoFileId: true, pgdasReciboFileId: true, metadata: true },
     });
     circularByComp = new Map(circulars.map((c) => [c.competencia, c]));
   }
+  const snapshotsDas = paraOEscritorio && simplesCompetencias.length ? await prisma.apuracaoSnapshot.findMany({
+    where: { portalClientId: String(portalClientId), competencia: { in: simplesCompetencias } },
+  }) : [];
+  const companyDas = paraOEscritorio && simplesCompetencias.length ? await prisma.portalClient.findUnique({ where: { id: String(portalClientId) }, select: { id: true, cnpj: true } }) : null;
+  const consultasDas = new Map();
+  if (paraOEscritorio) for (const competenciaDas of simplesCompetencias) consultasDas.set(competenciaDas,
+    await lerConsultaIndicePgdas(prisma, { portalClientId: String(portalClientId), competencia: competenciaDas }, companyDas,
+      circularByComp.get(competenciaDas), snapshotsDas.find(s => s.competencia === competenciaDas)));
+  for (const g of rawItems) if (paraOEscritorio && dasMensal(g)) g.envioDas = disponibilidadeEnvioDas(g, {
+    consulta: consultasDas.get(g.competencia),
+    circular: circularByComp.get(g.competencia), snapshot: snapshotsDas.find(s => s.competencia === g.competencia),
+  });
   for (const g of rawItems) g.versaoPagamento = versaoPagamentoGuia(g);
   const items = rawItems.map((g) => {
     // ⚠⚠ A PARCELA SAI AQUI, antes de qualquer conta. O valor dela é o dela.
@@ -355,6 +369,7 @@ export function toGuideResponse(item, { publico = PUBLICO.CLIENTE } = {}) {
   const now = new Date();
   return {
     guideId: item.id,
+    ...(publico === PUBLICO.ESCRITORIO ? { envioDas: item.envioDas || null, hash: item.hash || null, updatedAt: item.updatedAt?.toISOString?.() || null } : {}),
     versaoPagamento: item.versaoPagamento || versaoPagamentoGuia(item),
     confirmacaoCliente: item.confirmacaoCliente || null,
     reconfirmacaoPagamento: item.reconfirmacaoPagamento || null,

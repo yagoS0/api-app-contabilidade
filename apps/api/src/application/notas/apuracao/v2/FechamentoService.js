@@ -1,4 +1,5 @@
-import { exigirCustodiaDas } from '../../../../modules/fiscal/publicPgdas.js';
+import { lerConsultaIndicePgdas } from '../../../../modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js';
+import { exigirCustodiaDas, referenciaDeclaratoriaDas } from '../../../../modules/fiscal/publicPgdas.js';
 import { validarAtividadesTributariasPgdas } from '../../../../modules/fiscal/publicPgdas.js';
 import { despacharSn, modoPersistenciaSn, conferirModoComandoSn } from '../../../../composition/despachoSn.js';
 import { prepararCalculoSn, gravarCalculoSn, fecharCalculoSn, exigirViaCalculoSn, conferirReplaySn, congelarCalculoSn } from '../../../../composition/apuracaoSn.js';
@@ -33,6 +34,7 @@ import { executarComRetomada, prepararRetomada } from './PeriodosRecusadosServic
 import { conferirContextoCicloFiscal, conferirTentativaAutomaticaAntesSimulacao, conferirTentativaAutomaticaDespacho } from '../../../fiscal/automacaoCicloFiscalContext.js';
 import { preparacaoAutomaticaAtual, prepararSimplesConsistente, conferirProvaAutomatica } from './PreparacaoAutomaticaSimples.js';
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../../../infrastructure/db/prisma.js";
 import { derivarFolha12m } from "./FolhaDerivadaService.js";
 import { getResolvedSerproCredentials } from "../../../fiscal/serpro/SerproRuntimeSettings.js";
@@ -1681,7 +1683,8 @@ async function transmitirSnapshotConfirmado({ portalClientId, competencia, userI
  * para o contador corrigir os valores (modal → calcular → fechar) e retransmitir como retificadora.
  * Não toca na RFB; só muda o estado local.
  */
-export async function reabrirFechamento({ portalClientId, competencia, userId, motivo }) {
+export async function reabrirFechamento({ portalClientId, competencia, userId, motivo, externa = false, numeroDeclaracaoEsperado }) {
+  if (externa === true) return registrarIndicacaoRetificacaoExterna({ portalClientId, competencia, userId, motivo, numeroDeclaracaoEsperado });
   const motivoInformado = typeof motivo === 'string' ? motivo.trim() : null;
   if (motivoInformado?.length > 2000) throw new FechamentoError('MOTIVO_INVALIDO', 'Informe um motivo com até 2000 caracteres.');
   return prisma.$transaction(async tx => {
@@ -1714,7 +1717,94 @@ export async function reabrirFechamento({ portalClientId, competencia, userId, m
       transmitidoEmAnterior: snapshot.transmitidoEm ? new Date(snapshot.transmitidoEm).toISOString() : null,
     },
   } });
-  return { ok: true, snapshot: { ...snapshot, estado: "aberta", idempotencyKey: null } };
+  return { ok: true, snapshot: { ...snapshot, estado: "aberta", idempotencyKey: novaRevisao } };
+  });
+}
+
+export async function registrarIndicacaoRetificacaoExterna({ portalClientId, competencia, userId, motivo, numeroDeclaracaoEsperado }, db = prisma) {
+  if (!userId || !numeroDeclaracaoEsperado || (typeof motivo === 'string' && motivo.length > 2000)) throw new FechamentoError('RETIFICACAO_EXTERNA_INVALIDA', 'Confira a empresa, competência e declaração anterior.');
+  return transacaoCoordenadaFs12(db, { portalClientId, competencia, autorId: userId }, async tx => {
+    const circular = await tx.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } });
+    if (!circular || String(circular.pgdasNumeroDeclaracao || '') !== String(numeroDeclaracaoEsperado)) throw erroCalculoObsoleto();
+    const snapshot = await tx.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } });
+    const company = await tx.portalClient.findUnique({ where: { id: portalClientId }, select: { id: true, cnpj: true } });
+    const consulta = await lerConsultaIndicePgdas(tx, { portalClientId, competencia }, company, circular, snapshot);
+    if (referenciaDeclaratoriaDas({ circular, snapshot, consulta }) !== String(numeroDeclaracaoEsperado)) throw erroCalculoObsoleto();
+    const anterior = circular.metadata?.dasRetificacao;
+    if (anterior?.estado === 'PENDENTE' && anterior.numeroDeclaracaoAnterior === String(numeroDeclaracaoEsperado)) return { ok: true, retificacaoExterna: anterior };
+    const retificacaoExterna = { estado: 'PENDENTE', revisao: `externa:${randomUUID()}`, numeroDeclaracaoAnterior: String(numeroDeclaracaoEsperado),
+      autorId: userId, iniciadaEm: new Date().toISOString(), motivo: typeof motivo === 'string' ? motivo.trim() : null };
+    const updated = await tx.companyMonthlyCircular.updateMany({ where: { id: circular.id, updatedAt: circular.updatedAt },
+      data: { metadata: { ...(circular.metadata || {}), dasRetificacao: retificacaoExterna } } });
+    if (updated.count !== 1) throw erroCalculoObsoleto();
+    await tx.appSetting.create({ data: { key: `apuracao_indicacao_retificacao:${randomUUID()}`, value: { evento: 'RETIFICACAO_EXTERNA_INDICADA',
+      portalClientId, competencia, anterior: anterior || null, ...retificacaoExterna } } });
+    return { ok: true, retificacaoExterna };
+  });
+}
+
+async function cancelarIndicacaoRetificacaoExterna({ portalClientId, competencia, userId, revisaoEsperada, confirmarValidadeAnterior }, db) {
+  const negar = () => { throw new FechamentoError('RETIFICACAO_CANCELAMENTO_PENDENTE', 'Confirme a validade da declaração anterior antes de cancelar.'); };
+  if (!userId || confirmarValidadeAnterior !== true) negar();
+  return transacaoCoordenadaFs12(db, { portalClientId, competencia, autorId: userId }, async tx => {
+    const where = { portalClientId_competencia: { portalClientId, competencia } };
+    const [circular, snapshot] = await Promise.all([tx.companyMonthlyCircular.findUnique({ where }), tx.apuracaoSnapshot.findUnique({ where })]);
+    const anterior = circular?.metadata?.dasRetificacao;
+    if (!anterior || anterior.estado !== 'PENDENTE' || anterior.revisao !== revisaoEsperada
+      || String(circular.pgdasNumeroDeclaracao || '') !== anterior.numeroDeclaracaoAnterior
+      || ['transmitindo', 'erro_transmissao'].includes(snapshot?.estado)) negar();
+    if (await tx.fs12Comando.findFirst({ where: { portalClientId, competencia, intencao: 'RETIFICAR', criadoEm: { gte: new Date(anterior.iniciadaEm) } } })) negar();
+    const company = await tx.portalClient.findUnique({ where: { id: portalClientId }, select: { id: true, cnpj: true } });
+    const consulta = await lerConsultaIndicePgdas(tx, { portalClientId, competencia }, company, circular, snapshot);
+    if (consulta?.numeroDeclaracao && consulta.numeroDeclaracao !== anterior.numeroDeclaracaoAnterior) negar();
+    const prova = await conferirDisponibilidadePgdas(circular, company, competencia, undefined, { autorId: userId, db: tx });
+    if (!prova.declaracao?.ok || !prova.recibo?.ok) negar();
+    const retificacaoExterna = { ...anterior, estado: 'CANCELADA', canceladaEm: new Date().toISOString(), canceladaPor: userId };
+    const updated = await tx.companyMonthlyCircular.updateMany({ where: { id: circular.id, updatedAt: circular.updatedAt }, data: { metadata: { ...circular.metadata, dasRetificacao: retificacaoExterna } } });
+    if (updated.count !== 1) negar();
+    await tx.appSetting.create({ data: { key: `apuracao_cancelamento_retificacao:${randomUUID()}`, value: { evento: 'RETIFICACAO_EXTERNA_CANCELADA', portalClientId, competencia, anterior, ...retificacaoExterna } } });
+    return { ok: true, retificacaoExterna };
+  });
+}
+
+export async function cancelarRetificacaoFechamento({ portalClientId, competencia, userId, revisaoEsperada, confirmarValidadeAnterior }, db = prisma) {
+  if (String(revisaoEsperada || '').startsWith('externa:')) return cancelarIndicacaoRetificacaoExterna({ portalClientId, competencia, userId, revisaoEsperada, confirmarValidadeAnterior }, db);
+  const negar = () => { throw new FechamentoError('RETIFICACAO_CANCELAMENTO_PENDENTE', 'A declaração anterior precisa continuar válida e sem tentativa fiscal pendente.'); };
+  if (!userId || confirmarValidadeAnterior !== true || !revisaoEsperada) negar();
+  return transacaoCoordenadaFs12(db, { portalClientId, competencia, autorId: userId }, async tx => {
+    const where = { portalClientId_competencia: { portalClientId, competencia } };
+    const snapshot = await tx.apuracaoSnapshot.findUnique({ where });
+    if (!snapshot || !['aberta', 'calculada', 'fechada'].includes(snapshot.estado) || snapshot.idempotencyKey !== revisaoEsperada) negar();
+    const reabertura = snapshot.estado === 'aberta' ? snapshot.idempotencyKey : snapshot.simulacaoSerpro?._portalCalculo?.reaberturaReferencia;
+    if (!/^reaberta:/.test(reabertura || '')) negar();
+    const registros = await tx.appSetting.findMany({ where: { key: { startsWith: 'apuracao_reabertura:' },
+      value: { path: ['novaRevisao'], equals: reabertura } } });
+    const registro = registros.map(r => r.value).find(v => v.portalClientId === portalClientId && v.competencia === competencia && v.snapshotId === snapshot.id);
+    const anterior = registro?.snapshotAnterior;
+    if (!anterior || anterior.estado !== 'transmitida' || !anterior.numeroDeclaracao || !registro.ocorridoEm) negar();
+    // Uma reserva fiscal posterior à reabertura não é cancelada pela restauração local.
+    const comando = await tx.fs12Comando.findFirst({ where: { portalClientId, competencia, intencao: 'RETIFICAR', criadoEm: { gte: new Date(registro.ocorridoEm) } } });
+    if (comando) negar();
+    const circular = await tx.companyMonthlyCircular.findUnique({ where });
+    if (String(circular?.pgdasNumeroDeclaracao || '') !== String(anterior.numeroDeclaracao)) negar();
+    const company = await tx.portalClient.findUnique({ where: { id: portalClientId }, select: { id: true, cnpj: true } });
+    const consulta = await lerConsultaIndicePgdas(tx, { portalClientId, competencia }, company, circular, snapshot);
+    if (consulta?.numeroDeclaracao && String(consulta.numeroDeclaracao) !== String(anterior.numeroDeclaracao)) negar();
+    const prova = await conferirDisponibilidadePgdas(circular, company, competencia, undefined, { autorId: userId, db: tx });
+    if (!prova.declaracao?.ok || !prova.recibo?.ok) negar();
+    const { id, createdAt, updatedAt, portalClientId: portalAnterior, competencia: paAnterior, ...restauracao } = anterior;
+    if (id !== snapshot.id || portalAnterior !== portalClientId || paAnterior !== competencia) negar();
+    for (const campo of ['receitaPorAnexo', 'aliquotaEfetivaPorAnexo', 'atividadesEscolhidas', 'folhaMensal12',
+      'simulacaoSerpro', 'tributosPorTributo', 'disparidades', 'conferenciaResultado'])
+      if (Object.hasOwn(restauracao, campo) && restauracao[campo] === null) restauracao[campo] = Prisma.DbNull;
+    const atualizado = await tx.apuracaoSnapshot.updateMany({ where: { id: snapshot.id, estado: snapshot.estado, idempotencyKey: revisaoEsperada }, data: restauracao });
+    if (atualizado.count !== 1) negar();
+    await tx.appSetting.create({ data: { key: `apuracao_cancelamento_retificacao:${randomUUID()}`, value: {
+      evento: 'RETIFICACAO_CANCELADA', portalClientId, competencia, userId, ocorridoEm: new Date().toISOString(),
+      revisaoCancelada: revisaoEsperada, revisaoRestaurada: anterior.idempotencyKey,
+      numeroDeclaracao: String(anterior.numeroDeclaracao), snapshotAntes: JSON.parse(JSON.stringify(snapshot)),
+    } } });
+    return { ok: true, snapshot: anterior };
   });
 }
 

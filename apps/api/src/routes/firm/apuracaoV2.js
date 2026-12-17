@@ -28,7 +28,7 @@ import {
   calcularFechamento,
   salvarFechamento,
   transmitirFechamento,
-  reabrirFechamento, conferirTransmissaoFechamento,
+  reabrirFechamento, conferirTransmissaoFechamento, cancelarRetificacaoFechamento,
   registrarEntregaExternaPgdas,
   FechamentoError,
 } from "../../application/notas/apuracao/v2/FechamentoService.js";
@@ -1013,7 +1013,7 @@ export function createApuracaoV2Router({ log } = {}) {
       const portalClientId = String(req.params.companyId);
       const competencia = String(req.params.competencia);
       try {
-        const result = await reabrirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, motivo: req.body?.motivo });
+        const result = await reabrirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, motivo: req.body?.motivo, externa: req.body?.externa === true, numeroDeclaracaoEsperado: req.body?.numeroDeclaracaoEsperado });
         return res.json({ ok: true, result });
       } catch (err) {
         log?.warn?.({ err: err?.message, portalClientId, competencia }, "Falha reabrirFechamento");
@@ -1021,6 +1021,14 @@ export function createApuracaoV2Router({ log } = {}) {
       }
     }
   );
+
+  router.post('/fechamento/:competencia/cancelar-retificacao', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req, res) => {
+    const competencia = String(req.params.competencia);
+    if (req.body?.confirmCompetencia !== competencia) return bad(res, 400, 'confirm_competencia_mismatch', 'Confirme a competência.');
+    try { return res.json(await cancelarRetificacaoFechamento({ ...req.body, competencia,
+      portalClientId: String(req.params.companyId), userId: req.auth?.user?.id })); }
+    catch (err) { return bad(res, 409, err.code || 'retificacao_cancelamento_failed', err.message); }
+  });
 
   // Q55 — Retransmitir como RETIFICADORA (tipoDeclaracao:2). Dupla confirmação obrigatória.
   router.post(

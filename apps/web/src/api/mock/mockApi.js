@@ -4343,6 +4343,8 @@ export function createMockApi({ delay = defaultDelay } = {}) {
       const tinyPdf = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF";
       return new Blob([tinyPdf], { type: "application/pdf" });
     },
+    async conferirDas() { throw new Error("Conferência do DAS requer o servidor autenticado."); },
+    async cancelarRetificacao() { throw new Error("Cancelamento de retificação requer o servidor autenticado."); },
     async identifyGuide(companyId, guideId, metadata) {
       await delay(300);
       const list = mockGuidesByCompany.get(companyId) || [];

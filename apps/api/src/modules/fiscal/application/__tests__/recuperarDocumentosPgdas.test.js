@@ -1,12 +1,12 @@
 import { recuperarDocumentosPgdas, consultarDocumentosPgdas } from '../recuperarDocumentosPgdas.js';
 const entrada = { portalClientId: 'p1', competencia: '2026-10', confirmCompetencia: '2026-10' };
 function fixture() {
-  const estado = { company: { cnpj: '12345678000199' } };
+  const estado = { company: { id: 'p1', cnpj: '12345678000199' } };
   const portas = { autorizar: jest.fn(async () => {}), ler: jest.fn(async () => estado),
     registrarConsulta: jest.fn(async dados => { estado.consulta = dados; }),
     consultarIndice: jest.fn(async () => ({ status: 200, dados: JSON.stringify([{ numeroDeclaracao: 'oficial' }]) })),
-    recuperarExtrato: jest.fn(async () => { estado.disponibilidade = { declaracao: { ok: true }, recibo: { ok: true } }; estado.circular = { pgdasNumeroDeclaracao: 'oficial', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r', dasTotal: 100 }; }),
-    recuperarGuia: jest.fn(async () => { estado.guide = { id: 'g', extracted: { pgdasNumeroDeclaracao: 'oficial' }, pdfBytes: Buffer.from('%PDF'), valor: 100 }; }) };
+    recuperarExtrato: jest.fn(async () => { estado.disponibilidade = { declaracao: { ok: true }, recibo: { ok: true } }; estado.circular = { portalClientId:'p1', competencia:'2026-10', pgdasNumeroDeclaracao: 'oficial', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r', dasTotal: 100 }; }),
+    recuperarGuia: jest.fn(async () => { estado.disponibilidade.guia = { ok:true, guiaId:'g', hash:'hash-validado', portalClientId:'p1', competencia:'2026-10', numeroDeclaracao:'oficial' }; estado.guide = { id: 'g', hash:'hash-validado', portalClientId:'p1', competencia:'2026-10', extracted: { pgdasNumeroDeclaracao: 'oficial' }, pdfBytes: Buffer.from('%PDF'), valor: 100 }; }) };
   return { estado, portas };
 }
 test('consulta não recebe nem executa efeitos', async () => { const { portas } = fixture(); await consultarDocumentosPgdas(entrada, portas); expect(portas.consultarIndice).not.toHaveBeenCalled(); expect(portas.recuperarGuia).not.toHaveBeenCalled(); });

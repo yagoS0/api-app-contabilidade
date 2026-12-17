@@ -1,3 +1,4 @@
+import { getGuideNumeroDocumento } from "../../guides/guideContract.js";
 import { custodiaDasConfere, parseAtividadesPgdas } from '../../../modules/fiscal/publicPgdas.js';
 import { consultarDisponibilidadePgdas } from '../../../composition/documentosPgdas.js';
 import { registrarCustodiaDasPgdas } from '../../../composition/custodiaSn.js';
@@ -295,7 +296,9 @@ async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCn
   guide = await prisma.guide.findUnique({where:{id:guide.id}});
   if(!custodiaDasConfere(guide,numeroDeclaracao))throw Object.assign(new Error('DAS não corresponde à declaração consultada.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});
   if(somenteDocumentos || !atual.pgdasDeclaracaoFileId || !dasIndex || dasIndex.numeroDeclaracao!==String(numeroDeclaracao) || typeof dasIndex.dasPago!=='boolean')return guide;
-  const esperado={portalClientId,competencia,numeroDeclaracao:String(numeroDeclaracao),hash:guide.hash,updatedAt:guide.updatedAt,pgdasDeclaracaoFileId:atual.pgdasDeclaracaoFileId};
+  const numeroDocumento = getGuideNumeroDocumento(guide);
+  if (!numeroDocumento || numeroDocumento !== String(dasIndex.numeroDocumento || "").trim()) return guide;
+  const esperado={portalClientId,competencia,numeroDocumento,numeroDeclaracao:String(numeroDeclaracao),hash:guide.hash,updatedAt:guide.updatedAt,pgdasDeclaracaoFileId:atual.pgdasDeclaracaoFileId};
   if(dasIndex?.dasPago)await markGuidePaidBySerpro({guideId:guide.id,esperado});
   else await markGuideOpenBySerpro({guideId:guide.id,esperado});
   return prisma.guide.findUnique({where:{id:guide.id}});

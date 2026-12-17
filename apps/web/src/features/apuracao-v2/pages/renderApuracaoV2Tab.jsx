@@ -263,14 +263,41 @@ export function ApuracaoV2Tab({
     finally { if (contextoAtual.current === contexto) setConferindoEnvio(false); }
   }
 
+  async function cancelarRetificacao() {
+    const externa = fechDados?.fluxoPgdas?.transmissao?.retificacaoExterna;
+    const revisao = externa?.estado === 'PENDENTE' ? externa.revisao : snap?.idempotencyKey;
+    if (reaberturaEmCurso.current || !revisao) return;
+    reaberturaEmCurso.current = true; setReabrindo(true);
+    try {
+      const r = await api.cancelarRetificacao(companyId, competencia, { revisaoEsperada: revisao, confirmCompetencia: competencia, confirmarValidadeAnterior: true });
+      if (contextoAtual.current !== contexto) return;
+      if (r?.ok !== true || (externa?.estado === 'PENDENTE' ? r?.retificacaoExterna?.estado !== 'CANCELADA' || r?.retificacaoExterna?.revisao !== revisao : r?.snapshot?.estado !== 'transmitida')) throw new Error(r?.message || 'Cancelamento não confirmado. Atualize a apuração.');
+      setConfirmarRetificacao(false); reaberturaConfirmada.current = null;
+      await carregarApuracao();
+    } catch (err) { if (contextoAtual.current === contexto) feedback?.notifyError?.(err?.message || 'Falha ao cancelar retificação.'); }
+    finally { if (contextoAtual.current === contexto) { reaberturaEmCurso.current = false; setReabrindo(false); } }
+  }
+
   async function abrirRetificar() {
     if (reaberturaEmCurso.current || reaberturaConfirmada.current === contexto || !motivoRetificacao.trim()) return;
     reaberturaEmCurso.current = true;
     setReabrindo(true);
     try {
       if (typeof api?.reabrirFechamento !== 'function') throw new Error('Reabertura indisponível. Atualize a página e tente novamente.');
-      const r = await api.reabrirFechamento(companyId, competencia, motivoRetificacao.trim());
+      const externa = estado !== 'transmitida';
+      const numero = fechDados?.fluxoPgdas?.numeroDeclaracao;
+      const r = externa
+        ? await api.reabrirFechamento(companyId, competencia, motivoRetificacao.trim(), { externa:true, numeroDeclaracaoEsperado:numero })
+        : await api.reabrirFechamento(companyId, competencia, motivoRetificacao.trim());
       if (contextoAtual.current !== contexto) return;
+      if (externa) {
+        if (r?.ok !== true || r?.result?.retificacaoExterna?.estado !== 'PENDENTE'
+          || r.result.retificacaoExterna.numeroDeclaracaoAnterior !== numero || !r.result.retificacaoExterna.revisao)
+          throw new Error('Indicação de retificação não confirmada. Atualize a apuração.');
+        setConfirmarRetificacao(false);
+        await carregarApuracao();
+        return;
+      }
       if (r?.ok !== true || r?.result?.snapshot?.estado !== 'aberta') throw new Error(r?.message || r?.error || "Não foi possível confirmar a reabertura. Confira o estado antes de tentar novamente.");
       reaberturaConfirmada.current = contexto;
       setAguardandoReleitura(true);
@@ -411,7 +438,7 @@ export function ApuracaoV2Tab({
           {!filial && !localBloqueado && fechDados && <FluxoPgdasPanel individual key={`fluxo:${companyId}:${competencia}`} api={api} dados={fechDados}
             companyId={companyId} competencia={competencia} razao={razao} onChanged={carregarApuracao}
             ocupado={fechLoading || extratoLoading} onAbrirExtrato={abrirExtratoPdf}
-            acaoRetificar={estado === 'transmitida' && <Button variant="secondary" onClick={() => { setMotivoRetificacao(''); setConfirmarRetificacao(true); }} disabled={divergencia || reabrindo || fechLoading || aguardandoReleitura}>Retificar</Button>} />}
+            acaoRetificar={(fechDados?.fluxoPgdas?.transmissao?.retificacaoExterna?.estado === 'PENDENTE' || ['aberta', 'calculada', 'fechada'].includes(estado)) && fechDados?.fluxoPgdas?.documentos?.guia?.envio?.estado === 'RETIFICACAO_PENDENTE' ? <Button variant="secondary" disabled={reabrindo || fechLoading || !api?.cancelarRetificacao} onClick={() => setConfirmarRetificacao('cancelar')}>Cancelar retificação</Button> : (estado === 'transmitida' || (fechDados?.fluxoPgdas?.transmissao?.confirmada && fechDados?.fluxoPgdas?.numeroDeclaracao && !['transmitindo', 'erro_transmissao'].includes(estado))) && <Button variant="secondary" onClick={() => { setMotivoRetificacao(''); setConfirmarRetificacao(true); }} disabled={divergencia || reabrindo || fechLoading || aguardandoReleitura}>Retificar</Button>} />}
           {!filial && !localBloqueado && fechDados && typeof api?.recuperarDocumentosPgdas === 'function' && !divergencia && (['PENDENTE', 'ERRO'].includes(fechDados.fluxoPgdas?.documentos?.guia?.estado)
             || ['PENDENTE', 'ERRO'].includes(fechDados.fluxoPgdas?.documentos?.extrato?.estado)
             || fechDados.fluxoPgdas?.documentos?.extrato?.disponibilidade?.declaracao?.ok === false
@@ -455,10 +482,10 @@ export function ApuracaoV2Tab({
         />
       )}
 
-      {confirmarRetificacao && <Modal titulo="Reabrir apuração para retificar" tamanho="sm" ocupado={reabrindo} aoFechar={() => setConfirmarRetificacao(false)} rodape={<><Button variant="secondary" disabled={reabrindo} onClick={() => setConfirmarRetificacao(false)}>Cancelar</Button><Button disabled={reabrindo || !motivoRetificacao.trim()} onClick={abrirRetificar}>{reabrindo ? 'Reabrindo…' : 'Reabrir apuração'}</Button></>}>
+      {confirmarRetificacao && <Modal titulo={confirmarRetificacao === "cancelar" ? "Cancelar retificação" : "Reabrir apuração para retificar"} tamanho="sm" ocupado={reabrindo} aoFechar={() => setConfirmarRetificacao(false)} rodape={<><Button variant="secondary" disabled={reabrindo} onClick={() => setConfirmarRetificacao(false)}>Cancelar</Button><Button disabled={reabrindo || (confirmarRetificacao !== 'cancelar' && !motivoRetificacao.trim())} onClick={confirmarRetificacao === 'cancelar' ? cancelarRetificacao : abrirRetificar}>{reabrindo ? (confirmarRetificacao === 'cancelar' ? 'Salvando…' : 'Reabrindo…') : confirmarRetificacao === 'cancelar' ? 'Confirmar validade anterior e cancelar' : 'Reabrir apuração'}</Button></>}>
         <p><strong>{razao || 'Empresa'}</strong> · {competencia}</p>
-        <p>A declaração anterior permanece no histórico. Revise os valores antes de transmitir a retificadora.</p>
-        <label style={{ display: 'grid', gap: 6 }}>Motivo<textarea value={motivoRetificacao} onChange={e => setMotivoRetificacao(e.target.value)} disabled={reabrindo} rows={3} maxLength={2000} /></label>
+        <p>{confirmarRetificacao === "cancelar" ? "Confirmo que a declaração anterior continua válida. O cancelamento restabelece a disponibilidade do DAS correspondente, sem enviar a guia." : "A declaração anterior permanece no histórico. Revise os valores antes de transmitir a retificadora."}</p>
+        {confirmarRetificacao !== "cancelar" && <label style={{ display: 'grid', gap: 6 }}>Motivo<textarea value={motivoRetificacao} onChange={e => setMotivoRetificacao(e.target.value)} disabled={reabrindo} rows={3} maxLength={2000} /></label>}
       </Modal>}
       {resultadoDocumentos?.contexto === contexto && <p role="status">
         DAS: {rotuloDocumentoPgdas(resultadoDocumentos.guia)} · Extrato: {rotuloDocumentoPgdas(resultadoDocumentos.extrato)}.

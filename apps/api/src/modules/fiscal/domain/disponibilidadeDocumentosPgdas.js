@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 // Projeção de fatos fiscais existentes; não autoriza envio, pagamento ou escrita.
-export function documentosPgdas(circular, guide, disponibilidade, { exigirGuia = false } = {}) {
+export function documentosPgdas(circular, guide, disponibilidade, { exigirGuia = false, numeroDeclaracaoDas = circular?.pgdasNumeroDeclaracao } = {}) {
   const declaracao = Boolean(circular?.pgdasNumeroDeclaracao);
   const extrato = declaracao && disponibilidade?.declaracao?.ok === true && disponibilidade?.recibo?.ok === true;
   const total = circular?.dasTotal;
   const valorInformado = total != null && typeof total !== 'boolean' && String(total).trim() !== '' && Number.isFinite(Number(total));
   const semDas = !exigirGuia && extrato && valorInformado && Number(total) === 0 && !circular.dasNumeroDocumento;
-  const manual = ['LOCAL','UPLOAD'].includes(guide?.source) && disponibilidade?.dasManual?.guiaId === guide.id
+  const manual = ['LOCAL','UPLOAD','MANUAL'].includes(guide?.source) && disponibilidade?.dasManual?.guiaId === guide.id
     && disponibilidade.dasManual.hash === guide.hash
-    && disponibilidade.dasManual.numeroDeclaracao === String(circular?.pgdasNumeroDeclaracao || '');
+    && disponibilidade.dasManual.numeroDeclaracao === String(numeroDeclaracaoDas || '');
   return { declaracao, extrato, das: custodiaDasConfere(guide, circular?.pgdasNumeroDeclaracao) || manual || semDas };
 }
 

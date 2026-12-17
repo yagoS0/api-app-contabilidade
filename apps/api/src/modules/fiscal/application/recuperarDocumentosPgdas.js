@@ -20,7 +20,8 @@ export async function recuperarDocumentosPgdas(entrada, portas) {
   const revalidarValores = entrada.reconciliarVersao === true && divergenciaAnterior.camposDivergentes.length > 0;
   if (local.completos && entrada.reconciliarVersao !== true) return local;
   const indice = await portas.consultarIndice({ ...entrada, contribuinteCnpj: anterior.company.cnpj });
-  const consulta = identificarDeclaracaoNoIndice(indice, { competencia: entrada.competencia, contribuinteCnpj: anterior.company.cnpj });
+  const identificada = identificarDeclaracaoNoIndice(indice, { competencia: entrada.competencia, contribuinteCnpj: anterior.company.cnpj });
+  const consulta = identificada ? { ...identificada, portalClientId: entrada.portalClientId, competencia: entrada.competencia } : null;
   if (!consulta) return { ...local, partial: true, consultaOficial: 'DECLARACAO_NAO_ENCONTRADA' };
   await portas.autorizar();
   await portas.registrarConsulta({ portalClientId: entrada.portalClientId, competencia: entrada.competencia, cnpj: anterior.company.cnpj, numeroDeclaracao: consulta.numeroDeclaracao });
@@ -36,7 +37,7 @@ export async function recuperarDocumentosPgdas(entrada, portas) {
     }
   };
   const executar = async (tipo, capacidade) => {
-    try { await portas.autorizar(); await capacidade(contexto); }
+    try { await portas.autorizar(); await capacidade(tipo === 'guia' ? { ...contexto, atualizar: false } : contexto); }
     catch (error) {
       if (error?.code === 'ACESSO_NEGADO' || error?.status === 401 || error?.status === 403) throw error;
       pendencias.push({ documento: tipo, code: error?.code || 'PGDAS_DOCUMENTO_INDISPONIVEL', mensagem: 'Documento não confirmado. Confira a pendência antes de tentar novamente.' });

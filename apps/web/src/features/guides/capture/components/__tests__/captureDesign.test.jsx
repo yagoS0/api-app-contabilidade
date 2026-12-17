@@ -38,3 +38,32 @@ test('procuração mantém contrato e apresenta recusa',async()=>{
   expect(await screen.findByRole('alert')).toHaveTextContent('Procuração recusada');
   expect(criar).toHaveBeenCalledWith({servico:'SN',validade:'2027-01-31',observacoes:'Conferida pelo escritório'});
 });
+
+
+test('DAS manual exige gesto expresso de conferência; fechar não confirma', async () => {
+  const salvar = jest.fn(); const fechar = jest.fn();
+  const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+  URL.createObjectURL = jest.fn(() => 'blob:test'); URL.revokeObjectURL = jest.fn();
+  const view = render(<GuideCaptureModal pdfFile={new Blob(['PDF sintético'])} mode="complete" conferirDas initialMetadata={{tipo:'SIMPLES',competencia:'2026-09'}} onSave={salvar} onClose={fechar} />);
+  expect(salvar).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name:'Cancelar'}));
+  expect(salvar).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', {name:'Conferir e salvar guia'}));
+  await waitFor(() => expect(salvar).toHaveBeenCalledWith(expect.objectContaining({confirmarDas:true, tipo:'SIMPLES'})));
+  view.unmount(); URL.createObjectURL = create; URL.revokeObjectURL = revoke;
+});
+test('outro tributo não herda conferência DAS', async () => {
+  const salvar = jest.fn();
+  render(<GuideCaptureModal mode="upload" conferirDas initialMetadata={{tipo:'INSS',competencia:'2026-09'}} onSave={salvar} onClose={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', {name:'Salvar guia'}));
+  await waitFor(() => expect(salvar).toHaveBeenCalled());
+  expect(salvar.mock.calls[0][0]).not.toHaveProperty('confirmarDas');
+});
+
+test('conferência DAS fica bloqueada sem PDF exibido', () => {
+  const salvar = jest.fn();
+  render(<GuideCaptureModal mode="complete" conferirDas initialMetadata={{tipo:'SIMPLES',competencia:'2026-09'}} onSave={salvar} onClose={jest.fn()} />);
+  expect(screen.getByRole('button', {name:'Conferir e salvar guia'})).toBeDisabled();
+  fireEvent.submit(document.getElementById('guide-capture-form'));
+  expect(salvar).not.toHaveBeenCalled();
+});

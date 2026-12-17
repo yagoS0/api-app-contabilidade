@@ -1,9 +1,11 @@
-import { exigirCustodiaDas, custodiaDasConfere } from '../modules/fiscal/publicPgdas.js';
+import { lerConsultaIndicePgdas } from '../modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js';
+import { contextoSerproAtual } from '../application/fiscal/serpro/serproCallContext.js';
+import { exigirCustodiaDas, custodiaDasConfere, disponibilidadeEnvioDas, dasMensal } from '../modules/fiscal/publicPgdas.js';
 import { createHash } from 'node:crypto';
 import { prisma } from '../infrastructure/db/prisma.js';
 import { persistenciaSnAtiva, transacaoSn } from '../modules/fiscal/infrastructure/prisma/persistenciaSn.js';
 import { custodiarDocumentosSn, autorizarLeituraCustodiaSn, autorizarGuiaCustodiadaSn, negarLeituraSn } from '../modules/fiscal/infrastructure/prisma/custodiaSn.js';
-import { lerDownloadDocumentoPgdas } from './documentosPgdas.js';
+import { lerDownloadDocumentoPgdas, validarDasManualPgdas } from './documentosPgdas.js';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import { identidadeDocumentoPgdasConfere } from '../modules/fiscal/domain/identidadeDocumentoPgdas.js';
 
@@ -81,15 +83,41 @@ export async function registrarCustodiaPgdas(entrada, arquivos, db = prisma) {
 // Downloads may read a valid historical version. Dispatch must use the current
 // declaration and re-read the exact bytes after any preparatory reservation.
 export async function exigirCustodiaDasVigente(guia, db = prisma) {
-  if(guia?.id && (!guia.source || !guia.tipo))guia=await db.guide.findUnique({where:{id:guia.id}});
-  if(!guia?.source || !guia?.tipo)throw Object.assign(new Error('Identidade documental não comprovada para envio.'),{code:'GUIA_CONTEXTO_INCOMPLETO'});
-  if(guia?.source!=='SERPRO' || guia.tipo!=='SIMPLES' || guia.parcelamentoId || guia.parcelaId)return;
-  exigirCustodiaDas(guia);
-  const atual=await db.guide.findUnique({where:{id:guia.id}});
-  const circular=await db.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:guia.portalClientId,competencia:guia.competencia}}});
-  if(!custodiaDasConfere(atual,circular?.pgdasNumeroDeclaracao) || atual.hash!==guia.hash
-    || atual.extracted.custodiaDas.numeroDeclaracao!==guia.extracted.custodiaDas.numeroDeclaracao)
-    throw Object.assign(new Error('O DAS não corresponde à declaração vigente para envio.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});
+  const esperada = guia;
+  if (guia?.id && (!guia.source || !guia.tipo || guia.pdfBytes === undefined)) {
+    guia = await db.guide.findUnique({ where: { id: guia.id } });
+    if (guia && ['id', 'portalClientId', 'competencia', 'tipo', 'source', 'hash'].some(campo => esperada[campo] != null && esperada[campo] !== guia[campo]))
+      throw Object.assign(new Error('A identidade do documento mudou.'), { code: 'SN_DAS_CUSTODIA_PENDENTE', status: 409 });
+  }
+  if (!guia?.source || !guia?.tipo) throw Object.assign(new Error('Identidade documental não comprovada para envio.'), { code: 'GUIA_CONTEXTO_INCOMPLETO' });
+  if (!dasMensal(guia)) return;
+  if (!guia.pdfBytes?.length) throw Object.assign(new Error('A guia não possui PDF disponível.'), { code: 'GUIA_SEM_PDF', status: 409 });
+  const revisaoValida = valor => valor != null && Number.isFinite(new Date(valor).getTime());
+  if (!revisaoValida(guia.updatedAt)) throw Object.assign(new Error('A revisão documental não foi comprovada.'), { code: 'SN_DAS_CUSTODIA_PENDENTE', status: 409 });
+  const chave = { portalClientId_competencia: { portalClientId: guia.portalClientId, competencia: guia.competencia } };
+  const ler = async () => {
+    const [atual, circular, snapshot, company] = await Promise.all([
+      db.guide.findUnique({ where: { id: guia.id } }), db.companyMonthlyCircular.findUnique({ where: chave }),
+      db.apuracaoSnapshot.findUnique({ where: chave }),
+      db.portalClient.findUnique({ where: { id: guia.portalClientId }, select: { id: true, cnpj: true } }),
+    ]);
+    const consulta = await lerConsultaIndicePgdas(db, guia, company, circular, snapshot);
+    return { atual, circular, snapshot, consulta };
+  };
+  const validar = ({ atual, ...estado }) => {
+    if (atual && !atual.pdfBytes?.length) throw Object.assign(new Error('A guia não possui PDF disponível.'), { code: 'GUIA_SEM_PDF', status: 409 });
+    if (!atual || !revisaoValida(atual.updatedAt) || atual.id !== guia.id || atual.hash !== guia.hash || atual.portalClientId !== guia.portalClientId
+      || atual.competencia !== guia.competencia || atual.source !== guia.source || atual.tipo !== guia.tipo
+      || !Buffer.from(atual.pdfBytes || []).equals(Buffer.from(guia.pdfBytes || [])))
+      throw Object.assign(new Error('O documento mudou. Confira o DAS antes de enviar.'), { code: 'SN_DAS_CUSTODIA_PENDENTE' });
+    if ([estado.circular, estado.snapshot].some(row => row && !revisaoValida(row.updatedAt)))
+      throw Object.assign(new Error('A revisão fiscal não foi comprovada.'), { code: 'SN_DAS_CUSTODIA_PENDENTE', status: 409 });
+    const envio = disponibilidadeEnvioDas(atual, estado);
+    if (envio.estado !== 'ENVIAR') throw Object.assign(new Error(envio.estado === 'RETIFICACAO_PENDENTE' ? 'Retificação pendente.' : 'Atualizar DAS.'), { code: envio.motivo, status: 409 });
+  };
+  const antes = await ler(); validar(antes);
+  const depois = await ler(); validar(depois);
+  if (JSON.stringify(antes) !== JSON.stringify(depois)) throw Object.assign(new Error('A revisão do DAS mudou antes do envio.'), { code: 'SN_DAS_CUSTODIA_PENDENTE', status: 409 });
 }
 
 // Historical download only: retain the original immutable declaration proof.

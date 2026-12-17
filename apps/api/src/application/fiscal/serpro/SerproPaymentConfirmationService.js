@@ -13,7 +13,7 @@ import { recalcularEstadosParcelasEmAberto } from "../../accounting/parcelamento
 import { confirmarPagamento } from "./SerproPagtoWebService.js";
 import { consultarDasIndexPorCompetencia } from "./SerproPgdasDeclaracaoService.js";
 import { idsComRotinaAtiva } from "./CompanyRotinasService.js";
-import { WHERE_GUIA_SEM_PARCELAMENTO } from "../../guides/guideContract.js";
+import { WHERE_GUIA_SEM_PARCELAMENTO, getGuideNumeroDocumento } from "../../guides/guideContract.js";
 import { INTEGRACAO_SERPRO_PAGTOWEB, INTEGRACAO_SERPRO_PARCELAMENTO } from "../../../config.js";
 import { confirmarPagamentoParcela, confirmarPagamentosParcelasEmLote } from "./SerproParcelaPagamentoService.js";
 import { executarConsultaAutomatica, consultaAutomaticaEncerrada, registrarNegativaAutomatica, elegibilidadeVencimentoAutomatico } from "./ConsultaPagamentoAutomaticaService.js";
@@ -25,12 +25,7 @@ import { diagnosticoConsultaPagamento } from "./diagnosticoConsultaPagamento.js"
 // Exportado para que o probe do PAGAMENTOS71 leia o número pelos MESMOS campos. Uma segunda
 // leitura divergiria justamente no caso raro (`numeroDoc`/`numeroDas` das guias antigas), e o
 // probe concluiria "a guia não tem número" sobre uma guia que o worker enxerga.
-export function getGuideNumeroDocumento(guide) {
-  const extracted = guide?.extracted && typeof guide.extracted === "object" ? guide.extracted : {};
-  const raw = extracted.numeroDocumento ?? extracted.numeroDoc ?? extracted.numeroDas ?? null;
-  const doc = String(raw || "").trim();
-  return doc || null;
-}
+export { getGuideNumeroDocumento } from "../../guides/guideContract.js";
 
 function maskCnpj(cnpj) {
   const d = String(cnpj || "").replace(/\D+/g, "");

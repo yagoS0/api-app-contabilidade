@@ -70,6 +70,11 @@ test('sem número DAS, apenas vínculo documental explícito permite PDF corrent
   state.guide.extracted = { pgdasNumeroDeclaracao: 'antiga' };
   expect(projetarEstadoDocumentalPgdas(state).pagamento.estado).toBe('NAO_CONFIRMADO');
   state.guide.extracted.pgdasNumeroDeclaracao = 'nova';
+  expect(projetarEstadoDocumentalPgdas(state).documentos.guia.estado).toBe('PENDENTE');
+  state.company = { id:'p1' };
+  Object.assign(state.circular, { portalClientId:'p1', competencia:'2026-10' });
+  Object.assign(state.guide, { portalClientId:'p1', competencia:'2026-10', hash:'hash-validado' });
+  state.disponibilidade = { guia: { ok:true, guiaId:'g', hash:'hash-validado', portalClientId:'p1', competencia:'2026-10', numeroDeclaracao:'nova' } };
   expect(projetarEstadoDocumentalPgdas(state).documentos.guia.estado).toBe('DISPONIVEL');
 });
 

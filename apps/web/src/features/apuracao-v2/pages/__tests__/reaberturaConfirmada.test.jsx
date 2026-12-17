@@ -119,3 +119,42 @@ it('conferência antiga não libera operação da competência atual', async () 
   await act(async () => resolverAtual({ ok: true, result: { confirmada: true, mensagem: 'atual' } }));
   expect(feedback.notifySuccess).toHaveBeenCalledWith('atual');
 });
+
+
+it.each(['aberta', 'calculada', 'fechada'])('cancelamento em %s exige confirmar validade anterior e usa revisão exata sem transmitir', async estado => {
+  const api = cliente();
+  api.getFechamento.mockResolvedValue({dados:{estado, fluxoPgdas:{documentos:{guia:{estado:'DISPONIVEL',envio:{estado:'RETIFICACAO_PENDENTE'}}}}}});
+  api.getApuracaoSnapshot.mockResolvedValue({snapshot:{estado,idempotencyKey:'reaberta:r1'}});
+  api.cancelarRetificacao = jest.fn(async () => ({ok:true,snapshot:{estado:'transmitida'}}));
+  render(tela(api));
+  fireEvent.click(await screen.findByRole('button',{name:'Cancelar retificação'}));
+  expect(api.cancelarRetificacao).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog')).toHaveTextContent('declaração anterior continua válida');
+  fireEvent.click(screen.getByRole('button',{name:'Confirmar validade anterior e cancelar'}));
+  await waitFor(() => expect(api.cancelarRetificacao).toHaveBeenCalledWith('empresa','2026-09',{revisaoEsperada:'reaberta:r1',confirmCompetencia:'2026-09',confirmarValidadeAnterior:true}));
+  expect(api.getFechamento).toHaveBeenCalledTimes(2);
+});
+
+it('indicação externa reutiliza reabertura sem inventar cálculo ou transmissão', async () => {
+ const marker={revisao:'externa:r1',numeroDeclaracaoAnterior:'123',estado:'PENDENTE'};
+ const api=cliente(jest.fn(async()=>({ok:true,result:{retificacaoExterna:marker}})));
+ api.getFechamento.mockResolvedValue({dados:{estado:'calculada',fluxoPgdas:{numeroDeclaracao:'123',transmissao:{confirmada:true}}}});
+ render(tela(api));
+ fireEvent.click(await screen.findByRole('button',{name:'Retificar'}));
+ fireEvent.change(screen.getByLabelText('Motivo'),{target:{value:'Retificação identificada pelo contador'}});
+ fireEvent.click(screen.getByRole('button',{name:'Reabrir apuração'}));
+ await waitFor(()=>expect(api.reabrirFechamento).toHaveBeenCalledWith('empresa','2026-09','Retificação identificada pelo contador',{externa:true,numeroDeclaracaoEsperado:'123'}));
+ await waitFor(()=>expect(api.getFechamento).toHaveBeenCalledTimes(2));
+ expect(screen.queryByText('Editor de retificação')).not.toBeInTheDocument();
+ expect(feedback.notifyError).not.toHaveBeenCalled();
+});
+it('cancela indicação externa com revisão própria sem snapshot local', async () => {
+ const marker={revisao:'externa:r1',numeroDeclaracaoAnterior:'123',estado:'PENDENTE'};
+ const api=cliente();
+ api.getFechamento.mockResolvedValue({dados:{estado:'calculada',fluxoPgdas:{numeroDeclaracao:'123',transmissao:{confirmada:true,retificacaoExterna:marker},documentos:{guia:{envio:{estado:'RETIFICACAO_PENDENTE'}}}}}});
+ api.cancelarRetificacao=jest.fn(async()=>({ok:true,retificacaoExterna:{...marker,estado:'CANCELADA'}}));
+ render(tela(api));fireEvent.click(await screen.findByRole('button',{name:'Cancelar retificação'}));
+ fireEvent.click(screen.getByRole('button',{name:'Confirmar validade anterior e cancelar'}));
+ await waitFor(()=>expect(api.cancelarRetificacao).toHaveBeenCalledWith('empresa','2026-09',{revisaoEsperada:'externa:r1',confirmCompetencia:'2026-09',confirmarValidadeAnterior:true}));
+ expect(feedback.notifyError).not.toHaveBeenCalled();
+});

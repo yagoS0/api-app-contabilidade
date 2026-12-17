@@ -1,3 +1,4 @@
+import { conferirDasManual } from '../../composition/conferenciaManualDas.js';
 import { lerDownloadDocumentoPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas, restringirEntregaPgdas } from '../../composition/documentosPgdas.js';
 import { autorizarLeituraGrupo } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { lerDocumentoCustodiadoSn, autorizarHistoricoSn } from '../../composition/custodiaSn.js';
@@ -3947,6 +3948,18 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     }
   );
 
+  router.post('/guides/:guideId/conferir-das', requireAccountType('FIRM'), async (req, res) => {
+    if (!['admin', 'contador'].includes(String(req.auth?.user?.role || '').toLowerCase())) return res.status(403).json({ error: 'forbidden_admin_or_contador_only' });
+    const scoped = await getGuideWithFirmAccess({ guideId: req.params.guideId, user: req.auth.user });
+    if (!scoped.guide) return res.status(scoped.status).json({ error: scoped.error });
+    req.params.companyId = scoped.guide.portalClientId;
+    return requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' })(req, res, async () => {
+    try { return res.json(await conferirDasManual({ ...req.body, user: req.auth.user, guideId: scoped.guide.id,
+      portalClientId: scoped.guide.portalClientId, autorId: req.auth.user.id })); }
+    catch (err) { return res.status(err.status || 500).json({ error: err.code || 'das_conferencia_failed', message: err.message }); }
+    });
+  });
+
   router.post(
     "/guides/:guideId/manual-assign",
     requireAccountType("FIRM"),
@@ -4011,7 +4024,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         }));
 
         // Regra de negócio: para empresa + competência + tipo, manter apenas a última PROCESSED.
-        await prisma.guide.deleteMany({
+        if (tipo !== "SIMPLES" || updated.parcelamentoId) await prisma.guide.deleteMany({
           where: {
             portalClientId: portal.id,
             competencia,

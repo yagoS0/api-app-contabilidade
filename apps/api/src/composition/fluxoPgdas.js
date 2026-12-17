@@ -1,5 +1,5 @@
 import { SerproProcurationService } from '../application/fiscal/serpro/SerproProcurationService.js';
-import { procuracaoPermitePgdas } from '../application/fiscal/serpro/pgdasDocumentos.js';
+import { procuracaoPermitePgdas, selecionarDasDisponivel } from '../application/fiscal/serpro/pgdasDocumentos.js';
 import { recuperarDocumentosPgdas, consultarDocumentosPgdas } from '../modules/fiscal/publicPgdas.js';
 import { lerEstadoDocumentalPgdas, registrarIndiceDocumentalPgdas } from '../modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js';
 import { autorizarLeituraConciliacaoDas445 } from '../infrastructure/security/autorizarLeituraConciliacaoDas445.js';
@@ -7,7 +7,7 @@ import { SerproPgdasdService } from '../application/fiscal/serpro/SerproPgdasdSe
 import { getResolvedSerproCredentials } from '../application/fiscal/serpro/SerproRuntimeSettings.js';
 import { syncPgdasByCompetencia } from '../application/fiscal/serpro/SerproPgdasDeclaracaoService.js';
 import { capturePgdasGuideForCompany } from '../application/fiscal/serpro/CaptureSerproGuidesService.js';
-import { conferirDisponibilidadePgdas } from './documentosPgdas.js';
+import { conferirDisponibilidadePgdas, consultarDisponibilidadePgdas } from './documentosPgdas.js';
 import { comContextoSerpro, contextoSerproAtual } from '../application/fiscal/serpro/serproCallContext.js';
 
 function portas(entrada, auth) {
@@ -15,9 +15,17 @@ function portas(entrada, auth) {
   const validacaoDocumental = numeroDeclaracao => ({ numeroDeclaracao, autorizar });
   return { autorizar, ler: async dados => {
     const estado = await lerEstadoDocumentalPgdas(dados);
-    const disponibilidade = await conferirDisponibilidadePgdas(estado.circular, estado.company, dados.competencia);
+    const opcoes = { autorId: auth?.user?.id, estadoDas: { snapshot: estado.snapshot, consulta: estado.consulta } };
+    const disponibilidade = await conferirDisponibilidadePgdas(estado.circular, estado.company, dados.competencia, undefined, opcoes);
+    const selecionada = await selecionarDasDisponivel({ circular: estado.circular, company: estado.company,
+      competencia: dados.competencia, candidatos: estado.guides, apenasGuia: true,
+      disponibilidade: (c, g, e, pa, opts) => consultarDisponibilidadePgdas(c, g, e, pa, { ...opcoes, ...opts }) });
+    const guide = selecionada.guide || estado.guides[0] || null;
+    disponibilidade.guia = selecionada.guide ? { ok: true, guiaId: guide.id, hash: guide.hash,
+      portalClientId: guide.portalClientId, competencia: guide.competencia,
+      numeroDeclaracao: String(estado.circular?.pgdasNumeroDeclaracao || '') } : { ok: false };
     await autorizar();
-    return { ...estado, disponibilidade };
+    return { ...estado, guide, disponibilidade };
   },
     registrarConsulta: async dados => { await autorizar(); return registrarIndiceDocumentalPgdas({ ...dados, atorId: auth?.user?.id }); },
     consultarIndice: async ({ contribuinteCnpj, competencia }) => {

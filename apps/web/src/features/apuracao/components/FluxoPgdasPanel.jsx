@@ -1,3 +1,4 @@
+import { rotuloEnvioDas } from '../../guides/lib/disponibilidadeDas';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { Modal } from '../../../components/ui/Modal';
@@ -18,6 +19,7 @@ export function transmissaoPendente(value) {
 }
 
 export function rotuloDocumentoPgdas(documento) {
+  if (rotuloEnvioDas(documento?.envio)) return rotuloEnvioDas(documento.envio);
   if (documento?.estado === 'DISPONIVEL') return 'disponível';
   if (documento?.estado === 'NAO_DEVIDO') return 'sem valor a recolher comprovado';
   if (documento?.estado === 'ERRO') return 'consulta falhou';
@@ -89,7 +91,7 @@ export function FluxoPgdasPanel({ api, dados, companyId, competencia, razao, onC
     {incerto && <p style={{ color: 'var(--state-warn)', margin: 0 }}>Transmissão aguardando confirmação.</p>}
     </>}
     {fluxo && <div role="status" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-      {(!individual || !['DISPONIVEL'].includes(guia?.estado)) && <span>DAS: {rotuloDocumentoPgdas(guia)}</span>}
+      {(!individual || guia?.envio || !['DISPONIVEL'].includes(guia?.estado)) && <span>DAS: {rotuloDocumentoPgdas(guia)}</span>}
       {(!individual || extrato?.disponibilidade?.declaracao?.ok !== true || extrato?.disponibilidade?.recibo?.ok !== true) && <span>Extrato: {rotuloDocumentoPgdas(extrato)}</span>}
       {!individual && <span>Pagamento: {fluxo.pagamento?.estado === 'PAGO_REGISTRADO' ? 'pago registrado' : 'não confirmado'}</span>}
     </div>}

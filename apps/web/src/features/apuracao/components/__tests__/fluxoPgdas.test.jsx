@@ -125,3 +125,10 @@ it('individual mantém documentos diretos sem bloco de entrega ou legendas redun
   expect(screen.queryByText('Extrato: disponível')).toBeNull();
   expect(screen.queryByText(/origem da transmissão não comprovada/)).toBeNull();
 });
+
+
+it.each([['ENVIAR', 'Enviar'], ['RETIFICACAO_PENDENTE', 'Retificação pendente'], ['ATUALIZAR_DAS', 'Atualizar DAS']])('mostra disponibilidade DAS %s sem perder PDF histórico', (estado, rotulo) => {
+  montar({ individual: true, dados: { fluxoPgdas: { ...fluxo, documentos: { ...fluxo.documentos, guia: { ...fluxo.documentos.guia, envio: { estado, origem: 'MANUAL' } } } } } });
+  expect(screen.getByText(`DAS: ${rotulo}`)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'DAS' })).toBeEnabled();
+});
