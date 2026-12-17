@@ -1,3 +1,5 @@
+import { disponibilidadeEnvioDas } from '../../../../modules/fiscal/publicPgdas.js';
+import { createHash } from 'node:crypto';
 import {adaptarGuias} from './fixtureCandidatosDas.js';
 // Fronteira de leitura documental simulada; conteúdo e identidade são cobertos pelo leitor real.
 jest.mock('../../../../composition/documentosPgdas.js', () => ({
@@ -7,10 +9,10 @@ jest.mock('../../../../composition/documentosPgdas.js', () => ({
     declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId },
   }) }));
 jest.mock("../../../../infrastructure/db/prisma.js", () => ({ prisma: {
- appSetting: { upsert: jest.fn(async ({create}) => create) },
+ appSetting: { findMany:jest.fn(async()=>[]), upsert: jest.fn(async ({create}) => create) },
  portalClient: { findUnique: jest.fn(async () => ({ id: "c", cnpj: "11222333000181" })) },
  companyMonthlyCircular: { updateMany: jest.fn(async()=>({count:1})), findUnique: jest.fn(async () => null), upsert: jest.fn(async ({create}) => ({...create,updatedAt:new Date()})), update: jest.fn(async ({data}) => ({id:"circ", ...data})) },
- apuracaoSnapshot: { updateMany: jest.fn(async () => ({ count: 0 })) },
+ apuracaoSnapshot: { findUnique:jest.fn(async()=>null), updateMany: jest.fn(async () => ({ count: 0 })) },
  guide: {
   findFirst: jest.fn(async () => null),
   findUnique: jest.fn(async () => ({ id: 'guia-sintetica', portalClientId: 'c', competencia: '2026-09',
@@ -139,13 +141,20 @@ test("falha ao preservar histórico impede sobrescrever os PDFs anteriores", asy
 });
 
 
-test("declaração nova sem PDF não herda os arquivos da anterior", async () => {
+test("declaração nova sem PDF preserva versão confirmada e registra nova versão pendente sem herdar arquivos", async () => {
  const original=SerproHttpClient.getMockImplementation();
  SerproHttpClient.mockImplementation(() => ({ post: jest.fn(async (_route,body) => ({dados:JSON.stringify(body.pedidoDados.idServico === "CONSDECLARACAO13" ? {indiceDas:{numeroDas:"1"}} : {numeroDeclaracao:"124"})})) }));
  try {
-  prisma.companyMonthlyCircular.findUnique.mockResolvedValueOnce({pgdasNumeroDeclaracao:"123",pgdasDeclaracaoFileId:"old",pgdasReciboFileId:"old-rec"});
+  const persistida={pgdasNumeroDeclaracao:"123",pgdasDeclaracaoFileId:"old",pgdasReciboFileId:"old-rec"};
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValueOnce(persistida);
+  prisma.companyMonthlyCircular.update.mockImplementation(async({data})=>Object.assign(persistida,data));
   const r=await syncPgdasByCompetencia({portalClientId:"c",competencia:"2026-09",somenteDocumentos:true,atualizar:true});
-  expect(r.circular).toMatchObject({pgdasNumeroDeclaracao:"124",pgdasDeclaracaoFileId:null,pgdasReciboFileId:null,serproSyncStatus:"INCOMPLETE"});
+  expect(r.circular).toMatchObject({pgdasNumeroDeclaracao:"123",pgdasDeclaracaoFileId:"old",pgdasReciboFileId:"old-rec",serproSyncStatus:"INCOMPLETE",metadata:{declaracaoPendente:"124"}});
+  expect(r.circular.metadata.declaracaoConfirmadaEm).toBeUndefined();
+  const pdfBytes=Buffer.from('%PDF-synthetic-A'),hash=createHash('sha256').update(pdfBytes).digest('hex');
+  const anterior={id:'das-A',tipo:'SIMPLES',source:'SERPRO',portalClientId:'c',competencia:'2026-09',status:'PROCESSED',pdfBytes,hash,
+   extracted:{custodiaDas:{numeroDeclaracao:'123',portalClientId:'c',competencia:'2026-09',hash}}};
+  expect(disponibilidadeEnvioDas(anterior,{circular:{...r.circular,portalClientId:'c',competencia:'2026-09'}})).toMatchObject({estado:'ATUALIZAR_DAS',motivo:'PGDAS_VERSAO_DIVERGENTE'});
   expect(prisma.appSetting.upsert.mock.calls.map(([a])=>a.create.value.numeroDeclaracao)).toEqual(["123","124"]);
   expect(prisma.appSetting.upsert.mock.calls[1][0].create.value.declaracaoFileId).toBeNull();
  } finally { SerproHttpClient.mockImplementation(original); }
@@ -165,3 +174,18 @@ test.each([false, true])("cache documental reutilizado, somenteDocumentos=%s", a
 });
 
 beforeEach(()=>adaptarGuias(prisma));
+
+ test.each([null,undefined,'data-invalida'])('lote33 SUCCESS legado com timestamp %s não inventa marco antes da confirmação',async serproLastSyncAt=>{
+ prisma.companyMonthlyCircular.findUnique.mockResolvedValueOnce({id:'circ',serproSyncStatus:'SUCCESS',serproLastSyncAt,pgdasNumeroDeclaracao:'ANTERIOR',pgdasDeclaracaoFileId:'old-pdf',pgdasReciboFileId:'old-rec'});
+ const operacao=syncPgdasByCompetencia({portalClientId:'c',competencia:'2026-09',somenteDocumentos:true,validacaoDocumental:{numeroDeclaracao:'123',autorizar:async()=>{}}});
+ if(serproLastSyncAt==='data-invalida')await expect(operacao).rejects.toThrow(RangeError);else await operacao;
+ const primeira=prisma.companyMonthlyCircular.update.mock.calls[0][0].data;
+ expect(primeira.serproSyncStatus).toBe('RUNNING');expect(primeira.metadata?.declaracaoConfirmadaEm).toBeUndefined();
+ expect(primeira).not.toHaveProperty('pgdasNumeroDeclaracao');
+ });
+ test('lote33 SUCCESS com timestamp real preserva marco confirmado antes de RUNNING',async()=>{
+ const anterior=new Date('2026-10-01T00:00:00Z');
+ prisma.companyMonthlyCircular.findUnique.mockResolvedValueOnce({id:'circ',serproSyncStatus:'SUCCESS',serproLastSyncAt:anterior,pgdasNumeroDeclaracao:'ANTERIOR',pgdasDeclaracaoFileId:'old-pdf',pgdasReciboFileId:'old-rec',metadata:{historico:'preservar'}});
+ await syncPgdasByCompetencia({portalClientId:'c',competencia:'2026-09',somenteDocumentos:true,validacaoDocumental:{numeroDeclaracao:'123',autorizar:async()=>{}}});
+ expect(prisma.companyMonthlyCircular.update.mock.calls[0][0].data).toMatchObject({serproSyncStatus:'RUNNING',metadata:{historico:'preservar',declaracaoConfirmadaEm:anterior.toISOString()}});
+ });

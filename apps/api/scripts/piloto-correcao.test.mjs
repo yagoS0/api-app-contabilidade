@@ -85,6 +85,7 @@ const real = new Set([
   'modules/fiscal/domain/disponibilidadeDocumentosPgdas.js',
   'modules/fiscal/domain/disponibilidadeEnvioDas.js',
   'modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js',
+  'modules/fiscal/infrastructure/prisma/selecaoDocumentalPgdas.js',
   'application/fiscal/serpro/pgdasDocumentos.js',
   'modules/guides/infrastructure/prisma/leituraRecolhimentosFolhaFiscal.js',
   'application/guides/lib/comprovantePagamento.js',

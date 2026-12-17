@@ -41,4 +41,4 @@ test('erro do provedor não é neutralizado pela presença do PDF', async () => 
   await expect(capturePgdasGuideForCompany(entrada)).rejects.toThrow(); expect(mockPersistir).not.toHaveBeenCalled();
 });
 
-beforeEach(()=>{prisma.companyMonthlyCircular={findUnique:jest.fn(async()=>({pgdasNumeroDeclaracao:'decl'}))};adaptarGuias(prisma);});
+beforeEach(()=>{prisma.apuracaoSnapshot={findUnique:jest.fn(async()=>null)};prisma.appSetting={findMany:jest.fn(async()=>[])};prisma.companyMonthlyCircular={findUnique:jest.fn(async()=>({pgdasNumeroDeclaracao:'decl'}))};adaptarGuias(prisma);});

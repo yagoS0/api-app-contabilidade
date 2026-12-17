@@ -456,7 +456,7 @@ function revisaoCircular(circular) {
 }
 async function findOrCreateCircular({ portalClientId, competencia, anterior }) {
   const now = new Date();
-  if(anterior)return prisma.companyMonthlyCircular.update({where:revisaoCircular(anterior),data:{serproSyncStatus:'RUNNING',serproLastSyncAt:now,serproLastError:null,...(anterior.serproSyncStatus==='SUCCESS' && anterior.pgdasNumeroDeclaracao && !anterior.metadata?.declaracaoConfirmadaEm ? {metadata:{...(anterior.metadata || {}),declaracaoConfirmadaEm:new Date(anterior.serproLastSyncAt).toISOString()}} : {})}});
+  if(anterior)return prisma.companyMonthlyCircular.update({where:revisaoCircular(anterior),data:{serproSyncStatus:'RUNNING',serproLastSyncAt:now,serproLastError:null,...(anterior.serproSyncStatus==='SUCCESS' && anterior.pgdasNumeroDeclaracao && !anterior.metadata?.declaracaoConfirmadaEm && anterior.serproLastSyncAt != null && Number.isFinite(new Date(anterior.serproLastSyncAt).getTime()) ? {metadata:{...(anterior.metadata || {}),declaracaoConfirmadaEm:new Date(anterior.serproLastSyncAt).toISOString()}} : {})}});
   const id=randomUUID();
   const created=await prisma.companyMonthlyCircular.upsert({
     where: { portalClientId_competencia: { portalClientId, competencia } },
