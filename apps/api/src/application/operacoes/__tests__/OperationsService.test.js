@@ -116,7 +116,7 @@ function fiscalDatabase() {
  db.company.findUnique.mockResolvedValue({id:'legacy',dataAbertura:new Date('2020-01-01'),regimeHistorico:[{id:'history',companyId:'legacy',regime:'SIMPLES',vigenciaInicio:new Date('2020-01-01'),vigenciaFim:null,updatedAt:new Date('2026-01-01')} ]});
  db.apuracaoFs12Revisao={findMany:jest.fn(async()=>[]),findFirst:jest.fn(async()=>null)};
  db.companyMonthlyCircular={findUnique:jest.fn(async()=>null)};
- db.guide={findFirst:jest.fn(async()=>null)};
+ db.guide={findFirst:jest.fn(async()=>null),findMany:jest.fn(async()=>[])};
  db.entregaObrigacaoArquivo={findFirst:jest.fn(async()=>null)};
  db.appSetting.findMany=jest.fn(async()=>[]);
  return db;

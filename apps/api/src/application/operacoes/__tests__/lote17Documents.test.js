@@ -1,3 +1,4 @@
+import {revisaoConferenciaDas} from '../../../modules/fiscal/publicPgdas.js';
 import {adaptarGuias} from './../../fiscal/serpro/__tests__/fixtureCandidatosDas.js';
 import { completarDocumentosOperacao } from '../OperationsDocuments.js';
 test.each(['INCOMPLETE','error'])('P1 no alternative capture after %s sync', async mode => {
@@ -23,6 +24,7 @@ test.each(['valid','hash','declaration'])('manual PDF requires real identity and
  const company={id:'synthetic',cnpj:'12345678000199'},competencia='2026-10';
  const circular={portalClientId:company.id,competencia,pgdasNumeroDeclaracao:mode==='declaration'?'124':'123',dasTotal:100};
  const guide={id:'manual',portalClientId:company.id,competencia,source:'LOCAL',tipo:'SIMPLES',status:'PROCESSED',pdfBytes:bytes,hash:mode==='hash'?'0'.repeat(64):createHash('sha256').update(bytes).digest('hex')};
+ guide.extracted={conferenciaManualDas:{autorId:'contador-sintetico',conferidaEm:'2026-10-01T00:00:00Z',numeroDeclaracao:'123',revisao:revisaoConferenciaDas(guide)}};
  expect((await consultarDisponibilidadePgdas(circular,guide,company,competencia)).das).toBe(mode==='valid');
 });
 test('custodied document with uncertain reservation must resume synchronization, never early complete',async()=>{

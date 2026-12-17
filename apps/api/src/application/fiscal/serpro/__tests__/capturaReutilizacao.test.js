@@ -1,3 +1,5 @@
+import {revisaoConferenciaDas} from '../../../../modules/fiscal/publicPgdas.js';
+const conferida=guide=>({...guide,extracted:{conferenciaManualDas:{autorId:'contador-sintetico',conferidaEm:'2026-08-01T00:00:00Z',numeroDeclaracao:'123',revisao:revisaoConferenciaDas(guide)}}});
 import {adaptarGuias} from './fixtureCandidatosDas.js';
 import {createHash} from 'node:crypto';
 jest.mock('pdf-parse/lib/pdf-parse.js',()=>jest.fn(async()=>({numpages:1,text:'CNPJ: 12345678000199\nPeriodo de Apuracao: 08/2026\nNumero Declaracao: 123'})));
@@ -30,7 +32,7 @@ test.each([{ atualizar: true }, { existingGuideId: "g1" }, { dataConsolidacao: "
 
 
 test("upload processado é reutilizado sem emissão nem alteração da guia", async () => {
-  prisma.guide.findFirst.mockImplementation(async ({ where }) => where.source==='SERPRO'?null:{id:'upload',portalClientId:'c1',competencia:'2026-08',tipo:'SIMPLES',status:'PROCESSED',source:'UPLOAD',pdfBytes:Buffer.from('%PDF-synthetic'),hash:createHash('sha256').update(Buffer.from('%PDF-synthetic')).digest('hex')});
+  prisma.guide.findFirst.mockImplementation(async ({ where }) => where.source==='SERPRO'?null:conferida({id:'upload',portalClientId:'c1',competencia:'2026-08',tipo:'SIMPLES',status:'PROCESSED',source:'UPLOAD',pdfBytes:Buffer.from('%PDF-synthetic'),hash:createHash('sha256').update(Buffer.from('%PDF-synthetic')).digest('hex')}));
   expect(await capturePgdasGuideForCompany(input)).toMatchObject({ reutilizado: true, guide: { guideId: "upload" }, integration: { chamadaSerpro: false } });
   expect(SerproPgdasdService).not.toHaveBeenCalled();
 });

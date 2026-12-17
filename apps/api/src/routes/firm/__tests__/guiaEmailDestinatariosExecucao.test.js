@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {revisaoConferenciaDas} from '../../../modules/fiscal/publicPgdas.js';
 // Executa serviços, worker e rotas reais. Somente banco, PDF e transporte são substituídos.
 jest.mock("../../../infrastructure/db/prisma.js", () => {
   const models = {};
@@ -39,12 +41,15 @@ let guias;
 let contatos;
 let app;
 let fetchOriginal;
-const guia = (id = "g1", empresa = "emp1") => ({ id, portalClientId: empresa, source: "LOCAL", status: "PROCESSED", tipo: "SIMPLES", competencia: "2026-08", emailStatus: "PENDING", emailAttempts: 0, emailSentAt: null });
+const guia = (id = "g1", empresa = "emp1") => { const pdfBytes=Buffer.from("%PDF-1.4 teste"); const row={ id, portalClientId: empresa, source: "LOCAL", status: "PROCESSED", tipo: "SIMPLES", competencia: "2026-08", emailStatus: "PENDING", emailAttempts: 0, emailSentAt: null }; Object.assign(row,{pdfBytes,hash:createHash('sha256').update(pdfBytes).digest('hex'),updatedAt:new Date('2026-08-01')});row.extracted={conferenciaManualDas:{autorId:'u1',conferidaEm:'2026-08-01T00:00:00Z',numeroDeclaracao:'',revisao:revisaoConferenciaDas(row)}};return row; };
 const contato = (email, extra = {}) => ({ id: "contato1", portalClientId: "emp1", nome: "Teste", email, ativo: true, ...extra });
 
 beforeEach(() => {
   jest.clearAllMocks();
   guias = [guia()];
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue(null);
+  prisma.apuracaoSnapshot.findUnique.mockResolvedValue(null);
+  prisma.appSetting.findMany.mockResolvedValue([]);
   contatos = [];
   mockSend.mockResolvedValue({});
   // Não carregar uma remoção programada para o teste seguinte se a execução falhar antes do PDF.

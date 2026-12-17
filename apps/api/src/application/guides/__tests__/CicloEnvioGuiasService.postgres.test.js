@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { randomUUID,createHash } from 'node:crypto';
+import {revisaoConferenciaDas} from '../../../modules/fiscal/publicPgdas.js';
 import { createCicloEnvioGuiasService } from '../CicloEnvioGuiasService.js';
 import { enviarGuiasExatasDoCiclo } from '../GuideCompanyEmailService.js';
 import { comAutomacaoCicloFiscal, comAutomacaoEmpresa } from '../../fiscal/automacaoCicloFiscalContext.js';
@@ -28,7 +29,8 @@ const url=process.env.TEST_CICLO_PG_URL;
   await pg.regimeHistorico.create({data:{companyId,regime:'SIMPLES',vigenciaInicio:new Date('2020-01-01')}});
   await pg.appSetting.create({data:{key:monthlyKey,value:{state:{applicable:false,responsible:'Contador fictício',dueDate:null,note:'Teste',reason:'Sem obrigação nesta competência fictícia'},changedAt:scheduledAt,changedBy:'test-accountant'}}});
   await pg.appSetting.create({data:{key:configKey,value:{enabled:true,selectionToken:'synthetic-selection'}}});
-  await pg.guide.create({data:{id:guideId,portalClientId:id,competencia:'2026-10',tipo:'SIMPLES',status:'PROCESSED',valor:'100.00',hash:randomUUID(),pdfBytes:Buffer.from('%PDF-test-only'),vencimento:new Date('2026-11-20'),emailStatus:'PENDING'}});
+  const bytes=Buffer.from('%PDF-test-only-'+guideId);  const manual=await pg.guide.create({data:{id:guideId,portalClientId:id,competencia:'2026-10',tipo:'SIMPLES',source:'LOCAL',status:'PROCESSED',valor:'100.00',hash:createHash('sha256').update(bytes).digest('hex'),pdfBytes:bytes,vencimento:new Date('2026-11-20'),emailStatus:'PENDING'}});
+  await pg.guide.update({where:{id:guideId},data:{extracted:{conferenciaManualDas:{autorId:'test-accountant',conferidaEm:new Date().toISOString(),numeroDeclaracao:'',revisao:revisaoConferenciaDas(manual)}}}});
   const concurrent=await Promise.allSettled([execute(),execute()]);
   expect(concurrent.some(r=>r.status==='fulfilled')).toBe(true);
   for(const r of concurrent.filter(r=>r.status==='rejected')) expect(['P2034','P2002','ENVIO_GUIAS_CONCORRENTE']).toContain(r.reason.code);

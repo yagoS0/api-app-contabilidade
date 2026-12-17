@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { randomUUID,createHash } from 'node:crypto';
+import {revisaoConferenciaDas} from '../../../modules/fiscal/publicPgdas.js';
 import { assertDisposablePostgres, assertRotinasPostgresDestination } from '../../../test-support/disposablePostgresGuard.js';
 jest.mock('../../../infrastructure/db/prisma.js',()=>({prisma:new Proxy({}, {get:(_target,p)=>{const v=mockPg[p];return typeof v==='function'?v.bind(mockPg):v;}})}));
 jest.mock('../../guides/GuideService.js',()=>({getGuidePdfBuffer:async g=>mockLoadPdf(g)}));
@@ -30,7 +31,7 @@ const mockSend=jest.fn(async payload=>{await payload.beforeDispatch?.();return m
   await pg.portalClient.create({data:{id:portalId,companyId,cnpj,razao:'DESIGN SINTETICO',status:'ATIVA'}});
   await pg.companyFirmAccess.create({data:{companyId:portalId,userId,role:'ACCOUNTANT',status:'ACTIVE'}});
   await pg.contatoWhatsapp.create({data:{id:contactId,portalClientId:portalId,nome:'Teste',email:'synthetic@example.test',ativo:true}});
-  const guide=await pg.guide.create({data:{id:guideId,portalClientId:portalId,competencia:'2026-10',tipo:'SIMPLES',status:'PROCESSED',paymentStatus:'OPEN',source:'LOCAL',valor:100,hash:randomUUID(),pdfBytes:Buffer.from('%PDF-synthetic'),vencimento:new Date('2026-11-20')}});
+  const bytes=Buffer.from('%PDF-synthetic-'+guideId);const guideData={id:guideId,portalClientId:portalId,competencia:'2026-10',tipo:'SIMPLES',status:'PROCESSED',paymentStatus:'OPEN',source:'LOCAL',valor:100,hash:createHash('sha256').update(bytes).digest('hex'),pdfBytes:bytes,vencimento:new Date('2026-11-20')};guideData.extracted={conferenciaManualDas:{autorId:userId,conferidaEm:new Date().toISOString(),numeroDeclaracao:'',revisao:revisaoConferenciaDas(guideData)}};const guide=await pg.guide.create({data:guideData});
   const service=createOperationsGuideEvidence({db:pg});
   const p=await service.preview(input);tokens.push(p.token);expect(p.items[0].destinatarios.emails).toEqual(['synthetic@example.test']);
   const reservations=await Promise.allSettled([service.reserve({...input,token:p.token}),service.reserve({...input,token:p.token})]);
@@ -50,7 +51,7 @@ const mockSend=jest.fn(async payload=>{await payload.beforeDispatch?.();return m
     return mutation==='payload'?Buffer.from('%PDF-wrong-loaded-bytes'):guide.pdfBytes;
    };
    const result=await runGuideEmailWorkerSelected({guideIds:[guideId],operationsGuard:capability});
-   expect(result.sent).toBe(0);expect(result.results[0].code).toBe('OPERATIONS_PREVIEW_CHANGED');expect(mockSend).toHaveBeenCalledTimes(1);
+   expect(result.sent).toBe(0);expect(result.results[0].code).toBe(mutation==='pdf'?'SN_DAS_CUSTODIA_PENDENTE':'OPERATIONS_PREVIEW_CHANGED');expect(mockSend).toHaveBeenCalledTimes(1);
    await pg.companyFirmAccess.update({where:{companyId_userId:{companyId:portalId,userId}},data:{status:'ACTIVE'}});
    await pg.guide.update({where:{id:guideId},data:{pdfBytes:guide.pdfBytes}});
   }

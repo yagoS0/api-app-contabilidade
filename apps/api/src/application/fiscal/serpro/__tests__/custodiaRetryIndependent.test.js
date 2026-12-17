@@ -1,3 +1,4 @@
+import {getGuideNumeroDocumento} from '../../../guides/guideContract.js';
 import { createHash } from 'node:crypto';
 import { custodiaDasConfere } from '../../../../modules/fiscal/domain/disponibilidadeDocumentosPgdas.js';
 import { readFileSync } from 'node:fs';
@@ -10,13 +11,13 @@ const source = readSource('apps/api/src/application/fiscal/serpro/SerproPgdasDec
 const section = source.slice(source.indexOf('async function ensureDasGuideRecord('), source.indexOf('function parseSerproDados('));
 function fixture({ local = true, context = {}, custody } = {}) {
   const guide = { id: 'guide-a', portalClientId: 'portal-a', competencia: '2026-11', tipo: 'SIMPLES', source: 'SERPRO', status: 'PROCESSED', cnpj: '11222333000181', pdfBytes: Buffer.from('synthetic') };
-  guide.hash=createHash('sha256').update(guide.pdfBytes).digest('hex');guide.extracted={custodiaDas:{numeroDeclaracao:'declaration-a',portalClientId:guide.portalClientId,competencia:guide.competencia,hash:guide.hash}};
+  guide.hash=createHash('sha256').update(guide.pdfBytes).digest('hex');guide.extracted={numeroDocumento:'documento-a',custodiaDas:{numeroDeclaracao:'declaration-a',portalClientId:guide.portalClientId,competencia:guide.competencia,hash:guide.hash}};
   const db = {portalClient:{findUnique:jest.fn(async()=>({cnpj:guide.cnpj}))},companyMonthlyCircular:{findUnique:jest.fn(async()=>({pgdasNumeroDeclaracao:'declaration-a',pgdasDeclaracaoFileId:'file-A'}))}, serproChamada:{findFirst:jest.fn(async()=>null)}, guide: { findFirst: jest.fn(async () => local ? guide : null), findUnique: jest.fn(async () => guide) } };
   const capture = jest.fn(async () => { if(!local) await register({},guide); return { guide: { guideId: guide.id } }; });
   const register = custody || jest.fn(async () => ['document-a']);
   const paid = jest.fn(), open = jest.fn();
-  const run = new Function('selecionarDasDisponivel','consultarDisponibilidadePgdas','custodiaDasConfere','prisma', 'contextoSerproAtual', 'registrarCustodiaDasPgdas', 'capturePgdasGuideForCompany', 'SERPRO_PGDASD_SERVICE_NORMAL', 'markGuidePaidBySerpro', 'markGuideOpenBySerpro', section + ';return ensureDasGuideRecord;') (async()=>({guide:null,disponibilidade:{das:false}}),async()=>({das:false}),custodiaDasConfere,db, () => ({ atualizar: true, reconsultarAposTransmissao: true, userId: 'user-a', ...context }), register, capture, 'normal', paid, open);
-  const input = { portalClientId: 'portal-a', competencia: '2026-11', numeroDeclaracao: 'declaration-a', dasIndex: { numeroDeclaracao:'declaration-a', dasPago: false } };
+  const run = new Function('getGuideNumeroDocumento','selecionarDasDisponivel','consultarDisponibilidadePgdas','custodiaDasConfere','prisma', 'contextoSerproAtual', 'registrarCustodiaDasPgdas', 'capturePgdasGuideForCompany', 'SERPRO_PGDASD_SERVICE_NORMAL', 'markGuidePaidBySerpro', 'markGuideOpenBySerpro', section + ';return ensureDasGuideRecord;') (getGuideNumeroDocumento,async()=>({guide:null,disponibilidade:{das:false}}),async()=>({das:false}),custodiaDasConfere,db, () => ({ atualizar: true, reconsultarAposTransmissao: true, userId: 'user-a', ...context }), register, capture, 'normal', paid, open);
+  const input = { portalClientId: 'portal-a', competencia: '2026-11', numeroDeclaracao: 'declaration-a', dasIndex: { numeroDeclaracao:'declaration-a', numeroDocumento:'documento-a', dasPago: false } };
   return { run, input, guide, db, capture, register, paid, open };
 }
 test('recovery uses exact locally validated custody without forced capture', async () => {

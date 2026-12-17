@@ -1,3 +1,4 @@
+import {revisaoConferenciaDas} from '../../../../modules/fiscal/publicPgdas.js';
 
 import PDFDocument from 'pdfkit';
 import {createHash} from 'node:crypto';
@@ -27,5 +28,6 @@ test('zero without valid guide completes automatic Operations without sync or em
 test('real valid manual PDF remains selectable for a zero declaration',async()=>{
  const pdfBytes=await new Promise(resolve=>{const doc=new PDFDocument({compress:false}),parts=[];doc.on('data',p=>parts.push(p));doc.on('end',()=>resolve(Buffer.concat(parts)));doc.text('CNPJ: 11222333000181\nPeriodo de Apuracao: 09/2026\nNumero Declaracao: 123');doc.end();});
  const valid={...invalid,id:'valid',pdfBytes,hash:createHash('sha256').update(pdfBytes).digest('hex')};
+ valid.extracted={conferenciaManualDas:{autorId:'contador-sintetico',conferidaEm:'2026-09-01T00:00:00Z',numeroDeclaracao:'123',revisao:revisaoConferenciaDas(valid)}};
  const selected=await selecionarDasDisponivel({db:dbFor([invalid,valid]),circular,company,competencia,disponibilidade:consultarDisponibilidadePgdas});expect(selected.guide.id).toBe('valid');
 });
