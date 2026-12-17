@@ -13,9 +13,8 @@ export function referenciaDeclaratoriaDas({ snapshot, circular, consulta } = {})
   const local = snapshot?.estado === 'transmitida' ? snapshot.numeroDeclaracao : null;
   const oficial = circular?.pgdasNumeroDeclaracao;
   if (!oficial) return String(local || '');
-  if (local && String(local) !== String(oficial)
-    && snapshot?.simulacaoSerpro?._portalCalculo?.reaberturaReferencia
-    && new Date(snapshot.transmitidoEm).getTime() > new Date(circular.serproLastSyncAt || 0).getTime()) return String(local);
+  const confirmadaEm = circular.metadata?.declaracaoConfirmadaEm || ((!circular.serproSyncStatus || circular.serproSyncStatus === 'SUCCESS') ? circular.serproLastSyncAt : null);
+  if (local && String(local) !== String(oficial) && (!confirmadaEm || new Date(snapshot.transmitidoEm).getTime() > new Date(confirmadaEm).getTime())) return String(local);
   return String(oficial);
 }
 export function conferenciaManualDasValida(guia) {
@@ -36,6 +35,7 @@ export function disponibilidadeEnvioDas(guia, { snapshot, circular, consulta } =
   const reaberta = /^reaberta:/.test(snapshot?.idempotencyKey || '') || snapshot?.simulacaoSerpro?._portalCalculo?.reaberturaReferencia;
   if ((anterior || reaberta) && snapshot?.estado !== 'transmitida') return resposta('RETIFICACAO_PENDENTE', 'SN_RETIFICACAO_PENDENTE');
   const numero = referenciaDeclaratoriaDas({ snapshot, circular, consulta });
+  if (circular?.metadata?.declaracaoPendente && String(circular.metadata.declaracaoPendente) !== numero) return resposta('ATUALIZAR_DAS', 'PGDAS_VERSAO_DIVERGENTE');
   const externa = circular?.metadata?.dasRetificacao;
   if (externa?.estado === 'PENDENTE' && numero === String(externa.numeroDeclaracaoAnterior || ''))
     return resposta('RETIFICACAO_PENDENTE', 'SN_RETIFICACAO_PENDENTE');

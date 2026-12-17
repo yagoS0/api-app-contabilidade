@@ -456,7 +456,7 @@ function revisaoCircular(circular) {
 }
 async function findOrCreateCircular({ portalClientId, competencia, anterior }) {
   const now = new Date();
-  if(anterior)return prisma.companyMonthlyCircular.update({where:revisaoCircular(anterior),data:{serproSyncStatus:'RUNNING',serproLastSyncAt:now,serproLastError:null}});
+  if(anterior)return prisma.companyMonthlyCircular.update({where:revisaoCircular(anterior),data:{serproSyncStatus:'RUNNING',serproLastSyncAt:now,serproLastError:null,...(anterior.serproSyncStatus==='SUCCESS' && anterior.pgdasNumeroDeclaracao && !anterior.metadata?.declaracaoConfirmadaEm ? {metadata:{...(anterior.metadata || {}),declaracaoConfirmadaEm:new Date(anterior.serproLastSyncAt).toISOString()}} : {})}});
   const id=randomUUID();
   const created=await prisma.companyMonthlyCircular.upsert({
     where: { portalClientId_competencia: { portalClientId, competencia } },
@@ -601,6 +601,7 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
             declarationIndexResponse,
             dasIndex,
             rawPayload: response,
+            declaracaoPendente: dados?.numeroDeclaracao ? String(dados.numeroDeclaracao) : circular.metadata?.declaracaoPendente || null,
             dados,
           },
         },
@@ -623,8 +624,8 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
       const updated = await prisma.companyMonthlyCircular.update({
         where: revisaoCircular(circular),
         data: {
-          ...(dados?.numeroDeclaracao ? { pgdasNumeroDeclaracao: String(dados.numeroDeclaracao) } : {}),
-          ...(mudouNumero ? { pgdasDeclaracaoFileId: null, pgdasDeclaracaoFileUrl: null, pgdasReciboFileId: null, pgdasReciboFileUrl: null } : {}),
+          // Incomplete retrieval preserves the confirmed version and its files.
+
           serproSyncStatus: "INCOMPLETE",
           serproLastSyncAt: new Date(),
           metadata: {
@@ -635,6 +636,7 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
             sistema: "PGDASD",
             servico: SERPRO_PGDASD_SERVICE_DECLARACAO,
             rawPayload: response,
+            declaracaoPendente: dados?.numeroDeclaracao ? String(dados.numeroDeclaracao) : circular.metadata?.declaracaoPendente || null,
             dados,
           },
         },
@@ -719,6 +721,8 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
           ...(circular.metadata && typeof circular.metadata === "object" ? circular.metadata : {}),
             ...((somenteDocumentos || validacaoDocumental)?{dasFinanceiroPreservado:financeiroAnterior}:{}),
           pgdasHistoricoId: historicoId,
+          declaracaoConfirmadaEm: new Date().toISOString(),
+          declaracaoPendente: null,
           integrationSource: "SERPRO_PGDASD_DECLARACAO",
           sistema: "PGDASD",
           servico: SERPRO_PGDASD_SERVICE_DECLARACAO,

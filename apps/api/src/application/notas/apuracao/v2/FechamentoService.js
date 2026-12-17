@@ -1,3 +1,4 @@
+import { exigirSemEnvioDasPendente } from '../../../../composition/envioDas.js';
 import { lerConsultaIndicePgdas } from '../../../../modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js';
 import { exigirCustodiaDas, referenciaDeclaratoriaDas } from '../../../../modules/fiscal/publicPgdas.js';
 import { validarAtividadesTributariasPgdas } from '../../../../modules/fiscal/publicPgdas.js';
@@ -1683,11 +1684,12 @@ async function transmitirSnapshotConfirmado({ portalClientId, competencia, userI
  * para o contador corrigir os valores (modal → calcular → fechar) e retransmitir como retificadora.
  * Não toca na RFB; só muda o estado local.
  */
-export async function reabrirFechamento({ portalClientId, competencia, userId, motivo, externa = false, numeroDeclaracaoEsperado }) {
-  if (externa === true) return registrarIndicacaoRetificacaoExterna({ portalClientId, competencia, userId, motivo, numeroDeclaracaoEsperado });
+export async function reabrirFechamento({ portalClientId, competencia, userId, motivo, externa = false, numeroDeclaracaoEsperado }, db = prisma) {
+  if (externa === true) return registrarIndicacaoRetificacaoExterna({ portalClientId, competencia, userId, motivo, numeroDeclaracaoEsperado }, db);
   const motivoInformado = typeof motivo === 'string' ? motivo.trim() : null;
   if (motivoInformado?.length > 2000) throw new FechamentoError('MOTIVO_INVALIDO', 'Informe um motivo com até 2000 caracteres.');
-  return prisma.$transaction(async tx => {
+  return transacaoCoordenadaCommitAutomatico(db, {portalClientId,competencia}, async tx => {
+  await exigirSemEnvioDasPendente(tx,{portalClientId,competencia});
   const snapshot = await tx.apuracaoSnapshot.findUnique({
     where: { portalClientId_competencia: { portalClientId, competencia } },
   });

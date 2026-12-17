@@ -18,7 +18,8 @@ import { registrarEnvio, marcarEnviando, marcarEnviado, marcarFalhou, marcarInde
 function fixture() {
  const guide={id:'g',portalClientId:'a',source:'LOCAL',tipo:'SIMPLES',competencia:'2026-10',status:'PROCESSED',valor:100,updatedAt:new Date('2026-11-10'),pdfBytes:pdfManual007,hash:createHash('sha256').update(pdfManual007).digest('hex')};
  conferirManualFixture(guide);
- const db={appSetting:{findMany:async()=>[]},apuracaoSnapshot:{findUnique:async()=>null},portalClient:{findUnique:async()=>({id:'a',cnpj:'11222333000181'})},companyMonthlyCircular:{findUnique:async()=>({portalClientId:'a',competencia:'2026-10',pgdasNumeroDeclaracao:'123',updatedAt:guide.updatedAt})},guide:{updateMany:jest.fn(async()=>({count:1})),findUnique:jest.fn(async()=>guide)},envioGuia:{findFirst:jest.fn(async()=>null)}};db.$transaction=fn=>fn(db);
+ const db={appSetting:{findMany:async()=>[]},apuracaoSnapshot:{findUnique:async()=>null},portalClient:{findUnique:async()=>({id:'a',cnpj:'11222333000181'})},companyMonthlyCircular:{findUnique:async()=>({portalClientId:'a',competencia:'2026-10',pgdasNumeroDeclaracao:'123',updatedAt:guide.updatedAt})},guide:{updateMany:jest.fn(async()=>({count:1})),findUnique:jest.fn(async()=>guide)},envioGuia:{findFirst:jest.fn(async()=>null)}};db.$queryRaw = jest.fn(async()=>[{value:{v:1,revision:1}}]);
+ db.$transaction=fn=>fn(db);
  registrarEnvio.mockImplementation(async ({destino})=>({envio:{id:destino}}));marcarEnviando.mockImplementation(async id=>({reservado:true,tentativaId:'attempt:'+id}));
  const validateTo=jest.fn(), beforeDispatch=jest.fn(), pdf=jest.fn(async()=>guide.pdfBytes), email={send:jest.fn(async input=>{await input.beforeDispatch();return {id:'fake-message'};})};
  const run=()=>enviarGuiasExatasDoCiclo({portalClientId:'a',guides:[guide],destinos:['a@example.test','b@example.test'],beforeDispatch},{db,email,pdf,validateTo});

@@ -1,3 +1,4 @@
+import { coordenarEnvioDas, exigirEnvioDasNaoCancelado } from '../../composition/envioDas.js';
 import { exigirCustodiaDasVigente } from '../../composition/custodiaSn.js';
 import { exigirCustodiaDas } from '../../modules/fiscal/publicPgdas.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -22,11 +23,14 @@ export async function externaDaGuia(guia, db = prisma) {
 export async function reservarSemEntregaExterna(db, guias, reservar, reenvioExplicito = false) {
   const transacao = fn => typeof db.$transaction === 'function' ? db.$transaction(fn) : fn(db);
   return transacao(async tx => {
+    for (const g of guias) { await exigirEnvioDasNaoCancelado(g,tx); await exigirCustodiaDasVigente(g, tx); }
+    await coordenarEnvioDas(tx, guias);
     for (const g of [...guias].sort((a, b) => a.id.localeCompare(b.id))) {
       const lock = await tx.guide.updateMany({ where: { id: g.id, updatedAt: g.updatedAt }, data: { updatedAt: g.updatedAt } });
       if (!lock.count) throw erro('GUIA_ALTERADA', 'A guia mudou. Atualize antes de enviar.');
       const atual = await tx.guide.findUnique({ where: { id: g.id } });
       exigirGuiaArrecadatoria(atual);
+      await exigirEnvioDasNaoCancelado(atual,tx);
       exigirCustodiaDas(atual);
       await exigirCustodiaDasVigente(atual,tx);
       if (!reenvioExplicito && await externaDaGuia(atual, tx)) throw erro('GUIA_ENTREGA_EXTERNA', 'Esta revisão já tem envio externo registrado.');

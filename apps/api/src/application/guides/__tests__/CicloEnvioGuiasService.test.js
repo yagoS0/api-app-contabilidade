@@ -33,6 +33,7 @@ function fixture({ time = scheduledAt, complete = true, folha = false, history =
   updateMany: jest.fn(async ({where}) => ({ count: JSON.stringify(settings.get(where.key)) === JSON.stringify(where.value.equals) ? 1 : 0 })),
   update: jest.fn(async ({where,data}) => { settings.set(where.key, structuredClone(data.value)); }),
  } };
+ db.$queryRaw = jest.fn(async()=>[{value:{v:1,revision:1}}]);
  db.$transaction = async fn => fn(db);
  lerAutomacaoEmpresa.mockImplementation(async () => ({ automationPolicy: { paused: false }, globalAutomationPolicy: { paused: false } }));
  const email = jest.fn(async input => { await input.beforeDispatch(); return { status: 'sent', providerReference: 'fake-message' }; });
@@ -153,7 +154,7 @@ test('parcial só no prazo; complemento envia apenas documento novo e resolve av
  expect(f.settings.get('envio_guias_ciclo:a:2026-10').warnings.find(w=>w.code==='PARTIAL_DEADLINE').resolvedAt).toBeTruthy();
 });
 test('antes do corte só guia com vencimento antecipado é enviada, inclusive em complemento', async()=>{
- const f=fixture({complete:false,time:'2026-11-09T11:00:00Z'}); f.guides[0].vencimento=new Date('2026-11-11T00:00:00Z');
+ const f=fixture({complete:false,time:'2026-11-09T11:00:00Z'}); f.guides[0].vencimento=new Date('2026-11-11T00:00:00Z'); conferirManualFixture(f.guides[0]);
  f.guides.push({...f.guides[0],id:'inss',tipo:'INSS',vencimento:new Date('2026-11-20T00:00:00Z')});
  await f.execute(); await f.execute(); expect(f.email).toHaveBeenCalledTimes(1); expect(f.email.mock.calls[0][0].guides.map(g=>g.id)).toEqual(['g']);
 });

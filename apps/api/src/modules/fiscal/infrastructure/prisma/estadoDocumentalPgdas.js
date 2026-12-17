@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { prisma } from '../../../../infrastructure/db/prisma.js';
-import { whereDasSalvo } from '../../../../application/fiscal/serpro/pgdasDocumentos.js';
+import { whereDasSalvo } from './selecaoDocumentalPgdas.js';
 
 export function criarLeituraEstadoDocumentalPgdas(db) {
   return async ({ portalClientId, competencia }) => {
@@ -45,6 +45,7 @@ export async function lerConsultaIndicePgdas(db, { portalClientId, competencia }
     const registros = await db.appSetting.findMany({ where: { key: { startsWith: prefixoIndice(portalClientId, competencia) } }, orderBy: [{ createdAt: 'desc' }, { key: 'desc' }], select: { value: true } });
     const prova = registros.map(r => r.value).find(v => v?.versao === 1 && v.portalClientId === portalClientId && v.competencia === competencia && v.cnpj === digits(company.cnpj) && v.servico === 'CONSDECLARACAO13' && v.numeroDeclaracao && v.atorId);
     // Uma leitura documental mais nova não deve ser substituída por índice antigo.
-    const supersedida = prova && circular?.serproSyncStatus === 'SUCCESS' && circular?.pgdasDeclaracaoFileId && circular?.pgdasReciboFileId && circular?.pgdasNumeroDeclaracao && circular.pgdasNumeroDeclaracao !== prova.numeroDeclaracao && new Date(circular.serproLastSyncAt).getTime() > new Date(prova.consultadoEm).getTime();
+    const confirmadaEm = circular?.metadata?.declaracaoConfirmadaEm || (circular?.serproSyncStatus === 'SUCCESS' ? circular.serproLastSyncAt : null);
+    const supersedida = prova && confirmadaEm && circular?.pgdasDeclaracaoFileId && circular?.pgdasReciboFileId && circular?.pgdasNumeroDeclaracao && circular.pgdasNumeroDeclaracao !== prova.numeroDeclaracao && new Date(confirmadaEm).getTime() > new Date(prova.consultadoEm).getTime();
     return prova && !supersedida && !(snapshot?.estado === 'transmitida' && snapshot.numeroDeclaracao && snapshot.numeroDeclaracao !== prova?.numeroDeclaracao && new Date(snapshot.transmitidoEm).getTime() > new Date(prova?.consultadoEm).getTime()) ? { ...prova, confirmada: true } : null;
 }

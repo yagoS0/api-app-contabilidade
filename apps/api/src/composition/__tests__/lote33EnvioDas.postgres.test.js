@@ -1,0 +1,100 @@
+import { registrarEnvio, marcarEnviando } from '../../application/guides/EnvioGuiaService.js';
+import { contextoPedidoManualEnvio, pedidoManualEnvioAtual } from '../../application/tasks/ManualTaskService.js';
+import { PrismaClient } from '@prisma/client';
+import { randomUUID, createHash } from 'node:crypto';
+import { revisaoConferenciaDas } from '../../modules/fiscal/publicPgdas.js';
+import { chaveCoordenacaoFs12 } from '../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
+import { cancelarEnvioDas, revisaoCancelamentoEnvioDas, conferirEnvioDasAntesEfeito, pendenciasEnvioDas } from '../envioDas.js';
+import { reservarSemEntregaExterna } from '../../application/guides/EntregaExternaGuiaService.js';
+import { reabrirFechamento } from '../../application/notas/apuracao/v2/FechamentoService.js';
+const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
+suite('Lote33: mutex e cancelamento com duas conexões PostgreSQL',()=>{
+ let db, other; const applicationName='lote33-'+randomUUID(); const fixtures=[]; const competencia='2026-11';
+ beforeAll(()=>{const u=new URL(process.env.DATABASE_URL);if(process.env.NODE_ENV!=='test'||u.hostname!=='127.0.0.1'||u.port!=='55490'||u.pathname!=='/altan_piloto_governance_test')throw Error('Banco sintético isolado obrigatório');db=new PrismaClient();u.searchParams.set('application_name',applicationName);other=new PrismaClient({datasources:{db:{url:u.toString()}}});});
+ afterAll(async()=>{for(const f of fixtures){await db.envioGuiaTentativa.deleteMany({where:{envioGuia:{guide:{portalClientId:f.id}}}});await db.envioGuia.deleteMany({where:{guide:{portalClientId:f.id}}});await db.guide.deleteMany({where:{portalClientId:f.id}});await db.contatoWhatsapp.deleteMany({where:{portalClientId:f.id}});await db.apuracaoSnapshot.deleteMany({where:{portalClientId:f.id}});await db.companyMonthlyCircular.deleteMany({where:{portalClientId:f.id}});await db.appSetting.deleteMany({where:{OR:[{value:{path:['portalClientId'],equals:f.id}},{value:{path:['companyId'],equals:f.id}},{key:{in:[chaveCoordenacaoFs12({portalClientId:f.id,competencia}),`envio_guias_ciclo:${f.id}:${competencia}`,`guide_email_schedule:${f.id}`,`envio_guias_config:${f.id}`]}}]}});await db.companyFirmAccess.deleteMany({where:{companyId:f.id}});await db.portalClient.delete({where:{id:f.id}});await db.user.delete({where:{id:f.user.id}});}await db?.$disconnect();await other?.$disconnect();});
+ async function aguardarBloqueioReal(){const deadline=Date.now()+5000;while(Date.now()<deadline){const rows=await db.$queryRaw`SELECT pid FROM pg_stat_activity WHERE application_name=${applicationName} AND wait_event_type='Lock'`;if(rows.length)return;}throw Error('Segunda conexão não comprovou espera pelo mutex PostgreSQL');}
+ async function seed(){const id=randomUUID();await db.portalClient.create({data:{id,cnpj:BigInt('0x'+id.replace(/-/g,'').slice(0,10)).toString().padStart(14,'0'),razao:'SINTETICO LOTE33'}});
+ const user=await db.user.create({data:{email:id+'@synthetic.invalid',passwordHash:'synthetic-no-login',role:'contador',accountType:'FIRM',status:'active'}});fixtures.push({id,user});
+ await db.companyFirmAccess.create({data:{companyId:id,userId:user.id,role:'ACCOUNTANT',status:'ACTIVE'}});
+ await db.apuracaoSnapshot.create({data:{portalClientId:id,competencia,rbt12:1200,receitaPorTipo:{servico:100},receitaInterna:100,receitaExterna:0,estado:'transmitida',numeroDeclaracao:'A',transmitidoEm:new Date('2026-12-01'),dasRetornadoSerpro:100,idempotencyKey:'confirmada:'+id}});
+ await db.companyMonthlyCircular.create({data:{portalClientId:id,competencia,pgdasNumeroDeclaracao:'A',receitaBruta:100,dasTotal:100,serproSyncStatus:'SUCCESS',serproLastSyncAt:new Date('2026-12-01')}});
+ const bytes=Buffer.from('%PDF-SINTETICO '+id);const raw=await db.guide.create({data:{portalClientId:id,competencia,tipo:'SIMPLES',source:'UPLOAD',status:'PROCESSED',valor:100,pdfBytes:bytes,hash:createHash('sha256').update(bytes).digest('hex'),emailStatus:'PENDING'}});
+ const guia=await db.guide.update({where:{id:raw.id},data:{extracted:{conferenciaManualDas:{autorId:user.id,conferidaEm:new Date().toISOString(),numeroDeclaracao:'A',revisao:revisaoConferenciaDas(raw)}}}});
+ return {id,user,guia,entrada:{portalClientId:id,competencia,userId:user.id},cancel:{requestId:randomUUID(),portalClientId:id,competencia,userId:user.id,guideId:guia.id,revisaoDocumento:revisaoCancelamentoEnvioDas(guia)}};}
+ const reserve=(f,client=db,inside=async()=>{})=>reservarSemEntregaExterna(client,[f.guia],async tx=>{await inside();return tx.guide.update({where:{id:f.guia.id},data:{emailStatus:'SENDING'}});});
+ test('03/12: disponível reabre; reserva e reenvio antigo ficam suspensos',async()=>{const f=await seed();expect((await reabrirFechamento(f.entrada,db)).ok).toBe(true);await expect(reserve(f)).rejects.toMatchObject({code:'SN_RETIFICACAO_PENDENTE'});});
+ test('04/08/11/20/22: cancelamento individual de agendamento, idempotência e fila antiga',async()=>{const f=await seed(), untouched=await seed();await db.appSetting.create({data:{key:`guide_email_schedule:${f.id}`,value:{updatedBy:f.user.id,days:[20]}}});
+ await expect(reabrirFechamento(f.entrada,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_PENDENTE',details:{cancelavel:true}});
+ const before=await db.guide.findUnique({where:{id:untouched.guia.id}});
+ expect(await cancelarEnvioDas(f.cancel,db)).toMatchObject({ok:true,cancelamentoConfirmado:true,guideId:f.guia.id});expect(await cancelarEnvioDas(f.cancel,other)).toMatchObject({cancelamentoConfirmado:true});
+ await expect(reserve(f)).rejects.toMatchObject({code:'GUIA_ALTERADA'});await expect(reserve({...f,guia:await db.guide.findUnique({where:{id:f.guia.id}})})).rejects.toMatchObject({code:'SN_DAS_ENVIO_CANCELADO'});await expect(conferirEnvioDasAntesEfeito(f.guia,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_CANCELADO'});
+ expect(await db.guide.findUnique({where:{id:untouched.guia.id}})).toEqual(before);expect((await reabrirFechamento(f.entrada,db)).ok).toBe(true);});
+ test.each(['enviando','indeterminado'])('06/09: %s não confirma cancelamento nem permite retificar',async status=>{const f=await seed();await db.envioGuia.create({data:{guideId:f.guia.id,canal:'WHATSAPP',destino:'synthetic',status}});await expect(cancelarEnvioDas(f.cancel,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_EM_ANDAMENTO'});await expect(reabrirFechamento(f.entrada,other)).rejects.toMatchObject({code:'SN_DAS_ENVIO_EM_ANDAMENTO'});expect((await db.guide.findUnique({where:{id:f.guia.id}})).extracted.cancelamentoEnvioDas).toBeUndefined();});
+ test.each(['enviado','entregue','lido','falhou','cancelado'])('07/08/F: histórico %s sem outra tentativa permite reabertura',async status=>{const f=await seed();const e=await db.envioGuia.create({data:{guideId:f.guia.id,canal:'WHATSAPP',destino:'synthetic',status}});expect((await reabrirFechamento(f.entrada,db)).ok).toBe(true);expect(await db.envioGuia.findUnique({where:{id:e.id}})).toEqual(e);});
+ test('05/20/21: cancela só guia afetada, todos canais, preservando outro item do ciclo',async()=>{const f=await seed();const ids=['EMAIL','WHATSAPP'];for(const canal of ids)await db.envioGuia.create({data:{guideId:f.guia.id,canal,destino:canal+'synthetic',status:'pendente'}});
+ const key=`envio_guias_ciclo:${f.id}:${competencia}`, otherAttempt={id:'outro',guideId:'outra-guia',channel:'EMAIL',status:'STARTED'};
+ await db.appSetting.create({data:{key,value:{portalClientId:f.id,competencia,revision:1,attempts:[{id:'afetado',guideId:f.guia.id,channel:'EMAIL',status:'STARTED'},otherAttempt],warnings:[]}}});
+ const pending=await pendenciasEnvioDas(db,f.entrada);expect(pending.pendencias).toHaveLength(1);expect(pending.pendencias[0].cancelavel).toBe(true);
+ await cancelarEnvioDas(f.cancel,db);expect((await db.envioGuia.findMany({where:{guideId:f.guia.id}})).every(e=>e.status==='cancelado')).toBe(true);const cycle=(await db.appSetting.findUnique({where:{key}})).value;expect(cycle.attempts[0].status).toBe('CANCELLED');expect(cycle.attempts[1]).toEqual(otherAttempt);});
+ test('10: reserva ganha mutex, reabertura concorrente vê envio ativo',async()=>{const f=await seed();let entered,release;const arrived=new Promise(r=>entered=r),hold=new Promise(r=>release=r);const reserving=reserve(f,db,async()=>{entered();await hold;});await arrived;const reopening=reabrirFechamento(f.entrada,other);try{await aguardarBloqueioReal();}finally{release();}await reserving;await expect(reopening).rejects.toMatchObject({code:'SN_DAS_ENVIO_EM_ANDAMENTO'});expect((await db.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:f.id,competencia}}})).estado).toBe('transmitida');});
+ test('10: reabertura ganha mutex, reserva concorrente é rejeitada após aguardar',async()=>{const f=await seed();let entered,release;const arrived=new Promise(r=>entered=r),hold=new Promise(r=>release=r);const wrapped={$transaction:(fn,opts)=>db.$transaction(async tx=>{const proxy=new Proxy(tx,{get(t,k){if(k==='apuracaoSnapshot')return {...t.apuracaoSnapshot,updateMany:async args=>{const r=await t.apuracaoSnapshot.updateMany(args);entered();await hold;return r;}};return t[k];}});return fn(proxy);},opts)};
+ const reopening=reabrirFechamento(f.entrada,wrapped);await arrived;const reserving=reserve(f,other);try{await aguardarBloqueioReal();}finally{release();}expect((await reopening).ok).toBe(true);await expect(reserving).rejects.toMatchObject({code:'SN_RETIFICACAO_PENDENTE'});expect((await db.guide.findUnique({where:{id:f.guia.id}})).emailStatus).toBe('PENDING');});
+ test('22/ACL: vínculo revogado, usuário inativo e guia de outra empresa não alteram dados',async()=>{const f=await seed(),g=await seed();await expect(cancelarEnvioDas({...f.cancel,guideId:g.guia.id},db)).rejects.toMatchObject({code:'GUIA_ALTERADA'});await db.companyFirmAccess.update({where:{companyId_userId:{companyId:f.id,userId:f.user.id}},data:{status:'REVOKED'}});await expect(cancelarEnvioDas(f.cancel,db)).rejects.toMatchObject({code:'forbidden'});await db.user.update({where:{id:g.user.id},data:{status:'inactive'}});await expect(cancelarEnvioDas(g.cancel,db)).rejects.toMatchObject({code:'forbidden'});expect((await db.guide.findUnique({where:{id:f.guia.id}})).emailStatus).toBe('PENDING');});
+ test('11/13: pedido antigo e fila permanecem cancelados; nova intenção manual autenticada permite apenas documento vigente',async()=>{
+ const f=await seed();const req={params:{guideId:f.guia.id},auth:{user:{id:f.user.id}},body:{aceitoEm:'2099-01-01',autorId:'forged'}};
+ await contextoPedidoManualEnvio(req,null,async()=>{
+   const original=pedidoManualEnvioAtual();await cancelarEnvioDas(f.cancel,db);
+   const atual=await db.guide.findUnique({where:{id:f.guia.id}});
+   await expect(reserve({...f,guia:atual})).rejects.toMatchObject({code:'SN_DAS_ENVIO_CANCELADO'});
+   await contextoPedidoManualEnvio(req,null,async()=>{expect(pedidoManualEnvioAtual()).toBe(original);await expect(conferirEnvioDasAntesEfeito(atual,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_CANCELADO'});});
+ });
+ const cancelada=await db.guide.findUnique({where:{id:f.guia.id}});
+ await contextoPedidoManualEnvio(req,null,async()=>{await reserve({...f,guia:cancelada});await conferirEnvioDasAntesEfeito(cancelada,db);},db);
+ const atual=await db.guide.findUnique({where:{id:f.guia.id}});expect(atual.extracted.cancelamentoEnvioDas).toEqual(cancelada.extracted.cancelamentoEnvioDas);
+ await expect(conferirEnvioDasAntesEfeito(atual,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_CANCELADO'});
+ await db.guide.update({where:{id:atual.id},data:{emailStatus:'CANCELLED'}});
+ await db.companyFirmAccess.update({where:{companyId_userId:{companyId:f.id,userId:f.user.id}},data:{status:'REVOKED'}});
+ await contextoPedidoManualEnvio(req,null,async()=>{await expect(conferirEnvioDasAntesEfeito(atual,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_CANCELADO'});});
+ });
+ test('17/21: recibo WhatsApp antigo não conclui nova prévia; somente tentativa correlacionada de todos canais libera',async()=>{
+ const f=await seed();const key='operations_guide_preview:'+randomUUID();const reserved=new Date();
+ const row={companyId:f.id,competencia,state:'RESERVED',reservadaEm:reserved.toISOString(),items:[{guideId:f.guia.id,arquivoHash:f.guia.hash,canais:['EMAIL','WHATSAPP'],destinatarios:{emails:['synthetic@example.invalid'],telefones:[{telefoneE164:'+5511999990000'}]}}],dispatches:{[f.guia.id]:{EMAIL:{status:'ACEITO'}}}};
+ await db.appSetting.create({data:{key,value:row}});
+ const send=await db.envioGuia.create({data:{guideId:f.guia.id,canal:'WHATSAPP',destino:'+5511999990000',status:'enviado'}});
+ const old=await db.envioGuiaTentativa.create({data:{envioGuiaId:send.id,status:'enviado',arquivoSha256:f.guia.hash,criadoEm:new Date(reserved.getTime()-1000)}});
+ await db.envioGuia.update({where:{id:send.id},data:{tentativaAtualId:old.id}});
+ await expect(reabrirFechamento(f.entrada,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_PENDENTE'});
+ const current=await db.envioGuiaTentativa.create({data:{envioGuiaId:send.id,status:'enviado',arquivoSha256:f.guia.hash,criadoEm:new Date(reserved.getTime()+1)}});
+ await db.envioGuia.update({where:{id:send.id},data:{tentativaAtualId:current.id}});
+ expect((await pendenciasEnvioDas(db,f.entrada)).pendencias).toHaveLength(0);
+ await db.appSetting.update({where:{key},data:{value:{...row,items:[{...row.items[0],destinatarios:{...row.items[0].destinatarios,telefones:[{telefoneE164:'+5511888880000'}]}}]}}});
+ await expect(reabrirFechamento(f.entrada,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_PENDENTE'});
+ });
+
+ test('11 C1/pedido/C2: corte novo invalida pedido anterior e retry C1 não muda o corte C2',async()=>{
+ const f=await seed();await cancelarEnvioDas(f.cancel,db);const c1=await db.guide.findUnique({where:{id:f.guia.id}});
+ const req={params:{guideId:f.guia.id},auth:{user:{id:f.user.id}}};const c2={...f.cancel,requestId:randomUUID()};
+ await contextoPedidoManualEnvio(req,null,async()=>{
+   await cancelarEnvioDas(c2,db);const atual=await db.guide.findUnique({where:{id:f.guia.id}});
+   expect(atual.extracted.cancelamentoEnvioDas.id).toBe(c2.requestId);
+   await expect(reserve({...f,guia:atual})).rejects.toMatchObject({code:'SN_DAS_ENVIO_CANCELADO'});
+   await cancelarEnvioDas(f.cancel,db);expect((await db.guide.findUnique({where:{id:f.guia.id}})).extracted.cancelamentoEnvioDas.id).toBe(c2.requestId);
+ },db);
+ await contextoPedidoManualEnvio(req,null,async()=>{await reservarSemEntregaExterna(db,[await db.guide.findUnique({where:{id:f.guia.id}})],async()=>{});},db);
+ expect(c1.extracted.cancelamentoEnvioDas.id).toBe(f.cancel.requestId);
+ });
+
+ test('21: reservas EMAIL e WHATSAPP simultâneas preservam tentativas e bloqueiam reabertura',async()=>{
+ const f=await seed();const out=await Promise.all([registrarEnvio({guideId:f.guia.id,canal:'EMAIL',destino:'sintetico@example.invalid',tx:db}),registrarEnvio({guideId:f.guia.id,canal:'WHATSAPP',destino:'+551199990000',tx:other})]);
+ const reservations=await Promise.all(out.map((o,i)=>marcarEnviando(o.envio.id,i?other:db)));expect(reservations.every(r=>r.reservado)).toBe(true);
+ expect((await pendenciasEnvioDas(db,f.entrada)).pendencias).toHaveLength(1);await expect(reabrirFechamento(f.entrada,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_EM_ANDAMENTO'});
+ });
+ test('07 agenda automática: canais concluídos não produzem pendência eterna',async()=>{
+ const f=await seed();await db.contatoWhatsapp.create({data:{portalClientId:f.id,nome:'SINTETICO',email:'sintetico@example.invalid',ativo:true}});
+ await db.appSetting.create({data:{key:`envio_guias_config:${f.id}`,value:{enabled:true}}});
+ await expect(reabrirFechamento(f.entrada,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_PENDENTE'});
+ await db.envioGuia.create({data:{guideId:f.guia.id,canal:'EMAIL',destino:'sintetico@example.invalid',status:'enviado'}});
+ expect((await reabrirFechamento(f.entrada,db)).ok).toBe(true);
+ });
+
+});

@@ -1,3 +1,4 @@
+import { conferirEnvioDasAntesEfeito } from '../../composition/envioDas.js';
 import { createHash } from 'node:crypto';
 import { exigirCustodiaDasVigente } from '../../composition/custodiaSn.js';
 import { reservarSemEntregaExterna } from '../guides/EntregaExternaGuiaService.js';
@@ -33,7 +34,7 @@ export async function enviarDocumentoGuiaWhatsapp({ conversa, documento, client,
       throw erro('GUIA_ALTERADA', 'A guia mudou ou precisa de conferência. Solicite novamente após a revisão.');
     if (createHash('sha256').update(conteudo).digest('hex') !== g.hash)
       throw erro('GUIA_PDF_DIVERGENTE', 'O PDF não corresponde à revisão da guia.');
-    await exigirCustodiaDasVigente(g, client);
+    await conferirEnvioDasAntesEfeito(g, client);
     return g;
   };
   const guide = await conferir();

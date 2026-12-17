@@ -25,7 +25,7 @@ import { dataDoComprovante } from "../../application/guides/lib/comprovantePagam
 import { createLaboratorioRouter } from "./laboratorio.js";
 import { createPendenciasManuaisRouter } from './pendenciasManuais.js';
 import { Router } from "express";
-import { manualTasks, taskSummary, respondWithTask, captureTaskResponse, backgroundRoute, listTaskRecords } from "../../application/tasks/ManualTaskService.js";
+import { contextoPedidoManualEnvio, manualTasks, taskSummary, respondWithTask, captureTaskResponse, backgroundRoute, listTaskRecords } from "../../application/tasks/ManualTaskService.js";
 import { createExportacaoLoteRouter } from "./exportacaoLote.js";
 import { responderFluxoDeCaixa } from "../fluxoDeCaixaHttp.js";
 import { createAtendimentoPushRouter } from "./atendimentoPush.js";
@@ -3727,7 +3727,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
   // POST /guides/batch-send
   // Recebe { items: [{ portalClientId, competencia }] } e dispara 1 e-mail por empresa
   // com todas as guias da competência anexadas (via sendCompanyGuidesEmail).
-  router.post("/guides/batch-send", requireAccountType("FIRM"), async (req, res) => {
+  router.post("/guides/batch-send", requireAccountType("FIRM"), contextoPedidoManualEnvio, async (req, res) => {
     const appRole = String(req.auth?.user?.role || "").toLowerCase();
     if (!["admin", "contador"].includes(appRole)) {
       return res.status(403).json({ error: "forbidden_admin_or_contador_only" });
@@ -3770,7 +3770,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
   // Portal Cliente (#3.1): POST /guides/liberar-cliente
   // Libera as guias da competência para o app do cliente (+ dispara o e-mail). Molde do batch-send.
   // Body: { items: [{ portalClientId, competencia }] }
-  router.post("/guides/liberar-cliente", requireAccountType("FIRM"), async (req, res, next) => {
+  router.post("/guides/liberar-cliente", requireAccountType("FIRM"), contextoPedidoManualEnvio, async (req, res, next) => {
     const appRole = String(req.auth?.user?.role || "").toLowerCase();
     if (!["admin", "contador"].includes(appRole)) {
       return res.status(403).json({ error: "forbidden_admin_or_contador_only" });
@@ -4397,7 +4397,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         });
       }
     };
-  router.post("/guides/:guideId/resend-email", requireAccountType("FIRM"), resendGuideHandler);
+  router.post("/guides/:guideId/resend-email", requireAccountType("FIRM"), contextoPedidoManualEnvio, resendGuideHandler);
 
   // Portal Cliente: POST /guides/:guideId/liberar-cliente — libera SÓ esta guia e envia SÓ ela
   // por e-mail (worker por-guia). O empacotamento DAS+INSS fica exclusivo do envio em lote da
@@ -4482,9 +4482,9 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         });
       }
     };
-  router.post("/guides/:guideId/liberar-cliente", requireAccountType("FIRM"), releaseGuideHandler);
+  router.post("/guides/:guideId/liberar-cliente", requireAccountType("FIRM"), contextoPedidoManualEnvio, releaseGuideHandler);
 
-  router.post("/companies/:companyId/guides/send-task", requireFirmCompanyAccess(), async (req, res) => {
+  router.post("/companies/:companyId/guides/send-task", requireFirmCompanyAccess(), contextoPedidoManualEnvio, async (req, res) => {
     if (!somenteAdminOuContador(req, res)) return;
     const companyId = String(req.params.companyId), raw = req.body?.items;
     if (!Array.isArray(raw) || !raw.length || raw.length > 500 || new Set(raw.map(i => i?.guideId)).size !== raw.length) {
@@ -4535,7 +4535,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
 
   router.post(
     "/companies/:companyId/guides/send-email-latest",
-    requireAccountType("FIRM"),
+    requireAccountType("FIRM"), contextoPedidoManualEnvio,
     async (req, res) => {
       const portalCompanyId = String(req.params?.companyId || "").trim();
       if (!portalCompanyId) return res.status(400).json({ error: "company_id_required" });
@@ -5394,7 +5394,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     }
   );
 
-  router.post("/guides/emails/send-selected", requireAccountType("FIRM"), async (req, res) => {
+  router.post("/guides/emails/send-selected", requireAccountType("FIRM"), contextoPedidoManualEnvio, async (req, res) => {
     const body = req.body || {};
     const requestedIds = Array.isArray(body.guideIds) ? body.guideIds : [];
     const guideIds = [...new Set(requestedIds.map((id) => String(id || "").trim()).filter(Boolean))];

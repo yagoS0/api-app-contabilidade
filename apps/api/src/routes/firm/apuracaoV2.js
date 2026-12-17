@@ -1,3 +1,4 @@
+import { cancelarEnvioDas } from '../../composition/envioDas.js';
 import { opcoesTratamentosPgdas } from '../../modules/fiscal/publicPgdas.js';
 import { consultarRevisaoLocalSn, confirmarRevisaoLocalSn } from '../../composition/revisaoLocalSn.js';
 import { autorizarLeituraGrupo, consultarGrupoEstabelecimentos, confirmarGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
@@ -1017,10 +1018,17 @@ export function createApuracaoV2Router({ log } = {}) {
         return res.json({ ok: true, result });
       } catch (err) {
         log?.warn?.({ err: err?.message, portalClientId, competencia }, "Falha reabrirFechamento");
-        return bad(res, err?.code === "ESTADO_INVALIDO" ? 409 : statusForFechamentoErr(err), err?.code || "reabrir_failed", err?.message || "Erro");
+        return bad(res, err?.status || (err?.code === "ESTADO_INVALIDO" ? 409 : statusForFechamentoErr(err)), err?.code || "reabrir_failed", err?.message || "Erro", err?.details ? {details:err.details} : {});
       }
     }
   );
+
+  router.post('/fechamento/:competencia/cancelar-envio', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req,res) => {
+    const competencia=String(req.params.competencia);
+    if (req.body?.confirmCompetencia!==competencia) return bad(res,400,'confirm_competencia_mismatch','Confirme a competência.');
+    try { return res.json(await cancelarEnvioDas({portalClientId:String(req.params.companyId),competencia,userId:req.auth?.user?.id,requestId:req.body?.requestId,guideId:String(req.body?.guideId || ''),revisaoDocumento:req.body?.revisaoDocumento},prisma)); }
+    catch(err) { return bad(res,err.status || 409,err.code || 'envio_cancelamento_failed',err.message,err.details?{details:err.details}:{}); }
+  });
 
   router.post('/fechamento/:competencia/cancelar-retificacao', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req, res) => {
     const competencia = String(req.params.competencia);

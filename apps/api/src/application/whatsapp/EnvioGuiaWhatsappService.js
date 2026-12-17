@@ -1,3 +1,4 @@
+import { conferirEnvioDasAntesEfeito } from '../../composition/envioDas.js';
 import { exigirCustodiaDasVigente } from '../../composition/custodiaSn.js';
 import { conferirParcelasParaEnvio, SELECT_PARCELA_ENVIO } from "../guides/GuiaParcelaEnvioGuard.js";
 import { reservarSemEntregaExterna } from '../guides/EntregaExternaGuiaService.js';
@@ -367,7 +368,7 @@ export async function enviarGuiaPorWhatsapp({
 }) {
   if (operationsGuard) await operationsGuard.beforeDispatch({ guide, canal: 'WHATSAPP', destino: contato.telefoneE164 });
   if (automacao) await automacao.beforeDispatch({ stage: "prepare", guide, contato });
-  try { await conferirParcelasParaEnvio([guide]); await exigirCustodiaDasVigente(guide); } catch (err) {
+  try { await conferirParcelasParaEnvio([guide]); await conferirEnvioDasAntesEfeito(guide, prisma); } catch (err) {
     return { ok: false, estado: "bloqueado", enviada: false, guideId: guide.id, motivo: err.code, mensagem: err.message, podeTentarDeNovo: false };
   }
   const { materializou } = await materializarEnvioDeEmailLegado(guide);
@@ -416,7 +417,7 @@ export async function enviarGuiaPorWhatsapp({
   const conferirDestinatario = async () => {
     if (operationsGuard) await operationsGuard.beforeDispatch({ guide, canal: 'WHATSAPP', destino: contato.telefoneE164, pdfBytes: operationsPdf });
     if (automacao) await automacao.beforeDispatch({ stage: "dispatch", guide, contato });
-    await conferirParcelasParaEnvio([guide]); await exigirCustodiaDasVigente(guide);
+    await conferirParcelasParaEnvio([guide]); await conferirEnvioDasAntesEfeito(guide, prisma);
     if (!identidadeWhatsappV2Ativa()) return;
     const atual = await prisma.contatoWhatsapp.findFirst({ where: { id: contato.id, ativo: true, portalClientId: guide.portalClientId, telefoneE164: contato.telefoneE164 } });
     if (!atual?.vinculoNumeroId || !atual.optInEm || (vinculoReservado && atual.vinculoNumeroId !== vinculoReservado)) throw Object.assign(new Error("Confira a identificação e a autorização do destinatário."), { codigo: "DESTINATARIO_ALTERADO" });

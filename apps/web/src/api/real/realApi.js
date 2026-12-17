@@ -2994,6 +2994,11 @@ export function createRealApi() {
       });
     },
     // Q55 — retificação: reabrir uma apuração transmitida + retransmitir como retificadora.
+    async cancelarEnvioDas(companyId, competencia, { guideId, revisaoDocumento, confirmCompetencia, requestId }) {
+      return request(`/firm/companies/${companyId}/fechamento/${competencia}/cancelar-envio`, {
+        method: "POST", body: JSON.stringify({ guideId, revisaoDocumento, confirmCompetencia, requestId }),
+      });
+    },
     async reabrirFechamento(companyId, competencia, motivo, opcoes = {}) {
       return request(`/firm/companies/${companyId}/fechamento/${competencia}/reabrir`, { method: "POST", body: JSON.stringify({ motivo, ...(opcoes.externa === true ? { externa:true, numeroDeclaracaoEsperado:opcoes.numeroDeclaracaoEsperado } : {}) }) });
     },

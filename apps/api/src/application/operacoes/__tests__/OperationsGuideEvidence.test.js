@@ -34,7 +34,8 @@ function fixture() {
     appSetting: { findUnique: jest.fn(async({where})=>records.has(where.key)?{value:structuredClone(records.get(where.key))}:null), findMany: jest.fn(async({where})=>[...records].filter(([k,v])=>k.startsWith(where.key.startsWith)&&(where.AND||[]).every(c=>c.value.path.reduce((value,part)=>value?.[part],v)===c.value.equals)).map(([key,value])=>({key,value:structuredClone(value)}))),
       create: jest.fn(async({data})=>{if(records.has(data.key))throw Error('duplicate');records.set(data.key,structuredClone(data.value));return data;}),
       update: jest.fn(async({where,data})=>{records.set(where.key,structuredClone(data.value));return data;}) } };
-  db.$transaction=async fn=>fn(db);
+  db.$queryRaw = jest.fn(async()=>[{value:{v:1,revision:1}}]);
+ db.$transaction=async fn=>fn(db);
   db.guide.findUnique=jest.fn(async()=>({...guide}));db.guide.updateMany=jest.fn(async()=>({count:1}));
   db.guide.update=jest.fn(async({data})=>{Object.assign(guide,data,{updatedAt:new Date(guide.updatedAt.getTime()+1)});return {...guide};});
   Object.assign(prisma,db);

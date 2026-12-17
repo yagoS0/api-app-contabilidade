@@ -1,3 +1,4 @@
+import { coordenarEnvioDas, conferirEnvioDasAntesEfeito } from '../../composition/envioDas.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { prisma } from '../../infrastructure/db/prisma.js';
 import { destinatariosDeEnvio } from '../whatsapp/ContatoWhatsappService.js';
@@ -145,11 +146,14 @@ export function createOperationsGuideEvidence({ db = prisma, recipients = destin
       if (!value || value.state !== 'PREVIEW' || value.userId !== userId || value.companyId !== companyId || value.competencia !== competencia || value.whatsappRequested !== whatsappRequested || new Date(value.expiresAt) <= now()) throw fail();
       const selection = input => input.map(i => [i.guideId, i.reenviarConfirmado === true]);
       if (JSON.stringify(selection(value.items)) !== JSON.stringify(selection(items))) throw fail();
+      const guias = await Promise.all(value.items.map(i=>getGuide(tx,companyId,competencia,i.guideId)));
+      await coordenarEnvioDas(tx,guias);
+      for(const guia of guias) await conferirEnvioDasAntesEfeito(guia,tx);
       for (const expected of value.items) {
         if (digest(await inspect(tx, companyId, competencia, expected, whatsappRequested)) !== digest(expected)) throw fail();
         await uncertainDelivery(tx, companyId, competencia, expected);
       }
-      await tx.appSetting.update({ where: { key: key(token) }, data: { value: { ...value, state: 'RESERVED', claim } } });
+      await tx.appSetting.update({ where: { key: key(token) }, data: { value: { ...value, state: 'RESERVED', claim, reservadaEm: now().toISOString() } } });
       return value;
     }, { isolationLevel: 'Serializable', timeout: 20000 });
     // Internal capability only. HTTP input never supplies a callback or waives the persisted claim.
@@ -157,6 +161,7 @@ export function createOperationsGuideEvidence({ db = prisma, recipients = destin
       await authorize(database, userId, companyId, true);
       const row = (await database.appSetting.findUnique({ where: { key: key(token) } }))?.value;
       if (row?.claim !== claim || row.state !== 'RESERVED' || row.userId !== userId || row.companyId !== companyId || row.competencia !== competencia || digest(row.items) !== digest(saved.items) || new Date(row.expiresAt) <= now()) throw fail();
+      if(row.cancelados?.[guide?.id]) throw fail('O envio desta guia foi cancelado.');
       const expected = saved.items.find(i => i.guideId === guide?.id);
       if (!expected || !expected.canais.includes(canal) || guide.portalClientId !== companyId || guide.competencia !== competencia) throw fail();
       if (transportedRevision(guide) !== expected.transporteRevision || pdfBytes && bytesHash(pdfBytes) !== expected.arquivoHash) throw fail();
@@ -204,7 +209,7 @@ export function createOperationsGuideEvidence({ db = prisma, recipients = destin
         }, { isolationLevel: 'Serializable', timeout: 20000 });
       },
       async completeDispatch({ guideId, receipt }) {
-        const expected = saved.items.find(i => i.guideId === guideId);
+      const expected = saved.items.find(i => i.guideId === guideId);
         const accepted = Array.isArray(receipt?.accepted) ? receipt.accepted.map(v => String(v).trim().toLowerCase()) : [];
         const proven = typeof receipt?.id === 'string' && receipt.id.length > 0 || typeof receipt?.messageId === 'string' && receipt.messageId.length > 0
           && expected?.destinatarios.emails.length > 0 && expected.destinatarios.emails.every(e => accepted.includes(e)) && !receipt.rejected?.length;

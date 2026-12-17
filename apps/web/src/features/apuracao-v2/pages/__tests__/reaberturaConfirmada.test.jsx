@@ -158,3 +158,113 @@ it('cancela indicação externa com revisão própria sem snapshot local', async
  await waitFor(()=>expect(api.cancelarRetificacao).toHaveBeenCalledWith('empresa','2026-09',{revisaoEsperada:'externa:r1',confirmCompetencia:'2026-09',confirmarValidadeAnterior:true}));
  expect(feedback.notifyError).not.toHaveBeenCalled();
 });
+
+const envioPendente = (cancelavel = true) => Object.assign(Error('Envio bloqueia reabertura'), { payload: {
+  error: cancelavel ? 'SN_DAS_ENVIO_PENDENTE' : 'SN_DAS_ENVIO_EM_ANDAMENTO',
+  details: { cancelavel, envios: [{ guideId: 'guia-A', revisaoDocumento: 'rev-A', cancelavel, estado: cancelavel ? 'PENDENTE' : 'INCERTO' }] },
+} });
+it('envio agendado: aviso aprovado, cancelamento individual confirmado e nova confirmação explícita', async () => {
+  let resolver;
+  const api = cliente(jest.fn().mockRejectedValueOnce(envioPendente()).mockResolvedValue({ok:true,result:{snapshot:{estado:'aberta'}}}));
+  api.cancelarEnvioDas = jest.fn(() => new Promise(resolve => { resolver = resolve; }));
+  render(tela(api)); await confirmar();
+  expect(await screen.findByText('Esta guia possui um envio pendente. Cancele o envio ou aguarde sua conclusão para retificar.')).toBeVisible();
+  expect(screen.queryByRole('button',{name:'Reabrir apuração'})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Cancelar envio'}));
+  fireEvent.click(screen.getByRole('button',{name:'Cancelando…'}));
+  expect(api.cancelarEnvioDas).toHaveBeenCalledTimes(1);
+  expect(api.cancelarEnvioDas).toHaveBeenCalledWith('empresa','2026-09',{guideId:'guia-A',revisaoDocumento:'rev-A',confirmCompetencia:'2026-09',requestId:expect.stringMatching(/^[0-9a-f-]{36}$/i)});
+  expect(screen.getByRole('button',{name:'Voltar'})).toBeDisabled();
+  await act(async()=>resolver({ok:true,cancelamentoConfirmado:true,guideId:'guia-A'}));
+  expect(await screen.findByRole('button',{name:'Reabrir apuração'})).toBeEnabled();
+  expect(api.reabrirFechamento).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('Motivo')).toHaveValue('Conferir receita posterior');
+  api.getFechamento.mockResolvedValue({dados:{estado:'aberta'}});
+  fireEvent.click(screen.getByRole('button',{name:'Reabrir apuração'}));
+  expect(await screen.findByText('Editor de retificação')).toBeVisible();
+});
+it.each([undefined,{ok:true},{ok:true,cancelamentoConfirmado:true,guideId:'outra-guia'}])('cancelamento incompleto ou de outra guia não libera retificação (%j)', async resposta => {
+  const api = cliente(jest.fn().mockRejectedValue(envioPendente()));
+  api.cancelarEnvioDas = jest.fn(async()=>resposta);
+  render(tela(api)); await confirmar();
+  fireEvent.click(await screen.findByRole('button',{name:'Cancelar envio'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Cancelamento não confirmado');
+  expect(screen.queryByRole('button',{name:'Reabrir apuração'})).not.toBeInTheDocument();
+  expect(api.reabrirFechamento).toHaveBeenCalledTimes(1);
+  expect(api.getFechamento).toHaveBeenCalledTimes(1);
+});
+it('envio irreversível ou incerto oferece somente retorno sem cancelar', async () => {
+  const api = cliente(jest.fn().mockRejectedValue(envioPendente(false)));
+  api.cancelarEnvioDas = jest.fn();
+  render(tela(api)); await confirmar();
+  expect(await screen.findByText('Envio em andamento. Aguarde a conclusão para retificar.')).toBeVisible();
+  expect(screen.queryByRole('button',{name:'Cancelar envio'})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Voltar'}));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(api.cancelarEnvioDas).not.toHaveBeenCalled();
+});
+it('cancelamento tardio não altera a competência atual', async () => {
+  let resolver;
+  const api = cliente(jest.fn().mockRejectedValue(envioPendente()));
+  api.cancelarEnvioDas = jest.fn(()=>new Promise(resolve=>{resolver=resolve;}));
+  const view=render(tela(api)); await confirmar();
+  fireEvent.click(await screen.findByRole('button',{name:'Cancelar envio'}));
+  view.rerender(tela(api,'2026-10'));
+  await screen.findByRole('button',{name:'Retificar'});
+  const leituras=api.getFechamento.mock.calls.length;
+  await act(async()=>resolver({ok:true,cancelamentoConfirmado:true,guideId:'guia-A'}));
+  expect(api.getFechamento).toHaveBeenCalledTimes(leituras);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(feedback.notifySuccess).not.toHaveBeenCalled();
+});
+it('cancelamento que passa a irreversível conserva bloqueio sem afirmar sucesso', async () => {
+  const api=cliente(jest.fn().mockRejectedValue(envioPendente()));
+  api.cancelarEnvioDas=jest.fn().mockRejectedValue(envioPendente(false));
+  render(tela(api)); await confirmar();
+  fireEvent.click(await screen.findByRole('button',{name:'Cancelar envio'}));
+  expect(await screen.findByText('Envio em andamento. Aguarde a conclusão para retificar.')).toBeVisible();
+  expect(screen.queryByRole('button',{name:'Cancelar envio'})).not.toBeInTheDocument();
+  expect(api.getFechamento).toHaveBeenCalledTimes(1);
+});
+
+it('dois canais da mesma guia geram um único cancelamento, sem atingir outro documento do lote', async () => {
+ const erro=envioPendente();
+ erro.payload.details.envios.push({...erro.payload.details.envios[0],canal:'EMAIL'});
+ const api=cliente(jest.fn().mockRejectedValue(erro));
+ api.cancelarEnvioDas=jest.fn(async()=>({ok:true,cancelamentoConfirmado:true,guideId:'guia-A'}));
+ render(tela(api)); await confirmar();
+ fireEvent.click(await screen.findByRole('button',{name:'Cancelar envio'}));
+ await screen.findByRole('button',{name:'Reabrir apuração'});
+ expect(api.cancelarEnvioDas).toHaveBeenCalledTimes(1);
+ expect(api.cancelarEnvioDas).toHaveBeenCalledWith('empresa','2026-09',{guideId:'guia-A',revisaoDocumento:'rev-A',confirmCompetencia:'2026-09',requestId:expect.stringMatching(/^[0-9a-f-]{36}$/i)});
+ expect(api.reabrirFechamento).toHaveBeenCalledTimes(1);
+});
+it('cancelamento parcial de guias distintas conserva aviso até nova conferência', async () => {
+ const erro=envioPendente();
+ erro.payload.details.envios.push({guideId:'guia-B',revisaoDocumento:'rev-B',cancelavel:true});
+ const api=cliente(jest.fn().mockRejectedValue(erro));
+ api.cancelarEnvioDas=jest.fn().mockResolvedValueOnce({ok:true,cancelamentoConfirmado:true,guideId:'guia-A'}).mockRejectedValueOnce(Error('Resultado inconclusivo'));
+ render(tela(api)); await confirmar();
+ fireEvent.click(await screen.findByRole('button',{name:'Cancelar envio'}));
+ expect(await screen.findByRole('alert')).toHaveTextContent('Resultado inconclusivo');
+ expect(api.cancelarEnvioDas).toHaveBeenNthCalledWith(2,'empresa','2026-09',{guideId:'guia-B',revisaoDocumento:'rev-B',confirmCompetencia:'2026-09',requestId:expect.stringMatching(/^[0-9a-f-]{36}$/i)});
+ expect(screen.queryByRole('button',{name:'Reabrir apuração'})).not.toBeInTheDocument();
+ expect(api.getFechamento).toHaveBeenCalledTimes(1);
+});
+
+it('retry conserva identidade do cancelamento; nova confirmação recebe outra identidade',async()=>{
+ const api=cliente(jest.fn().mockRejectedValue(envioPendente()));
+ api.cancelarEnvioDas=jest.fn().mockRejectedValue(envioPendente());
+ const view=render(tela(api));await confirmar();
+ fireEvent.click(await screen.findByRole('button',{name:'Cancelar envio'}));
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Cancelar envio'})).toBeEnabled());
+ const first=api.cancelarEnvioDas.mock.calls[0][2].requestId;
+ fireEvent.click(screen.getByRole('button',{name:'Cancelar envio'}));
+ await waitFor(()=>expect(api.cancelarEnvioDas).toHaveBeenCalledTimes(2));
+ expect(api.cancelarEnvioDas.mock.calls[1][2].requestId).toBe(first);
+ view.unmount();
+ render(tela(api));await confirmar();
+ fireEvent.click(await screen.findByRole('button',{name:'Cancelar envio'}));
+ await waitFor(()=>expect(api.cancelarEnvioDas).toHaveBeenCalledTimes(3));
+ expect(api.cancelarEnvioDas.mock.calls[2][2].requestId).not.toBe(first);
+});

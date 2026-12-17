@@ -1,3 +1,4 @@
+import { EnvioPendenteRetificacao, bloqueioEnvioRetificacao } from "../../apuracao/components/EnvioPendenteRetificacao";
 import { HistoricoPgdas } from "../components/HistoricoPgdas";
 import { ComposicaoRbt12 } from "../components/ComposicaoRbt12";
 // Grupo "Fiscal" da empresa → aba "Apuração". É onde a empresa é FECHADA para apuração,
@@ -82,6 +83,7 @@ export function ApuracaoV2Tab({
   const [snap, setSnap] = useState(null);
   const [fechando, setFechando] = useState(null); // { retificar } → abre o FechamentoModal
   const [confirmarRetificacao, setConfirmarRetificacao] = useState(false);
+  const [bloqueioEnvio, setBloqueioEnvio] = useState(null);
   const [confirmarDocumentos, setConfirmarDocumentos] = useState(null);
   const [resultadoDocumentos, setResultadoDocumentos] = useState(null);
   const recuperacaoEmCurso = useRef(false);
@@ -247,7 +249,7 @@ export function ApuracaoV2Tab({
   useEffect(() => {
     reaberturaEmCurso.current = false; reaberturaConfirmada.current = null;
     setReabrindo(false); setAguardandoReleitura(false); setConferindoEnvio(false);
-    setFechando(null); setConfirmarRetificacao(false); setRelatorioAberto(false); setHistoricoAberto(false); }, [contexto]);
+    setFechando(null); setConfirmarRetificacao(false); setBloqueioEnvio(null); setRelatorioAberto(false); setHistoricoAberto(false); }, [contexto]);
   const [conferindoEnvio, setConferindoEnvio] = useState(false);
   async function conferirEnvio() {
     if (conferindoEnvio) return;
@@ -304,7 +306,11 @@ export function ApuracaoV2Tab({
       setConfirmarRetificacao(false);
       await carregarApuracao();
     } catch (err) {
-      if (contextoAtual.current === contexto) feedback?.notifyError?.(err?.message || "Falha ao reabrir para retificar");
+      if (contextoAtual.current === contexto) {
+        const bloqueio = bloqueioEnvioRetificacao(err);
+        if (bloqueio) setBloqueioEnvio(bloqueio);
+        else feedback?.notifyError?.(err?.message || "Falha ao reabrir para retificar");
+      }
     } finally {
       if (contextoAtual.current === contexto) {
         reaberturaEmCurso.current = false;
@@ -482,7 +488,10 @@ export function ApuracaoV2Tab({
         />
       )}
 
-      {confirmarRetificacao && <Modal titulo={confirmarRetificacao === "cancelar" ? "Cancelar retificação" : "Reabrir apuração para retificar"} tamanho="sm" ocupado={reabrindo} aoFechar={() => setConfirmarRetificacao(false)} rodape={<><Button variant="secondary" disabled={reabrindo} onClick={() => setConfirmarRetificacao(false)}>Cancelar</Button><Button disabled={reabrindo || (confirmarRetificacao !== 'cancelar' && !motivoRetificacao.trim())} onClick={confirmarRetificacao === 'cancelar' ? cancelarRetificacao : abrirRetificar}>{reabrindo ? (confirmarRetificacao === 'cancelar' ? 'Salvando…' : 'Reabrindo…') : confirmarRetificacao === 'cancelar' ? 'Confirmar validade anterior e cancelar' : 'Reabrir apuração'}</Button></>}>
+      {bloqueioEnvio && <EnvioPendenteRetificacao key={`${companyId}:${competencia}`} api={api} companyId={companyId} competencia={competencia} bloqueio={bloqueioEnvio}
+        aoVoltar={() => { setBloqueioEnvio(null); setConfirmarRetificacao(false); }}
+        aoCancelar={async () => { setBloqueioEnvio(null); await carregarApuracao(); }} />}
+      {confirmarRetificacao && !bloqueioEnvio && <Modal titulo={confirmarRetificacao === "cancelar" ? "Cancelar retificação" : "Reabrir apuração para retificar"} tamanho="sm" ocupado={reabrindo} aoFechar={() => setConfirmarRetificacao(false)} rodape={<><Button variant="secondary" disabled={reabrindo} onClick={() => setConfirmarRetificacao(false)}>Cancelar</Button><Button disabled={reabrindo || (confirmarRetificacao !== 'cancelar' && !motivoRetificacao.trim())} onClick={confirmarRetificacao === 'cancelar' ? cancelarRetificacao : abrirRetificar}>{reabrindo ? (confirmarRetificacao === 'cancelar' ? 'Salvando…' : 'Reabrindo…') : confirmarRetificacao === 'cancelar' ? 'Confirmar validade anterior e cancelar' : 'Reabrir apuração'}</Button></>}>
         <p><strong>{razao || 'Empresa'}</strong> · {competencia}</p>
         <p>{confirmarRetificacao === "cancelar" ? "Confirmo que a declaração anterior continua válida. O cancelamento restabelece a disponibilidade do DAS correspondente, sem enviar a guia." : "A declaração anterior permanece no histórico. Revise os valores antes de transmitir a retificadora."}</p>
         {confirmarRetificacao !== "cancelar" && <label style={{ display: 'grid', gap: 6 }}>Motivo<textarea value={motivoRetificacao} onChange={e => setMotivoRetificacao(e.target.value)} disabled={reabrindo} rows={3} maxLength={2000} /></label>}

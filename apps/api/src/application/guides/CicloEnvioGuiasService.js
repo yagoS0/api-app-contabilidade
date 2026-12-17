@@ -1,3 +1,5 @@
+import { conferirEnvioDasAntesEfeito } from '../../composition/envioDas.js';
+import { coordenarEscopoLocal } from '../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { exigirCustodiaDasVigente } from '../../composition/custodiaSn.js';
 import { exigirCustodiaDas } from '../../modules/fiscal/publicPgdas.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -27,6 +29,7 @@ export function createCicloEnvioGuiasService(deps = {}) {
   async function mutate(portalClientId, competencia, fn) {
     const key = keyOf(portalClientId, competencia);
     return db.$transaction(async tx => {
+      await coordenarEscopoLocal(tx,{portalClientId,competencia});
       await tx.appSetting.upsert({ where: { key }, create: { key, value: stateBase(portalClientId, competencia) }, update: {} });
       const row = await tx.appSetting.findUnique({ where: { key } });
       const lock = await tx.appSetting.updateMany({ where: { key, value: { equals: row.value } }, data: { value: row.value } });
@@ -43,9 +46,13 @@ export function createCicloEnvioGuiasService(deps = {}) {
     assertActive();
     const snapshot = await load(portalClientId, competencia);
     if (!snapshot.dto.enabled || snapshot.dto.paused) return snapshot.dto;
-    const selected = selecionarGuiasNaJanela(snapshot);
+    const selected = [];
+    for (const item of selecionarGuiasNaJanela(snapshot)) {
+      try { await conferirEnvioDasAntesEfeito(item.guide,db); selected.push(item); } catch { /* Inelegível não adquire tentativa de transporte. */ }
+    }
     const owner = randomUUID(), startedAt = now().toISOString();
-    const claimed = await mutate(portalClientId, competencia, state => {
+    const claimed = await mutate(portalClientId, competencia, async (state, tx) => {
+      for (const item of selected) await conferirEnvioDasAntesEfeito(item.guide,tx);
       for (const w of state.warnings) {
         if (!w.resolvedAt && snapshot.dto.expectation.state === 'KNOWN' && !snapshot.dto.expectation.missing.length && ['EXPECTATIVA_A_CONFERIR', 'PARTIAL_DEADLINE', 'PARTIAL_DUE', 'COMPLEMENT'].includes(w.code)) { w.resolvedAt = now().toISOString(); w.resolution = 'Cobertura documental conferida no ciclo'; }
       }
@@ -70,7 +77,7 @@ export function createCicloEnvioGuiasService(deps = {}) {
       if (current.dto.items.find(g => g.guideId === item.guide.id)?.reason) throw fail('ENVIO_GUIAS_REVISAO_NECESSARIA', 'Confira a guia antes do envio.');
       if (!guide || guide.status !== 'PROCESSED' || guide.paymentStatus === 'PAID' || revisaoDocumentoEnvio(guide) !== item.documentRevision) throw fail('ENVIO_GUIAS_DOCUMENTO_ALTERADO', 'A guia mudou durante o preparo.');
       exigirCustodiaDas(guide);
-      await exigirCustodiaDasVigente(guide,db);
+      await conferirEnvioDasAntesEfeito(guide,db);
       await conferirParcelasParaEnvio([guide], { client: db });
       const destinations = item.target.channel === 'EMAIL' ? current.destinations.emails : current.destinations.telefones.map(c => c.telefoneE164);
       if (!destinations.includes(item.target.destination)) throw fail('ENVIO_GUIAS_DESTINO_ALTERADO', 'O destinatário mudou durante o preparo.');
