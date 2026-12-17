@@ -23,7 +23,7 @@ export async function contextoPedidoManualEnvio(req, _res, next, db = prisma) {
     const ids=req.body?.guideIds;
     await capturarCortesEnvio(guideId ? {id:String(guideId)} : companyId ? {portalClientId:String(companyId)} : Array.isArray(ids) && ids.length && ids.length<=500 ? {id:{in:ids.map(String)}} : null,db);
     return next();
-  });
+  }).catch(next);
 }
 
 export const TASK_STALE_MS = 120000;

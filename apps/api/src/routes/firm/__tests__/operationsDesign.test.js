@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { revisaoConferenciaDas } from '../../../modules/fiscal/publicPgdas.js';
+import { contextoPedidoManualEnvio, pedidoManualEnvioAtual } from '../../../application/tasks/ManualTaskService.js';
 import express from 'express';
 import request from 'supertest';
 import PDFDocument from 'pdfkit';
@@ -176,7 +179,13 @@ test('evidence GET rechecks persisted user and does not issue a preview or send'
 });
 
 test('send-task binds the token to actual selection and propagates its server guard to selected email',async()=>{
- const g={id:'g',portalClientId:'a',competencia:'2026-10',tipo:'SIMPLES',status:'PROCESSED',paymentStatus:'OPEN',valor:100,hash:'fixture',pdfBytes:Buffer.from('%PDF-fixture'),vencimento:new Date('2026-11-20')};
+ const g={id:'g',portalClientId:'a',competencia:'2026-10',tipo:'SIMPLES',source:'LOCAL',status:'PROCESSED',paymentStatus:'OPEN',valor:100,hash:createHash('sha256').update(fixture).digest('hex'),pdfBytes:fixture,updatedAt:new Date('2026-12-16'),vencimento:new Date('2026-11-20')};
+ g.extracted={conferenciaManualDas:{autorId:'u',conferidaEm:'2026-12-16T00:00:00Z',numeroDeclaracao:'123',revisao:revisaoConferenciaDas(g)}};
+ accessDb.guide.findMany=jest.fn(async()=>[g]);
+ accessDb.apuracaoSnapshot={findUnique:jest.fn(async()=>null)};
+ accessDb.companyMonthlyCircular={findUnique:jest.fn(async()=>({portalClientId:'a',competencia:'2026-10',pgdasNumeroDeclaracao:'123',updatedAt:new Date('2026-12-16')}))};
+ accessDb.portalClient={findUnique:jest.fn(async()=>({id:'a',cnpj:'12345678000190'}))};
+ accessDb.$queryRaw=jest.fn(async(sql,key)=>{if(!sql.join('').includes('INSERT INTO "AppSetting"')||!key?.startsWith('fs12_coord_v1:'))throw Error('SQL não suportado pela fixture');return [{value:{v:1,revision:1}}];});
  const values=new Map();
  accessDb.user.findUnique.mockResolvedValue({id:'u',status:'active',role:'contador',accountType:'FIRM'});
  accessDb.guide.findUnique.mockResolvedValue(g);accessDb.guide.findFirst.mockResolvedValue(g);
@@ -271,3 +280,13 @@ test.each([
  expect(executarOperacao).not.toHaveBeenCalled();
  expect(storage.downloadBuffer).not.toHaveBeenCalled();
 });
+
+ test('falha DB na captura do pedido retorna500 sem despacho e não vaza contexto para nova solicitação',async()=>{
+ let rejeitadoId,aceitoId;const executar=jest.fn((_req,res)=>{aceitoId=pedidoManualEnvioAtual().id;return res.json({ok:true});});
+ accessDb.guide.findMany=jest.fn().mockImplementationOnce(async()=>{rejeitadoId=pedidoManualEnvioAtual().id;throw Error('DB sintético indisponível');}).mockResolvedValue([]);
+ const api=express();api.use((req,_res,next)=>{req.auth={user:{id:'u'}};next();});
+ api.post('/companies/:companyId/send',contextoPedidoManualEnvio,executar);
+ api.use((err,_req,res,_next)=>res.status(500).json({ok:false,error:'DB_UNAVAILABLE'}));
+ const first=await request(api).post('/companies/a/send');expect(first.status).toBe(500);expect(executar).not.toHaveBeenCalled();expect(runGuideEmailWorkerSelected).not.toHaveBeenCalled();expect(accessDb.$transaction).not.toHaveBeenCalled();expect(pedidoManualEnvioAtual()).toBeUndefined();
+ const second=await request(api).post('/companies/a/send');expect(second.status).toBe(200);expect(executar).toHaveBeenCalledTimes(1);expect(aceitoId).not.toBe(rejeitadoId);expect(pedidoManualEnvioAtual()).toBeUndefined();
+ });
