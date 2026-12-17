@@ -156,4 +156,8 @@ test.each([
   expect(createOrUpdateGuideFromProcessing).not.toHaveBeenCalled();
 });
 
-beforeEach(()=>adaptarGuias(prisma));
+beforeEach(()=>{
+ prisma.apuracaoSnapshot={findUnique:jest.fn(async()=>null)};
+ prisma.appSetting={findMany:jest.fn(async()=>[])};
+ adaptarGuias(prisma);
+});

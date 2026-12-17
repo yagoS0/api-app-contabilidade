@@ -1,3 +1,4 @@
+import { serializacaoFs12, chaveCoordenacaoFs12 } from '../../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID,createHash } from 'node:crypto';
 import {revisaoConferenciaDas} from '../../../modules/fiscal/publicPgdas.js';
@@ -33,7 +34,7 @@ const url=process.env.TEST_CICLO_PG_URL;
   await pg.guide.update({where:{id:guideId},data:{extracted:{conferenciaManualDas:{autorId:'test-accountant',conferidaEm:new Date().toISOString(),numeroDeclaracao:'',revisao:revisaoConferenciaDas(manual)}}}});
   const concurrent=await Promise.allSettled([execute(),execute()]);
   expect(concurrent.some(r=>r.status==='fulfilled')).toBe(true);
-  for(const r of concurrent.filter(r=>r.status==='rejected')) expect(['P2034','P2002','ENVIO_GUIAS_CONCORRENTE']).toContain(r.reason.code);
+  for(const r of concurrent.filter(r=>r.status==='rejected')) expect(serializacaoFs12(r.reason) || ['P2002','ENVIO_GUIAS_CONCORRENTE'].includes(r.reason.code)).toBe(true);
   expect(transport).toHaveBeenCalledTimes(1);
   const persisted=await pg.appSetting.findUnique({where:{key}});
   expect(persisted.value.attempts).toHaveLength(1);expect(persisted.value.attempts[0]).toMatchObject({guideId,status:'SENT',channel:'EMAIL',destination:'destino@example.test'});
@@ -46,6 +47,6 @@ const url=process.env.TEST_CICLO_PG_URL;
   await pg.guide.update({where:{id:guideId},data:{hash:randomUUID()}});
   await execute();expect(transport).toHaveBeenCalledTimes(1);
  } finally {
-  try {await pg.envioGuiaTentativa.deleteMany({where:{envioGuia:{guideId}}});await pg.envioGuia.deleteMany({where:{guideId}});await pg.guide.deleteMany({where:{id:guideId,portalClientId:id}});await pg.appSetting.deleteMany({where:{key:{in:[key,configKey,monthlyKey]}}});await pg.portalClient.deleteMany({where:{id,razao:'ENVIO SINTETICO'}});await pg.client.deleteMany({where:{id:clientId,name:'ENVIO SINTETICO'}});}finally{await pg.$disconnect();}
+  try {await pg.envioGuiaTentativa.deleteMany({where:{envioGuia:{guideId}}});await pg.envioGuia.deleteMany({where:{guideId}});await pg.guide.deleteMany({where:{id:guideId,portalClientId:id}});await pg.appSetting.deleteMany({where:{key:{in:[key,configKey,monthlyKey,chaveCoordenacaoFs12({portalClientId:id,competencia:'2026-10'})]}}});await pg.portalClient.deleteMany({where:{id,razao:'ENVIO SINTETICO'}});await pg.client.deleteMany({where:{id:clientId,name:'ENVIO SINTETICO'}});}finally{await pg.$disconnect();}
  }
 },30000);

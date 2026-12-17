@@ -22,7 +22,10 @@ function setup() {
     updatedAt:new Date('2026-12-16T00:00:00.001Z'), pdfBytes:conteudo, vencimento: '2026-10-20', hash: createHash('sha256').update(conteudo).digest('hex'), liberadaCliente: true, status: 'PROCESSED' };
   conferirManualFixture(guide);
   const conversa = { id: 'conv', portalClientId: 'c', telefoneE164: '5511000000000' };
-  const client = { apuracaoSnapshot:{findUnique:async()=>null}, portalClient: { findUnique:async()=>({ id:guide.portalClientId, cnpj:'11222333000181' }) },
+  const client = { $queryRaw:jest.fn(async(sql,key)=>{
+    if(!sql.join('').includes('INSERT INTO "AppSetting"') || !key?.startsWith('fs12_coord_v1:'))throw Error('SQL não suportado pela fixture');
+    return [{value:{v:1,revision:1}}];
+  }), apuracaoSnapshot:{findUnique:async()=>null}, portalClient: { findUnique:async()=>({ id:guide.portalClientId, cnpj:'11222333000181' }) },
     companyMonthlyCircular: { findUnique:async()=>({ portalClientId:guide.portalClientId, competencia:'2026-09', pgdasNumeroDeclaracao:'123', updatedAt:new Date('2026-12-16T00:00:00.001Z') }) }, mensagemWhatsapp: { findUnique: jest.fn(async () => ({ id: 'entrada', conversaId: 'conv', direcao: 'in' })) }, guide: { findFirst: jest.fn(async () => guide), findUnique: jest.fn(async () => guide), updateMany: jest.fn(async () => ({ count: 1 })) },
     appSetting: { findMany:async()=>[], create: jest.fn(async ({ data }) => { if (records.has(data.key)) throw Object.assign(Error(), { code: 'P2002' }); records.set(data.key, data.value); }),
       update: jest.fn(async ({ where, data }) => { records.set(where.key, data.value); }) } };

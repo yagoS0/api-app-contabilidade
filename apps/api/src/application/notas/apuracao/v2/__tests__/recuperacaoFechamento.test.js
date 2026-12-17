@@ -13,6 +13,8 @@ jest.mock("../../../../../infrastructure/db/prisma.js", () => {
   return {
     prisma: {
       portalClient: model(),
+      guide: model(),
+      envioGuia: model(),
       apuracaoPeriodoRecusado: model(),
       serproChamada: model(),
       entregaObrigacaoArquivo: model(),
@@ -169,7 +171,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   getRbt12.mockReset().mockImplementation(async input => mockBaseRbt(input));
   lease.assertActive.mockReset();
-  prisma.appSetting = { findUnique: jest.fn(async ({ where }) => where.key === 'opcao_apuracao:p1:2026-10' ? { value: opcaoSintetica } : null) };
+  prisma.appSetting = { findMany: jest.fn(async()=>[]), findUnique: jest.fn(async ({ where }) => where.key === 'opcao_apuracao:p1:2026-10' ? { value: opcaoSintetica } : null) };
   prisma.$transaction = run => run(prisma);
   prisma.$queryRaw = jest.fn(async () => [{ value: { v: 1, revision: 1 } }]);
   acquireGuideLease.mockResolvedValue(lease);

@@ -5,6 +5,10 @@ jest.mock("../../../infrastructure/db/prisma.js", () => {
   const models = {};
   return { prisma: new Proxy({}, { get(_target, model) {
     if (typeof model === "symbol") return undefined;
+    if (model === '$queryRaw') return async(sql,key)=>{
+      if(!sql.join('').includes('INSERT INTO "AppSetting"') || !key?.startsWith('fs12_coord_v1:'))throw Error('SQL não suportado pela fixture');
+      return [{value:{v:1,revision:1}}];
+    };
     if (!models[model]) models[model] = new Proxy({}, { get(target, method) {
       if (typeof method === "symbol") return undefined;
       return target[method] || (target[method] = jest.fn());
@@ -51,7 +55,7 @@ beforeEach(() => {
   prisma.apuracaoSnapshot.findUnique.mockResolvedValue(null);
   prisma.appSetting.findMany.mockResolvedValue([]);
   contatos = [];
-  mockSend.mockResolvedValue({});
+  mockSend.mockImplementation(async payload=>{await payload.beforeDispatch?.();return {id:'synthetic-accepted'};});
   // Não carregar uma remoção programada para o teste seguinte se a execução falhar antes do PDF.
   getGuidePdfBuffer.mockReset().mockResolvedValue(Buffer.from("%PDF-1.4 teste"));
   // A conferência/reserva também lê evidências de entrega externa antes do transporte.

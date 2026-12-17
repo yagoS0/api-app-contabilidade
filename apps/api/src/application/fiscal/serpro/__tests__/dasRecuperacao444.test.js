@@ -141,4 +141,8 @@ describe.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('DAS 4.4.4 %s', serviceId =>
   });
 });
 
-beforeEach(()=>adaptarGuias(prisma));
+beforeEach(()=>{
+ prisma.apuracaoSnapshot={findUnique:jest.fn(async()=>null)};
+ prisma.appSetting={findMany:jest.fn(async()=>[])};
+ adaptarGuias(prisma);
+});

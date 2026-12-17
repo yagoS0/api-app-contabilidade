@@ -1,3 +1,4 @@
+import { envioDasCancelado } from '../../../composition/envioDas.js';
 import { createHash } from 'node:crypto';
 import { revisaoConferenciaDas } from '../../../modules/fiscal/publicPgdas.js';
 jest.mock("../ConsentimentoWhatsappService.js", () => ({ conferirEnvioConsentido: jest.fn(async () => {}), lerConsentimentoWhatsapp: jest.fn(async () => null), processarConsentimentoWhatsapp: jest.fn(async () => null) }));
@@ -27,6 +28,11 @@ jest.mock("../../guides/GuideStorageService.js", () => ({ GuideStorageService: j
 
 jest.mock("../../../infrastructure/db/prisma.js", () => ({
   prisma: {
+    // O conflito real entre conexões é coberto em lote33EnvioDas.postgres; aqui só o adapter SQL.
+    $queryRaw: jest.fn(async (sql, key) => {
+      if (!sql.join('').includes('INSERT INTO "AppSetting"') || !key?.startsWith('fs12_coord_v1:')) throw Error('SQL não suportado pela fixture');
+      return [{value:{v:1,revision:1}}];
+    }),
     portalClient: { findUnique: jest.fn() },
     appSetting: { findMany: jest.fn(async()=>[]) },
     companyMonthlyCircular: { findUnique: jest.fn() },
@@ -832,3 +838,9 @@ describe('guarda do envio automático no consumidor WhatsApp',()=>{
   expect(beforeDispatch.mock.calls.length).toBeGreaterThan(2);
  });
 });
+
+ test('cancelamento: legado sem marcador não calcula revisão inválida; marcador presente mantém falha fechada',()=>{
+ const guide={tipo:'SIMPLES',vencimento:new Date('invalid'),portalClientId:'emp1',competencia:'2026-08'};
+ expect(envioDasCancelado(guide)).toBe(false);
+ expect(()=>envioDasCancelado({...guide,extracted:{cancelamentoEnvioDas:{revisaoDocumento:'revisao-anterior'}}})).toThrow(RangeError);
+ });

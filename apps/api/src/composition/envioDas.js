@@ -7,7 +7,7 @@ import { exigirCustodiaDasVigente } from './custodiaSn.js';
 
 const erro = (code, message, details) => Object.assign(new Error(message), { code, status: 409, details });
 export const revisaoCancelamentoEnvioDas = guia => createHash('sha256').update(JSON.stringify([guia.id, revisaoConferenciaDas(guia)])).digest('hex');
-export const envioDasCancelado = guia => dasMensal(guia) && guia.extracted?.cancelamentoEnvioDas?.revisaoDocumento === revisaoCancelamentoEnvioDas(guia);
+export const envioDasCancelado = guia => dasMensal(guia) && Boolean(guia.extracted?.cancelamentoEnvioDas?.revisaoDocumento) && guia.extracted.cancelamentoEnvioDas.revisaoDocumento === revisaoCancelamentoEnvioDas(guia);
 export async function exigirEnvioDasNaoCancelado(guia, db) {
   if (!envioDasCancelado(guia)) return;
   const pedido = pedidoManualEnvioAtual();

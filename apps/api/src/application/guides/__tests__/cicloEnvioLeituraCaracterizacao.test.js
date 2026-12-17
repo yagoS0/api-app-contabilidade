@@ -6,11 +6,14 @@ jest.mock('../../whatsapp/ContatoWhatsappService.js', () => ({ destinatariosDeEn
 jest.mock('../../whatsapp/EnvioGuiaWhatsappService.js', () => ({ carregarCanal: jest.fn(), enviarGuiaPorWhatsapp: jest.fn() }));
 jest.mock('../GuideCompanyEmailService.js', () => ({ enviarGuiasExatasDoCiclo: jest.fn() }));
 
+import { createHash } from 'node:crypto';
+import { revisaoConferenciaDas } from '../../../modules/fiscal/publicPgdas.js';
 import { lerInssManual } from '../../operacoes/OperationsManualInss.js';
 import { lerAutomacaoEmpresa } from '../../fiscal/serpro/CompanyAutomationService.js';
 import { createCicloEnvioGuiasService, revisaoDocumentoEnvio } from '../CicloEnvioGuiasService.js';
 
 // Golden outputs captured before extraction on 3a1b82b254ef9b8a3c9f3fd99df839a1ba5a025f.
+// Lote33: preserve full DTO/read-order assertions with a confirmed manual DAS and the actual fiscal read ports.
 // Dependencies record actual call order; no replica of selection or projection rules.
 const time = '2026-11-13T11:00:00.000Z';
 const input = { portalClientId: 'a', competencia: '2026-10' };
@@ -28,8 +31,10 @@ function fixture() {
     ['serpro_runtime_settings', { rotinas: { simples_envio_guias: { enabled: true, frequency: 'DAILY', hour: 8 } } }],
   ]);
   const guides = [{ id: 'g', portalClientId: 'a', competencia: '2026-10', tipo: 'SIMPLES', status: 'PROCESSED',
-    valor: '100', hash: 'hash', pdfBytes: Buffer.from('%PDF-sintetico'), vencimento: new Date('2026-11-20T00:00:00Z'),
+    source: 'LOCAL', valor: '100', hash: createHash('sha256').update('%PDF-sintetico').digest('hex'), pdfBytes: Buffer.from('%PDF-sintetico'), vencimento: new Date('2026-11-20T00:00:00Z'),
     updatedAt: new Date(time), paymentStatus: 'PENDING', emailStatus: 'PENDING', liberadaCliente: false }];
+  const conferir = () => { guides[0].extracted = { conferenciaManualDas: { autorId: 'contador-sintetico', conferidaEm: time, numeroDeclaracao: '123', revisao: revisaoConferenciaDas(guides[0]) } }; };
+  conferir();
   const destinations = { emails: ['contador@example.test'], telefones: [] };
   const projection = { das: { required: true, ok: true }, inss: { required: false, ok: true },
     parcDas: { required: false, ok: true }, guiasParcelamentoMes: [], expectativaParcelamentoInconclusiva: false };
@@ -43,9 +48,11 @@ function fixture() {
     company: { findUnique: read('company.findUnique', () => ({ regimeTributario: 'SIMPLES' })) },
     regimeHistorico: { findMany: read('regimeHistorico.findMany', () => history) },
     feriado: { findMany: read('feriado.findMany', () => []) },
-    guide: { findMany: read('guide.findMany', ({ where }) => guides.filter(g => g.portalClientId === where.portalClientId && g.competencia === where.competencia)), updateMany: writes[0] },
+    companyMonthlyCircular: { findUnique: read('companyMonthlyCircular.findUnique', () => null) },
+    apuracaoSnapshot: { findUnique: read('apuracaoSnapshot.findUnique', () => ({ ...input, estado: 'transmitida', numeroDeclaracao: '123', transmitidoEm: time, updatedAt: new Date(time) })) },
+    guide: { findUnique: read('guide.findUnique', ({ where }) => guides.find(g => g.id === where.id)), findMany: read('guide.findMany', ({ where }) => guides.filter(g => g.portalClientId === where.portalClientId && g.competencia === where.competencia)), updateMany: writes[0] },
     envioGuia: { findMany: read('envioGuia.findMany', () => ledger) },
-    appSetting: { findUnique: read('appSetting.findUnique', ({ where }) => settings.has(where.key) ? { key: where.key, value: structuredClone(settings.get(where.key)) } : null),
+    appSetting: { findMany: read('appSetting.findMany', () => []), findUnique: read('appSetting.findUnique', ({ where }) => settings.has(where.key) ? { key: where.key, value: structuredClone(settings.get(where.key)) } : null),
       upsert: writes[1], updateMany: writes[2], update: writes[3] },
     $transaction: writes[4],
   };
@@ -68,7 +75,7 @@ function fixture() {
     attempts: [{ id: 'tentativa-1', guideId: 'g', channel: 'EMAIL', destination: destinations.emails[0], documentRevision: revision, status }],
   });
   const assertReadOnly = () => [...writes, deps.email, deps.whatsapp].forEach(fn => expect(fn).not.toHaveBeenCalled());
-  return { service, db, trace, deps, guides, destinations, projection, portal, history, ledger, settings, automation, attempt, assertReadOnly };
+  return { service, db, trace, deps, guides, destinations, projection, portal, history, ledger, settings, automation, attempt, conferir, assertReadOnly };
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -77,7 +84,7 @@ test.each([
   ['guia não liberada', () => {}],
   ['guia liberada', f => { f.guides[0].liberadaCliente = true; }],
   ['guia paga', f => { f.guides[0].paymentStatus = 'PAID'; }],
-  ['documento substituído após tentativa', f => { f.attempt(); f.guides[0].hash = 'revisao-substituida'; }],
+  ['documento substituído após tentativa', f => { f.attempt(); f.guides[0].pdfBytes = Buffer.from('%PDF-substituido'); f.guides[0].hash = createHash('sha256').update(f.guides[0].pdfBytes).digest('hex'); f.conferir(); }],
   ['envio confirmado', f => f.attempt()],
   ['resultado indeterminado', f => f.attempt('UNCERTAIN')],
   ['recibo tardio de falha após aceite', f => { f.attempt(); f.ledger.push({ guideId: 'g', canal: 'EMAIL', destino: 'contador@example.test', status: 'falhou' }); }],

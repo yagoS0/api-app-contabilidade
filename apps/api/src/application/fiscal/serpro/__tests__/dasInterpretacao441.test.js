@@ -149,4 +149,8 @@ test('public parsing exports retain their contracts and reference behavior', () 
 });
 
 
-beforeEach(()=>adaptarGuias(prisma));
+beforeEach(()=>{
+ prisma.apuracaoSnapshot={findUnique:jest.fn(async()=>null)};
+ prisma.appSetting={findMany:jest.fn(async()=>[])};
+ adaptarGuias(prisma);
+});

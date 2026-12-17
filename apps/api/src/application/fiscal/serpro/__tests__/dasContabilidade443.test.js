@@ -158,4 +158,8 @@ test('missing circular refuses before provider, document or accounting writes', 
  expect(prisma.companyMonthlyCircular.updateMany).not.toHaveBeenCalled();
  expect(generateEntriesFromCircular).not.toHaveBeenCalled();
 });
-beforeEach(()=>adaptarGuias(prisma));
+beforeEach(()=>{
+ prisma.apuracaoSnapshot={findUnique:jest.fn(async()=>null)};
+ prisma.appSetting={findMany:jest.fn(async()=>[])};
+ adaptarGuias(prisma);
+});

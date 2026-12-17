@@ -83,6 +83,13 @@ function banco() {
     return row;
   };
   const client = { rows, hooks };
+  // Emula somente o INSERT/UPDATE do mutex existente; guardas fiscais continuam reais.
+  client.$queryRaw = jest.fn(async (sql, key) => {
+    if (!sql.join('').includes('INSERT INTO "AppSetting"') || !key?.startsWith('fs12_coord_v1:')) throw Error('SQL não suportado pela fixture');
+    let row=rows.appSetting.find(r=>r.key===key);
+    if (!row) { row={id:`coord-${++sequencia}`,key,value:{v:1,revision:0}};rows.appSetting.push(row); }
+    row.value.revision+=1;return [{value:copy(row.value)}];
+  });
   for (const name of Object.keys(rows)) {
     const normalizarWhere = where => where?.canal_telefoneE164 || where?.sistemaId_chave || where?.solicitacaoId_mensagemId || where || {};
     const encontrar = where => rows[name].find(row => casa(expandir(name, row), normalizarWhere(where)));
