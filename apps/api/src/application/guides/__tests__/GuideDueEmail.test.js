@@ -30,7 +30,12 @@ beforeEach(() => {
     const ids = typeof query.where.id === "string" ? [query.where.id] : query.where.id?.in || [];
     return { count: guides.filter(g => ids.includes(g.id)).length };
   });
+  prisma.$queryRaw = jest.fn(async (sql, key) => {
+    if (!sql.join('').includes('INSERT INTO "AppSetting"') || !key?.startsWith('fs12_coord_v1:')) throw new Error('SQL nao suportado pela fixture');
+    return [{ value: { v: 1, revision: 1 } }];
+  });
   prisma.$transaction.mockImplementation((fn) => fn(prisma));
+  send.mockImplementation(async ({ beforeDispatch }) => { await beforeDispatch(); return { id: 'synthetic-accepted' }; });
   EmailService.mockImplementation(() => ({ send }));
 });
 test("anexa os dois PDFs em um e-mail por vencimento, preserva referência em cada nome", async () => {

@@ -1,6 +1,8 @@
 import {adaptarGuias} from './fixtureCandidatosDas.js';
 jest.mock('../../../../composition/custodiaSn.js',()=>({registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
 jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: {
+ apuracaoSnapshot: { findUnique: jest.fn(async () => null) },
+ appSetting: { findMany: jest.fn(async () => []) },
  portalClient: { findUnique: jest.fn(async () => ({ id: 'a', cnpj: '12345678000199' })) },
  serproChamada:{findFirst:jest.fn(async()=>null)}, guide: { findUnique:jest.fn(async()=>({id:'g'})), findFirst: jest.fn(async () => null), deleteMany: jest.fn() },
  companyMonthlyCircular: { findUnique: jest.fn(async () => ({ id: 'circular-a', lockedAt: '2026-10-01', receitaBruta: 900, updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: 'declaracao-123', serproSyncStatus: null })), upsert: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 1 })) },

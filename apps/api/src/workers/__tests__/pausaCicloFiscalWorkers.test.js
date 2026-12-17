@@ -61,8 +61,8 @@ test.each(['pausa', 'rede'])('e-mail reservado: %s preserva histórico e só fal
   prisma.appSetting = { findUnique: jest.fn(async ({ where }) => where.key === 'company_automation_policy:a' && companyPaused
     ? { value: { paused: true, version: 1, reason: 'Conferir', updatedBy: 'u', updatedAt: now.toISOString(), resumedAt: null } } : null) };
   prisma.portalClient = { findUnique: jest.fn(async ({ where }) => ({ id: where.id })) };
-  prisma.guide = { findMany: jest.fn(async () => guides), update: jest.fn(async ({ where, data }) => ({ ...guides.find(g => g.id === where.id), ...data })) };
-  const send = jest.fn(async () => undefined);
+  prisma.guide = { findUnique: jest.fn(async ({ where }) => guides.find(g => g.id === where.id) || null), findMany: jest.fn(async () => guides), update: jest.fn(async ({ where, data }) => ({ ...guides.find(g => g.id === where.id), ...data })) };
+  const send = jest.fn(async ({ beforeDispatch }) => { await beforeDispatch(); return { id: 'synthetic-accepted' }; });
   EmailService.mockImplementation(() => ({ send }));
   validarDestinatariosAtuais.mockImplementation(async id => {
     if (id !== 'a') return;

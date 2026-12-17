@@ -7,7 +7,7 @@ import { capturePgdasGuideForCompany } from "../CaptureSerproGuidesService.js";
 import { syncSerproInssForCompany } from "../SerproDctfwebService.js";
 import { prisma } from "../../../../infrastructure/db/prisma.js";
 import { SerproPgdasdService } from "../SerproPgdasdService.js";
-jest.mock("../../../../infrastructure/db/prisma.js", () => ({ prisma: { portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn(),findUnique:jest.fn() }, serproChamada:{findFirst:jest.fn(async()=>null)}, companyMonthlyCircular: { findFirst: jest.fn(), findUnique:jest.fn(async()=>({portalClientId:"c1",competencia:"2026-08",pgdasNumeroDeclaracao:"123"})) } } }));
+jest.mock("../../../../infrastructure/db/prisma.js", () => ({ prisma: { apuracaoSnapshot: { findUnique: jest.fn(async () => null) }, appSetting: { findMany: jest.fn(async () => []) }, portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn(),findUnique:jest.fn() }, serproChamada:{findFirst:jest.fn(async()=>null)}, companyMonthlyCircular: { findFirst: jest.fn(), findUnique:jest.fn(async()=>({portalClientId:"c1",competencia:"2026-08",pgdasNumeroDeclaracao:"123"})) } } }));
 jest.mock("../SerproRuntimeSettings.js", () => ({ getResolvedSerproCredentials: async () => ({ certificate: { document: "12345678000199" } }) }));
 jest.mock("../SerproPgdasdService.js", () => ({ SERPRO_PGDASD_SERVICE_NORMAL: "GERARDAS12", SERPRO_PGDASD_SERVICE_COBRANCA: "GERARDASCOBRANCA17", SerproPgdasdService: jest.fn() }));
 jest.mock("../../../guides/GuideService.js", () => ({ toGuideResponse: g => ({ guideId: g.id }), PUBLICO: { ESCRITORIO: "ESCRITORIO" } }));

@@ -3,14 +3,14 @@ import {adaptarGuias} from './../../fiscal/serpro/__tests__/fixtureCandidatosDas
 import { completarDocumentosOperacao } from '../OperationsDocuments.js';
 test.each(['INCOMPLETE','error'])('P1 no alternative capture after %s sync', async mode => {
  const capture=jest.fn(); const sync=jest.fn(async()=>{if(mode==='error')throw Error('synthetic failure');return {circular:{serproSyncStatus:mode}};});
- const db={serproChamada:{findFirst:async()=>null},companyMonthlyCircular:{findUnique:async()=>null},guide:{findFirst:async()=>null},portalClient:{findUnique:async()=>({id:'synthetic',cnpj:'12345678000199'})},apuracaoSnapshot:{findUnique:async()=>null}};
+ const db={appSetting:{findMany:async()=>[]},apuracaoSnapshot:{findUnique:async()=>null},serproChamada:{findFirst:async()=>null},companyMonthlyCircular:{findUnique:async()=>null},guide:{findFirst:async()=>null},portalClient:{findUnique:async()=>({id:'synthetic',cnpj:'12345678000199'})}};
  await completarDocumentosOperacao(adaptarGuias(db),{portalClientId:'synthetic',competencia:'2026-10'},{sync,capture,disponibilidade:async()=>({extrato:false,das:false})});
  expect(sync).toHaveBeenCalledTimes(1);expect(capture).not.toHaveBeenCalled();
 });
 
 test('already validated documents reuse without provider or capture',async()=>{
  const sync=jest.fn(),capture=jest.fn();
- const db={serproChamada:{findFirst:async()=>null},companyMonthlyCircular:{findUnique:async()=>({pgdasNumeroDeclaracao:'123'})},guide:{findFirst:async()=>({id:'g'})},portalClient:{findUnique:async()=>({id:'synthetic'})}};
+ const db={appSetting:{findMany:async()=>[]},apuracaoSnapshot:{findUnique:async()=>null},serproChamada:{findFirst:async()=>null},companyMonthlyCircular:{findUnique:async()=>({pgdasNumeroDeclaracao:'123'})},guide:{findFirst:async()=>({id:'g'})},portalClient:{findUnique:async()=>({id:'synthetic'})}};
  const result=await completarDocumentosOperacao(adaptarGuias(db),{portalClientId:'synthetic',competencia:'2026-10'},{sync,capture,disponibilidade:async()=>({extrato:true,das:true})});
  expect(result).toEqual({extrato:{ok:true,reutilizado:true},guia:{ok:true,reutilizado:true}});expect(sync).not.toHaveBeenCalled();expect(capture).not.toHaveBeenCalled();
 });
@@ -29,7 +29,7 @@ test.each(['valid','hash','declaration'])('manual PDF requires real identity and
 });
 test('custodied document with uncertain reservation must resume synchronization, never early complete',async()=>{
  const sync=jest.fn(async()=>{throw Object.assign(Error('uncertain'),{code:'SERPRO_CHAMADA_EM_ANDAMENTO'});}),capture=jest.fn();
- const db={serproChamada:{findFirst:async()=>({id:'pending'})},companyMonthlyCircular:{findUnique:async()=>({pgdasNumeroDeclaracao:'123'})},guide:{findFirst:async()=>({id:'g',hash:'h'})},portalClient:{findUnique:async()=>({id:'synthetic',cnpj:'12345678000199'})}};
+ const db={appSetting:{findMany:async()=>[]},apuracaoSnapshot:{findUnique:async()=>null},serproChamada:{findFirst:async()=>({id:'pending'})},companyMonthlyCircular:{findUnique:async()=>({pgdasNumeroDeclaracao:'123'})},guide:{findFirst:async()=>({id:'g',hash:'h'})},portalClient:{findUnique:async()=>({id:'synthetic',cnpj:'12345678000199'})}};
  const result=await completarDocumentosOperacao(adaptarGuias(db),{portalClientId:'synthetic',competencia:'2026-10'},{sync,capture,disponibilidade:async()=>({extrato:true,das:true})});
  expect(sync).toHaveBeenCalledTimes(1);expect(capture).not.toHaveBeenCalled();expect(result.guia).toMatchObject({ok:false,skipped:true,code:'SERPRO_CHAMADA_EM_ANDAMENTO'});
 });
