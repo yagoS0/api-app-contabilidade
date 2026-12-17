@@ -51,3 +51,11 @@ test.each([true,false])('006 bound confirmation preserves positive and negative:
  await confirmarPagamentoGuia({guideId:'g'});
  expect(dasPago?markGuidePaidByComprovante:markGuideOpenBySerpro).toHaveBeenCalledWith(expect.objectContaining({guideId:'g',esperado:expect.objectContaining({numeroDeclaracao:'B',pgdasDeclaracaoFileId:'file-B',hash:'hash-B',numeroDocumento:'DAS-B'})}));
 });
+
+import {consultarDisponibilidadePgdas} from '../../../../composition/documentosPgdas.js';
+test('006 zero exemption never substitutes a validated document for payment',async()=>{
+ consultarDisponibilidadePgdas.mockImplementation(async(_c,_g,_company,_pa,options)=>({das:!options?.exigirGuia,extrato:true}));
+ consultarDasIndexPorCompetencia.mockResolvedValue({dasPago:true,numeroDocumento:'DAS-B',numeroDeclaracao:'B'});
+ await expect(confirmarPagamentoGuia({guideId:'g'})).rejects.toMatchObject({code:'DAS_PAGAMENTO_INDISPONIVEL'});
+ expect(markGuidePaidByComprovante).not.toHaveBeenCalled();expect(markGuideOpenBySerpro).not.toHaveBeenCalled();expect(consultarDasIndexPorCompetencia).not.toHaveBeenCalled();
+});

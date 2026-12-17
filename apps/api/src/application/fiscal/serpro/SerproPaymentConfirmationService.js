@@ -136,7 +136,7 @@ async function confirmarPagamentoDas({ guide, contribuinteCnpj, userId, logger, 
   const circular=await prisma.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:guide.portalClientId,competencia:guide.competencia}}});
   const company={id:guide.portalClientId,cnpj:contribuinteCnpj};
   const unavailable=()=>Object.assign(new Error('Não foi possível vincular o índice de pagamento à versão documental da guia.'),{code:'DAS_PAGAMENTO_INDISPONIVEL'});
-  if(!circular?.pgdasNumeroDeclaracao || !circular.pgdasDeclaracaoFileId || !(await consultarDisponibilidadePgdas(circular,guide,company,guide.competencia)).das)throw unavailable();
+  if(!circular?.pgdasNumeroDeclaracao || !circular.pgdasDeclaracaoFileId || !(await consultarDisponibilidadePgdas(circular,guide,company,guide.competencia,{exigirGuia:true})).das)throw unavailable();
   const esperado={portalClientId:guide.portalClientId,competencia:guide.competencia,numeroDeclaracao:String(circular.pgdasNumeroDeclaracao),
     pgdasDeclaracaoFileId:circular.pgdasDeclaracaoFileId,hash:guide.hash,updatedAt:guide.updatedAt,source:guide.source,numeroDocumento:getGuideNumeroDocumento(guide)};
   if(!esperado.numeroDocumento)throw unavailable();

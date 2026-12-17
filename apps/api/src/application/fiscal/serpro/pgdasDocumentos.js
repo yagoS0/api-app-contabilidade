@@ -24,7 +24,7 @@ export async function selecionarDasDisponivel({db,circular,company,competencia,d
 
   const identidades=candidates.map(({id,hash})=>({id,hash}));
   for(const guide of candidates){
-    const checked=await disponibilidade(circular,guide,company,competencia);
+    const checked=await disponibilidade(circular,guide,company,competencia,{exigirGuia:true});
     if(checked.das)return {guide,identidades,disponibilidade:checked};
   }
   return {guide:null,identidades,disponibilidade:apenasGuia?{das:false}:await disponibilidade(circular,null,company,competencia)};

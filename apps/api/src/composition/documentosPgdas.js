@@ -85,7 +85,7 @@ export async function conferirDisponibilidadePgdas(circular, company, competenci
   }
   return disponibilidade;
 }
-export async function consultarDisponibilidadePgdas(circular, guide, company, competencia) {
+export async function consultarDisponibilidadePgdas(circular, guide, company, competencia, opcoes = {}) {
   const disponibilidade = await conferirDisponibilidadePgdas(circular, company, competencia);
   // R16: manual validado satisfaz a mesma necessidade sem uma nova emissão.
   // A prova é obtida dos bytes persistidos; origem LOCAL sozinha não é prova.
@@ -110,5 +110,5 @@ export async function consultarDisponibilidadePgdas(circular, guide, company, co
       } catch { /* Conteúdo ou autorização não comprovados: permanece pendente. */ }
     }
   }
-  return documentosPgdas(circular, guide, disponibilidade);
+  return documentosPgdas(circular, guide, disponibilidade, opcoes);
 }
