@@ -1,0 +1,91 @@
+{
+  "summary": "Acumulação autenticada de revisões independentes por contrato, catálogo cumulativo, retomada e invalidação seletiva; implementação isolada do produto.",
+  "risk": "high",
+  "domains": [
+    "documentation",
+    "governance"
+  ],
+  "operationalImpact": "Sem mudança de regra operacional de produto. Aplica a ordem definitiva de 15/12/2026: preserva cobertura, independência, integridade, orçamento e autorizações. Adoção restrita ao piloto DAS/custódia; massa bloqueada até prova real e adoção geral.",
+  "tests": [
+    "Runtime aab98463b4727ed6b6d8b25e1578e2da052c48a5: gate ampliado 129/129, exit0, log SHA256 c487c995e32b5353ab64a86e62b28ec4c5e2fec5c29cd5cf5c172da43b2edbcf.",
+    "Revisor independente /root/governanca2_review executou 24/24 testes focais, exit0, e aprovou somente pilot-only.",
+    "Conferência cumulativa: 233 arquivos alterados contemplados; 16 contratos, 24 unidades, 72 obrigações. Inclusão não certifica mérito.",
+    "Este incremento adiciona somente o registro de impacto exigido pela CI; não altera runtime, catálogo, gates ou pareceres."
+  ],
+  "rollback": "Suspender despachos, retirar adoção e preservar journals, recibos e âncoras. Não reiniciar automaticamente modelo monolítico. Sem remoção de provas ou dados.",
+  "humanDecisions": [
+    "Ordem definitiva de 15/12/2026 autoriza implementação, validação, commits, push aprovado e PRs; próprias6/6, remotas novas até24 após adoção, acumuladas28/52.",
+    "Adoção pilot-only registrada pelo coordenador após parecer independente; exige CI do produto antes do despacho.",
+    "Massa, integração e produção seguem critérios próprios; merge, deploy, migrations produtivas e atos fiscais não autorizados."
+  ],
+  "reviewedRuntime": "aab98463b4727ed6b6d8b25e1578e2da052c48a5",
+  "limitations": [
+    "Prova real do domínio complexo e revisões de produto ainda pendentes.",
+    "Assinatura da observação nativa é administrativa do coordenador, não assinatura da plataforma."
+  ],
+  "stabilization": {
+    "authorization": "seção39 complemento estabilização 15/12/2026; output/governanca2-335/autorizacao-estabilizacao.md",
+    "scope": "protocolo de segmentos exatos e conciliação autenticada de resultado concluído incompatível",
+    "operationalImpact": "somente governança; nenhum comportamento fiscal ou produto alterado",
+    "risk": "high",
+    "budget": {
+      "previousConsumed": 28,
+      "phaseMaximum": 25,
+      "accumulatedMaximum": 53
+    },
+    "validation": "review-units.test.mjs e review-units-run.test.mjs; bruto rejeitado preservado; adoção suspensa",
+    "rollback": "suspender despachos; preservar journal, âncoras e artefatos; não reverter automaticamente ao fluxo monolítico"
+  },
+  "resumption": {
+    "authorization": "16/12/2026, seção39 canônica, limites13/26/54",
+    "scope": "retomada autenticada de placeholder vazio após timeout",
+    "budget": {
+      "previousConsumed": 28,
+      "phaseMaximum": 26,
+      "accumulatedMaximum": 54
+    },
+    "consumedBeforeReview": {
+      "own": 12,
+      "remotePhase": 2,
+      "remoteAccumulated": 30
+    },
+    "preservedCandidates": {
+      "product": "f3f6a8a5859fa5b6b43b493a3a21e79fd4166a7b",
+      "governance": "9a75c752b2f358b9915641e4deb41551d4693d14"
+    },
+    "validation": "26/26 runner; governance-engine completo150/150, sem falhas ou skips; revisão independente pendente",
+    "operationalImpact": "nenhum no produto; somente governança e orçamento autorizados",
+    "adoption": "suspended"
+  },
+  "batch17": {
+    "authorization": "16/12/2026, autorização canônica e51ff60e",
+    "preservedRuntime": "c512868e4e9b940c1b944f40f79ad26200213cae",
+    "budget": {
+      "ownMaximum": 17,
+      "previousConsumed": 28,
+      "phaseMaximum": 27,
+      "accumulatedMaximum": 55
+    },
+    "scope": "Somente tetos autorizados e testes de fronteira; mecanismo incremental inalterado",
+    "operationalImpact": "nenhum no produto",
+    "adoption": "suspended until independent review and product corrections"
+  },
+  "completion19": {
+    "authorization": "16/12/2026 autorização canônica e24cd4bc",
+    "preservedRuntime": "7e7cb1e2eaefe9d012a29e59bc47857aa4465d0b",
+    "budget": {
+      "ownMaximum": 19,
+      "previousConsumed": 28,
+      "phaseMaximum": 28,
+      "accumulatedMaximum": 56
+    },
+    "consumedBeforeReview": {
+      "own": 17,
+      "remotePhase": 4,
+      "remoteAccumulated": 32
+    },
+    "scope": "Somente tetos e testes de fronteira, sem alterar mecanismo, critérios ou consumo.",
+    "operationalImpact": "nenhum no produto",
+    "adoption": "suspended until independent review and actual pilot approval"
+  }
+}
