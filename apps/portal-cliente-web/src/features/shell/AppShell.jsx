@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { limparSessao, lerEmpresaSalva, salvarEmpresa } from "../../api/sessionStore";
-import { ehVisitaDoEscritorio, ehMestreDoEscritorio } from "../../api/accountGate";
+import { lerPortaoEmissao } from "../emitir/lib/portaoEmissao";
+import { ehVisitaDoEscritorio, somenteVisita } from "../../api/accountGate";
 import { AlertaErro, Carregando, Vazio } from "../../components/ui";
 import { useCarregamento, useRota } from "../../lib/hooks";
 import { competenciaPadrao, fmtCnpj, texto } from "../../lib/format";
@@ -120,9 +121,13 @@ export function AppShell({ user }) {
     );
   }, [empresas, empresaEscolhida, user?.defaultClientId]);
 
+  const visita = somenteVisita(user, empresaAtiva);
+  const visitaSemEmissao = visita || (ehVisitaDoEscritorio(user) && !lerPortaoEmissao(empresaAtiva).podeEmitir);
+
   function escolherEmpresa(companyId) {
     if (envioEmCurso.current) return;
     if (linkGuia) encerrarLinkGuia();
+    setEmissaoAberta(false);
     setEmpresaEscolhida(companyId);
     salvarEmpresa(companyId);
     setSeletorAberto(false);
@@ -185,7 +190,7 @@ export function AppShell({ user }) {
    * duas telas — só que agora as duas telas são dois estados de uma rota só.
    */
   function reaproveitarNota(modelo) {
-    if (!modelo) return;
+    if (!modelo || visitaSemEmissao) return;
     setModeloEmissao(modelo);
     setEmissaoAberta(true);
   }
@@ -365,7 +370,7 @@ export function AppShell({ user }) {
           </Vazio>
         ) : rota === "notas" || emissaoAberta ? (
           // ⚠ UMA ROTA, DOIS MODOS. `emissaoAberta` é o que sobrou de `rota === "emitir"`.
-          emissaoAberta ? (
+          emissaoAberta && !visitaSemEmissao ? (
             <EmitirNotaPage
               empresa={empresaAtiva}
               aoMudarEnvio={aoMudarEnvio}
@@ -380,7 +385,7 @@ export function AppShell({ user }) {
               // sai dele refazendo essa chamada.
               aoRecarregarEmpresas={empresasQuery.recarregar}
             />
-          ) : loteAberto ? (
+          ) : loteAberto && !visitaSemEmissao ? (
             <LotePlanilhaPage
               empresa={empresaAtiva}
               aoVoltar={() => setLoteAberto(false)}
@@ -388,22 +393,14 @@ export function AppShell({ user }) {
             />
           ) : (
             <NotasPage
+              key={empresaAtiva.companyId}
               empresa={empresaAtiva}
               competencia={competencia}
               aoTrocarCompetencia={setCompetencia}
               aoReaproveitar={reaproveitarNota}
               aoEmitir={abrirEmissao}
               aoPrepararLote={abrirLote}
-              /* ⚠⚠ A visita do escritório NÃO emite (31/08/2026) — a faixa desta mesma casca já
-                 promete isso ao visitante, e a lista oferecia o botão assim mesmo.
-                 ⚠⚠ **MENOS O MESTRE (02/09/2026).** Dono: *"esse meu usuario, no portal do cliente
-                 deve ter todos os poderes, inclusive de emitir notas"*. O servidor JÁ concedia —
-                 medido em produção no mesmo dia: `myRole: OWNER`, `emissaoNfseLiberada: true` nas
-                 34 empresas, e o portão de emissão passando. Era ESTA LINHA que desabilitava os
-                 dois botões, porque o mestre também satisfaz `ehVisitaDoEscritorio`.
-                 ⚠ A visita SEM `admin` continua exatamente como era: os botões seguem
-                 desabilitados, com o motivo no `title`. Mestre é o ROLE, não a marca da porta. */
-              visitaDoEscritorio={ehVisitaDoEscritorio(user) && !ehMestreDoEscritorio(user)}
+              visitaDoEscritorio={visitaSemEmissao}
             />
           )
         ) : rota === "guias" ? (
@@ -437,7 +434,7 @@ export function AppShell({ user }) {
             />
           ) : (
             <PainelPage
-              somenteLeitura={ehVisitaDoEscritorio(user) && !ehMestreDoEscritorio(user)}
+              somenteLeitura={visita}
               empresa={empresaAtiva}
               competencia={competencia}
               aoTrocarCompetencia={setCompetencia}

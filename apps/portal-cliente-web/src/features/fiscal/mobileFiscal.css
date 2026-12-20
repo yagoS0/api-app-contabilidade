@@ -4,10 +4,66 @@
 .sitfis-orgao, .sitfis-bloco { min-width: 0; }
 .sitfis-bloco-titulo, .sitfis-orgao-cabecalho { overflow-wrap: anywhere; }
 
+/* Emissão individual. A prévia acompanha o formulário até o ponto de empilhamento do portal. */
+@media (min-width: 961px) {
+  .page-split.emissor-mobile { grid-template-columns: minmax(0, 1fr) minmax(20rem, 35%); }
+}
+.emissor-mobile .pane-form > fieldset { padding: 18px 20px; }
+.emissor-mobile .pane-form > fieldset > legend {
+  float: left;
+  width: 100%;
+  padding: 0 0 12px;
+  margin-bottom: var(--gap);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: .96rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.emissor-mobile legend + * { clear: both; }
+.emissor-mobile .emissor-contexto { color: var(--muted); font-size: .86rem; font-weight: 400; }
+.emissor-mobile .pane-form label { font-weight: 500; }
+.emissor-mobile .pane-form :is(input, select, textarea, .hint) { font-weight: 400; }
+.emissor-mobile .nfse-preview > header {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  border-color: var(--border);
+}
+.emissor-mobile .nfse-preview h3 {
+  color: var(--link);
+  font-size: .88rem;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.emissor-mobile .nfse-preview tr.linha-total td { padding-top: 10px; font-size: 1rem; font-weight: 600; }
+
+/* Manter todas as colunas e o alvo de 44px das ações dentro da região rolável. */
+.table--notas-emitidas { font-size: .86rem; font-variant-numeric: tabular-nums; }
+.table--notas-emitidas thead th {
+  padding: 12px 8px;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: .82rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.table--notas-emitidas tbody td { padding: 5px 8px; }
+.table--notas-emitidas .nota-numero,
+.table--notas-emitidas .num { font-weight: 600; white-space: nowrap; }
+.table--notas-emitidas .nota-tomador .truncar {
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.table--notas-emitidas .nota-tomador .meta { display: block; margin-top: 2px; white-space: nowrap; }
+.table--notas-emitidas .btn-link { white-space: nowrap; text-underline-offset: 3px; }
+.table--notas-emitidas tbody tr:focus-within { background: var(--bg-subtle); }
+
 @media (max-width: 600px) {
   .emissor-mobile { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .emissor-mobile .pane-preview { position: static; }
-  .emissor-mobile fieldset { padding: 12px; }
+  .emissor-mobile fieldset, .emissor-mobile .pane-form > fieldset { padding: 12px; }
   .emissor-mobile legend { max-width: 100%; overflow-wrap: anywhere; }
   .emissor-mobile .sugestoes .btn,
   .emissor-mobile .seletor-tomador-lista button,
@@ -25,7 +81,6 @@
   .emissor-mobile .total { flex-wrap: wrap; }
   .emissor-mobile .form-actions .btn { width: 100%; min-height: 44px; }
   .emissor-mobile .nfse-preview { padding: 12px; }
-  .emissor-mobile .nfse-preview > header { flex-wrap: wrap; overflow-wrap: anywhere; }
   .emissor-mobile .nfse-preview table td:first-child { padding-right: 10px; }
   .cancelar-nota-modal { max-height: calc(100dvh - 24px); overflow-wrap: anywhere; }
   .cancelar-nota-modal footer { flex-wrap: wrap; }

@@ -22,19 +22,6 @@ import { ApiError } from "./ApiError";
  * > Dono: *"não estou conseguindo acessar o portal do cliente com meu acesso de contador (…) o meu
  * > acesso admin deve ser o único a conseguir isso."*
  *
- * ⚠⚠ **NÃO É O `role`, e a distinção é o ponto.** `role: "admin"` é **bypass total** nos três
- * middlewares da api — quem o tem ganha OWNER em qualquer empresa do banco, fora da carteira
- * inclusive. Promover a conta para abrir esta porta daria privilégio sobre o sistema inteiro.
- * ⚠ Medido em 30/08/2026: **zero** usuários com role `admin` na base; a exceção que já existia lá
- * nunca foi acionada por ninguém.
- *
- * ⚠ **Nem "qualquer conta FIRM".** Hoje isso seria a mesma coisa — há um único usuário FIRM —, e
- * deixaria de ser no dia em que entrar um segundo contador, sem ninguém decidir.
- *
- * ⚠⚠ **ELA ABRE A PORTA, NÃO DÁ PODER.** Quem entra por aqui recebe `FINANCEIRO` e o escopo da
- * própria carteira, no SERVIDOR: vê notas, guias, alíquota e fluxo, e é recusado em emissão de
- * NFS-e, pró-labore, certificado e gestão de usuários. Emitir nota em nome do cliente é ato fiscal
- * irreversível no CNPJ de outro.
  *
  * ⚠ `=== true`, nunca truthy: contrato antigo (sem o campo) responde `undefined`, e ausência não é
  * permissão. Falha fechado, como o portão de emissão desta casa.
@@ -57,33 +44,8 @@ export function ehVisitaDoEscritorio(user) {
   return user?.accountType !== "CLIENT" && user?.podeAbrirPortalDoCliente === true;
 }
 
-/**
- * ⚠⚠ ESTA SESSÃO É O MESTRE? — decisão do dono, 01/09/2026, reafirmada em 02/09/2026.
- *
- * > *"o meu login e senha em ambos os portais é de mestre, eu posso executar o que eu quiser,
- * > emitir nota em qualquer empresa etc, apenas o meu deve fazer isso."*
- * > *"esse meu usuario, no portal do cliente deve ter todos os poderes, inclusive de emitir notas"*
- *
- * ⚠⚠ **O SERVIDOR JÁ CONCEDIA ISSO, E ERA A TELA QUE RECUSAVA.** Medido em produção em
- * 02/09/2026, com a conta `yago@altan.company` (`role: admin`, `FIRM`, marca ligada):
- *
- *   GET /client/companies      -> 200 · 34 empresas · myRole OWNER · emissaoNfseLiberada true (34/34)
- *   POST .../notas/<inexistente>/cancelar -> 404 nota_nao_encontrada
- *
- * O 404 é a prova do portão: `ensureEmissaoNfseAutorizada` roda ANTES da busca da nota, então
- * chegar ao "não encontrei a nota" quer dizer que a autorização de emitir/cancelar PASSOU — sem
- * praticar ato fiscal nenhum. Do lado da tela, `AppShell` desabilitava "Emitir nota" e "Emissão em
- * Lote" para TODA sessão com `ehVisitaDoEscritorio`, e o mestre é uma delas.
- *
- * ⚠ Esta função **não autoriza nada** — quem autoriza é `requireClientCompanyAccess` (ramo
- * `role === "admin"`, que devolve OWNER) e o portão de emissão, no servidor, a cada requisição.
- * Aqui ela só impede a tela de esconder o que o servidor aceita: o "botão impossível" ao contrário.
- *
- * ⚠ **É o `role`, não a marca da porta** — e a distinção é a mesma do backend: mestre é `admin`;
- * `podeAbrirPortalDoCliente` abre a porta para qualquer usuário do escritório e continua dando
- * `FINANCEIRO`, só para ver. Um segundo contador com a marca **não** ganha emissão por aqui.
- * ⚠ Comparação em minúsculas porque o login devolve o `role` cru do banco.
- */
-export function ehMestreDoEscritorio(user) {
-  return String(user?.role || "").toLowerCase() === "admin";
+// A autorização vem da empresa selecionada. Resposta antiga sem origem mantém a visita restrita.
+export function somenteVisita(user, empresa) {
+  return empresa?.visitaDoEscritorio === true ||
+    (ehVisitaDoEscritorio(user) && empresa?.visitaDoEscritorio !== false);
 }

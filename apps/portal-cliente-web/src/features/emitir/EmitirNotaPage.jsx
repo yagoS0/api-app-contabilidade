@@ -1331,7 +1331,7 @@ export function EmitirNotaPage({ empresa, aoVoltarParaNotas, aoRecarregarEmpresa
           <div className="page-split emissor-mobile">
             <form className="pane pane-form" onSubmit={emitir} id="formulario-emissao-nfse">
               <fieldset>
-                <legend>Para quem</legend>
+                <legend>Tomador <span className="emissor-contexto">(para quem você está emitindo)</span></legend>
 
                 {/* ── OS TOMADORES PARA QUEM ESTA EMPRESA JÁ EMITIU ───────────────────────────
                     > Dono (20/08/2026): *"na aba de emissão deve haver um seletor para

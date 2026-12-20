@@ -515,7 +515,7 @@ export function NotasPage({ empresa, competencia: competenciaDaCasca, aoTrocarCo
               </p>
             ) : null}
             {resposta?.summary?.datasIndeterminadas > 0 ? <p role="status">{resposta.summary.datasIndeterminadas} nota(s) com data de emissão a verificar.</p> : null}
-            <table className="table">
+            <table className="table table--notas-emitidas">
               <thead>
                 <tr>
                   {/*
@@ -582,11 +582,11 @@ export function NotasPage({ empresa, competencia: competenciaDaCasca, aoTrocarCo
                           onChange={() => alternar(nota.invoiceId)}
                         />
                       </td>
-                      <td>{texto(nota.numero)}</td>
+                      <td className="nota-numero">{texto(nota.numero)}</td>
                       <td>{texto(nota.type)}</td>
                       <td>{dataEmissaoDaNota(nota)}</td>
                       <td>{fmtCompetencia(nota.competencia)}</td>
-                      <td>
+                      <td className="nota-tomador">
                         <span className="truncar" title={texto(nota.tomador?.nome)}>
                           {texto(nota.tomador?.nome)}
                         </span>

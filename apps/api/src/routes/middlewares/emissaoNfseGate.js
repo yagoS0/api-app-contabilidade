@@ -85,7 +85,8 @@ export async function ensureEmissaoNfseAutorizada(req, res, legacyCompanyId, { l
 
   // Admin / contador do escritório: passa sem tocar no banco. É o caminho por onde a emissão real
   // acontece hoje.
-  if (isAdminLike(user)) {
+  const portalCliente = Boolean(req.access);
+  if (!portalCliente && isAdminLike(user)) {
     return { ok: true, via: "ESCRITORIO" };
   }
 
@@ -104,7 +105,7 @@ export async function ensureEmissaoNfseAutorizada(req, res, legacyCompanyId, { l
   // existe a chave que o contador liga — e não existe nem onde ele a ligaria. O usuário que chega
   // aqui nesse estado passou pelo ramo `Company.clientId` de `listAccessibleLegacyCompanyIds`, que
   // é vínculo legado, não papel. Recusa nomeada, com o mesmo código da empresa não liberada.
-  if (!portal?.id) {
+  if (!portal?.id || (portalCliente && req.params?.companyId && req.params.companyId !== portal.id)) {
     const decisao = decidirEmissaoCliente({ ladoEscritorio: false, empresaLiberada: false, papelCliente: null });
     return responderRecusa(res, decisao, log, { userId: user.id, legacyCompanyId: normalizedCompanyId });
   }
@@ -123,8 +124,8 @@ export async function ensureEmissaoNfseAutorizada(req, res, legacyCompanyId, { l
   const decisao = decidirEmissaoCliente({
     // Vínculo de ESCRITÓRIO ativo nesta empresa = o contador da carteira. Passa sem consultar a
     // flag, pelo mesmo motivo do admin-like acima.
-    ladoEscritorio: firmLink?.status === "ACTIVE",
-    empresaLiberada: Boolean(portal.emissaoClienteLiberada),
+    ladoEscritorio: !portalCliente && firmLink?.status === "ACTIVE",
+    empresaLiberada: portal.emissaoClienteLiberada === true,
     papelCliente: clientLink?.status === "ACTIVE" ? clientLink.role : null,
   });
 

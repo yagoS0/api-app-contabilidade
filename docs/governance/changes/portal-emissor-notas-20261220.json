@@ -1,0 +1,30 @@
+{
+  "summary": "Portal do cliente, Fase 1. Tabela e emissor individual existentes, autorização por empresa na API, consulta de histórico e revalidação de emissão recorrente. Transposição isolada do checkpoint 67992f05 para a base 181ce1e9 sem alterações de produto de Apuração.",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "documentation",
+    "fiscal",
+    "governance",
+    "guides",
+    "operations",
+    "portal",
+    "security",
+    "web"
+  ],
+  "operationalImpact": "Seções 44 a 44.2. A identidade global não concede autorização no portal. Vínculos simultâneos não somam privilégios. A API autoriza o acesso por empresa e a emissão exige papel e liberação vigentes. Histórico consultável por empresa sem filtro de autoria. O portal reflete o contrato da API. O serviço de recorrências armazena origem no modelo existente e revalida antes do envio, inclusive legado. Sem migração ou mudança de cálculo. Demais contextos sob regressão preventiva pela referência compartilhada.",
+  "rollback": "Suspender promoção e corrigir a candidata. Preservar vínculos e histórico. Não reintroduzir acesso global na reversão.",
+  "tests": [
+    "Checkpoint local 67992f05 com 2247 aprovações incrementais em 143 suítes incluindo PostgreSQL isolado. Não corresponde à validação da nova base.",
+    "PV01 a PV10 cobrem vínculo, revogação, autorização por empresa e recorrência. CI autenticada e pareceres pendentes."
+  ],
+  "humanDecisions": [
+    "Vínculo inclusive para mestre, consulta independente da origem e emissão sob autorização vigente no portal. Push e PR em rascunho somente para validar. Sem merge ou deploy."
+  ],
+  "blockers": [
+    "Aguardam-se CI, revisões independentes, controles integrados e conferência visual. Fase aberta."
+  ]
+}

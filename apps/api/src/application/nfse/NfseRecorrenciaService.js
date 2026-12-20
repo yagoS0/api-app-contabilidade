@@ -7,7 +7,15 @@ import { hojeEmSaoPaulo, proximaData, validarAgenda } from './recorrenciaMensal.
 const json = value => JSON.parse(JSON.stringify(value));
 const recusa = message => Object.assign(new Error(message), { status: 400 });
 
-export async function criarRecorrencia({ companyId, userId, body, db = prisma, hoje = hojeEmSaoPaulo() }) {
+// Origem da autorização definida pela rota. Nunca enviar este metadado ao emissor.
+function modeloAutorizado(modelo, portalClienteId) {
+  const copia = json(modelo);
+  delete copia.portalClienteId;
+  if (portalClienteId) copia.portalClienteId = portalClienteId;
+  return copia;
+}
+
+export async function criarRecorrencia({ companyId, userId, portalClienteId, body, db = prisma, hoje = hojeEmSaoPaulo() }) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.requestId || '')) throw recusa('Identificador da solicitação inválido. Reabra o formulário.');
   const existente = await db.nfseRecorrencia.findUnique({ where: { id: body.requestId } });
   if (existente) {
@@ -16,7 +24,7 @@ export async function criarRecorrencia({ companyId, userId, body, db = prisma, h
       const { competencia, ...modelo } = validacao.data || {};
       // PostgreSQL JSONB não preserva a ordem das chaves: comparar por conteúdo canônico.
       const igual = (a, b) => JSON.stringify(ordenar(a)) === JSON.stringify(ordenar(b));
-      if (body.confirmada === true && validacao.ok && existente.dia === body.dia && existente.proximaData === body.inicio && igual(existente.modelo, json(modelo))) return existente;
+      if (body.confirmada === true && validacao.ok && existente.dia === body.dia && existente.proximaData === body.inicio && igual(existente.modelo, modeloAutorizado(modelo, portalClienteId))) return existente;
       throw Object.assign(new Error('Esta solicitação já foi salva com outros dados. Confira a lista de recorrências antes de criar outra.'), { status: 409 });
     }
     throw Object.assign(new Error('Identificador já utilizado.'), { status: 409 });
@@ -30,10 +38,10 @@ export async function criarRecorrencia({ companyId, userId, body, db = prisma, h
   const { competencia, ...modelo } = validacao.data;
   try {
     return await db.nfseRecorrencia.create({ data: { id: body.requestId, companyId, autorizadoPor: userId, ambiente: NFSE_ENV,
-      dia: agenda.dia, proximaData: agenda.inicio, modelo: json(modelo) } });
+      dia: agenda.dia, proximaData: agenda.inicio, modelo: modeloAutorizado(modelo, portalClienteId) } });
   } catch (e) {
     if (e.code !== 'P2002') throw e;
-    return criarRecorrencia({ companyId, userId, body, db, hoje });
+    return criarRecorrencia({ companyId, userId, portalClienteId, body, db, hoje });
   }
 }
 
@@ -53,7 +61,7 @@ export async function pausarRecorrencia(companyId, id, db = prisma) {
   return r.count > 0;
 }
 
-export async function retomarRecorrencia({ companyId, id, userId, inicio, db = prisma, hoje = hojeEmSaoPaulo() }) {
+export async function retomarRecorrencia({ companyId, id, userId, portalClienteId, inicio, db = prisma, hoje = hojeEmSaoPaulo() }) {
   const item = await db.nfseRecorrencia.findFirst({ where: { id, companyId } });
   if (!item) throw Object.assign(new Error('Recorrência não encontrada.'), { status: 404 });
   if (item.ativa) throw recusa('Pause a recorrência antes de alterar a próxima emissão.');
@@ -63,7 +71,7 @@ export async function retomarRecorrencia({ companyId, id, userId, inicio, db = p
   if (ultima && inicio.slice(0, 7) <= ultima.competencia) throw recusa('Escolha um mês posterior à última tentativa. Confira a nota daquela competência antes de qualquer emissão manual.');
   if (ultima?.status === 'EXECUTANDO') throw recusa('Há uma execução em andamento ou interrompida. Confira seu resultado antes de retomar.');
   const r = await db.nfseRecorrencia.updateMany({ where: { id, companyId, versao: item.versao, ativa: false },
-    data: { ativa: true, proximaData: inicio, autorizadoPor: userId, ambiente: NFSE_ENV, versao: { increment: 1 } } });
+    data: { modelo: modeloAutorizado(item.modelo, portalClienteId), ativa: true, proximaData: inicio, autorizadoPor: userId, ambiente: NFSE_ENV, versao: { increment: 1 } } });
   if (!r.count) throw Object.assign(new Error('A recorrência mudou. Recarregue a lista.'), { status: 409 });
 }
 
@@ -91,11 +99,14 @@ export async function executarRecorrencia(item, { db = prisma, now = new Date(),
     if (!autorizar || !(await autorizar(item))) throw new Error('A autorização de emissão foi revogada.');
     const atual = await db.nfseRecorrencia.findUnique({ where: { id: item.id } });
     if (!atual?.ativa || atual.versao !== item.versao + 1) throw new Error('Recorrência pausada antes do envio.');
-    const validation = validateNfsePayload({ ...item.modelo, companyId: item.companyId, competencia: `${item.proximaData}T12:00:00-03:00` });
+    const validation = validateNfsePayload({ ...modeloAutorizado(item.modelo), companyId: item.companyId, competencia: `${item.proximaData}T12:00:00-03:00` });
     if (!validation.ok) throw new Error(validation.message || validation.error);
-    const result = await emitir({ data: validation.data, log, antesDeEnviar: async id => {
+    const revalidar = async () => {
       const corrente = await db.nfseRecorrencia.findUnique({ where: { id: item.id } });
       if (!corrente?.ativa || corrente.versao !== item.versao + 1 || !(await autorizar(item))) throw new Error('Autorização interrompida antes da transmissão.');
+    };
+    const result = await emitir({ data: validation.data, log, autorizarEnvioFinal: revalidar, antesDeEnviar: async id => {
+      await revalidar();
       await db.nfseRecorrenciaExecucao.update({ where: { id: execucao.id }, data: { invoiceId: id } });
       invoiceId = id;
     } });

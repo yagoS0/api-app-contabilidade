@@ -773,13 +773,13 @@ export function createRealApi() {
       });
     },
     async criarRecorrenciaNfse(companyId, body) {
-      return pedir('/nfse/recorrencias', { method: 'POST', body: { ...body, companyId } });
+      return pedir(`/client/companies/${encodeURIComponent(companyId)}/nfse/recorrencias`, { method: 'POST', body: { ...body, companyId } });
     },
     async listarRecorrenciasNfse(companyId) {
-      return pedir(`/nfse/recorrencias?companyId=${encodeURIComponent(companyId)}`);
+      return pedir(`/client/companies/${encodeURIComponent(companyId)}/nfse/recorrencias`);
     },
     async alterarRecorrenciaNfse(companyId, id, acao, body = {}) {
-      return pedir(`/nfse/recorrencias/${encodeURIComponent(id)}/${acao}`, { method: 'POST', body: { ...body, companyId } });
+      return pedir(`/client/companies/${encodeURIComponent(companyId)}/nfse/recorrencias/${encodeURIComponent(id)}/${acao}`, { method: 'POST', body: { ...body, companyId } });
     },
   };
 }
