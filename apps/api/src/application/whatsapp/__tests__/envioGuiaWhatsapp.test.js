@@ -1,4 +1,4 @@
-import { envioDasCancelado } from '../../../composition/envioDas.js';
+import { envioDasCancelado, exigirEnvioDasNaoCancelado } from '../../../composition/envioDas.js';
 import { createHash } from 'node:crypto';
 import { revisaoConferenciaDas } from '../../../modules/fiscal/publicPgdas.js';
 jest.mock("../ConsentimentoWhatsappService.js", () => ({ conferirEnvioConsentido: jest.fn(async () => {}), lerConsentimentoWhatsapp: jest.fn(async () => null), processarConsentimentoWhatsapp: jest.fn(async () => null) }));
@@ -839,10 +839,13 @@ describe('guarda do envio automático no consumidor WhatsApp',()=>{
  });
 });
 
- test('cancelamento: legado sem marcador não calcula revisão inválida; marcador presente mantém falha fechada',()=>{
+ test('cancelamento: legado sem marcador não calcula revisão inválida; marcador presente mantém falha fechada',async()=>{
  const guide={tipo:'SIMPLES',vencimento:new Date('invalid'),portalClientId:'emp1',competencia:'2026-08'};
  expect(envioDasCancelado(guide)).toBe(false);
- expect(()=>envioDasCancelado({...guide,extracted:{cancelamentoEnvioDas:{revisaoDocumento:'revisao-anterior'}}})).toThrow(RangeError);
+ const cancelada={...guide,extracted:{cancelamentoEnvioDas:{revisaoDocumento:'revisao-anterior'}}};
+ // 43.6: a solicitação cancelada independe da revisão e da data atuais.
+ expect(envioDasCancelado(cancelada)).toBe(true);
+ await expect(exigirEnvioDasNaoCancelado(cancelada,prisma)).rejects.toMatchObject({code:'SN_DAS_ENVIO_CANCELADO'});
  });
 
  test('009 consumidor WhatsApp usa reserva da capability antes de transportar',async()=>{
@@ -852,3 +855,16 @@ describe('guarda do envio automático no consumidor WhatsApp',()=>{
    const result=await enviarGuiaPorWhatsapp({guide:GUIA,contato:CONTATO,canal:TEMPLATE_APROVADO,cliente,carregarPdf:pdf,operationsGuard:guard});
    expect(result.enviada).toBe(true);expect(guard.reserveWhatsapp).toHaveBeenCalledTimes(1);expect(cliente.enviarGuia).toHaveBeenCalledTimes(1);
  });
+
+test('cancelamento: WhatsApp bloqueia marca persistida com data invalida antes de reserva e transporte',async()=>{
+ const guide={...GUIA,extracted:{...GUIA.extracted,cancelamentoEnvioDas:{revisaoDocumento:'revisao-anterior'}}};
+ cenarioLimpo({guias:[guide]});
+ // A conferência existente precede o dado inválido, que não pode apagar o cancelamento.
+ guide.vencimento=new Date('invalid');
+ const cliente=clienteFalso();
+ const result=await enviarGuiaPorWhatsapp({guide,contato:CONTATO,canal:TEMPLATE_APROVADO,cliente,carregarPdf:pdf});
+ expect(result).toMatchObject({ok:false,estado:'bloqueado',enviada:false,motivo:'SN_DAS_ENVIO_CANCELADO'});
+ expect(prisma.envioGuia.upsert).not.toHaveBeenCalled();
+ expect(prisma.envioGuiaTentativa.create).not.toHaveBeenCalled();
+ expect(cliente.enviarGuia).not.toHaveBeenCalled();
+});
