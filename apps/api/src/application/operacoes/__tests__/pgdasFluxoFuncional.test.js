@@ -7,7 +7,7 @@ import { completarDocumentosOperacao } from '../OperationsDocuments.js';
 import { recuperarDocumentosPgdas } from '../../../modules/fiscal/publicPgdas.js';
 
 function fixture() {
-  let circular = { pgdasNumeroDeclaracao: 'externa-1', dasTotal: 60 };
+  let circular = { portalClientId:'p1',competencia:'2026-10', pgdasNumeroDeclaracao: 'externa-1', dasTotal: 60 };
   let guide = null;
   const db = { appSetting:{findMany:jest.fn(async()=>[])}, serproChamada: { findFirst: jest.fn(async () => null) }, portalClient: { findUnique: jest.fn(async () => ({ id: 'p1', cnpj: '12345678000190' })) }, companyMonthlyCircular: { findUnique: jest.fn(async () => circular) },
     guide: { findFirst: jest.fn(async () => guide) }, apuracaoSnapshot: { findUnique: jest.fn(async () => null) } };

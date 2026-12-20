@@ -148,7 +148,7 @@ export function projetarEstadoDocumentalPgdas({ company, circular, guide, snapsh
     && numero(evidAltan.numeroDeclaracao) && numero(evidAltan.numeroDeclaracao) === numero(snapshot.numeroDeclaracao));
   const evidenciaCorrelacionada = evidenciaHistoricaCorrelacionada && calculo.calculoId === snapshot.idempotencyKey;
   const origemAnterior = reaberturaPersistida && evidenciaHistoricaCorrelacionada ? 'ALTAN' : null;
-  const numeroDeclaracao = numero(referenciaDeclaratoriaDas({consulta,circular,snapshot})) || (evidenciaHistoricaCorrelacionada ? numero(evidAltan.numeroDeclaracao) : null);
+  const numeroDeclaracao = numero(referenciaDeclaratoriaDas({consulta,circular,snapshot:evidenciaHistoricaCorrelacionada?snapshot:undefined})) || (evidenciaHistoricaCorrelacionada ? numero(evidAltan.numeroDeclaracao) : null);
   const numeroHistorico = snapshot?.estado === 'transmitida' || reaberturaPersistida ? numero(snapshot.numeroDeclaracao) : null;
   const causalAltan = evidenciaCorrelacionada && numero(evidAltan.numeroDeclaracao) === numeroDeclaracao;
   const origem = numeroDeclaracao ? (causalAltan ? 'ALTAN' : 'DESCONHECIDA') : null;

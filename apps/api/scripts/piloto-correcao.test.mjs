@@ -84,6 +84,7 @@ const real = new Set([
   'modules/guides/public.js',
   'modules/fiscal/domain/disponibilidadeDocumentosPgdas.js',
   'modules/fiscal/domain/disponibilidadeEnvioDas.js',
+  'modules/fiscal/domain/referenciaDeclaratoriaDas.js',
   'modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js',
   'modules/fiscal/infrastructure/prisma/selecaoDocumentalPgdas.js',
   'application/fiscal/serpro/pgdasDocumentos.js',
@@ -123,7 +124,7 @@ const doubles = new Map([
 // Os demais imports de GuideService não fazem parte da leitura documental.
 for (const [id, names] of Object.entries({
   'application/guides/ConfirmacaoPagamentoClienteService.js': ['reconfirmacaoPagamentoTx','listarConfirmacoesPagamento','resumoConfirmacaoPagamento','versaoPagamentoGuia'],
-  'application/guides/atualizarGuiaComEvidencia.js': ['atualizarGuiaComEvidencia'],
+  'application/guides/atualizarGuiaComEvidencia.js': ['atualizarGuiaComEvidencia','preservarProvasGuia'],
   'application/guides/EnvioGuiaService.js': ['enviosPorGuia','foiEnviadaComLegado','STATUS_TERMINAL'],
   'application/whatsapp/errosMeta.js': ['podeTentarDeNovoPeloCodigo'],
   'application/guides/guideContract.js': ['fileNameForGuide','normalizeCompetencia','normalizeGuideType','SELECT_PARCELAMENTO_DA_GUIA','whereGuiaPendenteDeEnvio'],

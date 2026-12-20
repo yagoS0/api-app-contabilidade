@@ -75,6 +75,8 @@ test('sem número DAS, apenas vínculo documental explícito permite PDF corrent
   Object.assign(state.circular, { portalClientId:'p1', competencia:'2026-10' });
   Object.assign(state.guide, { portalClientId:'p1', competencia:'2026-10', hash:'hash-validado' });
   state.disponibilidade = { guia: { ok:true, guiaId:'g', hash:'hash-validado', portalClientId:'p1', competencia:'2026-10', numeroDeclaracao:'nova' } };
+  expect(projetarEstadoDocumentalPgdas(state).documentos.guia.estado).toBe('PENDENTE');
+  Object.assign(state.consulta, {portalClientId:'p1',competencia:'2026-10'});
   expect(projetarEstadoDocumentalPgdas(state).documentos.guia.estado).toBe('DISPONIVEL');
 });
 
@@ -100,6 +102,8 @@ describe('F01 — existência não atribui autoria', () => {
   });
   test('prova correlacionada identifica Altan', () => {
     expect(projetarEstadoDocumentalPgdas(causal()).origem).toBe('ALTAN');
+    const dados=causal();delete dados.circular;
+    expect(projetarEstadoDocumentalPgdas(dados).transmissao).toMatchObject({confirmada:true,origem:'ALTAN',revisaoAtualConfirmada:true});
   });
   test('reabertura persistida permite retomar sem perder a declaração anterior', () => {
     const dados = causal();
@@ -125,6 +129,8 @@ describe('F01 — existência não atribui autoria', () => {
     if (campo === 'numero') dados.snapshot.numeroDeclaracao = 'anterior';
     if (campo === 'resultado') dados.snapshot.simulacaoSerpro._portalTransmissao.resultado = 'RESULTADO_INCERTO';
     expect(projetarEstadoDocumentalPgdas(dados).origem).toBe('DESCONHECIDA');
+    delete dados.circular;
+    expect(projetarEstadoDocumentalPgdas(dados).transmissao).toMatchObject({confirmada:false,origem:null,numeroHistorico:dados.snapshot.numeroDeclaracao});
   });
   test('declaração localizada não resolve tentativa incerta', () => {
     const r = projetarEstadoDocumentalPgdas({ consulta: { numeroDeclaracao: '1' }, snapshot: { estado: 'erro_transmissao' } });
