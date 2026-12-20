@@ -136,27 +136,26 @@ test("histórico é gravado antes de substituir documentos e mantém modo docume
 test("falha ao preservar histórico impede sobrescrever os PDFs anteriores", async () => {
  prisma.companyMonthlyCircular.findUnique.mockResolvedValueOnce({pgdasNumeroDeclaracao:"122",pgdasDeclaracaoFileId:"anterior"});
  prisma.appSetting.upsert.mockRejectedValueOnce(Error("historico_indisponivel"));
- await expect(syncPgdasByCompetencia({portalClientId:"c",competencia:"2026-09",somenteDocumentos:true,atualizar:true})).rejects.toThrow("historico_indisponivel");
+ await expect(syncPgdasByCompetencia({portalClientId:"c",competencia:"2026-09",somenteDocumentos:true,atualizar:true})).rejects.toThrow("Não foi possível concluir a consulta. Tente novamente.");
  expect(prisma.companyMonthlyCircular.update.mock.calls.every(([a])=>!a.data.pgdasDeclaracaoFileId)).toBe(true);
 });
 
 
-test("declaração nova sem PDF preserva versão confirmada e registra nova versão pendente sem herdar arquivos", async () => {
+test("resposta sem PDF preserva versão confirmada e pendência anterior sem inventar nova versão", async () => {
  const original=SerproHttpClient.getMockImplementation();
  SerproHttpClient.mockImplementation(() => ({ post: jest.fn(async (_route,body) => ({dados:JSON.stringify(body.pedidoDados.idServico === "CONSDECLARACAO13" ? {indiceDas:{numeroDas:"1"}} : {numeroDeclaracao:"124"})})) }));
  try {
-  const persistida={pgdasNumeroDeclaracao:"123",pgdasDeclaracaoFileId:"old",pgdasReciboFileId:"old-rec"};
+  const persistida={id:'circ',portalClientId:'c',competencia:'2026-09',pgdasNumeroDeclaracao:"123",pgdasDeclaracaoFileId:"old",pgdasReciboFileId:"old-rec",dasTotal:100,dasPago:true,metadata:{declaracaoPendente:'pendente-anterior',declaracaoConfirmadaEm:'2026-09-01T00:00:00Z'}};
+  const fatos=JSON.parse(JSON.stringify(persistida));
   prisma.companyMonthlyCircular.findUnique.mockResolvedValueOnce(persistida);
   prisma.companyMonthlyCircular.update.mockImplementation(async({data})=>Object.assign(persistida,data));
-  const r=await syncPgdasByCompetencia({portalClientId:"c",competencia:"2026-09",somenteDocumentos:true,atualizar:true});
-  expect(r.circular).toMatchObject({pgdasNumeroDeclaracao:"123",pgdasDeclaracaoFileId:"old",pgdasReciboFileId:"old-rec",serproSyncStatus:"INCOMPLETE",metadata:{declaracaoPendente:"124"}});
-  expect(r.circular.metadata.declaracaoConfirmadaEm).toBeUndefined();
-  const pdfBytes=Buffer.from('%PDF-synthetic-A'),hash=createHash('sha256').update(pdfBytes).digest('hex');
-  const anterior={id:'das-A',tipo:'SIMPLES',source:'SERPRO',portalClientId:'c',competencia:'2026-09',status:'PROCESSED',pdfBytes,hash,
-   extracted:{custodiaDas:{numeroDeclaracao:'123',portalClientId:'c',competencia:'2026-09',hash}}};
-  expect(disponibilidadeEnvioDas(anterior,{circular:{...r.circular,portalClientId:'c',competencia:'2026-09'}})).toMatchObject({estado:'ATUALIZAR_DAS',motivo:'PGDAS_VERSAO_DIVERGENTE'});
-  expect(prisma.appSetting.upsert.mock.calls.map(([a])=>a.create.value.numeroDeclaracao)).toEqual(["123","124"]);
-  expect(prisma.appSetting.upsert.mock.calls[1][0].create.value.declaracaoFileId).toBeNull();
+  prisma.companyMonthlyCircular.updateMany.mockImplementation(async({data})=>{Object.assign(persistida,data);return {count:1};});
+  await expect(syncPgdasByCompetencia({portalClientId:"c",competencia:"2026-09",somenteDocumentos:true,atualizar:true})).rejects.toMatchObject({code:'PGDAS_DOCUMENTO_INCONCLUSIVO',message:'Não foi possível concluir a consulta. Tente novamente.'});
+  for(const key of ['pgdasNumeroDeclaracao','pgdasDeclaracaoFileId','pgdasReciboFileId','dasTotal','dasPago'])expect(persistida[key]).toEqual(fatos[key]);
+  const {ultimaConsultaPgdas,...metadata}=persistida.metadata;expect(metadata).toEqual(fatos.metadata);
+  expect(ultimaConsultaPgdas.erro.code).toBe('PGDAS_DOCUMENTO_INCONCLUSIVO');
+  expect(prisma.appSetting.upsert).not.toHaveBeenCalled();
+  expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();expect(generateEntriesFromCircular).not.toHaveBeenCalled();expect(markGuidePaidBySerpro).not.toHaveBeenCalled();
  } finally { SerproHttpClient.mockImplementation(original); }
 });
 
@@ -183,9 +182,10 @@ beforeEach(()=>adaptarGuias(prisma));
  expect(primeira.serproSyncStatus).toBe('RUNNING');expect(primeira.metadata?.declaracaoConfirmadaEm).toBeUndefined();
  expect(primeira).not.toHaveProperty('pgdasNumeroDeclaracao');
  });
- test('lote33 SUCCESS com timestamp real preserva marco confirmado antes de RUNNING',async()=>{
+ test('SUCCESS com timestamp real não inventa marco confirmado antes de RUNNING',async()=>{
  const anterior=new Date('2026-10-01T00:00:00Z');
  prisma.companyMonthlyCircular.findUnique.mockResolvedValueOnce({id:'circ',serproSyncStatus:'SUCCESS',serproLastSyncAt:anterior,pgdasNumeroDeclaracao:'ANTERIOR',pgdasDeclaracaoFileId:'old-pdf',pgdasReciboFileId:'old-rec',metadata:{historico:'preservar'}});
  await syncPgdasByCompetencia({portalClientId:'c',competencia:'2026-09',somenteDocumentos:true,validacaoDocumental:{numeroDeclaracao:'123',autorizar:async()=>{}}});
- expect(prisma.companyMonthlyCircular.update.mock.calls[0][0].data).toMatchObject({serproSyncStatus:'RUNNING',metadata:{historico:'preservar',declaracaoConfirmadaEm:anterior.toISOString()}});
+ const primeira=prisma.companyMonthlyCircular.update.mock.calls[0][0].data;
+ expect(primeira).toMatchObject({serproSyncStatus:'RUNNING'});expect(primeira).not.toHaveProperty('metadata');expect(primeira).not.toHaveProperty('pgdasNumeroDeclaracao');
  });

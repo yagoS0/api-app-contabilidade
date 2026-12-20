@@ -59,7 +59,7 @@ describe.each(rotas)('%s encerra recusa documental', (...rota) => {
     const response = await chamar(ctx, rota);
     expect(response.status).toBe(409);
     expect(ctx.leitor).toHaveBeenCalledTimes(1);
-    expect(ctx.leitor).toHaveBeenCalledWith(guia, { autorId: 'u' });
+    expect(ctx.leitor).toHaveBeenCalledWith(guia, rota[2]==='get'?{ autorId: 'u', historico: true }:{ autorId: 'u' });
     if (guia.extracted?.custodiaDas) expect(autorizarHistorico).not.toHaveBeenCalled();
     expect(response.body).toEqual({ error: code });
     expect(response.headers['content-type']).toMatch(/application\/json/);

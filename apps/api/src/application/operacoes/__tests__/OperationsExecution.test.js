@@ -133,7 +133,7 @@ test('nota retroativa entre aceite e transmissão bloqueia callback; resultado i
 });
 test('entrega comprovada com todos os documentos não transmite nem consulta', async () => {
   const { db, transmit, args, deps } = setup();
-  db.companyMonthlyCircular.findUnique.mockResolvedValue({ pgdasNumeroDeclaracao: 'n', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r' });
+  db.companyMonthlyCircular.findUnique.mockResolvedValue({ portalClientId: 'a', competencia: '2026-09', pgdasNumeroDeclaracao: 'n', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r' });
   db.guide.findFirst.mockResolvedValue(guiaCustodiada());
   const sync = jest.fn(), capture = jest.fn(); deps.documents = { sync, capture };
   expect((await executarOperacao(db, args, deps)).jaDeclarado).toBe(true);
@@ -141,7 +141,7 @@ test('entrega comprovada com todos os documentos não transmite nem consulta', a
 });
 test('extrato salvo e DAS ausente busca somente DAS; guia manual não é substituída', async () => {
   const { db } = setup();
-  db.companyMonthlyCircular.findUnique.mockResolvedValue({ pgdasNumeroDeclaracao: 'n', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r' });
+  db.companyMonthlyCircular.findUnique.mockResolvedValue({ portalClientId: 'a', competencia: '2026-09', pgdasNumeroDeclaracao: 'n', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r' });
   const capture = jest.fn(async () => db.guide.findFirst.mockResolvedValue(guiaCustodiada()));
   const sync = jest.fn(async () => { await capture(); return {}; });
   const out = await completarDocumentosOperacao(adaptarGuias(db), { portalClientId: 'a', competencia: '2026-09' }, { sync, capture });
@@ -152,7 +152,7 @@ test('extrato salvo e DAS ausente busca somente DAS; guia manual não é substit
 
 test('pausa durante extrato interrompe a operação composta e preserva DAS manual', async () => {
   const { db } = setup();
-  db.companyMonthlyCircular.findUnique.mockResolvedValue({ pgdasNumeroDeclaracao: 'n' });
+  db.companyMonthlyCircular.findUnique.mockResolvedValue({ portalClientId: 'a', competencia: '2026-09', pgdasNumeroDeclaracao: 'n' });
   db.guide.findFirst.mockResolvedValue(guiaCustodiada('n', true));
   const sync = jest.fn(async input => { throw Object.assign(new Error('interno'), { code: 'SERPRO_EMPRESA_PAUSADA' }); });
   const capture = jest.fn();
@@ -174,7 +174,7 @@ test.each(['SERPRO_EMPRESA_PAUSADA', 'SERPRO_REGISTRO_INDETERMINADO', 'SERPRO_ME
 
 test('documentos completos não chegam aos conectores mesmo quando eles recusariam por pausa', async () => {
   const { db } = setup();
-  db.companyMonthlyCircular.findUnique.mockResolvedValue({ pgdasNumeroDeclaracao: 'n', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r' });
+  db.companyMonthlyCircular.findUnique.mockResolvedValue({ portalClientId: 'a', competencia: '2026-09', pgdasNumeroDeclaracao: 'n', pgdasDeclaracaoFileId: 'd', pgdasReciboFileId: 'r' });
   db.guide.findFirst.mockResolvedValue(guiaCustodiada());
   const forbidden = jest.fn(async () => { throw Error('Nenhuma chamada é permitida'); });
   expect(await completarDocumentosOperacao(adaptarGuias(db), { portalClientId: 'a', competencia: '2026-09' }, { sync: forbidden, capture: forbidden }))

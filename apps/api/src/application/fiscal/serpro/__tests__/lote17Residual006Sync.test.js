@@ -100,7 +100,7 @@ test('006 documents A paid to B then C preserve financial origin A without payin
 test('006 incomplete B with its bound index cannot inherit financial state A',async()=>{
  const current=circularFinanceira();const before={...current()};
  SerproHttpClient.mockImplementation(()=>({post:async(_route,body)=>({dados:JSON.stringify(body.pedidoDados.idServico==='CONSDECLARACAO13'?indice('B'):{numeroDeclaracao:'B'})})}));
- await expect(syncPgdasByCompetencia({portalClientId:'c',competencia:pa,atualizar:true})).rejects.toMatchObject({code:'DAS_PAGAMENTO_INDISPONIVEL'});
+ await expect(syncPgdasByCompetencia({portalClientId:'c',competencia:pa,atualizar:true})).rejects.toMatchObject({code:'PGDAS_DOCUMENTO_INCONCLUSIVO'});
  for(const k of ['pgdasNumeroDeclaracao','pgdasDeclaracaoFileId','dasPago','dasStatus','dasNumeroDocumento','dasDataEmissao'])expect(current()[k]).toEqual(before[k]);
  expect(markGuidePaidBySerpro).not.toHaveBeenCalled();expect(generateEntriesFromCircular).not.toHaveBeenCalled();expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
 });

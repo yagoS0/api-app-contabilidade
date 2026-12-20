@@ -12,7 +12,13 @@ jest.mock("../SerproRuntimeSettings.js", () => ({ getResolvedSerproCredentials: 
 jest.mock("../SerproPgdasdService.js", () => ({ SERPRO_PGDASD_SERVICE_NORMAL: "GERARDAS12", SERPRO_PGDASD_SERVICE_COBRANCA: "GERARDASCOBRANCA17", SerproPgdasdService: jest.fn() }));
 jest.mock("../../../guides/GuideService.js", () => ({ toGuideResponse: g => ({ guideId: g.id }), PUBLICO: { ESCRITORIO: "ESCRITORIO" } }));
 const input = { portalClientId: "c1", competencia: "2026-08" };
-beforeEach(() => { jest.clearAllMocks(); prisma.portalClient.findUnique.mockResolvedValue({ id: "c1", cnpj: "12345678000199" }); const pdfBytes=Buffer.from('%PDF-synthetic'),hash=createHash('sha256').update(pdfBytes).digest('hex');const guide={id:'g1',portalClientId:'c1',competencia:'2026-08',source:'SERPRO',tipo:'SIMPLES',status:'PROCESSED',pdfBytes,hash,extracted:{custodiaDas:{numeroDeclaracao:'123',portalClientId:'c1',competencia:'2026-08',hash}}};prisma.guide.findFirst.mockResolvedValue(guide);prisma.guide.findUnique.mockResolvedValue(guide); prisma.companyMonthlyCircular.findFirst.mockResolvedValue({ id: "circular" }); });
+beforeEach(() => { jest.clearAllMocks(); prisma.portalClient.findUnique.mockResolvedValue({ id: "c1", cnpj: "12345678000199" }); const pdfBytes=Buffer.from('%PDF-synthetic'),hash=createHash('sha256').update(pdfBytes).digest('hex');const guide={id:'g1',portalClientId:'c1',competencia:'2026-08',source:'SERPRO',tipo:'SIMPLES',status:'PROCESSED',pdfBytes,hash,extracted:{custodiaDas:{numeroDeclaracao:'123',portalClientId:'c1',competencia:'2026-08',hash}}};prisma.guide.findFirst.mockImplementation(async ({where}) => {
+  if(where.status==='CANCELLED') {
+    expect(where).toMatchObject({portalClientId:'c1',competencia:'2026-08',tipo:'SIMPLES',parcelamentoId:null,numeroParcela:null,parcela:null});
+    return null;
+  }
+  return guide;
+});prisma.guide.findUnique.mockResolvedValue(guide); prisma.companyMonthlyCircular.findFirst.mockResolvedValue({ id: "circular" }); });
 test("guia salva evita cliente fiscal e exclui parcelas", async () => {
   expect(await capturePgdasGuideForCompany(input)).toMatchObject({ reutilizado: true, guide: { guideId: "g1" } });
   expect(SerproPgdasdService).not.toHaveBeenCalled();
@@ -32,7 +38,7 @@ test.each([{ atualizar: true }, { existingGuideId: "g1" }, { dataConsolidacao: "
 
 
 test("upload processado é reutilizado sem emissão nem alteração da guia", async () => {
-  prisma.guide.findFirst.mockImplementation(async ({ where }) => where.source==='SERPRO'?null:conferida({id:'upload',portalClientId:'c1',competencia:'2026-08',tipo:'SIMPLES',status:'PROCESSED',source:'UPLOAD',pdfBytes:Buffer.from('%PDF-synthetic'),hash:createHash('sha256').update(Buffer.from('%PDF-synthetic')).digest('hex')}));
+  prisma.guide.findFirst.mockImplementation(async ({ where }) => where.status==='CANCELLED' || where.source==='SERPRO'?null:conferida({id:'upload',portalClientId:'c1',competencia:'2026-08',tipo:'SIMPLES',status:'PROCESSED',source:'UPLOAD',pdfBytes:Buffer.from('%PDF-synthetic'),hash:createHash('sha256').update(Buffer.from('%PDF-synthetic')).digest('hex')}));
   expect(await capturePgdasGuideForCompany(input)).toMatchObject({ reutilizado: true, guide: { guideId: "upload" }, integration: { chamadaSerpro: false } });
   expect(SerproPgdasdService).not.toHaveBeenCalled();
 });
