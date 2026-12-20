@@ -1,3 +1,4 @@
+import "./emissor-apresentacao.css";
 import { useEffect, useRef } from 'react';
 import { ConsultaResultadoNfse } from '@contabilidade/shared/nfse-conciliacao';
 import { TIPO } from "./lib/desfechoEmissao";
@@ -18,10 +19,10 @@ const NOME_DO_CAMPO = {
 
 function LinhaDado({ rotulo, valor }) {
   return (
-    <>
+    <div>
       <dt>{rotulo}</dt>
       <dd>{valor}</dd>
-    </>
+    </div>
   );
 }
 
@@ -87,7 +88,8 @@ function ConteudoDesfechoEmissao({ companyId, consultarResultado, aoRecuperar, d
         <p className="muted">
           {desfecho.recuperada ? "A consulta recuperou a mesma operação já autorizada. Nenhuma nova nota foi emitida nesta consulta." : "A nota foi aceita pelo sistema nacional. Ela já aparece na sua lista de notas."}
         </p>
-        <dl>
+        <h3>Resumo da nota</h3>
+        <dl className="emissor-resumo">
           <LinhaDado rotulo="Número da NFS-e" valor={texto(nfse.numeroNfse)} />
           <LinhaDado rotulo="Código de verificação" valor={texto(nfse.codigoVerificacao)} />
           <LinhaDado

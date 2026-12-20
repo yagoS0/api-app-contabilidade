@@ -1,0 +1,68 @@
+.notas-emissao-acoes .btn-primary {
+  font-weight: 600;
+  padding-inline: 20px;
+}
+
+.notas-emissao-acoes .btn-primary span {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.lote-planilha-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-inline-start: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lote-planilha-acoes label {
+  min-width: 0;
+  margin: 0;
+}
+
+.lote-planilha-acoes input,
+.lote-planilha-acoes .btn,
+.notas-emissao-acoes .btn {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.emissor-legenda {
+  margin: 0 0 var(--gap);
+  text-align: end;
+}
+
+.emissor-obrigatorio {
+  color: var(--accent-orange);
+  font-weight: 600;
+  margin-inline-start: 3px;
+}
+
+.emissor-resumo {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--gap);
+  padding: var(--gap);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.emissor-resumo > div:last-child {
+  grid-column: 1 / -1;
+}
+
+.emissor-resumo dd {
+  margin-top: 4px;
+  text-align: start;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .lote-planilha-acoes,
+  .lote-planilha-acoes > * {
+    width: 100%;
+  }
+}
