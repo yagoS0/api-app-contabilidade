@@ -83,7 +83,7 @@ test("captura indisponível não equivale a nenhuma parcela devida", async () =>
 
 test("documentos do fechamento completos dispensam inclusive consulta de procuração", async () => {
   prisma.guide.findFirst.mockImplementation(selecionarDocumento(documentoCustodiado()));
-  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ pgdasNumeroDeclaracao: "123", pgdasDeclaracaoFileId: "declaracao", pgdasReciboFileId: "recibo", dasTotal: 100 });
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ ...circularCompleta });
   const result = await runSerproPgdasdWorkerOnce({ routines: ["das", "extrato"], competencia: "2026-08" });
   expect(result.results[0].status).toBe("documentos_ja_recuperados");
   expect(result.extratoJaSincronizado).toBe(1);

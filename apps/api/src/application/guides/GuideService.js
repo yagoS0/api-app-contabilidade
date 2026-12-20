@@ -152,7 +152,8 @@ export async function listGuidesByCompany({
   const skip = (pageNum - 1) * take;
   const where = {
     portalClientId: String(portalClientId),
-    AND: [{ status: { notIn: [STATUS_DOCUMENTO,'CANCELLED'] } }],
+    AND: [{ status: { not: STATUS_DOCUMENTO } },
+      { NOT: { AND: [{ status: 'CANCELLED' }, { tipo: 'SIMPLES' }, { parcelamentoId: null }, { numeroParcela: null }, { parcela: null }] } }],
     ...(guideId ? { id: String(guideId) } : {}),
     ...(competencia ? { competencia: normalizeCompetencia(competencia) } : {}),
     ...(status ? { status: String(status).toUpperCase() } : {}),

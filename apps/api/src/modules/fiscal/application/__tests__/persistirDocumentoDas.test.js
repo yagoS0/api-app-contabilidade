@@ -38,6 +38,7 @@ test("encaminha o contrato documental exato e conserva referencias e ordem", asy
   expect(ports.createOrUpdateGuideFromProcessing).toHaveBeenCalledTimes(1);
   const payload = ports.createOrUpdateGuideFromProcessing.mock.calls[0][0];
   expect(payload).toStrictEqual({
+    autorIdRecuperacao: undefined,
     existingGuideId: null,
     portalClientId: "portal-a",
     legacyCompanyId: "company-a",
@@ -107,4 +108,10 @@ test.each([
   await expect(persistirDocumentoDas(input, ports)).rejects.toBe(error);
   expect(calls).toEqual(completed);
   expect(ports[port]).toHaveBeenCalledTimes(1);
+});
+
+test('43.6 encaminha ator da recuperação explícita sem inferir autoria do payload fiscal',async()=>{
+ const {input,ports}=preparar(); input.autorIdRecuperacao='contador-autenticado';input.mapped.rawPayload.autorIdRecuperacao='forjado';
+ await persistirDocumentoDas(input,ports);
+ expect(ports.createOrUpdateGuideFromProcessing.mock.calls[0][0].autorIdRecuperacao).toBe('contador-autenticado');
 });

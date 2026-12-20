@@ -114,6 +114,23 @@ exports[`legacy interpretation, DTO and effect sequence: BR-money 1`] = `
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -502,6 +519,23 @@ exports[`legacy interpretation, DTO and effect sequence: US-money 1`] = `
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -810,6 +844,23 @@ exports[`legacy interpretation, DTO and effect sequence: accented-message-legacy
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -1065,6 +1116,23 @@ exports[`legacy interpretation, DTO and effect sequence: cobranca-nested-json 1`
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -1453,6 +1521,23 @@ exports[`legacy interpretation, DTO and effect sequence: date-BR 1`] = `
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -1755,6 +1840,23 @@ exports[`legacy interpretation, DTO and effect sequence: date-ISO-invalid-range-
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -2010,6 +2112,23 @@ exports[`legacy interpretation, DTO and effect sequence: date-ISO-offset 1`] = `
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -2315,6 +2434,23 @@ exports[`legacy interpretation, DTO and effect sequence: date-compact-impossible
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -2487,6 +2623,23 @@ exports[`legacy interpretation, DTO and effect sequence: date-compact-invalid-mo
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -2656,6 +2809,23 @@ exports[`legacy interpretation, DTO and effect sequence: date-unparseable-null 1
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -2914,6 +3084,23 @@ exports[`legacy interpretation, DTO and effect sequence: decimal-input 1`] = `
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -3305,6 +3492,23 @@ exports[`legacy interpretation, DTO and effect sequence: document-number-in-dado
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -3607,6 +3811,23 @@ exports[`legacy interpretation, DTO and effect sequence: echo-cnpj-not-document-
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -3776,6 +3997,23 @@ exports[`legacy interpretation, DTO and effect sequence: empty-money-fallback 1`
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -4038,6 +4276,23 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-label-gap 1`] 
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -4347,6 +4602,23 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-no-match-keeps
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -4520,6 +4792,23 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-parser-fails-k
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -4782,6 +5071,23 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-principal-tota
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -5177,6 +5483,23 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-totais-legacy-
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -5483,6 +5806,23 @@ exports[`legacy interpretation, DTO and effect sequence: invalid-base64-empty 1`
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -5654,6 +5994,23 @@ exports[`legacy interpretation, DTO and effect sequence: malformed-envelope 1`] 
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -5830,6 +6187,23 @@ exports[`legacy interpretation, DTO and effect sequence: malformed-messages-lega
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -6017,6 +6391,23 @@ exports[`legacy interpretation, DTO and effect sequence: message-precedence 1`] 
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -6186,6 +6577,23 @@ exports[`legacy interpretation, DTO and effect sequence: missing-document-id 1`]
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -6444,6 +6852,23 @@ exports[`legacy interpretation, DTO and effect sequence: missing-json-fallback-p
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -6754,6 +7179,23 @@ exports[`legacy interpretation, DTO and effect sequence: missing-pdf 1`] = `
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -7009,6 +7451,23 @@ exports[`legacy interpretation, DTO and effect sequence: money-priority 1`] = `
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -7318,6 +7777,23 @@ exports[`legacy interpretation, DTO and effect sequence: negative-fallback-prese
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -7573,6 +8049,23 @@ exports[`legacy interpretation, DTO and effect sequence: nested-envelope 1`] = `
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -7885,6 +8378,23 @@ exports[`legacy interpretation, DTO and effect sequence: no-amount 1`] = `
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -8060,6 +8570,23 @@ exports[`legacy interpretation, DTO and effect sequence: no-debt 1`] = `
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -8241,6 +8768,23 @@ exports[`legacy interpretation, DTO and effect sequence: no-declaration 1`] = `
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -8410,6 +8954,23 @@ exports[`legacy interpretation, DTO and effect sequence: non-pdf-nonempty-legacy
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -8668,6 +9229,23 @@ exports[`legacy interpretation, DTO and effect sequence: normal-flat 1`] = `
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -8973,6 +9551,23 @@ exports[`legacy interpretation, DTO and effect sequence: null-response 1`] = `
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -9228,6 +9823,23 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-fraction-not-ro
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -9619,6 +10231,23 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-half-cent-not-r
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -10004,6 +10633,23 @@ exports[`legacy interpretation, DTO and effect sequence: positive-json-does-not-
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -10395,6 +11041,23 @@ exports[`legacy interpretation, DTO and effect sequence: secondary-money-fields 
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -10704,6 +11367,23 @@ exports[`legacy interpretation, DTO and effect sequence: short-pdf-ignored 1`] =
     },
     {
       "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -10873,6 +11553,23 @@ exports[`legacy interpretation, DTO and effect sequence: valid-pdf-wins-over-mes
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {
@@ -11131,6 +11828,23 @@ exports[`legacy interpretation, DTO and effect sequence: zero-json-fallback-pdf 
         },
       },
       "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "competencia": "2026-10",
+          "numeroParcela": null,
+          "parcela": null,
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "status": "CANCELLED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
     },
     {
       "args": {

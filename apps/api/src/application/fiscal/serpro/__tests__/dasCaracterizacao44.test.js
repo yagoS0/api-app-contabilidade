@@ -29,6 +29,19 @@ const company = { id: 'company-a', companyId: 'legacy-a', cnpj: '12345678000199'
 const bytes = Buffer.from('%PDF-1.4\n' + 'synthetic fixture '.repeat(20));
 const input = { portalClientId: company.id, competencia: '2026-10', serviceId: 'GERARDAS12' };
 let post, trace;
+// Dublê respeita identidade da consulta; registro ativo nunca satisfaz CANCELLED.
+function guiasAtivas(guide, bySource=guide) {
+  return async ({where})=>{
+    if(where.status==='CANCELLED') {
+      expect(where).toEqual({portalClientId:company.id,competencia:'2026-10',tipo:'SIMPLES',parcelamentoId:null,numeroParcela:null,parcela:null,status:'CANCELLED'});
+      return null;
+    }
+    if(where.sourceFileId) return bySource;
+    if(where.source==='SERPRO' && where.status?.in?.includes('PROCESSED')) return guide;
+    if(Array.isArray(where.source?.in)) return where.source.in.includes(guide?.source)?guide:null;
+    throw Error('Consulta não modelada pela fixture');
+  };
+}
 function response() { return { dados: JSON.stringify({ pdf: bytes.toString('base64'), numeroDocumento: 'DAS-44', valorTotal: 125.50, dataVencimento: '20261120' }) }; }
 beforeEach(() => {
   jest.clearAllMocks();
@@ -81,24 +94,25 @@ test.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('actual service builds /Emitir e
 });
 
 test('stored PDF is reused, scoped to company/month and excluding installments, without provider or writes', async () => {
-  prisma.guide.findFirst.mockResolvedValue({ id: 'stored', portalClientId: company.id, competencia: '2026-10', tipo: 'SIMPLES', pdfBytes: bytes, source: 'SERPRO', status: 'PROCESSED', paymentStatus: 'PAID', hash: createHash('sha256').update(bytes).digest('hex'), extracted: { custodiaDas: { numeroDeclaracao: '123', portalClientId: company.id, competencia: '2026-10', hash: createHash('sha256').update(bytes).digest('hex') } } });
+  prisma.guide.findFirst.mockImplementation(guiasAtivas({ id: 'stored', portalClientId: company.id, competencia: '2026-10', tipo: 'SIMPLES', pdfBytes: bytes, source: 'SERPRO', status: 'PROCESSED', paymentStatus: 'PAID', hash: createHash('sha256').update(bytes).digest('hex'), extracted: { custodiaDas: { numeroDeclaracao: '123', portalClientId: company.id, competencia: '2026-10', hash: createHash('sha256').update(bytes).digest('hex') } } }));
   expect(await capturePgdasGuideForCompany(input)).toMatchObject({ reutilizado: true, integration: { chamadaSerpro: false }, guide: { guideId: 'stored', paymentStatus: 'PAID' } });
   expect(prisma.guide.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ portalClientId: company.id, competencia: '2026-10', parcelamentoId: null }), orderBy: { updatedAt: 'desc' } }));
   expect(SerproHttpClient).not.toHaveBeenCalled(); expect(createOrUpdateGuideFromProcessing).not.toHaveBeenCalled();
 });
 test('storageKey alone does not establish reusable local PDF', async () => {
-  prisma.guide.findFirst.mockResolvedValueOnce({ id: 'stored', storageKey: 'private/key', pdfBytes: null }).mockResolvedValueOnce(null);
+  prisma.guide.findFirst.mockImplementation(guiasAtivas({ id: 'stored', storageKey: 'private/key', pdfBytes: null },null));
   expect(await capturePgdasGuideForCompany(input)).not.toHaveProperty('reutilizado'); expect(post).toHaveBeenCalledTimes(1);
 });
 test.each([{ atualizar: true }, { existingGuideId: 'stored' }, { dataConsolidacao: '20261114' }])('explicit request bypasses reuse: %j', async extra => {
   await capturePgdasGuideForCompany({ ...input, ...extra });
   expect(post).toHaveBeenCalledTimes(1);
-  expect(prisma.guide.findFirst).toHaveBeenCalledTimes(2);
-  expect(prisma.guide.findFirst.mock.calls[0][0].where).toEqual({ portalClientId: company.id, competencia: '2026-10', tipo: 'SIMPLES', source: 'SERPRO', parcelamentoId: null, status: { in: ['PENDING', 'PROCESSED'] } });
-  expect(prisma.guide.findFirst.mock.calls[1][0].where).toHaveProperty('sourceFileId');
+  expect(prisma.guide.findFirst).toHaveBeenCalledTimes(3);
+  expect(prisma.guide.findFirst.mock.calls[0][0].where).toEqual({portalClientId:company.id,competencia:'2026-10',tipo:'SIMPLES',parcelamentoId:null,numeroParcela:null,parcela:null,status:'CANCELLED'});
+  expect(prisma.guide.findFirst.mock.calls[1][0].where).toEqual({ portalClientId: company.id, competencia: '2026-10', tipo: 'SIMPLES', source: 'SERPRO', parcelamentoId: null, status: { in: ['PENDING', 'PROCESSED'] } });
+  expect(prisma.guide.findFirst.mock.calls[2][0].where).toHaveProperty('sourceFileId');
 });
 test('same source identity preserves paid metadata while replacing documentary bytes', async () => {
-  prisma.guide.findFirst.mockResolvedValue({ id: 'stored', paymentStatus: 'PAID', paymentStatusSource: 'MANUAL', paymentConfirmedAt: new Date('2026-11-01') });
+  prisma.guide.findFirst.mockImplementation(guiasAtivas({ id: 'stored', paymentStatus: 'PAID', paymentStatusSource: 'MANUAL', paymentConfirmedAt: new Date('2026-11-01') }));
   await capturePgdasGuideForCompany({ ...input, atualizar: true });
   expect(createOrUpdateGuideFromProcessing).toHaveBeenCalledWith(expect.objectContaining({ existingGuideId: 'stored', paymentStatus: 'PAID', paymentStatusSource: 'MANUAL', pdfBytes: bytes }));
 });
