@@ -39,7 +39,7 @@ function portas(entrada, auth) {
         new SerproPgdasdService().consultarDeclaracaoIndice({ contratanteCnpj: runtime.certificate.document, contribuinteCnpj, periodoApuracao: competencia }));
     },
     recuperarExtrato: ({ numeroDeclaracao, ...parametros }) => syncPgdasByCompetencia({ ...parametros, somenteDocumentos: true, validacaoDocumental: validacaoDocumental(numeroDeclaracao) }),
-    recuperarGuia: ({ numeroDeclaracao, ...parametros }) => capturePgdasGuideForCompany({ ...parametros, somenteDocumentos: true, validacaoDocumental: validacaoDocumental(numeroDeclaracao) }),
+    recuperarGuia: ({ numeroDeclaracao, ...parametros }) => capturePgdasGuideForCompany({ ...parametros, autorIdRecuperacao: auth?.user?.id, somenteDocumentos: true, validacaoDocumental: validacaoDocumental(numeroDeclaracao) }),
   };
 }
 export const consultarDocumentosDaApuracao = (entrada, { auth } = {}) => consultarDocumentosPgdas(entrada, portas(entrada, auth));

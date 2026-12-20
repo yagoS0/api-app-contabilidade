@@ -2,6 +2,7 @@
 // de Guias conservam a consulta e o funil de escrita legados, sem nova política.
 export async function persistirDocumentoDas({
   existingGuideId,
+  autorIdRecuperacao,
   portalClient,
   mapped,
   sourceFileId,
@@ -24,6 +25,7 @@ export async function persistirDocumentoDas({
     : { paymentStatus: "OPEN" };
 
   const guide = await createOrUpdateGuideFromProcessing({
+    autorIdRecuperacao,
     existingGuideId: existingGuideId || existingGuide?.id || null,
     portalClientId: portalClient.id,
     legacyCompanyId: portalClient.companyId || null,

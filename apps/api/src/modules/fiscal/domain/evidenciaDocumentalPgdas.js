@@ -1,3 +1,4 @@
+import { referenciaDeclaratoriaDas, impedimentoFiscalDas } from './referenciaDeclaratoriaDas.js';
 import { disponibilidadeEnvioDas } from './disponibilidadeEnvioDas.js';
 const digits = value => String(value ?? '').replace(/\D/g, '');
 const numero = value => ['string', 'number'].includes(typeof value) && String(value).trim() ? String(value).trim() : null;
@@ -147,7 +148,7 @@ export function projetarEstadoDocumentalPgdas({ company, circular, guide, snapsh
     && numero(evidAltan.numeroDeclaracao) && numero(evidAltan.numeroDeclaracao) === numero(snapshot.numeroDeclaracao));
   const evidenciaCorrelacionada = evidenciaHistoricaCorrelacionada && calculo.calculoId === snapshot.idempotencyKey;
   const origemAnterior = reaberturaPersistida && evidenciaHistoricaCorrelacionada ? 'ALTAN' : null;
-  const numeroDeclaracao = numero(consulta?.numeroDeclaracao) || numero(circular?.pgdasNumeroDeclaracao) || (evidenciaHistoricaCorrelacionada ? numero(evidAltan.numeroDeclaracao) : null);
+  const numeroDeclaracao = numero(referenciaDeclaratoriaDas({consulta,circular,snapshot})) || (evidenciaHistoricaCorrelacionada ? numero(evidAltan.numeroDeclaracao) : null);
   const numeroHistorico = snapshot?.estado === 'transmitida' || reaberturaPersistida ? numero(snapshot.numeroDeclaracao) : null;
   const causalAltan = evidenciaCorrelacionada && numero(evidAltan.numeroDeclaracao) === numeroDeclaracao;
   const origem = numeroDeclaracao ? (causalAltan ? 'ALTAN' : 'DESCONHECIDA') : null;
@@ -157,10 +158,11 @@ export function projetarEstadoDocumentalPgdas({ company, circular, guide, snapsh
   }]));
   const extratoOk = disponibilidadeSegura.declaracao.ok && disponibilidadeSegura.recibo.ok;
   const total = circular?.dasTotal;
-  const zeroComprovado = extratoOk && total != null && typeof total !== 'boolean' && String(total).trim() !== '' && Number(total) === 0 && !circular?.dasNumeroDocumento;
+  const impedimento = impedimentoFiscalDas(guide || {portalClientId:company?.id,competencia:snapshot?.competencia || circular?.competencia},{circular,snapshot,consulta});
+  const zeroComprovado = !impedimento && extratoOk && total != null && typeof total !== 'boolean' && String(total).trim() !== '' && Number(total) === 0 && !circular?.dasNumeroDocumento;
   const provaGuia = disponibilidade?.guia;
   const manual = ['LOCAL', 'UPLOAD', 'MANUAL'].includes(guide?.source);
-  const guiaOk = Boolean(!zeroComprovado && (manual || mesmaDeclaracao) && guide?.pdfBytes?.length
+  const guiaOk = Boolean(!impedimento && !zeroComprovado && (manual || mesmaDeclaracao) && guide?.pdfBytes?.length
     && company?.id && guide.portalClientId === company.id && guide.competencia === (circular?.competencia || snapshot?.competencia || provaGuia?.competencia)
     && provaGuia?.ok === true && provaGuia.guiaId === guide.id && provaGuia.hash === guide.hash
     && provaGuia.portalClientId === company.id && provaGuia.competencia === guide.competencia

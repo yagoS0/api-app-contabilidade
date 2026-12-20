@@ -10,7 +10,7 @@ import { interpretarRespostaDasComPdf } from "../../../composition/interpretacao
 export { extractDocumentNumber, parsePossibleDate } from "../../../modules/fiscal/public.js";
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import {
-  toGuideResponse,
+  toGuideResponse, autorizarNovaReferenciaGuia,
   PUBLICO,
 } from "../../guides/GuideService.js";
 import { normalizeCompetencia } from "../../guides/guideContract.js";
@@ -71,6 +71,7 @@ export async function capturePgdasGuideForCompany({
   competencia,
   contratanteCnpj,
   existingGuideId = null,
+  autorIdRecuperacao,
   serviceId = null,
   dataConsolidacao,
   emailStatusOverride, // "PRESERVE" | "PENDING" | undefined (default = comportamento legado)
@@ -79,7 +80,7 @@ export async function capturePgdasGuideForCompany({
   validacaoDocumental = null,
 }) {
   if ((atualizar || existingGuideId || dataConsolidacao) && !contextoSerproAtual().atualizar) {
-    return comContextoSerpro({ ...contextoSerproAtual(), atualizar: true }, () => capturePgdasGuideForCompany({ portalClientId, competencia, contratanteCnpj, existingGuideId, serviceId, dataConsolidacao, emailStatusOverride, atualizar, somenteDocumentos, validacaoDocumental }));
+    return comContextoSerpro({ ...contextoSerproAtual(), atualizar: true }, () => capturePgdasGuideForCompany({ portalClientId, competencia, contratanteCnpj, existingGuideId, autorIdRecuperacao, serviceId, dataConsolidacao, emailStatusOverride, atualizar, somenteDocumentos, validacaoDocumental }));
   }
   const normalizedCompanyId = String(portalClientId || "").trim();
   const normalizedCompetencia = normalizeCompetencia(competencia);
@@ -103,6 +104,15 @@ export async function capturePgdasGuideForCompany({
     err.code = "PORTAL_COMPANY_NOT_FOUND";
     throw err;
   }
+
+  // Cancelamento terminal não autoriza captura automática nem consulta paga.
+  const autorNovaReferencia = autorIdRecuperacao || (contextoSerproAtual().origem === 'firm_captura_das' ? contextoSerproAtual().userId : undefined);
+  if (existingGuideId) {
+    const anterior=await prisma.guide.findUnique({where:{id:existingGuideId}});
+    if(anterior?.status==='CANCELLED' || anterior?.extracted?.cancelamentoGuia)
+      throw Object.assign(new Error('A referência da guia foi cancelada.'),{code:'GUIA_CANCELADA',status:409});
+  }
+  const cancelada=await prisma.guide.findFirst({where:{portalClientId:normalizedCompanyId,competencia:normalizedCompetencia,tipo:'SIMPLES',parcelamentoId:null,numeroParcela:null,parcela:null,status:'CANCELLED'},orderBy:{updatedAt:'desc'}});
 
   if (!validacaoDocumental) {
     const circular = await prisma.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:normalizedCompanyId,competencia:normalizedCompetencia}}});
@@ -137,6 +147,7 @@ export async function capturePgdasGuideForCompany({
         accounting:{ok:true,generatedEntries:[]},reutilizado:true,integration:{origem:'ARQUIVO_SALVO',chamadaSerpro:false}};
     }
   }
+  if(cancelada) await autorizarNovaReferenciaGuia(prisma,normalizedCompanyId,autorNovaReferencia);
   const recuperacaoLocal = Boolean(salva?.extracted?.rawPayload && String(salva.extracted.pgdasNumeroDeclaracao || '')===String(validacaoDocumental.numeroDeclaracao)
     && (salva.extracted.preparacaoCustodiaDas || pendente));
   const runtime = recuperacaoLocal ? {certificate:{document:salva.extracted.contratanteCnpj}} : await getResolvedSerproCredentials();
@@ -178,6 +189,7 @@ export async function capturePgdasGuideForCompany({
 
   const { guide: preparada, now } = await persistirDocumentoDasComGuias({
     existingGuideId,
+    autorIdRecuperacao: autorNovaReferencia,
     portalClient,
     mapped,
     sourceFileId,

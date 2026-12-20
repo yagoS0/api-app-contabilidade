@@ -1,21 +1,24 @@
+import { avaliarAcessoEmpresaEscritorio } from '../modules/identity/public.js';
+import { exigirGuiaAtiva } from '../modules/guides/domain/classificacaoDocumento.js';
 import { destinatariosDeEnvio } from '../application/whatsapp/ContatoWhatsappService.js';
 import { pedidoManualEnvioAtual } from '../application/tasks/ManualTaskService.js';
 import { createHash } from 'node:crypto';
 import { coordenarEscopoLocal } from '../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
-import { dasMensal, revisaoConferenciaDas } from '../modules/fiscal/publicPgdas.js';
+import { dasMensal, revisaoConferenciaDas, conferenciaManualDasValida, provaConferenciaManualDas } from '../modules/fiscal/publicPgdas.js';
 import { exigirCustodiaDasVigente } from './custodiaSn.js';
 
 const erro = (code, message, details) => Object.assign(new Error(message), { code, status: 409, details });
 export const revisaoCancelamentoEnvioDas = guia => createHash('sha256').update(JSON.stringify([guia.id, revisaoConferenciaDas(guia)])).digest('hex');
-export const envioDasCancelado = guia => dasMensal(guia) && Boolean(guia.extracted?.cancelamentoEnvioDas?.revisaoDocumento) && guia.extracted.cancelamentoEnvioDas.revisaoDocumento === revisaoCancelamentoEnvioDas(guia);
+export const envioDasCancelado = guia => dasMensal(guia) && Boolean(guia.extracted?.cancelamentoEnvioDas?.revisaoDocumento);
 export async function exigirEnvioDasNaoCancelado(guia, db) {
-  if (!envioDasCancelado(guia)) return;
+  exigirGuiaAtiva(guia);
+  if (!envioDasCancelado(guia) && !guia.extracted?.novaReferenciaGuia) return;
   const pedido = pedidoManualEnvioAtual();
-  const cancelamento = guia.extracted.cancelamentoEnvioDas;
+  const cancelamento = guia.extracted.cancelamentoEnvioDas || {id:guia.extracted.novaReferenciaGuia.criadaEm,canceladoEm:guia.extracted.novaReferenciaGuia.criadaEm};
   if (pedido && pedido.cancelamentos.has(guia.id) && pedido.cancelamentos.get(guia.id)===(cancelamento.id || cancelamento.canceladoEm) && new Date(pedido.aceitoEm).getTime() > new Date(cancelamento.canceladoEm).getTime()) {
     const user = await db.user.findUnique({where:{id:pedido.autorId}});
     const acesso = await db.companyFirmAccess.findUnique({where:{companyId_userId:{companyId:guia.portalClientId,userId:pedido.autorId}}});
-    if (user?.status==='active' && (user.role==='admin' || user.accountType==='FIRM' && acesso?.status==='ACTIVE' && ['ACCOUNTANT','FIRM_ADMIN'].includes(acesso.role))) return;
+    if (user?.status==='active' && user.accountType==='FIRM' && avaliarAcessoEmpresaEscritorio({user,link:acesso,minRole:'ACCOUNTANT'}).access) return;
   }
   throw erro('SN_DAS_ENVIO_CANCELADO', 'O envio desta guia foi cancelado. Confira o documento antes de uma nova solicitação.');
 }
@@ -28,6 +31,7 @@ export async function coordenarEnvioDas(tx, guias) {
 export async function conferirEnvioDasAntesEfeito(guia, db) {
   const atual = await db.guide.findUnique({where:{id:guia.id}});
   if (!atual || atual.portalClientId !== guia.portalClientId || atual.hash !== guia.hash) throw erro('GUIA_ALTERADA', 'O documento mudou antes do envio.');
+  exigirGuiaAtiva(atual);
   await exigirEnvioDasNaoCancelado(atual,db);
   await exigirCustodiaDasVigente(guia, db);
 }
@@ -46,7 +50,7 @@ function canalDoPreviewConcluido(row, item, canal, envios) {
       && new Date(t.criadoEm).getTime() >= new Date(row.reservadaEm).getTime())));
 }
 export async function pendenciasEnvioDas(tx, entrada) {
-  const guias = await tx.guide.findMany({where:{portalClientId:entrada.portalClientId,competencia:entrada.competencia,tipo:'SIMPLES',parcelamentoId:null,parcela:null},orderBy:{id:'asc'}});
+  const guias = await tx.guide.findMany({where:{portalClientId:entrada.portalClientId,competencia:entrada.competencia,...(entrada.cancelarGuia===true?{id:entrada.guideId}:{tipo:'SIMPLES',parcelamentoId:null,parcela:null})},orderBy:{id:'asc'}});
   const ids = guias.map(g=>g.id);
   const envios = ids.length ? await tx.envioGuia.findMany({where:{guideId:{in:ids},canal:{not:'EXTERNO'}},include:{historicoTentativas:true}}) : [];
   const ciclo = (await tx.appSetting.findUnique({where:{key:cicloKey(entrada)}}))?.value;
@@ -83,13 +87,12 @@ export function recusarPendenciasEnvioDas(pendencias) {
 export async function exigirSemEnvioDasPendente(tx, entrada) {
   recusarPendenciasEnvioDas((await pendenciasEnvioDas(tx,entrada)).pendencias);
 }
-export async function cancelarEnvioDas(entrada, db) {
+export async function cancelarEnvioDasNaTransacao(entrada, tx) {
   if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(entrada.requestId || '')) throw Object.assign(new Error('Identifique a solicitação de cancelamento.'),{code:'CANCELAMENTO_REQUEST_ID_REQUIRED',status:400});
-  return db.$transaction(async tx=>{
     await coordenarEscopoLocal(tx,entrada);
     const user = await tx.user.findUnique({where:{id:entrada.userId}});
     const acesso = await tx.companyFirmAccess.findUnique({where:{companyId_userId:{companyId:entrada.portalClientId,userId:entrada.userId}}});
-    if (user?.status!=='active' || !(user.role==='admin' || user.accountType==='FIRM' && acesso?.status==='ACTIVE' && ['ACCOUNTANT','FIRM_ADMIN'].includes(acesso.role)))
+    if (user?.status!=='active' || user.accountType!=='FIRM' || !avaliarAcessoEmpresaEscritorio({user,link:acesso,minRole:'ACCOUNTANT'}).access)
       throw Object.assign(new Error('Acesso à empresa não confirmado.'),{code:'forbidden',status:403});
     const anterior = await tx.appSetting.findUnique({where:{key:`guia_cancelamento_envio:${entrada.requestId}`}});
     if (anterior) {
@@ -102,8 +105,9 @@ export async function cancelarEnvioDas(entrada, db) {
     if (!guia || entrada.revisaoDocumento!==revisaoCancelamentoEnvioDas(guia)) throw erro('GUIA_ALTERADA','A guia mudou. Atualize antes de cancelar.');
     const pendente = estado.pendencias.find(p=>p.guideId===guia.id);
     if (pendente && !pendente.cancelavel) recusarPendenciasEnvioDas([pendente]);
+    const conferencia = conferenciaManualDasValida(guia) ? provaConferenciaManualDas(guia) : guia.extracted?.conferenciaManualDas;
     const prova = {id:entrada.requestId,revisaoDocumento:entrada.revisaoDocumento,autorId:entrada.userId,canceladoEm:new Date().toISOString()};
-    const updated = await tx.guide.updateMany({where:{id:guia.id,portalClientId:entrada.portalClientId,updatedAt:guia.updatedAt},data:{emailStatus:guia.emailStatus==='SENT'?'SENT':'CANCELLED',emailNextRetryAt:null,extracted:{...(guia.extracted||{}),cancelamentoEnvioDas:prova}}});
+    const updated = await tx.guide.updateMany({where:{id:guia.id,portalClientId:entrada.portalClientId,updatedAt:guia.updatedAt},data:{emailStatus:guia.emailStatus==='SENT'?'SENT':'CANCELLED',emailNextRetryAt:null,extracted:{...(guia.extracted||{}),...(conferencia?{conferenciaManualDas:conferencia}:{}),cancelamentoEnvioDas:prova}}});
     if(updated.count!==1) throw erro('GUIA_ALTERADA','A guia mudou. Atualize antes de cancelar.');
     await tx.envioGuia.updateMany({where:{guideId:guia.id,status:'pendente'},data:{status:'cancelado',proximaTentativaEm:null}});
     if (estado.ciclo) await tx.appSetting.update({where:{key:cicloKey(entrada)},data:{value:{...estado.ciclo,revision:estado.ciclo.revision+1,attempts:estado.ciclo.attempts.map(a=>a.guideId===guia.id && a.status==='STARTED'?{...a,status:'CANCELLED',finishedAt:prova.canceladoEm,canceladoPor:entrada.userId}:a)}}});
@@ -111,5 +115,7 @@ export async function cancelarEnvioDas(entrada, db) {
       await tx.appSetting.update({where:{key:row.key},data:{value:{...row.value,cancelados:{...row.value.cancelados,[guia.id]:prova}}}});
     await tx.appSetting.create({data:{key:`guia_cancelamento_envio:${entrada.requestId}`,value:{evento:'ENVIO_DAS_CANCELADO',portalClientId:entrada.portalClientId,competencia:entrada.competencia,guideId:guia.id,...prova}}});
     return {ok:true,cancelamentoConfirmado:true,guideId:guia.id};
-  });
+}
+export async function cancelarEnvioDas(entrada, db) {
+  return db.$transaction(tx => cancelarEnvioDasNaTransacao(entrada, tx));
 }

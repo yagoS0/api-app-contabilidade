@@ -1,3 +1,4 @@
+import { guiaParaLeituraHistorica } from '../../../guides/domain/classificacaoDocumento.js';
 import { createHash } from 'node:crypto';
 import { contextoSn, transacaoSn } from './persistenciaSn.js';
 import { encryptSecret, decryptSecret } from '../../../../utils/crypto.js';
@@ -15,7 +16,8 @@ export async function autorizarLeituraCustodiaSn(db, entrada) {
 // The digest comes only from an exact persisted document, never from the request.
 export async function autorizarGuiaCustodiadaSn(db, entrada, guia) {
   const prova = await lerCustodiaAutorizadaSn(db, entrada, async tx => {
-    const atual = await tx.guide.findUnique({ where: { id: guia.id } });
+    const persistida = await tx.guide.findUnique({ where: { id: guia.id } });
+    const atual = persistida ? guiaParaLeituraHistorica(persistida) : null;
     if (!atual || atual.portalClientId !== entrada.portalClientId || atual.competencia !== entrada.competencia
       || atual.source !== 'SERPRO' || atual.tipo !== 'SIMPLES' || atual.status !== 'PROCESSED'
       || atual.parcelamentoId || atual.parcelaId || atual.hash !== guia.hash

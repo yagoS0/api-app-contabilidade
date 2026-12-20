@@ -112,3 +112,20 @@ describe('revalidação explícita de valores da mesma declaração', () => {
     expect(portas.recuperarExtrato).not.toHaveBeenCalled(); expect(portas.recuperarGuia).not.toHaveBeenCalled();
   });
 });
+
+test.each(['indice','documento'])('010 consumidor preserva fatos e mensagem literal na falha de %s',async modo=>{
+  const {estado,portas}=fixture();
+  estado.circular={portalClientId:'p1',competencia:'2026-10',pgdasNumeroDeclaracao:'A',dasTotal:0,metadata:{declaracaoConfirmadaEm:'2026-10-31',declaracaoPendente:'B'}};
+  const antes=JSON.stringify(estado.circular);
+  if(modo==='indice') {
+    portas.consultarIndice.mockResolvedValue({dados:[]});
+    await expect(recuperarDocumentosPgdas(entrada,portas)).rejects.toThrow('Não foi possível concluir a consulta. Tente novamente.');
+    expect(portas.registrarConsulta).not.toHaveBeenCalled();
+  } else {
+    portas.recuperarExtrato.mockRejectedValue(Error('incomplete'));
+    const out=await recuperarDocumentosPgdas(entrada,portas);
+    expect(out.pendencias.some(p=>p.mensagem==='Não foi possível concluir a consulta. Tente novamente.')).toBe(true);
+  }
+  expect(JSON.stringify(estado.circular)).toBe(antes);
+  expect(portas.recuperarGuia).not.toHaveBeenCalled();
+});

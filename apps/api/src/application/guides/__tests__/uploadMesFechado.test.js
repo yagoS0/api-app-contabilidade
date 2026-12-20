@@ -16,7 +16,7 @@ jest.mock("../../accounting/parcelamento/GuiaAvulsaParcelamentoService.js", () =
 
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import { GuideParserClient } from "../GuideParserClient.js";
-import { uploadGuideForPortalClient } from "../GuideUploadService.js";
+import { uploadGuideForPortalClient, processUploadedGuides } from "../GuideUploadService.js";
 import { createOrUpdateGuideFromProcessing, getFriendlyGuideMessage } from "../GuideService.js";
 import { isMonthClosed } from "../../accounting/fechamentoContabil.js";
 import { generateProvisionsFromGuide } from "../../accounting/GuideToProvisionService.js";
@@ -96,4 +96,16 @@ test("mensagens não atribuem falha contábil ou técnica à identificação do 
   expect(getFriendlyGuideMessage({ code: "GUIDE_CNPJ_MISMATCH" })).toMatch(/CNPJ/);
   expect(getFriendlyGuideMessage({ code: "P2002" })).toMatch(/salvar/);
   expect(getFriendlyGuideMessage({ code: "P2002" })).not.toMatch(/identificar/);
+});
+
+test('010 upload sem empresa preserva arquivo pendente e erro de parser sem autoria ficticia',async()=>{
+ prisma.taxDocument={create:jest.fn(async()=>({id:'audit'})),update:jest.fn(async()=>({}))};
+ prisma.taxDocumentProcessingLog={create:jest.fn(async()=>({}))};
+ GuideParserClient.create.mockReturnValue({parsePdf:async()=>{throw Object.assign(Error('parser sintético indisponível'),{code:'PARSER_SIMULADO'});},getParserSource:()=> 'SINTETICO'});
+ const result=await processUploadedGuides({files:[{buffer:pdf,originalname:'pendente.pdf'}],autorId:'authenticated-accountant'});
+ expect(result).toMatchObject({total:1,processed:0,errors:1});
+ expect(prisma.guide.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({portalClientId:null,status:'ERROR',pdfBytes:pdf,errors:[expect.objectContaining({code:'PARSER_SIMULADO'})]})}));
+ const data=prisma.guide.create.mock.calls[0][0].data;
+ expect(data.extracted.novaReferenciaGuia).toBeUndefined();expect(data.extracted.cancelamentoGuia).toBeUndefined();
+ expect(prisma.taxDocument.update).toHaveBeenCalledWith({where:{id:'audit'},data:{guideId:'guia'}});
 });

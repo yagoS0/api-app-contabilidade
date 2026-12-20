@@ -1,4 +1,4 @@
-export { disponibilidadeEnvioDas, referenciaDeclaratoriaDas, conferenciaManualDasValida, revisaoConferenciaDas, dasMensal } from './domain/disponibilidadeEnvioDas.js';
+export { disponibilidadeEnvioDas, referenciaDeclaratoriaDas, conferenciaManualDasValida, provaConferenciaManualDas, revisaoConferenciaDas, dasMensal } from './domain/disponibilidadeEnvioDas.js';
 export { classificarResultadoPgdas } from './domain/resultadoPgdas.js';
 export { recuperarDocumentosPgdas, consultarDocumentosPgdas } from './application/recuperarDocumentosPgdas.js';
 

@@ -173,7 +173,7 @@ async function savePendingGuide({
   return guide;
 }
 
-async function processUploadedFile({ file, parserClient, requestId: headerRequestId }) {
+async function processUploadedFile({ file, parserClient, requestId: headerRequestId, autorId }) {
   const fileName = String(file.originalname || file.name || "guia.pdf");
   const fileBuffer = file.buffer;
   const hash = hashPdf(fileBuffer);
@@ -302,6 +302,7 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
   }
 
   const guide = await createOrUpdateGuideFromProcessing({
+    autorIdRecuperacao: autorId,
     existingGuideId: existingGuide?.id || null,
     portalClientId: portalClient.id,
     legacyCompanyId: portalClient.companyId || null,
@@ -344,7 +345,7 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
   };
 }
 
-export async function processUploadedGuides({ files, requestId: uploadRequestId }) {
+export async function processUploadedGuides({ files, requestId: uploadRequestId, autorId }) {
   const normalizedFiles = normalizeUploadFiles(files);
   const runtime = await getGuideRuntimeSettings();
   if (!runtime.pdfReaderUrl) {
@@ -365,6 +366,7 @@ export async function processUploadedGuides({ files, requestId: uploadRequestId 
           file,
           parserClient,
           requestId: uploadRequestId,
+          autorId,
         })
       );
     } catch (err) {
@@ -419,7 +421,7 @@ function normalizeCnpj(cnpj) {
   return String(cnpj || "").replace(/\D+/g, "");
 }
 
-export async function uploadGuideForPortalClient({ portalClientId, fileBuffer, fileName, metadata }) {
+export async function uploadGuideForPortalClient({ portalClientId, fileBuffer, fileName, metadata, autorId }) {
   const portalClient = await prisma.portalClient.findUnique({
     where: { id: String(portalClientId) },
     select: { id: true, cnpj: true, razao: true, companyId: true },
@@ -510,6 +512,7 @@ export async function uploadGuideForPortalClient({ portalClientId, fileBuffer, f
   const contratoGuia = await prepararParcelamentoDaGuia({ portalClientId: portalClient.id, metadata, guiaExistente: existingGuide });
 
   const guide = await createOrUpdateGuideFromProcessing({
+    autorIdRecuperacao: autorId,
     existingGuideId: existingGuide?.id || null,
     ...(contratoGuia ? { parcelamentoId: contratoGuia.id } : {}),
     portalClientId: portalClient.id,

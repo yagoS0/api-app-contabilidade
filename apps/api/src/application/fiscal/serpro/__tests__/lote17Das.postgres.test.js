@@ -1,3 +1,4 @@
+import { cancelarEnvioDas, revisaoCancelamentoEnvioDas, conferirEnvioDasAntesEfeito } from '../../../../composition/envioDas.js';
 import { getGuidePdfBuffer } from '../../../guides/GuideService.js';
 jest.mock('axios',()=>({request:jest.fn()}));
 import axios from 'axios';
@@ -97,6 +98,26 @@ suite('lote17 durable invariants',()=>{
  expect(guides[0].status).toBe(mode==='success'?'PROCESSED':'PENDING');
  if(mode==='refusal')expect(guides[0].emailStatus).not.toBe('PENDING');
  expect(await db.accountingEntry.count({where:{portalClientId:portal.id,competencia}})).toBe(0);
+ custodiarDocumentosSn.mockReset();
+ });
+
+ test('010 recalculo identico preserva cancelamento e recusa fila antiga',async()=>{
+ const portal=await company();const user=await db.user.create({data:{email:randomUUID()+'@synthetic.invalid',passwordHash:'synthetic',role:'contador',accountType:'FIRM',status:'active'}});
+ await db.companyFirmAccess.create({data:{companyId:portal.id,userId:user.id,role:'ACCOUNTANT',status:'ACTIVE'}});
+ await db.companyMonthlyCircular.create({data:{portalClientId:portal.id,competencia,pgdasNumeroDeclaracao:'123',dasTotal:100,serproSyncStatus:'SUCCESS',serproLastSyncAt:new Date('2026-12-01')}});
+ const payload={status:200,dados:{...response('123456'),cnpj:portal.cnpj,periodoApuracao:'202610',numeroDeclaracao:'123'}};
+ custodyPdf.mockResolvedValue({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123`});custodiarDocumentosSn.mockResolvedValue(['synthetic']);
+ mockPost.mockImplementation(async(_path,_payload,options)=>options.validarDocumento(payload));
+ const initial=await capture(portal,{somenteDocumentos:true,atualizar:true});
+ const guide=await db.guide.findUnique({where:{id:initial.guide.guideId}});
+ const requestId=randomUUID();await cancelarEnvioDas({requestId,portalClientId:portal.id,competencia,userId:user.id,guideId:guide.id,revisaoDocumento:revisaoCancelamentoEnvioDas(guide)},db);
+ const before=await db.guide.findUnique({where:{id:guide.id}});
+ await capture(portal,{somenteDocumentos:true,atualizar:true,existingGuideId:guide.id});
+ const after=await db.guide.findUnique({where:{id:guide.id}});
+ expect(after.hash).toBe(before.hash);expect(revisaoCancelamentoEnvioDas(after)).toBe(revisaoCancelamentoEnvioDas(before));
+ expect(after.extracted.cancelamentoEnvioDas).toEqual(before.extracted.cancelamentoEnvioDas);
+ expect(after.emailStatus).toBe('CANCELLED');
+ await expect(conferirEnvioDasAntesEfeito(guide,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_CANCELADO'});
  custodiarDocumentosSn.mockReset();
  });
  test('GMR24 lote33: captura real da retificadora B custodia novo DAS, libera B e preserva A historica',async()=>{

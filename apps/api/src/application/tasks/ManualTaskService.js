@@ -11,7 +11,7 @@ async function capturarCortesEnvio(where, db = prisma) {
   const pedido = pedidoEnvio.getStore();
   if (!pedido || !where) return;
   const guias = await db.guide.findMany({where,select:{id:true,extracted:true}});
-  for(const g of guias) if (!pedido.cancelamentos.has(g.id)) pedido.cancelamentos.set(g.id,g.extracted?.cancelamentoEnvioDas?.id || g.extracted?.cancelamentoEnvioDas?.canceladoEm || null);
+  for(const g of guias) if (!pedido.cancelamentos.has(g.id)) pedido.cancelamentos.set(g.id,g.extracted?.cancelamentoEnvioDas?.id || g.extracted?.cancelamentoEnvioDas?.canceladoEm || g.extracted?.novaReferenciaGuia?.criadaEm || null);
 }
 export async function contextoPedidoManualEnvio(req, _res, next, db = prisma) {
   if (pedidoEnvio.getStore()) return next();

@@ -1,9 +1,10 @@
+import { avaliarAcessoEmpresaEscritorio } from '../../modules/identity/public.js';
 import { lerConsultaIndicePgdas } from '../../modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js';
 import { disponibilidadeEnvioDas, dasMensal } from '../../modules/fiscal/publicPgdas.js';
 import { STATUS_DOCUMENTO } from './lib/documentoNaoArrecadatorio.js';
 import { reconfirmacaoPagamentoTx, listarConfirmacoesPagamento, resumoConfirmacaoPagamento, versaoPagamentoGuia } from './ConfirmacaoPagamentoClienteService.js';
 import crypto from "node:crypto";
-import { atualizarGuiaComEvidencia } from "./atualizarGuiaComEvidencia.js";
+import { atualizarGuiaComEvidencia, preservarProvasGuia } from "./atualizarGuiaComEvidencia.js";
 import { prisma } from "../../infrastructure/db/prisma.js";
 import {
   enviosPorGuia,
@@ -151,7 +152,7 @@ export async function listGuidesByCompany({
   const skip = (pageNum - 1) * take;
   const where = {
     portalClientId: String(portalClientId),
-    AND: [{ status: { not: STATUS_DOCUMENTO } }],
+    AND: [{ status: { notIn: [STATUS_DOCUMENTO,'CANCELLED'] } }],
     ...(guideId ? { id: String(guideId) } : {}),
     ...(competencia ? { competencia: normalizeCompetencia(competencia) } : {}),
     ...(status ? { status: String(status).toUpperCase() } : {}),
@@ -576,6 +577,7 @@ export function toUnidentifiedGuideResponse(item) {
 
 export async function createOrUpdateGuideFromProcessing({
   existingGuideId = null,
+  autorIdRecuperacao,
   parcelamentoId,
   portalClientId,
   legacyCompanyId,
@@ -756,12 +758,21 @@ export async function createOrUpdateGuideFromProcessing({
     }));
   } else {
     // Na criação, valorOriginal = valor (mesmo número da 1ª captura, imutável depois).
-    savedGuide = await prisma.guide.create({
-      data: {
-        ...data,
-        valorOriginal: data.valor,
-      },
-    });
+    const criar = async tx => {
+      const cancelada = data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela && data.portalClientId && data.competencia ? await tx.guide.findFirst({where:{portalClientId:data.portalClientId,competencia:data.competencia,tipo:data.tipo,parcelamentoId:data.parcelamentoId || null,numeroParcela:parsed?.numeroParcela || null,...(!data.parcelamentoId?{parcela:null}:{}),status:'CANCELLED'},orderBy:{updatedAt:'desc'}}) : null;
+      const base = {...preservarProvasGuia(null,data),valorOriginal:data.valor};
+      if (cancelada) {
+        const ativa = await tx.guide.findFirst({where:{portalClientId:data.portalClientId,competencia:data.competencia,tipo:data.tipo,parcelamentoId:data.parcelamentoId || null,numeroParcela:parsed?.numeroParcela || null,...(!data.parcelamentoId?{parcela:null}:{}),status:{in:['PENDING','PROCESSING','PROCESSED','NEEDS_REVIEW']}}});
+        if(ativa) throw Object.assign(new Error('Já existe uma referência operacional ativa para esta guia.'),{code:'GUIDE_DUPLICATE_OPERATION',status:409});
+        const user = await autorizarNovaReferenciaGuia(tx,data.portalClientId,autorIdRecuperacao);
+
+        base.extracted={...base.extracted,novaReferenciaGuia:{anteriorId:cancelada.id,criadaEm:new Date().toISOString(),autorId:user.id}};
+        base.emailStatus=null; base.emailNextRetryAt=null;
+      }
+      return tx.guide.create({data:base});
+    };
+    savedGuide = data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela
+      ? await prisma.$transaction(criar,{isolationLevel:'Serializable'}) : await criar(prisma);
   }
 
   // Hook Q5: toda guia PROCESSED gera AccountingEntry tipo=PROVISAO (best-effort, não bloqueante).
@@ -785,4 +796,13 @@ export function buildGuideFinalFileName(parsed) {
     tipo: parsed?.tipo,
     competencia: normalizeCompetencia(parsed?.competencia),
   });
+}
+
+// Reutilizada antes da consulta externa e revalidada na transação de criação.
+export async function autorizarNovaReferenciaGuia(tx, portalClientId, autorId) {
+  const user = autorId ? await tx.user.findUnique({where:{id:String(autorId)}}) : null;
+  const acesso = user ? await tx.companyFirmAccess.findUnique({where:{companyId_userId:{companyId:portalClientId,userId:user.id}}}) : null;
+  if (user?.status!=='active' || user.accountType!=='FIRM' || !avaliarAcessoEmpresaEscritorio({user,link:acesso,minRole:'ACCOUNTANT'}).access)
+    throw Object.assign(new Error('Realize uma nova recuperação ou importação autenticada.'),{code:'GUIA_NOVA_REFERENCIA_NAO_AUTORIZADA',status:403});
+  return user;
 }

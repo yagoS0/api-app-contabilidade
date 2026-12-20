@@ -1,3 +1,8 @@
+import { dasMensal } from '../../modules/fiscal/publicPgdas.js';
+import { randomUUID } from 'node:crypto';
+import { avaliarAcessoEmpresaEscritorio } from '../../modules/identity/public.js';
+import { guiaCancelada, STATUS_GUIA_CANCELADA } from '../../modules/guides/domain/classificacaoDocumento.js';
+import { coordenarEnvioDas, cancelarEnvioDasNaTransacao, revisaoCancelamentoEnvioDas } from '../../composition/envioDas.js';
 import { conferirDasManual } from '../../composition/conferenciaManualDas.js';
 import { lerDownloadDocumentoPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas, restringirEntregaPgdas } from '../../composition/documentosPgdas.js';
 import { autorizarLeituraGrupo } from '../../composition/grupoEstabelecimentosPgdas.js';
@@ -159,7 +164,7 @@ import {
   mensagemSemEmailCadastrado,
   mensagemEnvioNaoFeitoPorLock,
 } from "../../application/guides/guideEmailCopy.js";
-import { isMonthClosed } from "../../application/accounting/fechamentoContabil.js";
+import { isMonthClosed, bloquearFechamentoContabil } from "../../application/accounting/fechamentoContabil.js";
 import {
   getGuideRuntimeSettings,
   updateGuideRuntimeSettings,
@@ -2631,6 +2636,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     try {
       const uploadRequestId = req.get("x-request-id") || req.get("X-Request-Id");
       const uploadResult = await processUploadedGuides({
+        autorId: req.auth.user.id,
         files,
         requestId: uploadRequestId || undefined,
       });
@@ -2804,6 +2810,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       }
       try {
         const result = await uploadGuideForPortalClient({
+          autorId: req.auth.user.id,
           portalClientId: companyId,
           fileBuffer: file.buffer,
           fileName: file.originalname || "guia.pdf",
@@ -2944,16 +2951,14 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     if (!["admin", "contador"].includes(appRole)) {
       return res.status(403).json({ error: "forbidden_admin_or_contador_only" });
     }
-    const { guideId } = req.params;
     try {
-      const guide = await prisma.guide.findFirst({
-        where: { id: String(guideId) },
-        select: { id: true, portalClientId: true, competencia: true, extracted: true },
-      });
-      if (!guide) {
-        return res.status(404).json({ ok: false, error: "guide_not_found" });
-      }
-
+      const initial = await prisma.guide.findFirst({ where: { id: String(req.params.guideId) }, include: { parcela: true } });
+      if (!initial) return res.status(404).json({ ok: false, error: "guide_not_found" });
+      // Cancelamento terminal limitado ao DAS mensal por decisão do proprietário.
+      // Demais guias conservam o contrato anterior deste endpoint.
+      if (!dasMensal(initial)) {
+        const guide = initial;
+        try {
       // Q61: excluir a guia deve fazê-la SUMIR da Circular — remove as provisões derivadas + reverte o
       // split de acréscimos. Só remove o SEGURO (não exportado, não pago, sem baixa); se houver
       // lançamento pago/baixado/exportado, BLOQUEIA (integridade contábil — desfaça a baixa antes).
@@ -2999,9 +3004,78 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       });
 
       return res.json({ ok: true, guideId: guide.id, provisoesRemovidas: derivadas.length });
+        } catch (err) {
+          log.error({ err }, 'Falha ao excluir guia');
+          return res.status(500).json({ ok: false, error: 'guide_delete_failed', message: err?.message });
+        }
+      }
+      const result = await prisma.$transaction(async tx => {
+        // Mesma coordenação da reserva/reabertura, antes das travas documentais.
+        await coordenarEnvioDas(tx, [initial]);
+        const userId = String(req.auth.user.id);
+        const user = await tx.user.findUnique({ where: { id: userId } });
+        const link = initial.portalClientId ? await tx.companyFirmAccess.findUnique({
+          where: { companyId_userId: { companyId: initial.portalClientId, userId } },
+        }) : null;
+        const access = avaliarAcessoEmpresaEscritorio({ user, link, minRole: 'ACCOUNTANT' });
+        if (!initial.portalClientId || user?.status !== 'active' || user.accountType !== 'FIRM'
+          || !['admin', 'contador'].includes(String(user.role).toLowerCase()) || access.error)
+          throw Object.assign(new Error('Acesso à empresa não confirmado.'), { code: 'forbidden', status: 403 });
+        let guide = await tx.guide.findUnique({ where: { id: initial.id }, include: { parcela: true } });
+        if (!guide || !dasMensal(guide) || guide.portalClientId !== initial.portalClientId || guide.competencia !== initial.competencia)
+          throw Object.assign(new Error('A guia mudou. Atualize antes de cancelar.'), { code: 'GUIA_ALTERADA', status: 409 });
+        if (guiaCancelada(guide)) return { ok: true, guideId: guide.id, cancelamentoConfirmado: true, provisoesRemovidas: 0 };
+        if (Number(new Date(guide.updatedAt)) !== Number(new Date(initial.updatedAt)))
+          throw Object.assign(new Error('A guia mudou. Atualize antes de cancelar.'), { code: 'GUIA_ALTERADA', status: 409 });
+        await bloquearFechamentoContabil(tx, guide.portalClientId);
+        guide = await travarGuiaArrecadatoria(tx, guide.id, guide.portalClientId);
+        if (await isMonthClosed(guide.portalClientId, guide.competencia, tx))
+          throw Object.assign(new Error('Mês fechado — reabra a empresa para alterar guias desta competência.'), { code: 'mes_fechado', status: 409 });
+        // Releitura contábil dentro da mesma transação: um pagamento concorrente
+        // não pode ser apagado por uma decisão tomada antes da trava.
+        const derivadas = await tx.accountingEntry.findMany({
+          where: { sourceGuideId: guide.id, tipo: { in: ['PROVISAO', 'BAIXA'] } },
+          select: { id: true, tipo: true, status: true, statusPagamento: true, baixas: { select: { id: true }, take: 1 } },
+        });
+        if (derivadas.some(e => e.tipo === 'BAIXA' || e.status === 'EXPORTADO' || e.statusPagamento === 'PAGO' || e.baixas?.length))
+          throw Object.assign(new Error('Há lançamento pago/baixado/exportado vinculado a esta guia. Desfaça a baixa antes de excluir.'), { code: 'GUIA_COM_LANCAMENTO', status: 409 });
+        const canceladaEm = new Date().toISOString();
+        await cancelarEnvioDasNaTransacao({ portalClientId: guide.portalClientId, competencia: guide.competencia,
+          guideId: guide.id, userId, requestId: randomUUID(), revisaoDocumento: revisaoCancelamentoEnvioDas(guide), cancelarGuia: true }, tx);
+        guide = await tx.guide.findUnique({ where: { id: guide.id } });
+        const codigoTributo = { '8109': 'PIS', '2172': 'COFINS', '2089': 'IRPJ', '2372': 'CSLL' };
+        const composicao = Array.isArray(guide.extracted?.composicao) ? guide.extracted.composicao : [];
+        const tributos = new Set(composicao.map(c => c?.tributo || codigoTributo[String(c?.codigo || '')]).filter(Boolean));
+        for (const e of derivadas) {
+          await tx.accountingEntryLine.deleteMany({ where: { entryId: e.id } });
+          await tx.accountingEntry.delete({ where: { id: e.id } });
+        }
+        if (tributos.size && guide.competencia) {
+          const where = { portalClientId_competencia: { portalClientId: guide.portalClientId, competencia: guide.competencia } };
+          const circ = await tx.companyMonthlyCircular.findUnique({ where, select: { acrescimos: true } });
+          if (circ?.acrescimos && typeof circ.acrescimos === 'object') {
+            const next = { ...circ.acrescimos };
+            for (const t of tributos) delete next[t];
+            await tx.companyMonthlyCircular.update({ where, data: { acrescimos: next } });
+          }
+        }
+        const prova = { autorId: userId, canceladaEm, motivo: 'CANCELAMENTO_OPERACIONAL',
+          hashOriginal: guide.hash, sourceFileIdOriginal: guide.sourceFileId, statusOriginal: guide.status };
+        const changed = await tx.guide.updateMany({ where: { id: guide.id, portalClientId: guide.portalClientId, updatedAt: guide.updatedAt },
+          data: { status: STATUS_GUIA_CANCELADA, hash: null, sourceFileId: null, extracted: { ...(guide.extracted || {}), cancelamentoGuia: prova } } });
+        if (changed.count !== 1) throw Object.assign(new Error('A guia mudou. Atualize antes de cancelar.'), { code: 'GUIA_ALTERADA', status: 409 });
+        await tx.appSetting.create({ data: { key: 'guia_cancelamento_operacional:' + guide.id,
+          value: { evento: 'GUIA_CANCELADA', guideId: guide.id, portalClientId: guide.portalClientId,
+            competencia: guide.competencia, hash: guide.hash, ...prova, provisoesRemovidas: derivadas.map(e => e.id) } } });
+        return { ok: true, guideId: guide.id, cancelamentoConfirmado: true, provisoesRemovidas: derivadas.length };
+      }, { isolationLevel: 'Serializable' });
+      return res.json(result);
     } catch (err) {
-      log.error({ err }, "Falha ao excluir guia");
-      return res.status(500).json({ ok: false, error: "guide_delete_failed", message: err?.message });
+      log.error({ err }, "Falha ao cancelar guia");
+      const conflict = ['P2034', 'P2025', 'P2002'].includes(err?.code);
+      const status = conflict ? 409 : [400, 403, 404, 409].includes(err?.status) ? err.status : 500;
+      return res.status(status).json({ ok: false, error: conflict ? 'GUIA_ALTERADA' : err?.code || 'guide_delete_failed',
+        message: conflict ? 'A guia mudou. Atualize antes de cancelar.' : err?.message });
     }
   });
 
@@ -3849,7 +3923,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           where: { id: String(guideId), portalClientId: String(companyId) },
         });
         if (!guide) return res.status(404).json({ error: "not_found" });
-        const buf = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id });
+        const buf = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id, historico: true });
         if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
         res.setHeader("Content-Type", "application/pdf");
         // Q8.A.6: sanitiza filename pra evitar header injection (CRLF, aspas).
@@ -3930,7 +4004,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           where: { id: String(guideId), portalClientId: String(companyId) },
         });
         if (!guide) return res.status(404).json({ error: "not_found" });
-        const buf = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id });
+        const buf = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id, historico: true });
         if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
         const fileName = guide.sourcePath || `guia-${guide.competencia || "sem-competencia"}.pdf`;
         return res.json({

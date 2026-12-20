@@ -1,3 +1,7 @@
+import { cancelarEnvioDasNaTransacao, exigirEnvioDasNaoCancelado } from '../envioDas.js';
+import { atualizarGuiaComEvidencia } from '../../application/guides/atualizarGuiaComEvidencia.js';
+import { createOrUpdateGuideFromProcessing } from '../../application/guides/GuideService.js';
+import { getGuidePdfBuffer } from '../../modules/guides/infrastructure/documentos/leituraPdfGuia.js';
 import { createOperationsGuideEvidence } from '../../application/operacoes/OperationsGuideEvidence.js';
 import { registrarEnvio, marcarEnviando } from '../../application/guides/EnvioGuiaService.js';
 import { contextoPedidoManualEnvio, pedidoManualEnvioAtual } from '../../application/tasks/ManualTaskService.js';
@@ -172,4 +176,76 @@ suite('Lote33: mutex e cancelamento com duas conexões PostgreSQL',()=>{
  await expect(capability.reserveWhatsapp({guide:f.guia,canal:'WHATSAPP',destino},callback)).rejects.toMatchObject({code:'GUIA_ENTREGA_EXTERNA'});expect(callback).not.toHaveBeenCalled();
  });
 
+ test('010 cancelamento tecnico preserva conferencia manual legada e nova intencao',async()=>{
+ const f=await seed();const stamp=new Date('2026-12-02');
+ const legacy=await db.guide.update({where:{id:f.guia.id},data:{extracted:{},reviewedByUserId:f.user.id,reviewedAt:stamp,updatedAt:stamp}});
+ await conferirEnvioDasAntesEfeito(legacy,db);
+ await cancelarEnvioDas({...f.cancel,revisaoDocumento:revisaoCancelamentoEnvioDas(legacy)},db);
+ const cancelled=await db.guide.findUnique({where:{id:legacy.id}});
+ expect(cancelled.updatedAt.getTime()).not.toBe(stamp.getTime());
+ expect(cancelled.extracted.conferenciaManualDas).toMatchObject({autorId:f.user.id,conferidaEm:stamp.toISOString(),revisao:revisaoConferenciaDas(legacy),legada:true});
+ await contextoPedidoManualEnvio({params:{guideId:legacy.id},auth:{user:{id:f.user.id}}},null,async()=>{
+   await expect(reserve({...f,guia:cancelled})).resolves.toMatchObject({emailStatus:'SENDING'});
+ },db);
+ });
+
+ async function terminal(f, {falhar=false}={}) {
+   return db.$transaction(async tx=>{
+     await cancelarEnvioDasNaTransacao({...f.cancel,cancelarGuia:true},tx);
+     const g=await tx.guide.findUnique({where:{id:f.guia.id}});
+     const cancelamentoGuia={autorId:f.user.id,canceladaEm:new Date().toISOString(),statusOriginal:g.status,hashOriginal:g.hash,sourceFileIdOriginal:g.sourceFileId};
+     await tx.guide.update({where:{id:g.id},data:{status:'CANCELLED',hash:null,sourceFileId:null,extracted:{...g.extracted,cancelamentoGuia}}});
+     if(falhar)throw Error('synthetic audit failure');
+   },{isolationLevel:'Serializable'});
+ }
+ test('010 terminalidade preserva bytes e bloqueia recaptura CAS mesmo com PDF igual ou diferente',async()=>{
+   const f=await seed();await terminal(f);
+   for(const bytes of [Buffer.from(f.guia.pdfBytes),Buffer.from('%PDF-novo')])await expect(atualizarGuiaComEvidencia(db,f.guia.id,()=>({status:'PROCESSED',pdfBytes:bytes,extracted:{}}))).rejects.toMatchObject({code:'GUIA_CANCELADA'});
+   const g=await db.guide.findUnique({where:{id:f.guia.id}});expect(g.status).toBe('CANCELLED');expect(Buffer.from(g.pdfBytes)).toEqual(Buffer.from(f.guia.pdfBytes));
+   await expect(conferirEnvioDasAntesEfeito(f.guia,db)).rejects.toBeDefined();
+   expect(await getGuidePdfBuffer(g,{autorId:f.user.id,historico:true})).toEqual(Buffer.from(f.guia.pdfBytes));
+   await expect(getGuidePdfBuffer(g,{autorId:f.user.id})).rejects.toMatchObject({code:'GUIA_CANCELADA'});
+ });
+ test('010 falha de auditoria desfaz terminalidade indices e cancelamento de envio',async()=>{
+   const f=await seed();await expect(terminal(f,{falhar:true})).rejects.toThrow('synthetic audit failure');
+   expect(await db.guide.findUnique({where:{id:f.guia.id}})).toEqual(f.guia);
+   expect(await db.appSetting.findUnique({where:{key:`guia_cancelamento_envio:${f.cancel.requestId}`}})).toBeNull();
+ });
+ const importar = (f,bytes=Buffer.from(f.guia.pdfBytes),autor=f.user.id)=>createOrUpdateGuideFromProcessing({portalClientId:f.id,source:'UPLOAD',sourceFileId:'synthetic:'+createHash('sha256').update(bytes).digest('hex'),parsed:{tipo:'SIMPLES',competencia,cnpj:f.guia.cnpj,valor:100},pdfBytes:bytes,hash:createHash('sha256').update(bytes).digest('hex'),status:'PROCESSED',autorIdRecuperacao:autor,extracted:{}});
+ test('010 nova importacao cria ID sem herdar intencao e permite nova solicitacao autenticada',async()=>{
+   const f=await seed();await terminal(f);const nova=await importar(f);
+   expect(nova.id).not.toBe(f.guia.id);expect(nova.extracted.novaReferenciaGuia.anteriorId).toBe(f.guia.id);expect(nova.emailStatus).toBeNull();
+   await expect(exigirEnvioDasNaoCancelado(nova,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_CANCELADO'});
+   await contextoPedidoManualEnvio({params:{guideId:nova.id},auth:{user:{id:f.user.id}}},null,()=>exigirEnvioDasNaoCancelado(nova,db),db);
+   expect((await db.guide.findUnique({where:{id:f.guia.id}})).status).toBe('CANCELLED');
+ });
+ test('010 novas importacoes concorrentes de bytes diferentes nao duplicam operacao ativa',async()=>{
+   const f=await seed();await terminal(f);const results=await Promise.allSettled([importar(f),importar(f,Buffer.from('%PDF-outro '+f.id))]);
+   expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+   expect(await db.guide.count({where:{portalClientId:f.id,status:'PROCESSED'}})).toBe(1);
+ });
+ test('010 nova referencia exige acesso atual',async()=>{
+   const f=await seed();await terminal(f);await db.companyFirmAccess.update({where:{companyId_userId:{companyId:f.id,userId:f.user.id}},data:{status:'REVOKED'}});
+   await expect(importar(f)).rejects.toMatchObject({code:'GUIA_NOVA_REFERENCIA_NAO_AUTORIZADA'});
+   expect(await db.guide.count({where:{portalClientId:f.id,status:'PROCESSED'}})).toBe(0);
+ });
+ test('010 payload nao cria cancelamento nem conferencia e nao apaga nova referencia persistida',async()=>{
+   const f=await seed();
+   const forged={cancelamentoGuia:{autorId:'forged'},novaReferenciaGuia:{autorId:'forged'},conferenciaManualDas:{autorId:'forged'},cancelamentoEnvioDas:{id:'forged'}};
+   const saved=await atualizarGuiaComEvidencia(db,f.guia.id,()=>({extracted:forged}));
+   expect(saved.extracted.cancelamentoGuia).toBeUndefined();expect(saved.extracted.novaReferenciaGuia).toBeUndefined();expect(saved.extracted.cancelamentoEnvioDas).toBeUndefined();
+   expect(saved.extracted.conferenciaManualDas).toEqual(f.guia.extracted.conferenciaManualDas);
+   const marker={anteriorId:'synthetic-old',criadaEm:new Date().toISOString(),autorId:f.user.id};
+   await db.guide.update({where:{id:saved.id},data:{extracted:{...saved.extracted,novaReferenciaGuia:marker}}});
+   const kept=await atualizarGuiaComEvidencia(db,saved.id,()=>({extracted:forged}));
+   expect(kept.extracted.novaReferenciaGuia).toEqual(marker);
+ });
+ test('010 recuperacao SERPRO explicita cria nova referencia sem reativar reserva anterior',async()=>{
+   const f=await seed();await terminal(f);
+   const bytes=Buffer.from(f.guia.pdfBytes);
+   const nova=await createOrUpdateGuideFromProcessing({portalClientId:f.id,source:'SERPRO',sourceFileId:'synthetic-serpro:'+f.id,parsed:{tipo:'SIMPLES',competencia,cnpj:f.guia.cnpj,valor:100},pdfBytes:bytes,hash:createHash('sha256').update(bytes).digest('hex'),status:'PROCESSED',autorIdRecuperacao:f.user.id,extracted:{}});
+   expect(nova.id).not.toBe(f.guia.id);expect(nova.extracted.novaReferenciaGuia.anteriorId).toBe(f.guia.id);expect(nova.emailStatus).toBeNull();
+   await expect(exigirEnvioDasNaoCancelado(nova,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_CANCELADO'});
+   expect(await db.envioGuia.count({where:{guideId:nova.id}})).toBe(0);
+ });
 });

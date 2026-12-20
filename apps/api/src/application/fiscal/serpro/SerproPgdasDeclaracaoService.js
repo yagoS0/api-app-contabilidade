@@ -2,7 +2,7 @@ import { getGuideNumeroDocumento } from "../../guides/guideContract.js";
 import { custodiaDasConfere, parseAtividadesPgdas } from '../../../modules/fiscal/publicPgdas.js';
 import { consultarDisponibilidadePgdas } from '../../../composition/documentosPgdas.js';
 import { registrarCustodiaDasPgdas } from '../../../composition/custodiaSn.js';
-import { validarExtratoDocumentalPgdas } from '../../../modules/fiscal/publicPgdas.js';
+import { validarExtratoDocumentalPgdas, identificarDeclaracaoNoIndice } from '../../../modules/fiscal/publicPgdas.js';
 import { randomUUID } from "node:crypto";
 import { registrarVersaoPgdas, hashDocumentoPgdas } from "./PgdasHistoricoService.js";
 import { SerproProcurationService } from "./SerproProcurationService.js";
@@ -456,7 +456,7 @@ function revisaoCircular(circular) {
 }
 async function findOrCreateCircular({ portalClientId, competencia, anterior }) {
   const now = new Date();
-  if(anterior)return prisma.companyMonthlyCircular.update({where:revisaoCircular(anterior),data:{serproSyncStatus:'RUNNING',serproLastSyncAt:now,serproLastError:null,...(anterior.serproSyncStatus==='SUCCESS' && anterior.pgdasNumeroDeclaracao && !anterior.metadata?.declaracaoConfirmadaEm && anterior.serproLastSyncAt != null && Number.isFinite(new Date(anterior.serproLastSyncAt).getTime()) ? {metadata:{...(anterior.metadata || {}),declaracaoConfirmadaEm:new Date(anterior.serproLastSyncAt).toISOString()}} : {})}});
+  if(anterior)return prisma.companyMonthlyCircular.update({where:revisaoCircular(anterior),data:{serproSyncStatus:'RUNNING',serproLastSyncAt:now,serproLastError:null}});
   const id=randomUUID();
   const created=await prisma.companyMonthlyCircular.upsert({
     where: { portalClientId_competencia: { portalClientId, competencia } },
@@ -515,10 +515,10 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
   // Ler antes de marcar RUNNING: o upsert apagaria o estado que permite reutilização.
   const salva = await prisma.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: company.id, competencia: competenciaStorage } } });
 
-  if ((!validacaoDocumental || salva?.pgdasNumeroDeclaracao === validacaoDocumental.numeroDeclaracao) && !atualizar && !contextoSerproAtual().atualizar && !indiceExistente && salva?.serproSyncStatus === "NOT_FOUND" && !salva.dasNumeroDocumento && Date.now() - new Date(salva.serproLastSyncAt).getTime() < 60 * 60 * 1000) {
+  if ((!validacaoDocumental || salva?.pgdasNumeroDeclaracao === validacaoDocumental.numeroDeclaracao) && !atualizar && !contextoSerproAtual().atualizar && !indiceExistente && salva?.serproSyncStatus === "NOT_FOUND" && salva.metadata?.ultimaConsultaPgdas?.ausenciaConfirmada === true && !salva.dasNumeroDocumento && Date.now() - new Date(salva.serproLastSyncAt).getTime() < 60 * 60 * 1000) {
     return { company, circular: salva, guide: null, reutilizado: true, accounting: { ok: true, generatedEntries: [] }, dados: salva.metadata?.dados, dasIndex: salva.metadata?.dasIndex };
   }
-  if ((!validacaoDocumental || salva?.pgdasNumeroDeclaracao === validacaoDocumental.numeroDeclaracao) && !atualizar && !contextoSerproAtual().atualizar && !indiceExistente && salva?.serproSyncStatus === "SUCCESS" && salva.pgdasNumeroDeclaracao && (await consultarDisponibilidadePgdas(salva, null, company, competenciaStorage)).extrato) {
+  if ((!validacaoDocumental || salva?.pgdasNumeroDeclaracao === validacaoDocumental.numeroDeclaracao) && !atualizar && !contextoSerproAtual().atualizar && !indiceExistente && salva?.serproSyncStatus === "SUCCESS" && !salva.metadata?.declaracaoPendente && salva.pgdasNumeroDeclaracao && (await consultarDisponibilidadePgdas(salva, null, company, competenciaStorage)).extrato) {
     let {guide}=await selecionarDasDisponivel({db:prisma,circular:salva,company,competencia:competenciaStorage,apenasGuia:true,disponibilidade:consultarDisponibilidadePgdas});
     let guideFetchError = null;
     if (somenteDocumentos && recuperarDas) {
@@ -542,7 +542,7 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
   const preservado=circular.metadata?.dasFinanceiroPreservado;
   // This records the previous persisted state, not a confirmation of the new declaration.
   if(preservado && ['dasPago','dasStatus','dasNumeroDocumento','dasDataEmissao'].every(k=>preservado[k]===financeiroAnterior[k]))financeiroAnterior.numeroDeclaracao=preservado.numeroDeclaracao;
-  let declaracaoObservada = null;
+  let tentativaConsulta = null;
   try {
     const runtime = await getResolvedSerproCredentials();
     const procuradorCnpj = onlyDigits(contratanteCnpj || runtime.certificate.document);
@@ -575,7 +575,7 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
     );
 
     const dados = parseSerproDados(response);
-    declaracaoObservada = dados?.numeroDeclaracao ? String(dados.numeroDeclaracao) : null;
+    tentativaConsulta = { response, declarationIndexResponse };
     dasIndex = dados?.numeroDeclaracao ? parseDasIndexResponse(declarationIndexResponse,{numeroDeclaracao:dados.numeroDeclaracao,cnpj:company.cnpj,competencia:competenciaStorage}) : null;
     if (validacaoDocumental) {
       validarExtratoDocumentalPgdas(dados, { ...validacaoDocumental, cnpj: company.cnpj, competencia: competenciaStorage }, response);
@@ -583,68 +583,27 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
     }
 
     if (dados?.notFound) {
-      const updated = await prisma.companyMonthlyCircular.update({
-        where: revisaoCircular(circular),
-        data: {
-          receitaStatus: "NOT_FOUND",
-          ...(!somenteDocumentos && !validacaoDocumental && dasIndex ? {dasNumeroDocumento:dasIndex.numeroDocumento} : {}),
-          ...((somenteDocumentos || validacaoDocumental || !dasIndex) ? {} : { dasPago: dasIndex?.dasPago ?? null }),
-          ...(!somenteDocumentos && !validacaoDocumental && dasIndex ? {dasDataEmissao:dasIndex.dataHoraEmissaoDas ? new Date(dasIndex.dataHoraEmissaoDas) : null} : {}),
-          ...((somenteDocumentos || validacaoDocumental || !dasIndex) ? {} : { dasStatus: dasIndex?.numeroDocumento ? (dasIndex.dasPago ? "SUCCESS_PAID" : "SUCCESS_OPEN") : "NOT_FOUND" }),
-          serproSyncStatus: "NOT_FOUND",
-          serproLastSyncAt: new Date(),
-          serproLastError: null,
-          metadata: {
-            ...(circular.metadata && typeof circular.metadata === "object" ? circular.metadata : {}),
-            ...((somenteDocumentos || validacaoDocumental)?{dasFinanceiroPreservado:financeiroAnterior}:{}),
-            integrationSource: "SERPRO_PGDASD_DECLARACAO",
-            sistema: "PGDASD",
-            servico: SERPRO_PGDASD_SERVICE_DECLARACAO,
-            declarationIndexResponse,
-            dasIndex,
-            rawPayload: response,
-            declaracaoPendente: dados?.numeroDeclaracao ? String(dados.numeroDeclaracao) : circular.metadata?.declaracaoPendente || null,
-            dados,
-          },
-        },
-      });
-      // Ausência de declaração comprovada não autoriza captura por outro serviço.
-      const guideResult = { guide: null, error: null };
-      return { company, circular: updated, guide: guideResult.guide, guideFetchError: guideResult.error, accounting: { ok: true, generatedEntries: [] }, dados, dasIndex };
+      // Only the provider's classified negative index is evidence of absence.
+      // Missing data or a textual message alone never replaces fiscal facts.
+      const identificada = identificarDeclaracaoNoIndice(declarationIndexResponse, {competencia:competenciaStorage,contribuinteCnpj:company.cnpj});
+      if (identificada) throw Object.assign(new Error('Resposta de ausência contradiz o índice confirmado.'), {code:'PGDAS_DOCUMENTO_INCONCLUSIVO'});
+      const updated = await prisma.companyMonthlyCircular.update({where:revisaoCircular(circular),data:{
+        serproSyncStatus:'NOT_FOUND',serproLastSyncAt:new Date(),serproLastError:null,
+        metadata:{...(circular.metadata || {}),ultimaConsultaPgdas:{...tentativaConsulta,ausenciaConfirmada:true,em:new Date().toISOString()}}
+      }});
+      return {company,circular:updated,guide:null,accounting:{ok:true,generatedEntries:[]},dados,dasIndex:null};
     }
 
-    await registrarVersaoPgdas({ circular: salva, companyId: company.id, competencia: competenciaStorage, legado: true });
     const declaracaoPayload = pickPdfPayload(dados?.declaracao);
     const reciboPayload = pickPdfPayload(dados?.recibo);
-
-    if (!declaracaoPayload?.pdf) {
-      if(!somenteDocumentos && !validacaoDocumental && !dasIndex)throw Object.assign(new Error('Declaração incompleta sem índice associado; efeitos financeiros preservados.'),{code:'DAS_PAGAMENTO_INDISPONIVEL'});
-      const mudouNumero = dados?.numeroDeclaracao && String(dados.numeroDeclaracao) !== salva?.pgdasNumeroDeclaracao;
-      if(mudouNumero && salva?.pgdasNumeroDeclaracao && !somenteDocumentos && !validacaoDocumental)throw Object.assign(new Error('Nova declaração incompleta; estado financeiro anterior preservado.'),{code:'DAS_PAGAMENTO_INDISPONIVEL'});
-      const parcial = mudouNumero ? { pgdasNumeroDeclaracao: String(dados.numeroDeclaracao), serproLastSyncAt: new Date() } : salva;
-      const historicoId = await registrarVersaoPgdas({ circular: parcial, companyId: company.id, competencia: competenciaStorage });
-      const updated = await prisma.companyMonthlyCircular.update({
-        where: revisaoCircular(circular),
-        data: {
-          // Incomplete retrieval preserves the confirmed version and its files.
-
-          serproSyncStatus: "INCOMPLETE",
-          serproLastSyncAt: new Date(),
-          metadata: {
-            ...(circular.metadata && typeof circular.metadata === "object" ? circular.metadata : {}),
-            ...((somenteDocumentos || validacaoDocumental)?{dasFinanceiroPreservado:financeiroAnterior}:{}),
-            pgdasHistoricoId: historicoId,
-            integrationSource: "SERPRO_PGDASD_DECLARACAO",
-            sistema: "PGDASD",
-            servico: SERPRO_PGDASD_SERVICE_DECLARACAO,
-            rawPayload: response,
-            declaracaoPendente: dados?.numeroDeclaracao ? String(dados.numeroDeclaracao) : circular.metadata?.declaracaoPendente || null,
-            dados,
-          },
-        },
-      });
-      return { company, circular: updated, guide: null, guideFetchError: { code: "SN_DAS_CUSTODIA_PENDENTE", message: "Declaração incompleta; DAS pendente de recuperação documental." }, accounting: { ok: true, generatedEntries: [] }, dados };
-    }
+    if (!declaracaoPayload?.pdf || !reciboPayload?.pdf || !dados?.numeroDeclaracao)
+      throw Object.assign(new Error('Documentos ou identidade da declaração incompletos.'),{code:'PGDAS_DOCUMENTO_INCONCLUSIVO'});
+    const contexto = {cnpj:company.cnpj,competencia:competenciaStorage,numeroDeclaracao:String(dados.numeroDeclaracao)};
+    validarExtratoDocumentalPgdas(dados,contexto,response);
+    const indiceConfirmado = identificarDeclaracaoNoIndice(declarationIndexResponse,{competencia:competenciaStorage,contribuinteCnpj:company.cnpj});
+    if (indiceConfirmado?.numeroDeclaracao !== contexto.numeroDeclaracao)
+      throw Object.assign(new Error('O índice não confirma a declaração documental retornada.'),{code:'PGDAS_DOCUMENTO_INCONCLUSIVO'});
+    await registrarVersaoPgdas({ circular: salva, companyId: company.id, competencia: competenciaStorage, legado: true });
 
     const declaracaoFile = await saveBase64Pdf({
       companyId: company.id,
@@ -833,16 +792,18 @@ export async function syncPgdasByCompetencia({ portalClientId, competencia, cont
       },
     };
   } catch (error) {
-    if (validacaoDocumental) await validacaoDocumental.autorizar();
+    const mensagem = 'Não foi possível concluir a consulta. Tente novamente.';
+    const detalheTecnico = error?.message || 'Erro ao sincronizar PGDAS-D.';
     await prisma.companyMonthlyCircular.updateMany({
       where: { id: circular.id, updatedAt:circular.updatedAt, pgdasNumeroDeclaracao:circular.pgdasNumeroDeclaracao, pgdasDeclaracaoFileId:circular.pgdasDeclaracaoFileId },
       data: {
         serproSyncStatus: "ERROR",
-        serproLastError: error?.message || "Erro ao sincronizar PGDAS-D.",
-        ...(declaracaoObservada ? { metadata: { ...(circular.metadata || {}), declaracaoPendente: declaracaoObservada } } : {}),
+        serproLastError: mensagem,
+        metadata: {...(circular.metadata || {}),ultimaConsultaPgdas:{...tentativaConsulta,em:new Date().toISOString(),erro:{code:error?.code || 'PGDAS_CONSULTA_INCONCLUSIVA',message:detalheTecnico}}},
         serproLastSyncAt: new Date(),
       },
     });
+    error.message = mensagem;
     throw error;
   }
 }

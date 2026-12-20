@@ -55,7 +55,7 @@ export async function registrarCustodiaDasPgdas(entrada, guia, db = prisma) {
     const custodiaDas = {numeroDeclaracao:String(entrada.numeroDeclaracao),portalClientId:entrada.portalClientId,
       competencia:entrada.competencia,hash:guia.hash,modo:persistenciaSnAtiva()?'estruturada':'legado'};
     const preparacao = atual.extracted?.preparacaoCustodiaDas === true;
-    const emailStatus = preparacao ? (atual.extracted?.emailStatusAposCustodia === 'PRESERVE' ? atual.extracted?.emailStatusAnteriorCustodia || null : 'PENDING') : atual.emailStatus;
+    const emailStatus = atual.extracted?.cancelamentoEnvioDas ? (atual.emailStatus==='SENT'?'SENT':'CANCELLED') : atual.extracted?.novaReferenciaGuia ? atual.emailStatus : preparacao ? (atual.extracted?.emailStatusAposCustodia === 'PRESERVE' ? atual.extracted?.emailStatusAnteriorCustodia || null : 'PENDING') : atual.emailStatus;
     const r = await tx.guide.updateMany({where:{id:guia.id,hash:guia.hash,updatedAt:atual.updatedAt,pdfBytes:buffer},
       data:{status:'PROCESSED',emailStatus,extracted:{...(atual.extracted || {}),preparacaoCustodiaDas:false,custodiaDas}}});
     if(r.count !== 1) negar();
