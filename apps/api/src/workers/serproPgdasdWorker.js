@@ -129,13 +129,25 @@ async function executarPgdasd(options = {}) {
           const reservaPendente = await prisma.serproChamada.findFirst({where:{cnpj:String(company.cnpj || '').replace(/\D/g,''),competencia,
             idSistema:'PGDASD',idServico:{in:['GERARDAS12','GERARDASCOBRANCA17']},status:{in:['reservada','incerta']}}});
           if (reservaPendente) documentos = {...documentos,das:false};
+          // Preparation is not availability: keep the PROCESSED selector unchanged.
+          const preparacao = dasMensalExistente && !documentos.das ? await prisma.guide.findFirst({
+            where: { portalClientId: company.id, competencia, tipo: 'SIMPLES', source: 'SERPRO', status: 'PENDING',
+              parcelamentoId: null, numeroParcela: null, parcela: null,
+              extracted: { path: ['preparacaoCustodiaDas'], equals: true } }, orderBy: { updatedAt: 'desc' },
+          }) : null;
+          const recuperavel = preparacao || guide;
+          const reservaPreparacao = recuperavel?.extracted?.operacaoDas?.reservaId ? await prisma.serproChamada.findFirst({
+            where: { id: recuperavel.extracted.operacaoDas.reservaId, cnpj: String(company.cnpj || '').replace(/\D/g,''),
+              competencia, idSistema: 'PGDASD', idServico: { in: ['GERARDAS12','GERARDASCOBRANCA17'] },
+              status: { in: ['reservada','incerta','ok'] } },
+          }) : null;
           // Concluir a resposta já custodiada não é consultar novamente o provedor.
           // A captura recebe proibição explícita de transporte e confere a reserva exata.
-          if (dasMensalExistente && guide?.source === 'SERPRO' && guide.extracted?.rawPayload
-            && guide.extracted?.preparacaoCustodiaDas && reservaPendente?.id
-            && guide.extracted?.operacaoDas?.reservaId === reservaPendente.id) {
+          if (dasMensalExistente && recuperavel?.source === 'SERPRO' && recuperavel.extracted?.rawPayload
+            && recuperavel.extracted?.preparacaoCustodiaDas && reservaPreparacao?.id
+            && (!reservaPendente || reservaPendente.id === reservaPreparacao.id)) {
             await capturePgdasGuideForCompany({ portalClientId: company.id, competencia,
-              existingGuideId: guide.id, somenteDocumentos: true, somenteRecuperacaoLocal: true });
+              existingGuideId: recuperavel.id, somenteDocumentos: true, somenteRecuperacaoLocal: true });
             documentos = { ...documentos, das: true };
           }
           if (circular?.pgdasNumeroDeclaracao && !documentos.extrato) {

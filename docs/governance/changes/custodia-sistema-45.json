@@ -21,6 +21,33 @@
     "Autorização expressaproprietário: implementar avaliacao-custodia-sistema-simplificada41.md; quatrochamadaspróprias adicionais,teto45; remotas34/62preservadas. Regra43.8integral, efeitosprodutivosbloqueados."
   ],
   "base": "00e13c071e4653534a4cc69937479c509f66d109",
-  "status": "implemented_focal_reviews_passed_full_gates_pending",
-  "evidence": "Workspace ALTAN/output/governanca2-335/lote33/010-correcoes: backend42-manifesto-final.json, backend42-adendo-leitura-manual.json, pareceres-nativos43-44-custodia45.json, parecer44-leitura-historica-final.json e resultados QA45."
+  "status": "official011_corrected_independent_focal_reviews_passed_new_ci_pending",
+  "evidence": "Workspace ALTAN/output/governanca2-335/lote33/010-correcoes: backend42-manifesto-final.json, backend42-adendo-leitura-manual.json, pareceres-nativos43-44-custodia45.json, parecer44-leitura-historica-final.json e resultados QA45.",
+  "correction011": {
+    "base": "d0f864563e94232128eb09ff83db2bbbbbe6cd9e",
+    "officialReview": "Workspace ALTAN/output/governanca2-335/revisoes-oficiais/011-domain-das-capture-accounting.result.json",
+    "findings": [
+      "PENDING preparation not selected by worker",
+      "Completed response cache lost exact SYSTEM reservation/capture provenance",
+      "Monthly absence not revalidated after authentication before dispatch"
+    ],
+    "operationalImpact": "No new operational rule. Enforce existing43.8 and authorized SYSTEM custody: local-only preparation recovery; exact historical capture provenance distinct from current authorization; monthly absence checked in Serializable dispatch transaction before its marker. Other services, installments, availability and send authorization preserved.",
+    "owners": {
+      "implementation": "root",
+      "tests": "custodia_qa45",
+      "independentTechnicalFiscal": "unicidade_reviewer41 allocation43",
+      "independentSecurity": "custodia_security44"
+    },
+    "consumers": [
+      "serproPgdasdWorker automatic monthly capture/local recovery",
+      "CaptureSerproGuidesService manual/automatic capture",
+      "SerproHttpClient/CallGuard shared transport and cached monthly DAS",
+      "Operations individual/batch and documentary recovery through existing services"
+    ],
+    "compatibility": "No migration, schema, configuration, public route or UI change. Completed cache reserve remains ok and is not finalized twice. Preparation PENDING remains unavailable for delivery. Current job and original capture are independently identified. Non-DAS dispatch isolation remains unchanged.",
+    "validation": "Three failures reproduced before corrections.12 selected suites185 distinct passes,39 PostgreSQL/146 unit;0 failed/skipped. Independent technical/fiscal43 and security44 approved final sources. P2034 concurrency classification renewed with real PG44410 and guard13; previous six guard cases superseded. Other evidence reused by explicitly reviewed branch equivalence, not identical source hashes.",
+    "limitations": "Pre-dispatch validation does not claim a transaction held across the external network. No real provider, paid consultation, dispatch, merge or productive action.",
+    "manifestSha256": "805cddc7267bebf773078f434080d0a871946bfe7239d31bca36f35cc3320896",
+    "remaining": "New authenticated CI, affected evidence reconciliation,24 official units and final homologation. Current budget has23 remote calls remaining; no automatic extension."
+  }
 }

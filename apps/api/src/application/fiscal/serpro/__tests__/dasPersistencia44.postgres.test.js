@@ -429,6 +429,143 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
     }
   }, 45000);
 
+  test.each(['valid-provenance', 'missing-original-dispatch'])('011 P2 completed cache after exclusion: %s', async mode => {
+    const realDb = db, portal = await company(), r = response(), previousMode = process.env.ALTAN_SN_PERSISTENCIA;
+    const rollback = new Error('P2_FIXTURE_ROLLBACK');
+    const { SerproHttpClient: RealClient } = jest.requireActual('../SerproHttpClient.js');
+    SerproHttpClient.mockImplementation(() => new RealClient({ authService: {
+      authenticate: async () => ({ accessToken: 'SYNTHETIC', jwtToken: 'SYNTHETIC' }), buildHttpsAgent: async () => null,
+    } }));
+    axios.request.mockReset().mockResolvedValue({ status: 200, data: r.payload, headers: {} });
+    custodyPdf.mockResolvedValue({ numpages: 1, text: `CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123` });
+    try {
+      await expect(realDb.$transaction(async tx => {
+        process.env.ALTAN_SN_PERSISTENCIA = 'estruturada';
+        await declarationFixture(tx, portal);
+        await tx.company.update({ where: { id: portal.companyId }, data: { regimeTributario: 'SIMPLES' } });
+        await tx.companyRotina.create({ data: { portalClientId: portal.id, rotina: 'das', enabled: true } });
+        const runtime = { enabled: true, rotinas: { das: { enabled: true, day: 9, hour: 7 } } };
+        await tx.appSetting.upsert({ where: { key: 'serpro_runtime_settings' }, create: { key: 'serpro_runtime_settings', value: runtime }, update: { value: runtime } });
+        const configuracaoDas = { enabled: true, agenda: runtime.rotinas.das }, agendaResolvidaDas = resolverAutorizacaoRotinaDas(runtime);
+        const policy = await lerAutomacaoCicloFiscal(tx);
+        // Real SQL and deliberate rollback; this cache/provenance test is not a concurrency proof.
+        let savepointSequence = 0;
+        const adapter = new Proxy(tx, { get(target, property) {
+          if (property !== '$transaction') return target[property];
+          return async (fn, options = {}) => {
+            if (typeof fn !== 'function' || (options.isolationLevel && !['Serializable', 'ReadCommitted'].includes(options.isolationLevel)))
+              throw Error('Unsupported transactional fixture contract');
+            const savepoint = 'qa45_cache_' + (++savepointSequence);
+            await tx.$executeRawUnsafe('SAVEPOINT ' + savepoint);
+            try {
+              const result = await fn(tx);
+              await tx.$executeRawUnsafe('RELEASE SAVEPOINT ' + savepoint);
+              return result;
+            } catch (error) {
+              await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT ' + savepoint);
+              await tx.$executeRawUnsafe('RELEASE SAVEPOINT ' + savepoint);
+              throw error;
+            }
+          };
+        } });
+        const replacement = jest.replaceProperty(jest.requireActual('../../../../infrastructure/db/prisma.js'), 'prisma', adapter);
+        try {
+          const claims = [];
+          const recover = async () => {
+            const key = 'fiscal_schedule:das:synthetic-' + randomUUID(), owner = randomUUID();
+            claims.push({ key, owner });
+            await tx.appSetting.create({ data: { key, value: { routine: 'das', status: 'RUNNING', owner, competencia,
+              leaseUntil: new Date(Date.now() + 60000).toISOString(), configuracaoDas, agendaResolvidaDas } } });
+            return comAutomacaoCicloFiscal({ version: policy.version, scheduledAt: new Date().toISOString(),
+              execucaoDas: { key, owner, competencia, configuracaoDas, agendaResolvidaDas } }, () =>
+              comAutomacaoEmpresa(portal.id, () => comContextoSerpro({ userId: null, origem: 'worker:serpro_pgdasd', acaoId: randomUUID() }, () =>
+                capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', somenteDocumentos: true })), adapter), adapter);
+          };
+          const first = await recover();
+          await tx.guide.update({ where: { id: first.guide.guideId }, data: { emailAttempts: 4, emailLastError: 'SYNTHETIC_OLD_ATTEMPT' } });
+          const delivery = await tx.envioGuia.create({ data: { guideId: first.guide.guideId, canal: 'EMAIL', destino: 'synthetic@example.test', status: 'pendente' } });
+          expect((await cancelGuide(portal, first.guide.guideId)).status).toBe(200);
+          const tombstone = await tx.guide.findUnique({ where: { id: first.guide.guideId } });
+          const callsBefore = await tx.serproChamada.findMany({ where: { portalClientId: portal.id } });
+          expect(callsBefore).toHaveLength(1); expect(callsBefore[0].status).toBe('ok');
+          const cacheBefore = await tx.serproRespostaCache.findUnique({ where: { chave: callsBefore[0].assinatura } });
+          expect(cacheBefore).toBeTruthy(); expect(cacheBefore.expiraEm.getTime()).toBeGreaterThan(Date.now());
+          if (mode === 'missing-original-dispatch') {
+            const markerKey = 'serpro_dispatch:' + callsBefore[0].id;
+            expect(await tx.appSetting.findUnique({ where: { key: markerKey } })).toBeTruthy();
+            await tx.appSetting.delete({ where: { key: markerKey } });
+          }
+          axios.request.mockClear();
+          let recovered, failure;
+          try { recovered = await recover(); } catch (error) { failure = error; }
+          const active = await tx.guide.findMany({ where: { portalClientId: portal.id, status: { not: 'CANCELLED' } } });
+          if (mode === 'missing-original-dispatch') {
+            expect(failure).toMatchObject({ code: 'SERPRO_REGISTRO_INDETERMINADO' });
+            expect(active).toEqual([]); // Refusal must precede a new PENDING preparation.
+            expect(await tx.guide.findUnique({ where: { id: tombstone.id } })).toEqual(tombstone);
+            expect(await tx.serproChamada.findMany({ where: { portalClientId: portal.id } })).toEqual(callsBefore);
+            expect(await tx.serproRespostaCache.findUnique({ where: { chave: callsBefore[0].assinatura } })).toEqual(cacheBefore);
+            expect(axios.request).not.toHaveBeenCalled();
+          } else {
+          expect({ error: failure?.message, states: active.map(g => g.status) }).toEqual({ error: undefined, states: ['PROCESSED'] });
+          expect(failure).toBeUndefined(); expect(recovered.guide.guideId).toBe(active[0].id);
+          expect(active[0].id).not.toBe(tombstone.id); expect(active[0].hash).toBe(hashPdf(r.bytes));
+          expect(active[0]).toMatchObject({ emailStatus: null, emailAttempts: 0, emailLastError: null, extracted: { custodiaDas: { modo: 'estruturada' } } });
+          expect(claims[0]).not.toEqual(claims[1]);
+          expect(await tx.guide.findUnique({ where: { id: tombstone.id } })).toEqual(tombstone);
+          expect(await tx.envioGuia.findUnique({ where: { id: delivery.id } })).toMatchObject({ status: 'cancelado' });
+          expect(await tx.envioGuia.count({ where: { guideId: active[0].id } })).toBe(0);
+          expect(await tx.serproChamada.findMany({ where: { portalClientId: portal.id } })).toEqual(callsBefore);
+          expect(await tx.serproRespostaCache.findUnique({ where: { chave: callsBefore[0].assinatura } })).toEqual(cacheBefore);
+          const docs = await tx.$queryRaw`SELECT autor_id FROM sn_documento WHERE guia_id=${active[0].id}`;
+          expect(docs).toEqual([{ autor_id: null }]);
+          expect(axios.request).not.toHaveBeenCalled();
+          }
+        } finally { replacement.restore(); }
+        throw rollback;
+      }, { isolationLevel: 'Serializable', timeout: 35000 })).rejects.toBe(rollback);
+    } finally {
+      if (previousMode === undefined) delete process.env.ALTAN_SN_PERSISTENCIA; else process.env.ALTAN_SN_PERSISTENCIA = previousMode;
+    }
+  }, 45000);
+
+  test.each(['manual-wins', 'no-manual'])('011 P3 human pre-dispatch with independent authentication: %s', async mode => {
+    const realDb = db, portal = await company(), peer = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
+    const { SerproHttpClient: RealClient } = jest.requireActual('../SerproHttpClient.js');
+    let winner;
+    const authenticate = jest.fn(async () => {
+      if (mode === 'no-manual') return { accessToken: 'SYNTHETIC', jwtToken: 'SYNTHETIC' };
+      // Capture is waiting for auth, with no enclosing test transaction. Manual uses another client/commit.
+      const [localPid] = await realDb.$queryRaw`SELECT pg_backend_pid() AS pid`;
+      const [peerPid] = await peer.$queryRaw`SELECT pg_backend_pid() AS pid`;
+      expect(peerPid.pid).not.toBe(localPid.pid);
+      const replacement = jest.replaceProperty(jest.requireActual('../../../../infrastructure/db/prisma.js'), 'prisma', peer);
+      try { winner = await manual(portal); } finally { replacement.restore(); }
+      return { accessToken: 'SYNTHETIC', jwtToken: 'SYNTHETIC' };
+    });
+    SerproHttpClient.mockImplementation(() => new RealClient({ authService: { authenticate, buildHttpsAgent: async () => null } }));
+    axios.request.mockReset().mockResolvedValue({ status: 200, data: response().payload, headers: {} });
+    try {
+      if (mode === 'no-manual') {
+        const result = await capture(portal, { somenteDocumentos: true });
+        expect(authenticate).toHaveBeenCalledTimes(1); expect(axios.request).toHaveBeenCalledTimes(1);
+        expect(await realDb.guide.findMany({ where: { portalClientId: portal.id }, select: { id: true, status: true, source: true } }))
+          .toEqual([{ id: result.guide.guideId, status: 'PROCESSED', source: 'SERPRO' }]);
+        expect(await realDb.serproChamada.findMany({ where: { portalClientId: portal.id }, select: { status: true, userId: true } }))
+          .toEqual([{ status: 'ok', userId: portal.fixtureActor }]);
+      } else {
+      await expect(capture(portal, { somenteDocumentos: true })).rejects.toMatchObject({ code: 'GUIDE_DUPLICATE_OPERATION' });
+      expect(authenticate).toHaveBeenCalledTimes(1);
+      expect(axios.request).not.toHaveBeenCalled();
+      expect(await realDb.guide.findMany({ where: { portalClientId: portal.id } })).toEqual([winner]);
+      expect(await realDb.companyMonthlyCircular.findUnique({ where: { id: portal.fixtureCircular.id } })).toEqual(portal.fixtureCircular);
+      expect(await realDb.serproChamada.findMany({ where: { portalClientId: portal.id }, select: { status: true, erroCodigo: true } }))
+        .toEqual([{ status: 'abortada_politica', erroCodigo: 'GUIDE_DUPLICATE_OPERATION' }]);
+      expect(await realDb.appSetting.count({ where: { key: { startsWith: 'serpro_dispatch:' }, value: { path: ['companyId'], equals: portal.id } } })).toBe(0);
+      }
+    } finally { await peer.$disconnect(); }
+  }, 45000);
+
   test('scheduled DAS context proves current authorization and PJ under a restricted role, with all DDL rolled back', async () => {
     const portal = await company(), filial = await company('FILIAL'), other = await company();
     await db.company.update({ where: { id: portal.companyId }, data: { regimeTributario: 'SIMPLES' } });

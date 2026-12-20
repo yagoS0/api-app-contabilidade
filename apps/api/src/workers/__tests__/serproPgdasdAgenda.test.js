@@ -29,13 +29,40 @@ import { runSerproPgdasdWorkerOnce } from "../serproPgdasdWorker.js";
 function documentoCustodiado(competencia = '2026-08', source = 'SERPRO') {
   const pdfBytes = Buffer.from('DAS sintético identificado');
   const hash = createHash('sha256').update(pdfBytes).digest('hex');
-  return { id: 'das', portalClientId: 'empresa', competencia, source, tipo: 'SIMPLES', status: 'PROCESSED', pdfBytes, hash,
+  return { id: 'das', portalClientId: 'empresa', competencia, source, tipo: 'SIMPLES', status: 'PROCESSED', parcelamentoId: null, numeroParcela: null, parcela: null, sourceFileId: null, storageKey: null, storageUrl: null, pdfBytes, hash,
     ...(source === 'UPLOAD' ? { mockProvaManual: true } : { extracted: { custodiaDas: { numeroDeclaracao: '123', portalClientId: 'empresa', competencia, hash } } }) };
 }
-function selecionarDocumento(guia) {
-  // Prisma respeita select: omissões produtivas não podem ser encobertas pelo dublê.
-  return async ({ select }) => select ? Object.fromEntries(Object.keys(select).filter(k => select[k]).map(k => [k, guia[k]])) : guia;
+function correspondeWhere(row, where) {
+  const valueMatches = (value, filter) => {
+    if (Buffer.isBuffer(filter)) return Buffer.isBuffer(value) && value.equals(filter);
+    if (filter === null) return value == null;
+    if (typeof filter !== 'object') return value === filter;
+    if (Array.isArray(filter.path)) {
+      const { path, ...conditions } = filter;
+      return valueMatches(path.reduce((current, field) => current?.[field], value), conditions);
+    }
+    return Object.entries(filter).every(([op, expected]) => {
+      if (op === 'in') return expected.includes(value);
+      if (op === 'notIn') return !expected.includes(value);
+      if (op === 'not') return !valueMatches(value, expected);
+      if (op === 'startsWith') return typeof value === 'string' && value.startsWith(expected);
+      if (op === 'equals') return valueMatches(value, expected);
+      throw Error('Unsupported fixture filter: ' + op);
+    });
+  };
+  return Object.entries(where).every(([field, filter]) => {
+    if (field === 'AND') return (Array.isArray(filter) ? filter : [filter]).every(f => correspondeWhere(row, f));
+    if (field === 'OR') return filter.some(f => correspondeWhere(row, f));
+    if (field === 'NOT') return !(Array.isArray(filter) ? filter : [filter]).some(f => correspondeWhere(row, f));
+    return valueMatches(row[field], filter);
+  });
 }
+function selecionarDocumento(guia) {
+  // Apply where before select: a PROCESSED query must never return a PENDING preparation.
+  return async ({ where = {}, select }) => !correspondeWhere(guia, where) ? null
+    : select ? Object.fromEntries(Object.keys(select).filter(k => select[k]).map(k => [k, guia[k]])) : guia;
+}
+
 const circularCompleta = { portalClientId: 'empresa', competencia: '2026-08', pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: 'declaracao', pgdasReciboFileId: 'recibo', dasTotal: 100 };
 beforeEach(() => {
   jest.clearAllMocks();
@@ -67,16 +94,33 @@ test('DAS mensal local em conferência impede consultas automáticas sem afirmar
   expect(SerproProcurationService.mock.results.at(-1).value.checkCompanyProcuration).not.toHaveBeenCalled();
 });
 
-test('resposta local vinculada à reserva pode concluir custódia com transporte proibido', async () => {
+test('011 P1 preparação PENDING vinculada à reserva conclui custódia somente local', async () => {
   prisma.companyMonthlyCircular.findUnique.mockResolvedValue(circularCompleta);
   const guia = documentoCustodiado();
-  guia.extracted = { ...guia.extracted, preparacaoCustodiaDas: true, rawPayload: { sintetico: true }, operacaoDas: { reservaId: 'reserva-local' } };
+  guia.status = 'PENDING';
+  guia.extracted = { pgdasNumeroDeclaracao: '123', preparacaoCustodiaDas: true, rawPayload: { sintetico: true }, operacaoDas: { reservaId: 'reserva-local' } };
   prisma.guide.findFirst.mockImplementation(selecionarDocumento(guia));
-  prisma.serproChamada.findFirst.mockResolvedValue({ id: 'reserva-local', status: 'incerta' });
+  const reserva = { id: 'reserva-local', cnpj: '12345678000100', competencia: '2026-08', idSistema: 'PGDASD', idServico: 'GERARDAS12', status: 'incerta' };
+  prisma.serproChamada.findFirst.mockImplementation(async ({ where }) => correspondeWhere(reserva, where) ? reserva : null);
   await runSerproPgdasdWorkerOnce({ routines: ['das'], competencia: '2026-08' });
   expect(capturePgdasGuideForCompany).toHaveBeenCalledWith({ portalClientId: 'empresa', competencia: '2026-08',
     existingGuideId: 'das', somenteDocumentos: true, somenteRecuperacaoLocal: true });
   expect(SerproProcurationService.mock.results.at(-1).value.checkCompanyProcuration).not.toHaveBeenCalled();
+});
+
+test.each(['cancelled', 'other-pa', 'other-reservation'])('011 P1 never resumes an ineligible preparation: %s', async mode => {
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue(circularCompleta);
+  const guia = { ...documentoCustodiado(), status: mode === 'cancelled' ? 'CANCELLED' : 'PENDING',
+    competencia: mode === 'other-pa' ? '2026-07' : '2026-08',
+    extracted: { preparacaoCustodiaDas: true, rawPayload: { sintetico: true }, operacaoDas: { reservaId: 'reserva-local' } } };
+  prisma.guide.findFirst.mockImplementation(selecionarDocumento(guia));
+  const reserva = { id: mode === 'other-reservation' ? 'outra-reserva' : 'reserva-local', cnpj: '12345678000100',
+    competencia: guia.competencia, idSistema: 'PGDASD', idServico: 'GERARDAS12', status: 'incerta' };
+  prisma.serproChamada.findFirst.mockImplementation(async ({ where }) => correspondeWhere(reserva, where) ? reserva : null);
+  await runSerproPgdasdWorkerOnce({ routines: ['das'], competencia: '2026-08' });
+  expect(capturePgdasGuideForCompany.mock.calls.some(([args]) => args.existingGuideId === guia.id || args.somenteRecuperacaoLocal)).toBe(false);
+  if (mode === 'other-reservation') expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
+  // Cancellation or another PA does not prohibit a distinct new inclusion authorized by43.8.
 });
 
 test("contrato antigo acompanha sem abertura contábil e mesmo fora do Simples", async () => {

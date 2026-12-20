@@ -244,7 +244,7 @@ export async function capturePgdasGuideForCompany({
     mapped.acaoInclusaoDas = acaoId;
     const execucao = execucaoDasAutomaticaAtual();
     if (!contextoSerproAtual().userId && execucao)
-      mapped.execucaoSistema = recuperacaoLocal ? salva.extracted.execucaoSistema : {
+      mapped.execucaoSistema = recuperacaoLocal ? salva.extracted.execucaoSistema : operacaoDas?.execucaoSistema || {
         executor: 'SISTEMA', rotina: 'das', claimKey: execucao.key, owner: execucao.owner,
       };
   }

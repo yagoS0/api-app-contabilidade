@@ -72,3 +72,41 @@ test('consulta auxiliar conserva ReadCommitted e não entra na porta DAS', async
   await autorizarDespacho(authorization, fixture.db);
   expect(fixture.isolation).toEqual(['ReadCommitted']); expect(contextoInclusaoDasMensal).not.toHaveBeenCalled();
 });
+
+// Only the post-rollback classification boundary is simulated here. PG444 proves the real conflict.
+test.each([
+  ['exact winner DAS12', 'GERARDAS12', 'P2034', 'reservation', false, 'SERPRO_CHAMADA_EM_ANDAMENTO'],
+  ['exact winner DAS17', 'GERARDASCOBRANCA17', 'P2034', 'reservation', false, 'SERPRO_CHAMADA_EM_ANDAMENTO'],
+  ['missing marker', 'GERARDAS12', 'P2034', null, false, 'SERPRO_MEDICAO_INDISPONIVEL'],
+  ['another reservation', 'GERARDAS12', 'P2034', 'another-reservation', false, 'SERPRO_MEDICAO_INDISPONIVEL'],
+  ['failed marker read', 'GERARDAS12', 'P2034', 'reservation', true, 'SERPRO_MEDICAO_INDISPONIVEL'],
+  ['different database error', 'GERARDAS12', 'P2002', 'reservation', false, 'SERPRO_MEDICAO_INDISPONIVEL'],
+  ['non-DAS service', 'CONSULTIMADECREC14', 'P2034', 'reservation', false, 'SERPRO_MEDICAO_INDISPONIVEL'],
+])('011 P2034 refuses without retry: %s', async (_name, service, code, markerId, failedRead, expected) => {
+  const fixture = database({ service }), order = [];
+  const transaction = jest.spyOn(fixture.db, '$transaction').mockImplementation(async () => {
+    order.push('rollback');
+    throw Object.assign(Error('synthetic completed transaction rollback'), { code });
+  });
+  const read = jest.spyOn(fixture.db.appSetting, 'findUnique').mockImplementation(async query => {
+    expect(order).toEqual(['rollback']);
+    expect(query).toEqual({ where: { key: 'serpro_dispatch:reservation' } });
+    order.push('marker-read');
+    if (failedRead) throw Error('synthetic read outage');
+    return markerId === null ? null : { key: query.where.key, value: { reservaId: markerId } };
+  });
+  const create = jest.spyOn(fixture.db.appSetting, 'create');
+  const update = jest.spyOn(fixture.db.serproChamada, 'updateMany');
+  await expect(autorizarDespacho(authorization, fixture.db)).rejects.toMatchObject({ code: expected });
+  expect(transaction).toHaveBeenCalledTimes(1);
+  expect(transaction).toHaveBeenCalledWith(expect.any(Function), {
+    maxWait: 10000, timeout: 15000,
+    isolationLevel: service === 'CONSULTIMADECREC14' ? 'ReadCommitted' : 'Serializable',
+  });
+  const eligible = service !== 'CONSULTIMADECREC14' && code === 'P2034';
+  expect(read).toHaveBeenCalledTimes(eligible ? 1 : 0);
+  expect(order).toEqual(eligible ? ['rollback', 'marker-read'] : ['rollback']);
+  expect(create).not.toHaveBeenCalled(); expect(update).not.toHaveBeenCalled();
+  expect(fixture.current().status).toBe('reservada'); expect(fixture.marker()).toBeNull();
+  expect(contextoInclusaoDasMensal).not.toHaveBeenCalled();
+});

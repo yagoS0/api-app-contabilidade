@@ -1,12 +1,32 @@
+// Unit policy boundary only: this double does not prove fiscal ACL or SYSTEM authorization.
+jest.mock('../../../../composition/grupoEstabelecimentosPgdas.js', () => ({
+  ...jest.requireActual('../../../../composition/grupoEstabelecimentosPgdas.js'),
+  contextoInclusaoDasMensal: jest.fn(async entrada => {
+    if (entrada.portalClientId !== 'company' || entrada.competencia !== '2026-10'
+        || entrada.autorId !== 'human-policy-fixture') {
+      throw Object.assign(Error('Human fiscal fixture identity required'), { code: 'DAS_VINCULO_FISCAL_NECESSARIO' });
+    }
+    return { portalClientIds: ['company'] };
+  }),
+}));
+
 import { empresaDaChamada, lerPoliticaSerpro } from '../CompanySerproPolicy.js';
 import { autorizarChamada, autorizarDespacho } from '../SerproCallGuard.js';
 import { comContextoSerpro } from '../serproCallContext.js';
 
-const payload = { contribuinte: { numero: '12345678000190' }, pedidoDados: { idSistema: 'PGDASD', idServico: 'GERARDAS12' } };
+const payload = { contribuinte: { numero: '12345678000190' }, pedidoDados: { idSistema: 'PGDASD', idServico: 'GERARDAS12', dados: JSON.stringify({ periodoApuracao: '202610' }) } };
 function banco() {
   const settings = new Map(), rows = [];
   const db = {
     settings, rows, $queryRaw: jest.fn(),
+    guide: { findFirst: jest.fn(async query => {
+      expect(query).toEqual({ where: {
+        portalClientId: { in: ['company'] }, competencia: '2026-10', tipo: 'SIMPLES',
+        parcelamentoId: null, numeroParcela: null, parcela: null, status: { notIn: ['CANCELLED'] },
+        OR: [{ status: { not: 'VAZIO' } }, { pdfBytes: { not: null } }, { storageKey: { not: null } }, { storageUrl: { not: null } }],
+      } });
+      return null;
+    }) },
     portalClient: { findMany: jest.fn(async () => [{ id: 'company' }]), count: jest.fn(async () => 1) },
     appSetting: { findUnique: jest.fn(async ({ where }) => settings.get(where.key) || null), create: jest.fn(async ({ data }) => settings.set(data.key, data)) },
     serproChamada: {
@@ -33,7 +53,7 @@ test('pausa entre reserva e despacho cancela sem orçamento e audita motivo', as
   expect(db.rows[0]).toMatchObject({ status: 'abortada_politica', erroCodigo: 'SERPRO_EMPRESA_PAUSADA' });
   expect(db.settings.has(`serpro_dispatch:${auth.id}`)).toBe(false);
 });
-test('despacho autorizado persiste marca; replay não reenvia e falha DB não autoriza', async () => {
+test('despacho autorizado persiste marca; replay não reenvia e falha DB não autoriza', async () => comContextoSerpro({ userId: 'human-policy-fixture' }, async () => {
   const db = banco(), auth = await reserve(db);
   await autorizarDespacho(auth, db);
   expect(db.settings.has(`serpro_dispatch:${auth.id}`)).toBe(true);
@@ -42,7 +62,7 @@ test('despacho autorizado persiste marca; replay não reenvia e falha DB não au
   other.appSetting.findUnique.mockRejectedValue(new Error('offline'));
   await expect(autorizarDespacho(pending, other)).rejects.toMatchObject({ code: 'SERPRO_MEDICAO_INDISPONIVEL' });
   expect(other.rows[0].status).toBe('reservada');
-});
+}));
 test('identidade exige CNPJ completo exato, suporta máscara e recusa cadastro ambíguo', async () => {
   const db = banco();
   expect(await empresaDaChamada(db, { contribuinte: { numero: '12.345.678/0001-90' } })).toBe('company');

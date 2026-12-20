@@ -7,6 +7,7 @@ import { SerproAuthService } from "./SerproAuthService.js";
 import { getResolvedSerproCredentials } from "./SerproRuntimeSettings.js";
 import { autorizarChamada, autorizarDespacho, concluirChamada, reservaDocumentoDas } from "./SerproCallGuard.js";
 import { lerResposta, guardarResposta } from "./SerproRespostaCache.js";
+import { contextoSerproAtual } from './serproCallContext.js';
 
 const SERVICOS_PGDAS_CONCLUSIVOS = new Set(['TRANSDECLARACAO11', 'CONSDECLARACAO13', 'CONSULTIMADECREC14', 'GERARDAS12', 'GERARDASCOBRANCA17']);
 
@@ -48,7 +49,8 @@ export class SerproHttpClient {
     };
     const validarDas = async (resposta, reserva) => {
       if (typeof validarDocumento !== 'function') throw Object.assign(new Error('Emissão DAS sem conclusão documental comprovada.'), {code:'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA'});
-      return validarDocumento(resposta,{reservaId:reserva?.id || null,payload:data,rota:path});
+      return validarDocumento(resposta,{reservaId:reserva?.id || null,payload:data,rota:path,
+        ...(reserva?.execucaoSistema ? { execucaoSistema: reserva.execucaoSistema } : {})});
     };
     const fs12=prepararTransporteComandoFs12({payload:data,rota:path,method,params});
     // Raw e FS12 preservam seus contratos próprios de transporte e custódia.
@@ -63,10 +65,12 @@ export class SerproHttpClient {
       const erro = conferirPgdas ? erroRespostaPgdasInconclusiva({ status: 200, data: salva }, emissaoDas) : null;
       if (erro) throw erro;
       if (emissaoDas) {
-        const reserva = await reservaDocumentoDas(data,path);
+        if (!cache.reservaId && execucaoDasAutomaticaAtual() && !contextoSerproAtual().userId)
+          throw Object.assign(new Error('A origem da resposta DAS não está comprovada. Nenhuma nova guia foi preparada.'), { code: 'SERPRO_REGISTRO_INDETERMINADO', status: 409 });
+        const reserva = await reservaDocumentoDas(data,path,undefined,{reservaId:cache.reservaId,resposta:salva});
         if(reserva && reserva.id!==cache.reservaId)throw Object.assign(new Error('A reserva mudou desde a leitura da resposta DAS.'),{code:'SERPRO_CHAMADA_EM_ANDAMENTO',status:409});
         const documento = await validarDas(salva,reserva);
-        if(reserva) await concluirChamada(reserva,{httpStatus:200,recuperada:true});
+        if(reserva && reserva.status !== 'ok') await concluirChamada(reserva,{httpStatus:200,recuperada:true});
         return documento;
       }
       return raw ? { status: 200, data: salva, headers: {} } : salva;
