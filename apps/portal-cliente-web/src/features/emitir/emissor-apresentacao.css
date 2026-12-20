@@ -41,25 +41,6 @@
   margin-inline-start: 3px;
 }
 
-.emissor-resumo {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-  gap: var(--gap);
-  padding: var(--gap);
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
-}
-
-.emissor-resumo > div:last-child {
-  grid-column: 1 / -1;
-}
-
-.emissor-resumo dd {
-  margin-top: 4px;
-  text-align: start;
-  font-size: 1rem;
-  font-weight: 600;
-}
-
 @media (max-width: 640px) {
   .lote-planilha-acoes,
   .lote-planilha-acoes > * {
