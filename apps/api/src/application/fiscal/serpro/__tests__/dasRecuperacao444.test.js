@@ -1,5 +1,6 @@
+import { comContextoSerpro } from '../serproCallContext.js';
 import {adaptarGuias} from './fixtureCandidatosDas.js';
-jest.mock('../../../../composition/custodiaSn.js',()=>({registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
+jest.mock('../../../../composition/custodiaSn.js',()=>({prepararCustodiaDasSistema: jest.requireActual('../../../../composition/custodiaSn.js').prepararCustodiaDasSistema, registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
 // Characterization, not recovery authorization. HTTP client/cache/capture are real; persistence,
 // reservation, credentials, PDF parsing and accounting are explicit doubles in this suite.
 // Documentary CAS/paid duplicates/closed periods remain covered by 44/442/443 PostgreSQL suites.
@@ -13,6 +14,7 @@ jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: 
 })) }));
 jest.mock('../SerproCallGuard.js', () => ({ autorizarChamada: jest.fn(), autorizarDespacho: jest.fn(), reservaDocumentoDas:jest.fn(async()=>({id:"reservation-444"})), concluirChamada: jest.fn() }));
 jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: {
+  apuracaoSnapshot: { findUnique: jest.fn(async()=>null) },
   portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn(),findUnique:jest.fn(), deleteMany: jest.fn() },
   companyMonthlyCircular: { findFirst: jest.fn(), findUnique: jest.fn(),updateMany:jest.fn(), upsert: jest.fn() },
   serproChamada: { findFirst: jest.fn() },
@@ -20,7 +22,12 @@ jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: {
   fiscalExecutionLog: { create: jest.fn(), update: jest.fn() },
 } }));
 jest.mock('../../../guides/GuideService.js', () => ({
-  ...jest.requireActual('../../../guides/GuideService.js'), createOrUpdateGuideFromProcessing: jest.fn(),
+  ...jest.requireActual('../../../guides/GuideService.js'),
+  // Only this explicitly human unit fixture has a fiscal identity. This is not an ACL/SYSTEM proof.
+  lerDasMensalParaInclusao: async (_db, entrada) => {
+    if (entrada.autorId !== 'synthetic-human-unit') throw Object.assign(new Error('Fiscal fixture identity required'), {code:'DAS_VINCULO_FISCAL_NECESSARIO'});
+    return null;
+  }, createOrUpdateGuideFromProcessing: jest.fn(),
 }));
 jest.mock('../../../accounting/AccountingEntryGeneratorService.js', () => ({ generateEntriesFromCircular: jest.fn(), FONTE_VALOR_GUIA: 'GUIA' }));
 jest.mock('../../circularAcrescimos.js', () => ({ gravarAcrescimoCircular: jest.fn() }));
@@ -58,7 +65,7 @@ beforeEach(() => {
   axios.request.mockResolvedValue({ status: 200, data: body, headers: {} });
   prisma.portalClient.findUnique.mockResolvedValue(company);
   prisma.guide.findFirst.mockResolvedValue(null); prisma.guide.deleteMany.mockResolvedValue({ count: 0 });
-    prisma.companyMonthlyCircular.findUnique.mockResolvedValue({id:'circular-444',pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'declaracao-123'});
+    prisma.companyMonthlyCircular.findUnique.mockResolvedValue({id:'circular-444',portalClientId:company.id,competencia:'2026-10',pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'declaracao-123'});
   prisma.companyMonthlyCircular.updateMany.mockResolvedValue({count:1});
   prisma.companyMonthlyCircular.upsert.mockResolvedValue({ id: 'circular-444' });
   prisma.guide.findUnique.mockImplementation(async()=>{const call=createOrUpdateGuideFromProcessing.mock.results.at(-1);return call?call.value:null;});
@@ -77,7 +84,7 @@ import { getResolvedSerproCredentials } from '../SerproRuntimeSettings.js';
 import pdfParse from 'pdf-parse';
 
 describe.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('DAS 4.4.4 %s', serviceId => {
-  const capture = () => capturePgdasGuideForCompany({ portalClientId: company.id, competencia: '2026-10', serviceId });
+  const capture = () => capturePgdasGuideForCompany({ autorIdRecuperacao:'synthetic-human-unit', portalClientId: company.id, competencia: '2026-10', serviceId });
 
   test('HTTP 200 followed by cache failure leaves no document and never finalizes or retries', async () => {
     prisma.serproRespostaCache.upsert.mockRejectedValueOnce(Error('synthetic cache failure'));
@@ -133,7 +140,8 @@ describe.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('DAS 4.4.4 %s', serviceId =>
     generateEntriesFromCircular.mockRejectedValue(Object.assign(Error('synthetic accounting failure'), { code: 'P2034' }));
     let captured;
     const service = new FiscalManualRunService({ captureGuides: async input => { captured = await capturePgdasGuideForCompany(input); return captured; } });
-    const result = await service.executeAction('search_guides', company.id, '2026-10', { serviceId });
+    // The HTTP consumer supplies authenticated SERPRO context; the service forwards no actor field.
+    const result = await comContextoSerpro({userId:'synthetic-human-unit'},()=>service.executeAction('search_guides', company.id, '2026-10', { serviceId, userId:'synthetic-human-unit' }));
     expect(captured.accounting).toEqual({ ok: false, error: 'P2034', reason: 'synthetic accounting failure' });
     expect(result).toMatchObject({ status: 'completed', guidesCaptured: 1, circularUpdated: true, entriesGenerated: 0, executionLogId: 'execution-444' });
     expect(prisma.fiscalExecutionLog.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'execution-444' }, data: expect.objectContaining({ status: 'completed', entriesGenerated: 0 }) }));

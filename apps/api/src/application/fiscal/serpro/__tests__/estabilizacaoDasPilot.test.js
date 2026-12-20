@@ -32,8 +32,8 @@ test.each(['GERARDAS12','GERARDASCOBRANCA17'])('%s HTTP202 keeps durable uncerta
  const db={serproChamada:{updateMany:async({data})=>{Object.assign(ledger,data);return {count:1};}}};
  const conclude=new Function('prisma',concludeBody+';return concluirChamada;')(db);
  const request=jest.fn(async()=>({status:202,data:{status:202},headers:{}}));
- const names=['axios','statusHttpPgdas','prepararTransporteComandoFs12','custodiarRespostaComandoFs12','conferirContextoCicloFiscal','conferirContribuinteCicloFiscal','mapSerproError','SerproAuthService','getResolvedSerproCredentials','autorizarChamada','autorizarDespacho','concluirChamada','lerResposta','guardarResposta'];
- const Client=new Function(...names,source+';return SerproHttpClient;')({request},Number,()=>null,async()=>{},async()=>{},async()=>{},x=>x,class{},async()=>({baseUrl:'https://synthetic.invalid'}),async()=>({id:'r',inicio:Date.now()}),async()=>{},conclude,async()=>null,async()=>{});
+ const names=['axios','statusHttpPgdas','prepararTransporteComandoFs12','custodiarRespostaComandoFs12','conferirContextoCicloFiscal','conferirContribuinteCicloFiscal','mapSerproError','SerproAuthService','getResolvedSerproCredentials','autorizarChamada','autorizarDespacho','concluirChamada','lerResposta','guardarResposta','execucaoDasAutomaticaAtual'];
+ const Client=new Function(...names,source+';return SerproHttpClient;')({request},Number,()=>null,async()=>{},async()=>{},async()=>{},x=>x,class{},async()=>({baseUrl:'https://synthetic.invalid'}),async()=>({id:'r',inicio:Date.now()}),async()=>{},conclude,async()=>null,async()=>{},()=>null);
  const client=new Client({authService:{authenticate:async()=>({}),buildHttpsAgent:async()=>null}});
  await expect(client.post('/Emitir',{pedidoDados:{idSistema:'PGDASD',idServico:service}})).rejects.toMatchObject({code:'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA'});
  expect(ledger.status).toBe('incerta'); expect(ledger.httpStatus).toBe(202); expect(request).toHaveBeenCalledTimes(1);

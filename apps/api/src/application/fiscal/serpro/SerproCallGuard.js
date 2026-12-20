@@ -3,7 +3,7 @@ import {prepararTransporteComandoFs12,identidadeComandoFs12Atual,associarReserva
 import { conferirModoConsultaDespacho } from './ConsultaPagamentoAutomaticaService.js';
 import crypto from "node:crypto";
 import { persistenciaSnAtiva } from '../../../modules/fiscal/infrastructure/prisma/persistenciaSn.js';
-import { conferirContextoCicloFiscal, conferirTentativaAutomaticaDespacho, tentativaAutomaticaSemDespacho, marcarDespachoTentativaAutomatica } from '../automacaoCicloFiscalContext.js';
+import { conferirContextoCicloFiscal, conferirTentativaAutomaticaDespacho, tentativaAutomaticaSemDespacho, marcarDespachoTentativaAutomatica, execucaoDasAutomaticaAtual } from '../automacaoCicloFiscalContext.js';
 import { bloquearCicloFiscal, AutomacaoCicloFiscalError } from '../AutomacaoCicloFiscalService.js';
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import { SERPRO_GUARDA_ATIVA, SERPRO_COOLDOWN_SEGUNDOS, SERPRO_TETO_DIARIO_EMPRESA,
@@ -143,8 +143,14 @@ export async function autorizarChamada({ payload, rota }, client = prisma) {
 // A transação termina antes de HTTP. Pausa posterior não cancela transporte já autorizado.
 export async function autorizarDespacho(autorizacao, client = prisma) {
   if (!autorizacao?.id) throw medicaoIndisponivel();
-  let desfecho;
+  let desfecho, recusaSqlDas = null;
   try {
+    const dasAutomatico = reserva => Boolean(execucaoDasAutomaticaAtual() && reserva?.idSistema === 'PGDASD'
+      && ['GERARDAS12','GERARDASCOBRANCA17'].includes(reserva.idServico));
+    // Apenas seleciona isolamento; identidade e autorização são relidas na tx.
+    const isolamentoDas = execucaoDasAutomaticaAtual() ? dasAutomatico(await client.serproChamada.findUnique({
+      where: { id: autorizacao.id }, select: { idSistema: true, idServico: true },
+    })) : false;
     desfecho = await client.$transaction(async tx => {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(73517001)`;
       const reserva = await tx.serproChamada.findUnique({ where: { id: autorizacao.id } });
@@ -159,21 +165,57 @@ export async function autorizarDespacho(autorizacao, client = prisma) {
         await conferirPoliticaSerpro(tx, reserva.portalClientId);
         await conferirModoConsultaDespacho(tx, { portalClientId: reserva.portalClientId });
         await conferirTentativaAutomaticaDespacho(tx, { portalClientId: reserva.portalClientId, despacho: { rota: reserva.rota, idServico: reserva.idServico } });
+        if (dasAutomatico(reserva)) {
+          const { contextoInclusaoDasMensal } = await import('../../../composition/grupoEstabelecimentosPgdas.js');
+          try { await contextoInclusaoDasMensal({ portalClientId: reserva.portalClientId, competencia: reserva.competencia }, tx); }
+          catch (error) {
+            if (error.code === 'P2010' && error.meta?.code === 'P0001'
+              && /\bSN_DAS_(ROTINA_NAO_AUTORIZADA|VINCULO_NAO_COMPROVADO)\b/.test(error.meta?.message || ''))
+              recusaSqlDas = error;
+            throw error;
+          }
+        }
         // Global/company-policy locks already held; FS12 coordination -> ACL/context -> revision.
         await revalidarFs12NaTx(tx,reserva);
       }
       catch (error) {
-        if (!error.code?.startsWith('SERPRO_') && !error.code?.startsWith('AUTOMACAO_EMPRESA_') && !error.code?.startsWith('FS12_') && !(identidadeComandoFs12Atual() && [400,403,404,409,422].includes(error.status)) && !(error instanceof AutomacaoCicloFiscalError)) throw error;
+        if (!error.code?.startsWith('SERPRO_') && !error.code?.startsWith('AUTOMACAO_EMPRESA_') && !error.code?.startsWith('AUTOMACAO_DAS_') && error.code !== 'DAS_VINCULO_FISCAL_NECESSARIO' && !error.code?.startsWith('FS12_') && !(identidadeComandoFs12Atual() && [400,403,404,409,422].includes(error.status)) && !(error instanceof AutomacaoCicloFiscalError)) throw error;
         const abortada = await tx.serproChamada.updateMany({ where: { id: reserva.id, status: 'reservada' }, data: { status: 'abortada_politica', erroCodigo: error.code, erroMensagem: error.message.slice(0, 300), duracaoMs: Date.now() - autorizacao.inicio } });
         if (abortada.count !== 1) throw new SerproGuardError('SERPRO_REGISTRO_INDETERMINADO', 'Não foi possível confirmar o cancelamento antes do despacho. Confira o registro; nenhuma nova operação foi enviada.');
         return { recusa: Object.assign(new SerproGuardError(error.code, error.message, error.detalhe), { recusaAntesDespacho: tentativaAutomaticaSemDespacho() }) };
       }
       const fs12Marker={reservaId:reserva.id,companyId:reserva.portalClientId,authorizedAt:new Date().toISOString()};
+      const execucao = execucaoDasAutomaticaAtual();
+      if (execucao && !reserva.userId && reserva.origem === 'worker:serpro_pgdasd'
+        && reserva.idSistema === 'PGDASD' && ['GERARDAS12','GERARDASCOBRANCA17'].includes(reserva.idServico)
+        && execucao.portalClientId === reserva.portalClientId && execucao.competencia === reserva.competencia)
+        fs12Marker.execucaoSistema = { executor: 'SISTEMA', rotina: 'das', claimKey: execucao.key, owner: execucao.owner };
       await tx.appSetting.create({ data: { key, value: fs12Marker } });
       return {fs12Marker:reserva.idSistema==='PGDASD'&&reserva.idServico==='TRANSDECLARACAO11'
         && identidadeComandoFs12Atual() ? fs12Marker : null};
-    }, { maxWait: 10000, timeout: 15000, isolationLevel: identidadeComandoFs12Atual() && persistenciaSnAtiva() ? 'Serializable' : 'ReadCommitted' });
-  } catch (error) { if (error instanceof SerproGuardError || error.code?.startsWith('FS12_')) throw error; throw medicaoIndisponivel(); }
+    }, { maxWait: 10000, timeout: 15000, isolationLevel: isolamentoDas || (identidadeComandoFs12Atual() && persistenciaSnAtiva()) ? 'Serializable' : 'ReadCommitted' });
+  } catch (error) {
+    if (error === recusaSqlDas) {
+      // P0001 aborta a tx PostgreSQL. Só após rollback registramos a recusa,
+      // sob o mesmo lock, sem sobrescrever despacho/estado concorrente.
+      try {
+        await client.$transaction(async tx => {
+          await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(73517001)`;
+          if (await tx.appSetting.findUnique({ where: { key: `serpro_dispatch:${autorizacao.id}` } })) throw new Error('despacho_concorrente');
+          const result = await tx.serproChamada.updateMany({ where: { id: autorizacao.id, status: 'reservada' }, data: {
+            status: 'abortada_politica', erroCodigo: 'AUTOMACAO_DAS_CONTEXTO_INVALIDO',
+            erroMensagem: 'A autorização fiscal da rotina DAS foi revogada antes do despacho.', duracaoMs: Date.now() - autorizacao.inicio,
+          } });
+          if (result.count !== 1) throw new Error('reserva_alterada');
+        }, { maxWait: 10000, timeout: 15000, isolationLevel: 'ReadCommitted' });
+      } catch {
+        throw new SerproGuardError('SERPRO_REGISTRO_INDETERMINADO', 'Não foi possível registrar a recusa anterior ao despacho. Confira a reserva antes de repetir.');
+      }
+      throw Object.assign(new SerproGuardError('AUTOMACAO_DAS_CONTEXTO_INVALIDO', 'A autorização fiscal da rotina DAS foi revogada antes do despacho.'), { recusaAntesDespacho: true });
+    }
+    if (error instanceof SerproGuardError || error.code?.startsWith('FS12_')) throw error;
+    throw medicaoIndisponivel();
+  }
   if (desfecho.recusa) throw desfecho.recusa;
   if(desfecho.fs12Marker) registrarMarcadorFs12(autorizacao,desfecho.fs12Marker);
   marcarDespachoTentativaAutomatica();

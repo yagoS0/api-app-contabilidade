@@ -1,3 +1,5 @@
+import { criarEmpresaFiscalDas } from '../../../../test-support/dasFiscalFixture.js';
+import { comContextoSerpro } from '../serproCallContext.js';
 jest.mock('pdf-parse/lib/pdf-parse.js',()=>jest.fn());
 import custodyPdf from 'pdf-parse/lib/pdf-parse.js';
 // Baseline 4.4.3: capture, circular/acrescimos writer and accounting generator use real PostgreSQL.
@@ -18,14 +20,14 @@ import pdfParse from 'pdf-parse';
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 const competencia = '2026-10', mockPost = jest.fn();
 async function company() {
-  const id = randomUUID();
-  return db.portalClient.create({ data: { id, razao: 'DAS443 SYNTHETIC', cnpj: BigInt('0x' + id.replace(/-/g, '').slice(0, 10)).toString().padStart(14, '0') } });
+  const portal = await criarEmpresaFiscalDas(db);
+  return portal;
 }
 const where = portal => ({ portalClientId_competencia: { portalClientId: portal.id, competencia } });
 const capture = async (portal, extra = {}) => {
  const circular=await db.companyMonthlyCircular.findUnique({where:where(portal)});
  custodyPdf.mockResolvedValue({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: ${circular?.pgdasNumeroDeclaracao || '123'}`});
- return capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra });
+ return comContextoSerpro({ userId: portal.fixtureActor, acaoId: extra.acaoId || portal.fixtureAction }, () => capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra }));
 };
 function response(number = randomUUID(), valor = 115) {
   return { pdf: Buffer.from('%PDF-SYNTHETIC-' + randomUUID() + '-'.repeat(100)).toString('base64'), numeroDocumento: number, valorTotal: valor, vencimento: '20261120' };

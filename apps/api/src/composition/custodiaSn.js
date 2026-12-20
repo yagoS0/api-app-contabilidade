@@ -8,6 +8,22 @@ import { custodiarDocumentosSn, autorizarLeituraCustodiaSn, autorizarGuiaCustodi
 import { lerDownloadDocumentoPgdas, validarDasManualPgdas } from './documentosPgdas.js';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import { identidadeDocumentoPgdasConfere } from '../modules/fiscal/domain/identidadeDocumentoPgdas.js';
+import { contextoInclusaoDasMensal } from './grupoEstabelecimentosPgdas.js';
+
+// Capacidade local antes do transporte; não muda o perfil nem concede autoria.
+export async function prepararCustodiaDasSistema(entrada, db = prisma) {
+  if (!persistenciaSnAtiva() || entrada.autorId) return null;
+  return transacaoSn(db, async tx => {
+    const contexto = await contextoInclusaoDasMensal(entrada, tx);
+    const [capacidade] = await tx.$queryRaw`SELECT coalesce(has_function_privilege(current_user,
+      to_regprocedure('public.sn_custodiar_documento(text,text,date,text,text,text,text,text,jsonb)'), 'EXECUTE'), false) AS permitido`;
+    if (contexto.executor !== 'SISTEMA' || !capacidade?.permitido)
+      throw Object.assign(new Error('A custódia estruturada do DAS automático não está disponível nesta instalação.'), {
+        code: 'SN_DAS_AUTORIA_SISTEMA_PENDENTE', status: 409,
+      });
+    return { executor: 'SISTEMA', rotina: 'das', claimKey: contexto.execucaoChave, owner: contexto.execucaoOwner };
+  });
+}
 
 export async function autorizarHistoricoSn(entrada, db = prisma) {
   if (!persistenciaSnAtiva()) return null;
@@ -50,7 +66,8 @@ export async function registrarCustodiaDasPgdas(entrada, guia, db = prisma) {
     if (!atual || atual.hash !== guia.hash || !guia.updatedAt || new Date(atual.updatedAt).getTime() !== new Date(guia.updatedAt).getTime()
       || !Buffer.from(atual.pdfBytes || []).equals(buffer)
       || String(circular?.pgdasNumeroDeclaracao || '') !== String(entrada.numeroDeclaracao)) negar();
-    const ids = persistenciaSnAtiva() ? await custodiarDocumentosSn(tx, entrada, [{ tipo:'DAS',guiaId:guia.id,
+    const execucaoSistema = await prepararCustodiaDasSistema(entrada, tx);
+    const ids = persistenciaSnAtiva() ? await custodiarDocumentosSn(tx, { ...entrada, execucaoSistema }, [{ tipo:'DAS',guiaId:guia.id,
       buffer,hash:guia.hash,storageKey:`database:Guide:${guia.id}:${guia.hash}` }]) : [];
     const custodiaDas = {numeroDeclaracao:String(entrada.numeroDeclaracao),portalClientId:entrada.portalClientId,
       competencia:entrada.competencia,hash:guia.hash,modo:persistenciaSnAtiva()?'estruturada':'legado'};

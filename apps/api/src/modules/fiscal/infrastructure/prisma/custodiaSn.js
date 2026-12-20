@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { contextoSn, transacaoSn } from './persistenciaSn.js';
 import { encryptSecret, decryptSecret } from '../../../../utils/crypto.js';
 import { hashDespachoSn } from './despachoSn.js';
+import { buildPgdasGuidePayload } from '../../domain/interpretacaoDas.js';
 
 const recusar = () => { throw Object.assign(new Error('Custódia documental não comprovada.'), { code: 'SN_CUSTODIA_INCOMPATIVEL' }); };
 
@@ -77,6 +78,9 @@ async function lerCustodiaAutorizadaSn(db, entrada, obterDigest) {
 // No payment, accounting or external calls. All attachments commit together.
 export async function custodiarDocumentosSn(db, entrada, documentos) {
   if (!entrada.numeroDeclaracao || !documentos.length) recusar();
+  const sistema = entrada.execucaoSistema;
+  if (sistema && (entrada.autorId || sistema.executor !== 'SISTEMA' || sistema.rotina !== 'das'
+    || documentos.some(d => d.tipo !== 'DAS' || !d.guiaId))) recusar();
   const preparados = [];
   for (const d of documentos) {
     if (!Buffer.isBuffer(d.buffer) || !d.buffer.length || d.buffer.length > 8 * 1024 * 1024
@@ -89,10 +93,33 @@ export async function custodiarDocumentosSn(db, entrada, documentos) {
     preparados.push({ ...d, hash, local });
   }
   return transacaoSn(db, async tx => {
-    await contextoSn(tx, entrada);
+    if (!sistema) await contextoSn(tx, entrada);
     const ids = [];
     for (const d of preparados) {
-      const [r] = await tx.$queryRaw`SELECT public.sn_custodiar_documento(
+      if (sistema) {
+        // Compatibilidade do envelope anterior: deriva somente da resposta
+        // persistida da reserva exata. Não fabrica a proveniência do despacho.
+        const guia = await tx.guide.findUnique({ where: { id: d.guiaId }, select: { extracted: true } });
+        const reservaId = guia?.extracted?.operacaoDas?.reservaId;
+        const reserva = reservaId ? await tx.serproChamada.findUnique({ where: { id: reservaId }, select: { assinatura: true } }) : null;
+        const cache = reserva ? await tx.serproRespostaCache.findUnique({ where: { chave: reserva.assinatura } }) : null;
+        const envelope = cache?.resposta;
+        if (envelope?.tipo === 'ALTAN_DAS_CACHE_V1' && envelope.reservaId === reservaId
+          && !Object.hasOwn(envelope, 'hashDocumento')) {
+          let bytes;
+          try { bytes = buildPgdasGuidePayload({ response: envelope.resposta }).pdfBuffer; } catch { recusar(); }
+          if (!bytes.equals(d.buffer) || createHash('sha256').update(bytes).digest('hex') !== d.hash) recusar();
+          const changed = await tx.serproRespostaCache.updateMany({
+            where: { chave: cache.chave, resposta: { equals: envelope } },
+            data: { resposta: { ...envelope, hashDocumento: d.hash } },
+          });
+          if (changed.count !== 1) recusar();
+        }
+      }
+      const [r] = sistema ? await tx.$queryRaw`SELECT public.sn_custodiar_documento(
+        ${entrada.portalClientId},${null}::text,${entrada.competencia + '-01'}::date,
+        ${hashDespachoSn(String(entrada.numeroDeclaracao))},${d.tipo},${d.hash},${d.local},${d.guiaId},
+        ${JSON.stringify(sistema)}::jsonb)::text AS id` : await tx.$queryRaw`SELECT public.sn_custodiar_documento(
         ${entrada.portalClientId},${entrada.autorId},${entrada.competencia + '-01'}::date,
         ${hashDespachoSn(String(entrada.numeroDeclaracao))},${d.tipo},${d.hash},${d.local},${d.guiaId || null})::text AS id`;
       if (!r?.id) recusar();

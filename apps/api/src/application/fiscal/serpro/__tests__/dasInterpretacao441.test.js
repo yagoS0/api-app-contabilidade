@@ -1,19 +1,25 @@
 import {adaptarGuias} from './fixtureCandidatosDas.js';
 // Custódia é borda simulada nesta suíte; provas PG/PDF reais permanecem separadas no lote17.
-jest.mock('../../../../composition/custodiaSn.js', () => ({ registrarCustodiaDasPgdas: jest.fn() }));
+jest.mock('../../../../composition/custodiaSn.js', () => ({ prepararCustodiaDasSistema: jest.requireActual('../../../../composition/custodiaSn.js').prepararCustodiaDasSistema, registrarCustodiaDasPgdas: jest.fn() }));
 import { registrarCustodiaDasPgdas } from '../../../../composition/custodiaSn.js';
 let mockGuide = null;
 // Interpretation golden captured on 010e094; persistence trace explicitly updated for the authorized conditional DAS write.
 // Parsing scenarios and result assertions remain; the database double models the current CAS contract.
 // Production capture, SerproPgdasdService, hash and DTO are real. HTTP, PDF text and writes are doubles.
 jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: {
+  apuracaoSnapshot: { findUnique: jest.fn(async()=>null) },
   portalClient: { findUnique: jest.fn() }, serproChamada: { findFirst: jest.fn() }, guide: { findUnique: jest.fn(), findFirst: jest.fn(), deleteMany: jest.fn() },
   companyMonthlyCircular: { findFirst: jest.fn(), findUnique: jest.fn(), upsert: jest.fn(), updateMany: jest.fn() },
 } }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn() }));
 jest.mock('../SerproHttpClient.js', () => ({ SerproHttpClient: jest.fn() }));
 jest.mock('../../../guides/GuideService.js', () => ({
-  ...jest.requireActual('../../../guides/GuideService.js'), createOrUpdateGuideFromProcessing: jest.fn(),
+  ...jest.requireActual('../../../guides/GuideService.js'),
+  // Only this explicitly human unit fixture has a fiscal identity. This is not an ACL/SYSTEM proof.
+  lerDasMensalParaInclusao: async (_db, entrada) => {
+    if (entrada.autorId !== 'synthetic-human-unit') throw Object.assign(new Error('Fiscal fixture identity required'), {code:'DAS_VINCULO_FISCAL_NECESSARIO'});
+    return null;
+  }, createOrUpdateGuideFromProcessing: jest.fn(),
 }));
 jest.mock('../../../accounting/AccountingEntryGeneratorService.js', () => ({ generateEntriesFromCircular: jest.fn(), FONTE_VALOR_GUIA: 'GUIA' }));
 jest.mock('../../circularAcrescimos.js', () => ({ gravarAcrescimoCircular: jest.fn() }));
@@ -30,7 +36,7 @@ import { generateEntriesFromCircular } from '../../../accounting/AccountingEntry
 
 const company = { id: 'company-441', companyId: 'legacy-441', cnpj: '12345678000199', razao: 'Synthetic interpretation' };
 const bytes = Buffer.from('%PDF-1.4\n' + 'synthetic DAS interpretation '.repeat(8));
-const input = { portalClientId: company.id, competencia: '2026-10', serviceId: 'GERARDAS12' };
+const input = { autorIdRecuperacao:'synthetic-human-unit', portalClientId: company.id, competencia: '2026-10', serviceId: 'GERARDAS12' };
 const base = extra => ({ pdf: bytes.toString('base64'), numeroDocumento: 'DAS-441', valorTotal: 125.5, dataVencimento: '20261120', ...extra });
 const plain = value => JSON.parse(JSON.stringify(value, (_key, item) => item?.type === 'Buffer' && Array.isArray(item.data) ? { bufferHex: Buffer.from(item.data).toString('hex') } : item));
 let payload, trace, post;
@@ -53,7 +59,7 @@ beforeEach(() => {
   prisma.guide.findFirst.mockImplementation(read('guideLookup', null));
   prisma.guide.deleteMany.mockImplementation(read('cleanup', { count: 0 }));
   prisma.companyMonthlyCircular.findFirst.mockImplementation(read('circularLookup', { id: 'circular-441' }));
-  prisma.companyMonthlyCircular.findUnique.mockImplementation(read('circularRead', { id: 'circular-441', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: null, serproSyncStatus: null }));
+  prisma.companyMonthlyCircular.findUnique.mockImplementation(read('circularRead', { id: 'circular-441', portalClientId:company.id, competencia:'2026-10', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: null, serproSyncStatus: null }));
   prisma.companyMonthlyCircular.upsert.mockImplementation(read('circularWrite', { id: 'circular-441' }));
   prisma.companyMonthlyCircular.updateMany.mockImplementation(read('circularConditionalWrite', { count: 1 }));
   getResolvedSerproCredentials.mockImplementation(read('credentials', { certificate: { document: '98765432000198' } }));

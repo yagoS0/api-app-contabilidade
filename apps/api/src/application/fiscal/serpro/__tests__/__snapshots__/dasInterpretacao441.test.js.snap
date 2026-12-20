@@ -11,9 +11,11 @@ exports[`legacy interpretation, DTO and effect sequence: BR-money 1`] = `
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -128,6 +130,89 @@ exports[`legacy interpretation, DTO and effect sequence: BR-money 1`] = `
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -284,6 +369,17 @@ exports[`legacy interpretation, DTO and effect sequence: BR-money 1`] = `
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -309,6 +405,8 @@ exports[`legacy interpretation, DTO and effect sequence: BR-money 1`] = `
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -372,6 +470,17 @@ exports[`legacy interpretation, DTO and effect sequence: BR-money 1`] = `
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -416,9 +525,11 @@ exports[`legacy interpretation, DTO and effect sequence: US-money 1`] = `
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -533,6 +644,89 @@ exports[`legacy interpretation, DTO and effect sequence: US-money 1`] = `
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -689,6 +883,17 @@ exports[`legacy interpretation, DTO and effect sequence: US-money 1`] = `
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -714,6 +919,8 @@ exports[`legacy interpretation, DTO and effect sequence: US-money 1`] = `
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -763,6 +970,17 @@ exports[`legacy interpretation, DTO and effect sequence: US-money 1`] = `
         "status": "PENDING",
       },
       "operation": "documentWrite",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -858,6 +1076,89 @@ exports[`legacy interpretation, DTO and effect sequence: accented-message-legacy
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -1016,9 +1317,11 @@ exports[`legacy interpretation, DTO and effect sequence: cobranca-nested-json 1`
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -1133,6 +1436,89 @@ exports[`legacy interpretation, DTO and effect sequence: cobranca-nested-json 1`
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -1289,6 +1675,17 @@ exports[`legacy interpretation, DTO and effect sequence: cobranca-nested-json 1`
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -1314,6 +1711,8 @@ exports[`legacy interpretation, DTO and effect sequence: cobranca-nested-json 1`
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -1374,6 +1773,17 @@ exports[`legacy interpretation, DTO and effect sequence: cobranca-nested-json 1`
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -1418,9 +1828,11 @@ exports[`legacy interpretation, DTO and effect sequence: date-BR 1`] = `
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -1535,6 +1947,89 @@ exports[`legacy interpretation, DTO and effect sequence: date-BR 1`] = `
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -1691,6 +2186,17 @@ exports[`legacy interpretation, DTO and effect sequence: date-BR 1`] = `
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -1716,6 +2222,8 @@ exports[`legacy interpretation, DTO and effect sequence: date-BR 1`] = `
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -1765,6 +2273,17 @@ exports[`legacy interpretation, DTO and effect sequence: date-BR 1`] = `
         "status": "PENDING",
       },
       "operation": "documentWrite",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -1854,6 +2373,89 @@ exports[`legacy interpretation, DTO and effect sequence: date-ISO-invalid-range-
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -2012,9 +2614,11 @@ exports[`legacy interpretation, DTO and effect sequence: date-ISO-offset 1`] = `
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -2129,6 +2733,89 @@ exports[`legacy interpretation, DTO and effect sequence: date-ISO-offset 1`] = `
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -2285,6 +2972,17 @@ exports[`legacy interpretation, DTO and effect sequence: date-ISO-offset 1`] = `
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -2310,6 +3008,8 @@ exports[`legacy interpretation, DTO and effect sequence: date-ISO-offset 1`] = `
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -2359,6 +3059,17 @@ exports[`legacy interpretation, DTO and effect sequence: date-ISO-offset 1`] = `
         "status": "PENDING",
       },
       "operation": "documentWrite",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -2448,6 +3159,89 @@ exports[`legacy interpretation, DTO and effect sequence: date-compact-impossible
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -2651,6 +3445,89 @@ exports[`legacy interpretation, DTO and effect sequence: date-compact-invalid-mo
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -2840,6 +3717,89 @@ exports[`legacy interpretation, DTO and effect sequence: date-unparseable-null 1
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -2984,9 +3944,11 @@ exports[`legacy interpretation, DTO and effect sequence: decimal-input 1`] = `
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -3115,6 +4077,89 @@ exports[`legacy interpretation, DTO and effect sequence: decimal-input 1`] = `
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -3257,6 +4302,17 @@ exports[`legacy interpretation, DTO and effect sequence: decimal-input 1`] = `
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -3282,6 +4338,8 @@ exports[`legacy interpretation, DTO and effect sequence: decimal-input 1`] = `
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -3345,6 +4403,17 @@ exports[`legacy interpretation, DTO and effect sequence: decimal-input 1`] = `
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -3389,9 +4458,11 @@ exports[`legacy interpretation, DTO and effect sequence: document-number-in-dado
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -3520,6 +4591,89 @@ exports[`legacy interpretation, DTO and effect sequence: document-number-in-dado
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -3662,6 +4816,17 @@ exports[`legacy interpretation, DTO and effect sequence: document-number-in-dado
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -3687,6 +4852,8 @@ exports[`legacy interpretation, DTO and effect sequence: document-number-in-dado
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -3736,6 +4903,17 @@ exports[`legacy interpretation, DTO and effect sequence: document-number-in-dado
         "status": "PENDING",
       },
       "operation": "documentWrite",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -3825,6 +5003,89 @@ exports[`legacy interpretation, DTO and effect sequence: echo-cnpj-not-document-
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -4028,6 +5289,89 @@ exports[`legacy interpretation, DTO and effect sequence: empty-money-fallback 1`
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -4176,9 +5520,11 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-label-gap 1`] 
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -4293,6 +5639,89 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-label-gap 1`] 
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -4453,6 +5882,17 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-label-gap 1`] 
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -4478,6 +5918,8 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-label-gap 1`] 
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -4527,6 +5969,17 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-label-gap 1`] 
         "status": "PENDING",
       },
       "operation": "documentWrite",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -4616,6 +6069,89 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-no-match-keeps
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -4823,6 +6359,89 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-parser-fails-k
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -4971,9 +6590,11 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-principal-tota
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -5102,6 +6723,89 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-principal-tota
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -5248,6 +6952,17 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-principal-tota
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -5273,6 +6988,8 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-principal-tota
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -5336,6 +7053,17 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-principal-tota
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -5380,9 +7108,11 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-totais-legacy-
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -5511,6 +7241,89 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-totais-legacy-
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -5657,6 +7470,17 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-totais-legacy-
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -5682,6 +7506,8 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-totais-legacy-
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -5731,6 +7557,17 @@ exports[`legacy interpretation, DTO and effect sequence: fallback-totais-legacy-
         "status": "PENDING",
       },
       "operation": "documentWrite",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -5820,6 +7657,89 @@ exports[`legacy interpretation, DTO and effect sequence: invalid-base64-empty 1`
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -6025,6 +7945,89 @@ exports[`legacy interpretation, DTO and effect sequence: malformed-envelope 1`] 
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -6204,6 +8207,89 @@ exports[`legacy interpretation, DTO and effect sequence: malformed-messages-lega
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -6419,6 +8505,89 @@ exports[`legacy interpretation, DTO and effect sequence: message-precedence 1`] 
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -6608,6 +8777,89 @@ exports[`legacy interpretation, DTO and effect sequence: missing-document-id 1`]
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -6752,9 +9004,11 @@ exports[`legacy interpretation, DTO and effect sequence: missing-json-fallback-p
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -6869,6 +9123,89 @@ exports[`legacy interpretation, DTO and effect sequence: missing-json-fallback-p
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -7029,6 +9366,17 @@ exports[`legacy interpretation, DTO and effect sequence: missing-json-fallback-p
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -7054,6 +9402,8 @@ exports[`legacy interpretation, DTO and effect sequence: missing-json-fallback-p
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -7102,6 +9452,17 @@ exports[`legacy interpretation, DTO and effect sequence: missing-json-fallback-p
         "status": "PENDING",
       },
       "operation": "documentWrite",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -7193,6 +9554,89 @@ exports[`legacy interpretation, DTO and effect sequence: missing-pdf 1`] = `
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -7351,9 +9795,11 @@ exports[`legacy interpretation, DTO and effect sequence: money-priority 1`] = `
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -7468,6 +9914,89 @@ exports[`legacy interpretation, DTO and effect sequence: money-priority 1`] = `
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -7624,6 +10153,17 @@ exports[`legacy interpretation, DTO and effect sequence: money-priority 1`] = `
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -7649,6 +10189,8 @@ exports[`legacy interpretation, DTO and effect sequence: money-priority 1`] = `
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -7702,6 +10244,17 @@ exports[`legacy interpretation, DTO and effect sequence: money-priority 1`] = `
         "status": "PENDING",
       },
       "operation": "documentWrite",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -7791,6 +10344,89 @@ exports[`legacy interpretation, DTO and effect sequence: negative-fallback-prese
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -7949,9 +10585,11 @@ exports[`legacy interpretation, DTO and effect sequence: nested-envelope 1`] = `
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -8066,6 +10704,89 @@ exports[`legacy interpretation, DTO and effect sequence: nested-envelope 1`] = `
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -8222,6 +10943,17 @@ exports[`legacy interpretation, DTO and effect sequence: nested-envelope 1`] = `
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -8247,6 +10979,8 @@ exports[`legacy interpretation, DTO and effect sequence: nested-envelope 1`] = `
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -8297,6 +11031,17 @@ exports[`legacy interpretation, DTO and effect sequence: nested-envelope 1`] = `
         "status": "PENDING",
       },
       "operation": "documentWrite",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -8392,6 +11137,89 @@ exports[`legacy interpretation, DTO and effect sequence: no-amount 1`] = `
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -8601,6 +11429,89 @@ exports[`legacy interpretation, DTO and effect sequence: no-debt 1`] = `
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -8782,6 +11693,89 @@ exports[`legacy interpretation, DTO and effect sequence: no-declaration 1`] = `
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -8985,6 +11979,89 @@ exports[`legacy interpretation, DTO and effect sequence: non-pdf-nonempty-legacy
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -9129,9 +12206,11 @@ exports[`legacy interpretation, DTO and effect sequence: normal-flat 1`] = `
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -9246,6 +12325,89 @@ exports[`legacy interpretation, DTO and effect sequence: normal-flat 1`] = `
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -9402,6 +12564,17 @@ exports[`legacy interpretation, DTO and effect sequence: normal-flat 1`] = `
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -9427,6 +12600,8 @@ exports[`legacy interpretation, DTO and effect sequence: normal-flat 1`] = `
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -9476,6 +12651,17 @@ exports[`legacy interpretation, DTO and effect sequence: normal-flat 1`] = `
         "status": "PENDING",
       },
       "operation": "documentWrite",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -9565,6 +12751,89 @@ exports[`legacy interpretation, DTO and effect sequence: null-response 1`] = `
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -9723,9 +12992,11 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-fraction-not-ro
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -9854,6 +13125,89 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-fraction-not-ro
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -9996,6 +13350,17 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-fraction-not-ro
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -10021,6 +13386,8 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-fraction-not-ro
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -10084,6 +13451,17 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-fraction-not-ro
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -10128,9 +13506,11 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-half-cent-not-r
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -10259,6 +13639,89 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-half-cent-not-r
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -10401,6 +13864,17 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-half-cent-not-r
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -10426,6 +13900,8 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-half-cent-not-r
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -10489,6 +13965,17 @@ exports[`legacy interpretation, DTO and effect sequence: numeric-half-cent-not-r
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -10533,9 +14020,11 @@ exports[`legacy interpretation, DTO and effect sequence: positive-json-does-not-
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -10664,6 +14153,89 @@ exports[`legacy interpretation, DTO and effect sequence: positive-json-does-not-
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -10806,6 +14378,17 @@ exports[`legacy interpretation, DTO and effect sequence: positive-json-does-not-
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -10831,6 +14414,8 @@ exports[`legacy interpretation, DTO and effect sequence: positive-json-does-not-
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -10894,6 +14479,17 @@ exports[`legacy interpretation, DTO and effect sequence: positive-json-does-not-
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -10938,9 +14534,11 @@ exports[`legacy interpretation, DTO and effect sequence: secondary-money-fields 
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -11069,6 +14667,89 @@ exports[`legacy interpretation, DTO and effect sequence: secondary-money-fields 
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -11211,6 +14892,17 @@ exports[`legacy interpretation, DTO and effect sequence: secondary-money-fields 
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -11236,6 +14928,8 @@ exports[`legacy interpretation, DTO and effect sequence: secondary-money-fields 
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -11287,6 +14981,17 @@ exports[`legacy interpretation, DTO and effect sequence: secondary-money-fields 
         "status": "PENDING",
       },
       "operation": "documentWrite",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -11381,6 +15086,89 @@ exports[`legacy interpretation, DTO and effect sequence: short-pdf-ignored 1`] =
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -11584,6 +15372,89 @@ exports[`legacy interpretation, DTO and effect sequence: valid-pdf-wins-over-mes
     },
     {
       "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "where": {
           "portalClientId_competencia": {
             "competencia": "2026-10",
@@ -11728,9 +15599,11 @@ exports[`legacy interpretation, DTO and effect sequence: zero-json-fallback-pdf 
         "reason": "declaracao_incompleta",
       },
       "circular": {
+        "competencia": "2026-10",
         "id": "circular-441",
         "pgdasDeclaracaoFileId": null,
         "pgdasNumeroDeclaracao": "123",
+        "portalClientId": "company-441",
         "serproSyncStatus": null,
         "updatedAt": "2026-11-14T12:00:00.000Z",
       },
@@ -11845,6 +15718,89 @@ exports[`legacy interpretation, DTO and effect sequence: zero-json-fallback-pdf 
         },
       },
       "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
+        "select": {
+          "cnpj": true,
+          "companyId": true,
+          "id": true,
+          "razao": true,
+        },
+        "where": {
+          "id": "company-441",
+        },
+      },
+      "operation": "company",
+    },
+    {
+      "args": {
+        "orderBy": {
+          "updatedAt": "desc",
+        },
+        "where": {
+          "AND": [
+            {
+              "pdfBytes": {
+                "not": null,
+              },
+            },
+            {
+              "NOT": {
+                "pdfBytes": {
+                  "bufferHex": "",
+                },
+              },
+            },
+          ],
+          "OR": [
+            {
+              "sourceFileId": null,
+            },
+            {
+              "NOT": {
+                "sourceFileId": {
+                  "startsWith": "PARC-",
+                },
+              },
+            },
+          ],
+          "competencia": "2026-10",
+          "parcelamentoId": null,
+          "portalClientId": "company-441",
+          "source": {
+            "in": [
+              "LOCAL",
+              "UPLOAD",
+            ],
+          },
+          "status": "PROCESSED",
+          "tipo": "SIMPLES",
+        },
+      },
+      "operation": "guideLookup",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {
@@ -12005,6 +15961,17 @@ exports[`legacy interpretation, DTO and effect sequence: zero-json-fallback-pdf 
     },
     {
       "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
+    },
+    {
+      "args": {
         "select": {
           "cnpj": true,
         },
@@ -12030,6 +15997,8 @@ exports[`legacy interpretation, DTO and effect sequence: zero-json-fallback-pdf 
     },
     {
       "args": {
+        "atualizacaoDaReferencia": false,
+        "autorIdRecuperacao": "synthetic-human-unit",
         "driveFinalFileId": null,
         "driveFinalFolderId": null,
         "driveInboxFolderId": null,
@@ -12079,6 +16048,17 @@ exports[`legacy interpretation, DTO and effect sequence: zero-json-fallback-pdf 
         "status": "PENDING",
       },
       "operation": "documentWrite",
+    },
+    {
+      "args": {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "company-441",
+          },
+        },
+      },
+      "operation": "circularRead",
     },
     {
       "args": {

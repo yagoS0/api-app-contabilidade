@@ -1,3 +1,5 @@
+import { criarEmpresaFiscalDas } from '../../../../test-support/dasFiscalFixture.js';
+import { comContextoSerpro } from '../serproCallContext.js';
 import { exigirEnvioDasNaoCancelado } from '../../../../composition/envioDas.js';
 jest.mock('pdf-parse/lib/pdf-parse.js', () => jest.fn());
 import custodyPdf from 'pdf-parse/lib/pdf-parse.js';
@@ -28,15 +30,13 @@ function response(number = randomUUID(), amount = 100, revision = randomUUID()) 
   return { bytes, payload: { pdf: bytes.toString('base64'), numeroDocumento: number, valorTotal: amount, vencimento: '20261120' } };
 }
 async function company() {
-  const id = randomUUID();
-  const portal = await db.portalClient.create({ data: { id, razao: 'DAS442 SYNTHETIC ' + id,
-    cnpj: BigInt('0x' + id.replace(/-/g, '').slice(0, 10)).toString().padStart(14, '0') } });
+  const portal = await criarEmpresaFiscalDas(db);
   portal.fixtureCircular = await db.companyMonthlyCircular.create({ data: { portalClientId: portal.id, competencia, pgdasNumeroDeclaracao: '123' } });
   return portal;
 }
 const capture = async (portal, extra = {}) => {
   custodyPdf.mockResolvedValue({ numpages: 1, text: `CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123` });
-  return capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra });
+  return comContextoSerpro({ userId: portal.fixtureActor, acaoId: extra.acaoId || portal.fixtureAction }, () => capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra }));
 };
 async function seed(portal) {
   const r = response(); mockPost.mockResolvedValue(r.payload);
@@ -61,14 +61,14 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
   afterAll(async () => { jest.restoreAllMocks(); await db.$disconnect(); });
 
   test('010 recuperacao explicita completa cria novo DAS com PDF identico e custodia sem herdar envio',async()=>{
-    const portal=await company();const actor=randomUUID();
+    const portal=await company();const actor=portal.fixtureActor;
     try {
-      await db.user.create({data:{id:actor,email:actor+'@example.invalid',passwordHash:'synthetic',status:'active',accountType:'FIRM'}});
-      await db.companyFirmAccess.create({data:{companyId:portal.id,userId:actor,status:'ACTIVE',role:'ACCOUNTANT'}});
       const {r,guide}=await seed(portal);
       const cancelamentoGuia={autorId:actor,canceladaEm:new Date().toISOString(),statusOriginal:guide.status,hashOriginal:guide.hash,sourceFileIdOriginal:guide.sourceFileId};
       const old=await db.guide.update({where:{id:guide.id},data:{status:'CANCELLED',hash:null,sourceFileId:null,emailStatus:'CANCELLED',extracted:{...guide.extracted,cancelamentoGuia}}});
       mockPost.mockResolvedValue(r.payload);
+      // 43.8: a new recovery after exclusion has its own request identity.
+      portal.fixtureAction=randomUUID();
       const result=await capture(portal,{autorIdRecuperacao:actor,somenteDocumentos:true});
       const nova=await db.guide.findUnique({where:{id:result.guide.guideId}});
       expect(nova.id).not.toBe(old.id);expect(nova.hash).toBe(guide.hash);expect(Buffer.from(nova.pdfBytes)).toEqual(r.bytes);
@@ -83,8 +83,8 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
       await db.guide.deleteMany({where:{portalClientId:portal.id}});
       await db.companyMonthlyCircular.deleteMany({where:{portalClientId:portal.id}});
       await db.companyFirmAccess.deleteMany({where:{companyId:portal.id}});
-      await db.portalClient.delete({where:{id:portal.id}});
-      await db.user.deleteMany({where:{id:actor}});
+      // Retain synthetic fiscal identity and its protected audit references in the isolated DB.
+      // Do not disable custody triggers or delete their human author to clean a fixture.
     }
   });
 });

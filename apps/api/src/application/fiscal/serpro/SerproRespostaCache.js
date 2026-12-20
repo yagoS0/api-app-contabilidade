@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import { abrirRespostaCacheDas, envolverRespostaCacheDas } from "../../../modules/fiscal/domain/respostaCacheDas.js";
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import { contextoSerproAtual } from "./serproCallContext.js";
+import { execucaoDasAutomaticaAtual } from '../automacaoCicloFiscalContext.js';
+import { buildPgdasGuidePayload } from '../../../modules/fiscal/domain/interpretacaoDas.js';
 
 // Documentos conhecidos e simulação PGDAS-D explicitamente false. Nunca transmissão, pagamento ou SITFIS.
 const DOCUMENTOS = new Set(["GERARDAS12", "GERARDASCOBRANCA17", "CONSULTIMADECREC14", "CONSDECCOMPLETA33", "GERARGUIA31"]);
@@ -80,6 +82,15 @@ export async function guardarResposta(payload, rota, response, client = prisma, 
   const chave = chaveResposta(payload, rota);
   const emissaoDas=payload?.pedidoDados?.idSistema==='PGDASD' && ['GERARDAS12','GERARDASCOBRANCA17'].includes(payload?.pedidoDados?.idServico);
   const resposta=emissaoDas ? envolverRespostaCacheDas(response.data,reservaId) : response.data;
+  if (emissaoDas && execucaoDasAutomaticaAtual() && !contextoSerproAtual().userId) {
+    // Derivação da resposta recebida, nunca hash fornecido pelo chamador/Guide.
+    // Resposta inconclusiva continua preservada, sem ganhar prova documental.
+    try {
+      const { pdfBuffer } = buildPgdasGuidePayload({ response: response.data,
+        contribuinteCnpj: payload.contribuinte?.numero, competencia: null });
+      resposta.hashDocumento = crypto.createHash('sha256').update(pdfBuffer).digest('hex');
+    } catch { /* a validação documental existente decide a resposta inconclusiva */ }
+  }
   const data = { resposta: JSON.parse(JSON.stringify(resposta)), expiraEm: new Date(Date.now() + 60 * 60 * 1000) };
   await client.serproRespostaCache.upsert({ where: { chave }, create: { chave, ...data }, update: data });
   // Expiração lógica é verificada na leitura; remover resíduos não pode invalidar a resposta salva.

@@ -1,3 +1,5 @@
+import { criarEmpresaFiscalDas } from '../../../../test-support/dasFiscalFixture.js';
+import { comContextoSerpro } from '../serproCallContext.js';
 import { cancelarEnvioDas, revisaoCancelamentoEnvioDas, conferirEnvioDasAntesEfeito } from '../../../../composition/envioDas.js';
 import { getGuidePdfBuffer } from '../../../guides/GuideService.js';
 jest.mock('axios',()=>({request:jest.fn()}));
@@ -26,11 +28,11 @@ import pdfParse from 'pdf-parse';
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 const competencia = '2026-10', mockPost = jest.fn();
 async function company() {
-  const id = randomUUID();
-  return db.portalClient.create({ data: { id, razao: 'DAS443 SYNTHETIC', cnpj: BigInt('0x' + id.replace(/-/g, '').slice(0, 10)).toString().padStart(14, '0') } });
+  const portal = await criarEmpresaFiscalDas(db);
+  return portal;
 }
 const where = portal => ({ portalClientId_competencia: { portalClientId: portal.id, competencia } });
-const capture = (portal, extra = {}) => capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra });
+const capture = (portal, extra = {}) => comContextoSerpro({ userId: portal.fixtureActor, acaoId: extra.acaoId || portal.fixtureAction }, () => capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra }));
 function response(number = randomUUID(), valor = 115) {
   return { pdf: Buffer.from('%PDF-SYNTHETIC-' + randomUUID() + '-'.repeat(100)).toString('base64'), numeroDocumento: number, valorTotal: valor, vencimento: '20261120' };
 }
@@ -112,7 +114,9 @@ suite('lote17 durable invariants',()=>{
  const guide=await db.guide.findUnique({where:{id:initial.guide.guideId}});
  const requestId=randomUUID();await cancelarEnvioDas({requestId,portalClientId:portal.id,competencia,userId:user.id,guideId:guide.id,revisaoDocumento:revisaoCancelamentoEnvioDas(guide)},db);
  const before=await db.guide.findUnique({where:{id:guide.id}});
- await capture(portal,{somenteDocumentos:true,atualizar:true,existingGuideId:guide.id});
+ // 43.8: cancelling delivery does not remove the active monthly guide.
+ await expect(capture(portal,{somenteDocumentos:true,atualizar:true,existingGuideId:guide.id})).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION'});
+ expect(mockPost).toHaveBeenCalledTimes(1);
  const after=await db.guide.findUnique({where:{id:guide.id}});
  expect(after.hash).toBe(before.hash);expect(revisaoCancelamentoEnvioDas(after)).toBe(revisaoCancelamentoEnvioDas(before));
  expect(after.extracted.cancelamentoEnvioDas).toEqual(before.extracted.cancelamentoEnvioDas);
@@ -131,13 +135,19 @@ suite('lote17 durable invariants',()=>{
  custodyPdf.mockResolvedValue({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: ${numeroB}`});
  custodiarDocumentosSn.mockResolvedValue(['synthetic-B']);
  mockPost.mockImplementation(async(_path,_payload,options)=>options.validarDocumento(payload));
+ // 43.8 requires exclusion before replacing A with B.
+ await expect(capture(portal,{somenteDocumentos:true,atualizar:true})).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION'});
+ expect(mockPost).not.toHaveBeenCalled();
+ const excluded=await db.guide.update({where:{id:old.id},data:{status:'CANCELLED',sourceFileId:null,hash:null,extracted:{...old.extracted,cancelamentoGuia:{autorId:portal.fixtureActor,canceladaEm:new Date().toISOString(),hashOriginal:old.hash,sourceFileIdOriginal:old.sourceFileId,statusOriginal:old.status}}}});
+ portal.fixtureAction=randomUUID();
  const result=await capture(portal,{somenteDocumentos:true,atualizar:true});
  const fresh=await db.guide.findUnique({where:{id:result.guide.guideId}});
  expect(fresh.id).not.toBe(old.id);expect(fresh.status).toBe('PROCESSED');
  expect(fresh.extracted.custodiaDas).toMatchObject({numeroDeclaracao:numeroB,portalClientId:portal.id,competencia,hash:fresh.hash});
  await expect(exigirCustodiaDasVigente(fresh,db)).resolves.toBeUndefined();
- expect(await db.guide.findUnique({where:{id:old.id}})).toEqual(old);
- await expect(exigirCustodiaDasVigente(old,db)).rejects.toMatchObject({code:'SN_DAS_DESATUALIZADO'});
+ expect(await db.guide.findUnique({where:{id:old.id}})).toEqual(excluded);
+ // After exclusion the original storage reference is terminal, not merely outdated.
+ await expect(exigirCustodiaDasVigente(excluded,db)).rejects.toMatchObject({code:'GUIA_CANCELADA'});
  expect(mockPost).toHaveBeenCalledTimes(1);expect(custodiarDocumentosSn).toHaveBeenCalled();
  expect(await db.accountingEntry.count({where:{portalClientId:portal.id,competencia}})).toBe(0);
  custodiarDocumentosSn.mockReset();

@@ -1,6 +1,6 @@
 import {adaptarGuias} from './fixtureCandidatosDas.js';
 import {prisma} from '../../../../infrastructure/db/prisma.js';
-jest.mock('../../../../composition/custodiaSn.js',()=>({registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
+jest.mock('../../../../composition/custodiaSn.js',()=>({prepararCustodiaDasSistema: jest.requireActual('../../../../composition/custodiaSn.js').prepararCustodiaDasSistema, registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
 const mockPost = jest.fn();
 const mockPersistir = jest.fn(async () => ({ guide: { id: 'g' }, now: new Date() }));
 const mockContabilizar = jest.fn(async () => ({ circular: null, accounting: { somenteDocumentos: true } }));
@@ -9,7 +9,7 @@ jest.mock('../SerproPgdasdService.js', () => ({ SERPRO_PGDASD_SERVICE_NORMAL: 'G
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn(async () => ({ certificate: { document: '99999999000199' } })) }));
 jest.mock('../../../../composition/persistenciaDocumentoDas.js', () => ({ persistirDocumentoDasComGuias: (...a) => mockPersistir(...a) }));
 jest.mock('../../../../composition/contabilidadeDasCapturado.js', () => ({ contabilizarDasCapturadoComLegado: (...a) => mockContabilizar(...a) }));
-jest.mock('../../../guides/GuideService.js', () => ({ toGuideResponse: x => x, PUBLICO: { ESCRITORIO: 'ESCRITORIO' } }));
+jest.mock('../../../guides/GuideService.js', () => ({ lerDasMensalParaInclusao: async () => null, toGuideResponse: x => x, PUBLICO: { ESCRITORIO: 'ESCRITORIO' } }));
 jest.mock('../reutilizarGuia.js', () => ({ reutilizarGuia: jest.fn(async () => null) }));
 jest.mock('../../../../modules/fiscal/infrastructure/documentos/lerTextoPdfDas.js', () => ({ lerTextoPdfDas: jest.fn(async () => 'Valor Total do Documento 150,00') }));
 import { capturePgdasGuideForCompany } from '../CaptureSerproGuidesService.js';
@@ -41,4 +41,4 @@ test('erro do provedor não é neutralizado pela presença do PDF', async () => 
   await expect(capturePgdasGuideForCompany(entrada)).rejects.toThrow(); expect(mockPersistir).not.toHaveBeenCalled();
 });
 
-beforeEach(()=>{prisma.apuracaoSnapshot={findUnique:jest.fn(async()=>null)};prisma.appSetting={findMany:jest.fn(async()=>[])};prisma.companyMonthlyCircular={findUnique:jest.fn(async()=>({pgdasNumeroDeclaracao:'decl'}))};adaptarGuias(prisma);});
+beforeEach(()=>{prisma.apuracaoSnapshot={findUnique:jest.fn(async()=>null)};prisma.appSetting={findMany:jest.fn(async()=>[])};prisma.companyMonthlyCircular={findUnique:jest.fn(async()=>({portalClientId:entrada.portalClientId,competencia:entrada.competencia,pgdasNumeroDeclaracao:'decl'}))};adaptarGuias(prisma);});

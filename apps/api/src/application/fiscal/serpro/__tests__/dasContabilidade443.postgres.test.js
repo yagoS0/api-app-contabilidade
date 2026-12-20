@@ -1,3 +1,5 @@
+import { criarEmpresaFiscalDas } from '../../../../test-support/dasFiscalFixture.js';
+import { comContextoSerpro } from '../serproCallContext.js';
 jest.mock('pdf-parse/lib/pdf-parse.js',()=>jest.fn());
 import custodyPdf from 'pdf-parse/lib/pdf-parse.js';
 // Baseline 4.4.3: capture, circular/acrescimos writer and accounting generator use real PostgreSQL.
@@ -19,14 +21,14 @@ import * as circularAcrescimos from '../../circularAcrescimos.js';
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 const competencia = '2026-10', mockPost = jest.fn();
 async function company() {
-  const id = randomUUID();
-  return db.portalClient.create({ data: { id, razao: 'DAS443 SYNTHETIC', cnpj: BigInt('0x' + id.replace(/-/g, '').slice(0, 10)).toString().padStart(14, '0') } });
+  const portal = await criarEmpresaFiscalDas(db);
+  return portal;
 }
 const where = portal => ({ portalClientId_competencia: { portalClientId: portal.id, competencia } });
 const capture = async (portal, extra = {}) => {
  await db.companyMonthlyCircular.upsert({where:where(portal),create:{portalClientId:portal.id,competencia,pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'decl',dasTotal:100},update:{pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'decl',dasTotal:100}});
  custodyPdf.mockResolvedValue({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123`});
- return capturePgdasGuideForCompany({portalClientId:portal.id,competencia,serviceId:'GERARDAS12',...extra});
+ return comContextoSerpro({ userId: portal.fixtureActor, acaoId: extra.acaoId || portal.fixtureAction }, () => capturePgdasGuideForCompany({portalClientId:portal.id,competencia,serviceId:'GERARDAS12',...extra}));
 };
 function response(number = randomUUID(), valor = 115) {
   return { pdf: Buffer.from('%PDF-SYNTHETIC-' + randomUUID() + '-'.repeat(100)).toString('base64'), numeroDocumento: number, valorTotal: valor, vencimento: '20261120' };
@@ -79,21 +81,22 @@ suite('DAS accounting contract baseline 4.4.3 — PostgreSQL16', () => {
     expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(1);
   });
 
-  test('recapture retains declared principal despite document recalculation', async () => {
+  test('43.8 active DAS refuses recalculation and preserves declared principal', async () => {
     const portal = await company(), payload = response(); mockPost.mockResolvedValue(payload);
     const first = await capture(portal), [before] = await entries(portal);
     mockPost.mockResolvedValue(response(payload.numeroDocumento, 135));
     pdfParse.mockResolvedValue({ text: 'Totais\n120,00 5,00 10,00 135,00' });
-    const result = await capture(portal, { atualizar: true, existingGuideId: first.guide.guideId });
+    await expect(capture(portal, { atualizar: true, existingGuideId: first.guide.guideId })).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION'});
+    expect(mockPost).toHaveBeenCalledTimes(1);
     const [after] = await entries(portal);
     expect(after.id).toBe(before.id);
     expect(after.lines.map(x => [x.id, x.tipo, Number(x.valor)])).toEqual(before.lines.map(x => [x.id, x.tipo, Number(x.valor)]));
     expect(after.recalculatedFromValor).toEqual(before.recalculatedFromValor); expect(after.recalculatedToValor).toEqual(before.recalculatedToValor);
-    expect(result.accounting.generatedEntries.some(e=>e.action==='recalculated')).toBe(false);
-    expect(Number((await db.guide.findUnique({where:{id:first.guide.guideId}})).valor)).toBe(135);
+    expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(1);
+    expect(Number((await db.guide.findUnique({where:{id:first.guide.guideId}})).valor)).toBe(115);
     const circular = await db.companyMonthlyCircular.findUnique({ where: where(portal) });
     expect(circular.id).toBe(first.circular.id); expect(Number(circular.dasTotal)).toBe(100);
-    expect(circular.acrescimos.DAS).toEqual({ principal: 120, juros: 10, multa: 5 });
+    expect(circular.acrescimos.DAS).toEqual({ principal: 100, juros: 10, multa: 5 });
   });
 
   test('generation transaction failure is returned partially after committed document and circular; reuse does not repair', async () => {
@@ -115,7 +118,7 @@ suite('DAS accounting contract baseline 4.4.3 — PostgreSQL16', () => {
 
   test('missing declaration refuses capture before circular, document or provision writes',async()=>{
     const portal=await company();mockPost.mockResolvedValue(response());
-    await expect(capturePgdasGuideForCompany({portalClientId:portal.id,competencia})).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});
+    await expect(comContextoSerpro({userId:portal.fixtureActor,acaoId:portal.fixtureAction},()=>capturePgdasGuideForCompany({portalClientId:portal.id,competencia}))).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});
     expect(mockPost).not.toHaveBeenCalled();expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(0);
     expect(await db.companyMonthlyCircular.findUnique({where:where(portal)})).toBeNull();expect(await entries(portal)).toEqual([]);
   });
@@ -133,7 +136,7 @@ suite('DAS accounting contract baseline 4.4.3 — PostgreSQL16', () => {
 
   test('somenteDocumentos without declaration refuses all effects',async()=>{
     const portal=await company();mockPost.mockResolvedValue(response());
-    await expect(capturePgdasGuideForCompany({portalClientId:portal.id,competencia,somenteDocumentos:true})).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});
+    await expect(comContextoSerpro({userId:portal.fixtureActor,acaoId:portal.fixtureAction},()=>capturePgdasGuideForCompany({portalClientId:portal.id,competencia,somenteDocumentos:true}))).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE'});
     expect(mockPost).not.toHaveBeenCalled();expect(await db.companyMonthlyCircular.findUnique({where:where(portal)})).toBeNull();expect(await entries(portal)).toEqual([]);
     expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(0);
   });});

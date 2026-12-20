@@ -1,0 +1,26 @@
+{
+  "summary": "Implementação mínima autorizada de custódia SISTEMA para DAS mensal automático, preservando43.8 e demais caminhos humanos.",
+  "risk": "critical",
+  "domains": [
+    "api",
+    "fiscal",
+    "guides",
+    "operations",
+    "accounting",
+    "communication"
+  ],
+  "operationalImpact": "Representar executorSISTEMA comNULLautor estritamente comprovado paraDASmensal/eventocorrespondente. Reusarautorização/config/estruturaorigem, revalidarantesconsulta/persistência, documentoauditoriaatômicos. Histórico/PDFidênticoapósexclusãocomnovareferência, reservas/isolamento preservados. SemnovasfuncionalidadesCircular/Contabilização oudemaisguias.",
+  "rollback": "Conter consumidoresincompatíveis e despachos antesreversão. Preservardocumentos/eventosNULLcomprovaSISTEMA,históricos/estados/intençõescanceladas. Não reinstalar obrigatoriedadehumana sobre registrosSISTEMA existentes nemdestruir dados; revisar compatibilidade e planoantesprodução.",
+  "tests": [
+    "12 suites PostgreSQL conciliadas:152/152, sem ignorados; execucao sequencial e perfis isolados55490/54661. Resultados nominais QA45 preservados no workspace.",
+    "Custodia SQL/RLS e concorrencia de autorizacao em duas conexoes: custodia5 e concorrencia1 aprovados; guard1 15/15 e compartilhados1 57/57. Limites de escopo e mocks documentados no backend42-handoff.md.",
+    "Revisoes independentes43/44 favoraveis focais. Leitura historica manual corrigida sem enfraquecer guardas de nova inclusao; provas negativas de reservas, mudanca entre leituras, PDF invalido e bytes corrompidos.",
+    "12 suites unitarias de Capture conciliadas:151/151, sem ignorados. Manifesto nominal QA45 SHAcd284b2a7975eb07686393e285cc8ca34bb08e6cdc4f57e79b0e81bea4bf8846. Pendentes neste registro: gates completos afetados, CI autenticada,24unidades oficiais e homologacao da candidata. Nenhuma aprovacao integral ou produtiva inferida."
+  ],
+  "humanDecisions": [
+    "Autorização expressaproprietário: implementar avaliacao-custodia-sistema-simplificada41.md; quatrochamadaspróprias adicionais,teto45; remotas34/62preservadas. Regra43.8integral, efeitosprodutivosbloqueados."
+  ],
+  "base": "00e13c071e4653534a4cc69937479c509f66d109",
+  "status": "implemented_focal_reviews_passed_full_gates_pending",
+  "evidence": "Workspace ALTAN/output/governanca2-335/lote33/010-correcoes: backend42-manifesto-final.json, backend42-adendo-leitura-manual.json, pareceres-nativos43-44-custodia45.json, parecer44-leitura-historica-final.json e resultados QA45."
+}

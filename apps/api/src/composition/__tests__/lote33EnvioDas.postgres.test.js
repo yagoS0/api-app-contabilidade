@@ -1,3 +1,4 @@
+import { criarEmpresaFiscalDas } from '../../test-support/dasFiscalFixture.js';
 import { cancelarEnvioDasNaTransacao, exigirEnvioDasNaoCancelado } from '../envioDas.js';
 import { atualizarGuiaComEvidencia } from '../../application/guides/atualizarGuiaComEvidencia.js';
 import { createOrUpdateGuideFromProcessing } from '../../application/guides/GuideService.js';
@@ -16,7 +17,7 @@ const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.ski
 suite('Lote33: mutex e cancelamento com duas conexões PostgreSQL',()=>{
  let db, other; const applicationName='lote33-'+randomUUID(); const fixtures=[]; const competencia='2026-11';
  beforeAll(()=>{const u=new URL(process.env.DATABASE_URL);if(process.env.NODE_ENV!=='test'||u.hostname!=='127.0.0.1'||u.port!=='55490'||u.pathname!=='/altan_piloto_governance_test')throw Error('Banco sintético isolado obrigatório');db=new PrismaClient();u.searchParams.set('application_name',applicationName);other=new PrismaClient({datasources:{db:{url:u.toString()}}});});
- afterAll(async()=>{for(const f of fixtures){await db.envioGuiaTentativa.deleteMany({where:{envioGuia:{guide:{portalClientId:f.id}}}});await db.envioGuia.deleteMany({where:{guide:{portalClientId:f.id}}});await db.guide.deleteMany({where:{portalClientId:f.id}});await db.contatoWhatsapp.deleteMany({where:{portalClientId:f.id}});await db.apuracaoSnapshot.deleteMany({where:{portalClientId:f.id}});await db.companyMonthlyCircular.deleteMany({where:{portalClientId:f.id}});await db.appSetting.deleteMany({where:{OR:[{value:{path:['portalClientId'],equals:f.id}},{value:{path:['companyId'],equals:f.id}},{key:{in:[chaveCoordenacaoFs12({portalClientId:f.id,competencia}),`envio_guias_ciclo:${f.id}:${competencia}`,`guide_email_schedule:${f.id}`,`envio_guias_config:${f.id}`]}}]}});await db.companyFirmAccess.deleteMany({where:{companyId:f.id}});await db.portalClient.delete({where:{id:f.id}});await db.user.delete({where:{id:f.user.id}});}await db?.$disconnect();await other?.$disconnect();});
+ afterAll(async()=>{for(const f of fixtures){await db.envioGuiaTentativa.deleteMany({where:{envioGuia:{guide:{portalClientId:f.id}}}});await db.envioGuia.deleteMany({where:{guide:{portalClientId:f.id}}});await db.guide.deleteMany({where:{portalClientId:f.id}});await db.contatoWhatsapp.deleteMany({where:{portalClientId:f.id}});await db.apuracaoSnapshot.deleteMany({where:{portalClientId:f.id}});await db.companyMonthlyCircular.deleteMany({where:{portalClientId:f.id}});await db.appSetting.deleteMany({where:{OR:[{value:{path:['portalClientId'],equals:f.id}},{value:{path:['companyId'],equals:f.id}},{key:{in:[chaveCoordenacaoFs12({portalClientId:f.id,competencia}),`envio_guias_ciclo:${f.id}:${competencia}`,`guide_email_schedule:${f.id}`,`envio_guias_config:${f.id}`]}}]}});await db.companyFirmAccess.deleteMany({where:{companyId:f.id}});if (!f.fiscal) {await db.portalClient.delete({where:{id:f.id}});await db.user.delete({where:{id:f.user.id}});} /* Fiscal synthetic identities retain protected audit references. */}await db?.$disconnect();await other?.$disconnect();});
  async function aguardarBloqueioReal(){const deadline=Date.now()+5000;while(Date.now()<deadline){const rows=await db.$queryRaw`SELECT pid FROM pg_stat_activity WHERE application_name=${applicationName} AND wait_event_type='Lock'`;if(rows.length)return;}throw Error('Segunda conexão não comprovou espera pelo mutex PostgreSQL');}
  async function seed(){const id=randomUUID();await db.portalClient.create({data:{id,cnpj:BigInt('0x'+id.replace(/-/g,'').slice(0,10)).toString().padStart(14,'0'),razao:'SINTETICO LOTE33'}});
  const user=await db.user.create({data:{email:id+'@synthetic.invalid',passwordHash:'synthetic-no-login',role:'contador',accountType:'FIRM',status:'active'}});fixtures.push({id,user});
@@ -211,22 +212,27 @@ suite('Lote33: mutex e cancelamento com duas conexões PostgreSQL',()=>{
    expect(await db.guide.findUnique({where:{id:f.guia.id}})).toEqual(f.guia);
    expect(await db.appSetting.findUnique({where:{key:`guia_cancelamento_envio:${f.cancel.requestId}`}})).toBeNull();
  });
+ async function prepararInclusaoFiscal(f) {
+   const portal = await criarEmpresaFiscalDas(db, { portalId: f.id, autorId: f.user.id });
+   f.guia.cnpj = portal.cnpj;
+   fixtures.find(item => item.id === f.id).fiscal = true;
+ }
  const importar = (f,bytes=Buffer.from(f.guia.pdfBytes),autor=f.user.id)=>createOrUpdateGuideFromProcessing({portalClientId:f.id,source:'UPLOAD',sourceFileId:'synthetic:'+createHash('sha256').update(bytes).digest('hex'),parsed:{tipo:'SIMPLES',competencia,cnpj:f.guia.cnpj,valor:100},pdfBytes:bytes,hash:createHash('sha256').update(bytes).digest('hex'),status:'PROCESSED',autorIdRecuperacao:autor,extracted:{}});
  test('010 nova importacao cria ID sem herdar intencao e permite nova solicitacao autenticada',async()=>{
-   const f=await seed();await terminal(f);const nova=await importar(f);
+   const f=await seed();await prepararInclusaoFiscal(f);await terminal(f);const nova=await importar(f);
    expect(nova.id).not.toBe(f.guia.id);expect(nova.extracted.novaReferenciaGuia.anteriorId).toBe(f.guia.id);expect(nova.emailStatus).toBeNull();
    await expect(exigirEnvioDasNaoCancelado(nova,db)).rejects.toMatchObject({code:'SN_DAS_ENVIO_CANCELADO'});
    await contextoPedidoManualEnvio({params:{guideId:nova.id},auth:{user:{id:f.user.id}}},null,()=>exigirEnvioDasNaoCancelado(nova,db),db);
    expect((await db.guide.findUnique({where:{id:f.guia.id}})).status).toBe('CANCELLED');
  });
  test('010 novas importacoes concorrentes de bytes diferentes nao duplicam operacao ativa',async()=>{
-   const f=await seed();await terminal(f);const results=await Promise.allSettled([importar(f),importar(f,Buffer.from('%PDF-outro '+f.id))]);
+   const f=await seed();await prepararInclusaoFiscal(f);await terminal(f);const results=await Promise.allSettled([importar(f),importar(f,Buffer.from('%PDF-outro '+f.id))]);
    expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
    expect(await db.guide.count({where:{portalClientId:f.id,status:'PROCESSED'}})).toBe(1);
  });
  test('010 nova referencia exige acesso atual',async()=>{
-   const f=await seed();await terminal(f);await db.companyFirmAccess.update({where:{companyId_userId:{companyId:f.id,userId:f.user.id}},data:{status:'REVOKED'}});
-   await expect(importar(f)).rejects.toMatchObject({code:'GUIA_NOVA_REFERENCIA_NAO_AUTORIZADA'});
+   const f=await seed();await prepararInclusaoFiscal(f);await terminal(f);await db.companyFirmAccess.update({where:{companyId_userId:{companyId:f.id,userId:f.user.id}},data:{status:'REVOKED'}});
+   await expect(importar(f)).rejects.toMatchObject({code:'DAS_VINCULO_FISCAL_NECESSARIO'});
    expect(await db.guide.count({where:{portalClientId:f.id,status:'PROCESSED'}})).toBe(0);
  });
  test('010 payload nao cria cancelamento nem conferencia e nao apaga nova referencia persistida',async()=>{
@@ -241,7 +247,7 @@ suite('Lote33: mutex e cancelamento com duas conexões PostgreSQL',()=>{
    expect(kept.extracted.novaReferenciaGuia).toEqual(marker);
  });
  test('010 recuperacao SERPRO explicita cria nova referencia sem reativar reserva anterior',async()=>{
-   const f=await seed();await terminal(f);
+   const f=await seed();await prepararInclusaoFiscal(f);await terminal(f);
    const bytes=Buffer.from(f.guia.pdfBytes);
    const nova=await createOrUpdateGuideFromProcessing({portalClientId:f.id,source:'SERPRO',sourceFileId:'synthetic-serpro:'+f.id,parsed:{tipo:'SIMPLES',competencia,cnpj:f.guia.cnpj,valor:100},pdfBytes:bytes,hash:createHash('sha256').update(bytes).digest('hex'),status:'PROCESSED',autorIdRecuperacao:f.user.id,extracted:{}});
    expect(nova.id).not.toBe(f.guia.id);expect(nova.extracted.novaReferenciaGuia.anteriorId).toBe(f.guia.id);expect(nova.emailStatus).toBeNull();

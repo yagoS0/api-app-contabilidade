@@ -1,17 +1,17 @@
 import {adaptarGuias} from './fixtureCandidatosDas.js';
 // Custódia é borda simulada nesta suíte; provas PG/PDF reais permanecem separadas no lote17.
-jest.mock('../../../../composition/custodiaSn.js', () => ({ registrarCustodiaDasPgdas: jest.fn() }));
+jest.mock('../../../../composition/custodiaSn.js', () => ({ prepararCustodiaDasSistema: jest.requireActual('../../../../composition/custodiaSn.js').prepararCustodiaDasSistema, registrarCustodiaDasPgdas: jest.fn() }));
 import { registrarCustodiaDasPgdas } from '../../../../composition/custodiaSn.js';
 let mockGuide = null;
 // Characterization only: these assertions describe the legacy boundary, not new recovery rules.
 jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: {
   portalClient: { findUnique: jest.fn() }, serproChamada: { findFirst: jest.fn() }, guide: { findUnique: jest.fn(), findFirst: jest.fn(), deleteMany: jest.fn() },
-  companyMonthlyCircular: { findFirst: jest.fn(), findUnique: jest.fn(), upsert: jest.fn(), updateMany: jest.fn() },
+  apuracaoSnapshot: { findUnique: jest.fn(async () => null) }, companyMonthlyCircular: { findFirst: jest.fn(), findUnique: jest.fn(), upsert: jest.fn(), updateMany: jest.fn() },
 } }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn() }));
 jest.mock('../SerproHttpClient.js', () => ({ SerproHttpClient: jest.fn() }));
 jest.mock('../../../guides/GuideService.js', () => ({
-  ...jest.requireActual('../../../guides/GuideService.js'), createOrUpdateGuideFromProcessing: jest.fn(),
+  ...jest.requireActual('../../../guides/GuideService.js'), lerDasMensalParaInclusao: async () => null, createOrUpdateGuideFromProcessing: jest.fn(),
 }));
 jest.mock('../../../accounting/AccountingEntryGeneratorService.js', () => ({ generateEntriesFromCircular: jest.fn(), FONTE_VALOR_GUIA: 'GUIA' }));
 jest.mock('../../circularAcrescimos.js', () => ({ gravarAcrescimoCircular: jest.fn() }));
@@ -58,7 +58,7 @@ beforeEach(() => {
   prisma.guide.findFirst.mockResolvedValue(null);
   prisma.guide.deleteMany.mockImplementation(async () => { trace.push('cleanup'); return { count: 0 }; });
   prisma.companyMonthlyCircular.findFirst.mockResolvedValue({ id: 'circular' });
-  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ id: 'circular', lockedAt: '2026-11-01', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: 'declaracao-123', serproSyncStatus: null });
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ id: 'circular', portalClientId: company.id, competencia: input.competencia, lockedAt: '2026-11-01', updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: 'declaracao-123', serproSyncStatus: null });
   prisma.companyMonthlyCircular.upsert.mockImplementation(async () => { trace.push('circular'); return { id: 'circular' }; });
   prisma.companyMonthlyCircular.updateMany.mockImplementation(async () => { trace.push('circular'); return { count: 1 }; });
   getResolvedSerproCredentials.mockResolvedValue({ certificate: { document: '98765432000198' } });
@@ -104,12 +104,19 @@ test('storageKey alone does not establish reusable local PDF', async () => {
   expect(await capturePgdasGuideForCompany(input)).not.toHaveProperty('reutilizado'); expect(post).toHaveBeenCalledTimes(1);
 });
 test.each([{ atualizar: true }, { existingGuideId: 'stored' }, { dataConsolidacao: '20261114' }])('explicit request bypasses reuse: %j', async extra => {
-  await capturePgdasGuideForCompany({ ...input, ...extra });
-  expect(post).toHaveBeenCalledTimes(1);
-  expect(prisma.guide.findFirst).toHaveBeenCalledTimes(3);
+  if (extra.existingGuideId) prisma.guide.findUnique.mockResolvedValueOnce({ id: 'stored', portalClientId: company.id,
+    competencia: input.competencia, tipo: 'SIMPLES', source: 'SERPRO', status: 'PROCESSED', extracted: { pgdasNumeroDeclaracao: '123' } });
+  if (extra.existingGuideId) {
+    await expect(capturePgdasGuideForCompany({ ...input, ...extra })).rejects.toMatchObject({ code: 'GUIDE_DUPLICATE_OPERATION' });
+    expect(post).not.toHaveBeenCalled();
+  } else {
+    await capturePgdasGuideForCompany({ ...input, ...extra });
+    expect(post).toHaveBeenCalledTimes(1);
+  }
+  expect(prisma.guide.findFirst).toHaveBeenCalledTimes(extra.existingGuideId ? 2 : 3);
   expect(prisma.guide.findFirst.mock.calls[0][0].where).toEqual({portalClientId:company.id,competencia:'2026-10',tipo:'SIMPLES',parcelamentoId:null,numeroParcela:null,parcela:null,status:'CANCELLED'});
   expect(prisma.guide.findFirst.mock.calls[1][0].where).toEqual({ portalClientId: company.id, competencia: '2026-10', tipo: 'SIMPLES', source: 'SERPRO', parcelamentoId: null, status: { in: ['PENDING', 'PROCESSED'] } });
-  expect(prisma.guide.findFirst.mock.calls[2][0].where).toHaveProperty('sourceFileId');
+  if (!extra.existingGuideId) expect(prisma.guide.findFirst.mock.calls[2][0].where).toHaveProperty('sourceFileId');
 });
 test('same source identity preserves paid metadata while replacing documentary bytes', async () => {
   prisma.guide.findFirst.mockImplementation(guiasAtivas({ id: 'stored', paymentStatus: 'PAID', paymentStatusSource: 'MANUAL', paymentConfirmedAt: new Date('2026-11-01') }));

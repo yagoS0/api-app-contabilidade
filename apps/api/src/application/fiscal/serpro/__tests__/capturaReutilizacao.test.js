@@ -10,7 +10,7 @@ import { SerproPgdasdService } from "../SerproPgdasdService.js";
 jest.mock("../../../../infrastructure/db/prisma.js", () => ({ prisma: { apuracaoSnapshot: { findUnique: jest.fn(async () => null) }, appSetting: { findMany: jest.fn(async () => []) }, portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn(),findUnique:jest.fn() }, serproChamada:{findFirst:jest.fn(async()=>null)}, companyMonthlyCircular: { findFirst: jest.fn(), findUnique:jest.fn(async()=>({portalClientId:"c1",competencia:"2026-08",pgdasNumeroDeclaracao:"123"})) } } }));
 jest.mock("../SerproRuntimeSettings.js", () => ({ getResolvedSerproCredentials: async () => ({ certificate: { document: "12345678000199" } }) }));
 jest.mock("../SerproPgdasdService.js", () => ({ SERPRO_PGDASD_SERVICE_NORMAL: "GERARDAS12", SERPRO_PGDASD_SERVICE_COBRANCA: "GERARDASCOBRANCA17", SerproPgdasdService: jest.fn() }));
-jest.mock("../../../guides/GuideService.js", () => ({ toGuideResponse: g => ({ guideId: g.id }), PUBLICO: { ESCRITORIO: "ESCRITORIO" } }));
+jest.mock("../../../guides/GuideService.js", () => ({ lerDasMensalParaInclusao: async () => null, toGuideResponse: g => ({ guideId: g.id }), PUBLICO: { ESCRITORIO: "ESCRITORIO" } }));
 const input = { portalClientId: "c1", competencia: "2026-08" };
 beforeEach(() => { jest.clearAllMocks(); prisma.portalClient.findUnique.mockResolvedValue({ id: "c1", cnpj: "12345678000199" }); const pdfBytes=Buffer.from('%PDF-synthetic'),hash=createHash('sha256').update(pdfBytes).digest('hex');const guide={id:'g1',portalClientId:'c1',competencia:'2026-08',source:'SERPRO',tipo:'SIMPLES',status:'PROCESSED',pdfBytes,hash,extracted:{custodiaDas:{numeroDeclaracao:'123',portalClientId:'c1',competencia:'2026-08',hash}}};prisma.guide.findFirst.mockImplementation(async ({where}) => {
   if(where.status==='CANCELLED') {
@@ -32,8 +32,14 @@ test("INSS salvo preserva resultado encontrado sem afirmar nova emissão", async
 test.each([{ atualizar: true }, { existingGuideId: "g1" }, { dataConsolidacao: "20260909" }])("recálculo explícito ignora arquivo anterior: %j", async extra => {
   const emitir = jest.fn(async () => { throw new Error("CHAMADA_FISCAL_SIMULADA"); });
   SerproPgdasdService.mockImplementation(() => ({ emitirDasNormal: emitir, emitirDasCobranca: emitir }));
-  await expect(capturePgdasGuideForCompany({ ...input, ...extra })).rejects.toThrow("CHAMADA_FISCAL_SIMULADA");
-  expect(emitir).toHaveBeenCalledTimes(1); expect(prisma.guide.findFirst).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({portalClientId:"c1",competencia:"2026-08",tipo:"SIMPLES",source:"SERPRO"})}));
+  if (extra.existingGuideId) {
+    await expect(capturePgdasGuideForCompany({ ...input, ...extra })).rejects.toMatchObject({ code: 'GUIDE_DUPLICATE_OPERATION' });
+    expect(emitir).not.toHaveBeenCalled();
+  } else {
+    await expect(capturePgdasGuideForCompany({ ...input, ...extra })).rejects.toThrow("CHAMADA_FISCAL_SIMULADA");
+    expect(emitir).toHaveBeenCalledTimes(1);
+  }
+  expect(prisma.guide.findFirst).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({portalClientId:"c1",competencia:"2026-08",tipo:"SIMPLES",source:"SERPRO"})}));
 });
 
 

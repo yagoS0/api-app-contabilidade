@@ -26,6 +26,7 @@ export async function persistirDocumentoDas({
 
   const guide = await createOrUpdateGuideFromProcessing({
     autorIdRecuperacao,
+    atualizacaoDaReferencia: Boolean(existingGuideId),
     existingGuideId: existingGuideId || existingGuide?.id || null,
     portalClientId: portalClient.id,
     legacyCompanyId: portalClient.companyId || null,
@@ -48,6 +49,8 @@ export async function persistirDocumentoDas({
     serproService: resolvedServiceId,
     extracted: {
       preparacaoCustodiaDas: true,
+      ...(mapped.acaoInclusaoDas ? { acaoInclusaoDas: mapped.acaoInclusaoDas } : {}),
+      ...(mapped.execucaoSistema ? { execucaoSistema: mapped.execucaoSistema } : {}),
       emailStatusAposCustodia: emailStatusOverride || null,
       integrationSource: "SERPRO_PGDASD",
       sistema: "PGDASD",

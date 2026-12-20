@@ -1,3 +1,6 @@
+import { atualizarGuiaComEvidencia } from '../../../guides/atualizarGuiaComEvidencia.js';
+import { criarEmpresaFiscalDas } from '../../../../test-support/dasFiscalFixture.js';
+import { comContextoSerpro } from '../serproCallContext.js';
 jest.mock('pdf-parse/lib/pdf-parse.js', () => jest.fn());
 import custodyPdf from 'pdf-parse/lib/pdf-parse.js';
 // Baseline 4.4.2: real capture, document funnel and PostgreSQL; no fiscal HTTP.
@@ -27,15 +30,13 @@ function response(number = randomUUID(), amount = 100, revision = randomUUID()) 
   return { bytes, payload: { pdf: bytes.toString('base64'), numeroDocumento: number, valorTotal: amount, vencimento: '20261120' } };
 }
 async function company() {
-  const id = randomUUID();
-  const portal = await db.portalClient.create({ data: { id, razao: 'DAS442 SYNTHETIC ' + id,
-    cnpj: BigInt('0x' + id.replace(/-/g, '').slice(0, 10)).toString().padStart(14, '0') } });
+  const portal = await criarEmpresaFiscalDas(db);
   portal.fixtureCircular = await db.companyMonthlyCircular.create({ data: { portalClientId: portal.id, competencia, pgdasNumeroDeclaracao: '123' } });
   return portal;
 }
 const capture = async (portal, extra = {}) => {
   custodyPdf.mockResolvedValue({ numpages: 1, text: `CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123` });
-  return capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra });
+  return comContextoSerpro({ userId: portal.fixtureActor, acaoId: extra.acaoId || portal.fixtureAction }, () => capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra }));
 };
 async function seed(portal) {
   const r = response(); mockPost.mockResolvedValue(r.payload);
@@ -59,24 +60,16 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
   });
   afterAll(async () => { jest.restoreAllMocks(); await db.$disconnect(); });
 
-  test('sourceFileId lookup updates the same document and preserves payment, proof and original amount', async () => {
-    const portal = await company(), other = await company(), { r, guide } = await seed(portal);
-    const paidAt = new Date('2026-11-10T12:00:00Z'), beforeRevision = new Date('2020-01-01T00:00:00Z');
-    await db.guide.update({ where: { id: guide.id }, data: { paymentStatus: 'PAID', paymentStatusSource: 'MANUAL', paymentConfirmedAt: paidAt,
-      extracted: { comprovante: { reference: 'synthetic-proof' }, recalculoGuia: { reference: 'previous-review' } }, updatedAt: beforeRevision } });
-    const next = response(r.payload.numeroDocumento, 123.45); mockPost.mockResolvedValue(next.payload);
-    const result = await capture(portal, { atualizar: true, somenteDocumentos: true });
-    const after = await db.guide.findUnique({ where: { id: guide.id } });
-    expect(result.guide.guideId).toBe(guide.id);
-    expect(after).toMatchObject({ sourceFileId: guide.sourceFileId, portalClientId: portal.id, competencia, hash: hashPdf(next.bytes), paymentStatus: 'PAID', paymentStatusSource: 'MANUAL', paymentConfirmedAt: paidAt,
-      extracted: { comprovante: { reference: 'synthetic-proof' }, recalculoGuia: { reference: 'previous-review' } } });
-    expect(Number(after.valor)).toBe(123.45); expect(Number(after.valorOriginal)).toBe(100);
-    expect(after.updatedAt.getTime()).toBeGreaterThan(beforeRevision.getTime());
-    expect(after.vencimento.toISOString()).toBe('2026-11-20T00:00:00.000Z');
-    expect(Buffer.from(after.pdfBytes)).toEqual(next.bytes);
-    expect(await db.guide.count({ where: { portalClientId: other.id } })).toBe(0);
-    const replay = await capture(portal);
-    expect(replay.reutilizado).toBe(true); expect(mockPost).toHaveBeenCalledTimes(2);
+  test('43.8 active document refuses replacement and preserves payment, proof and bytes', async () => {
+    const portal=await company(),other=await company(),{guide}=await seed(portal);
+    const before=await db.guide.update({where:{id:guide.id},data:{paymentStatus:'PAID',paymentStatusSource:'MANUAL',paymentConfirmedAt:new Date('2026-11-10T12:00:00Z'),extracted:{...guide.extracted,comprovante:{reference:'synthetic-proof'}}}});
+    await expect(capture(portal,{atualizar:true,somenteDocumentos:true})).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION'});
+    expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(before);
+    expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(1);
+    expect(await db.guide.count({where:{portalClientId:other.id}})).toBe(0);
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(await capture(portal)).toMatchObject({reutilizado:true});
+    expect(mockPost).toHaveBeenCalledTimes(1);
   });
 
   test.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('%s documentary mode preserves a closed circular; SERPRO writer does not apply upload closure guard', async serviceId => {
@@ -91,7 +84,7 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
     expect(generateEntriesFromCircular).not.toHaveBeenCalled();
   });
 
-  test('CAS retries after independent payment writer wins and preserves its proof', async () => {
+  test('local evidence CAS retries after independent payment writer wins and preserves its proof', async () => {
     const portal = await company(), { r, guide } = await seed(portal);
     const peer = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
     const realUpdate = db.guide.updateMany.bind(db.guide), observed = [];
@@ -104,7 +97,8 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
     });
     try {
       const next = response(r.payload.numeroDocumento, 200); mockPost.mockResolvedValue(next.payload);
-      await capture(portal, { existingGuideId: guide.id, atualizar: true, somenteDocumentos: true });
+      await atualizarGuiaComEvidencia(db,guide.id,atual=>({hash:hashPdf(next.bytes),pdfBytes:next.bytes,valor:200,valorOriginal:100,extracted:{...atual.extracted}}));
+      expect(mockPost).toHaveBeenCalledTimes(1);
       expect(observed).toHaveLength(2);
       expect(observed[1].where.updatedAt.getTime()).toBe(observed[0].where.updatedAt.getTime() + 1000);
       for (const call of observed) { expect(call.where.id).toBe(guide.id); expect(call.data.paymentStatus).toBeUndefined(); }
@@ -114,7 +108,7 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
     } finally { spy.mockRestore(); await peer.$disconnect(); }
   });
 
-  test('four real CAS conflicts preserve original document and return GUIA_ALTERADA', async () => {
+  test('local evidence writer: four real CAS conflicts preserve original document and return GUIA_ALTERADA', async () => {
     const portal = await company(), { r, guide } = await seed(portal);
     const peer = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
     const realUpdate = db.guide.updateMany.bind(db.guide); let conflicts = 0;
@@ -125,7 +119,7 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
     });
     try {
       mockPost.mockResolvedValue(response(r.payload.numeroDocumento, 200).payload);
-      await expect(capture(portal, { existingGuideId: guide.id, atualizar: true, somenteDocumentos: true })).rejects.toMatchObject({ code: 'GUIA_ALTERADA', status: 409, message: 'A guia mudou durante a atualização. Confira e tente novamente.' });
+      await expect(atualizarGuiaComEvidencia(db,guide.id,atual=>({extracted:{...atual.extracted}}))).rejects.toMatchObject({ code: 'GUIA_ALTERADA', status: 409, message: 'A guia mudou durante a atualização. Confira e tente novamente.' });
       expect(conflicts).toBe(4);
       const after = await peer.guide.findUnique({ where: { id: guide.id } });
       expect(after.hash).toBe(guide.hash); expect(Number(after.valor)).toBe(100); expect(Buffer.from(after.pdfBytes)).toEqual(r.bytes);
@@ -134,16 +128,12 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
     } finally { spy.mockRestore(); await peer.$disconnect(); }
   });
 
-  test('sourceFileId conflict after a valid response is not converted to successful update', async () => {
-    const portal = await company(), first = await seed(portal);
-    const second = response(); mockPost.mockResolvedValue(second.payload);
-    const created = await capture(portal, { atualizar: true, somenteDocumentos: true });
-    mockPost.mockResolvedValue(response(second.payload.numeroDocumento, 200).payload);
-    await expect(capture(portal, { existingGuideId: first.guide.id, atualizar: true, somenteDocumentos: true })).rejects.toMatchObject({ code: 'P2002' });
-    expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(2);
-    const original = await db.guide.findUnique({ where: { id: first.guide.id } });
-    expect(original.hash).toBe(first.guide.hash); expect(Number(original.valor)).toBe(100);
-    expect((await db.guide.findUnique({ where: { id: created.guide.guideId } })).sourceFileId).not.toBe(original.sourceFileId);
+  test('43.8 a new request cannot bypass the monthly slot or mutate sourceFileId', async () => {
+    const portal=await company(),first=await seed(portal);mockPost.mockResolvedValue(response().payload);
+    await expect(capture(portal,{acaoId:randomUUID(),atualizar:true,somenteDocumentos:true})).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION'});
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(1);
+    expect(await db.guide.findUnique({where:{id:first.guide.id}})).toEqual(first.guide);
   });
 
   test.each([true, false])('somenteDocumentos=%s preserves paid document, payment proof and links without duplicate accounting', async somenteDocumentos => {
@@ -151,11 +141,10 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
     await db.companyMonthlyCircular.update({where:{id:portal.fixtureCircular.id},data:{pgdasDeclaracaoFileId:'decl',dasTotal:100}});
     const pagaAntes = await db.guide.update({ where: { id: guide.id }, data: { paymentStatus: 'PAID', paymentStatusSource: 'MANUAL', paymentConfirmedAt: new Date('2026-11-10T12:00:00Z'), comprovantePdfFileId: 'comprovante-sintetico', lancamentoId: 'lancamento-sintetico', emailStatus: 'SENT', emailAttempts: 3 } });
     mockPost.mockResolvedValue(response().payload);
-    const result = await capture(portal, { atualizar: true, somenteDocumentos });
+    await expect(capture(portal, { atualizar: true, somenteDocumentos })).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION'});
+    expect(mockPost).toHaveBeenCalledTimes(1);
     expect(await db.guide.findUnique({ where: { id: guide.id } })).toEqual(pagaAntes);
-    expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(2);
-    expect(result.guide.guideId).not.toBe(guide.id);
-    expect(await db.guide.findUnique({ where: { id: result.guide.guideId } })).toMatchObject({ portalClientId: portal.id, competencia });
-    expect(generateEntriesFromCircular).toHaveBeenCalledTimes(somenteDocumentos ? 0 : 1);
+    expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(1);
+    expect(generateEntriesFromCircular).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 import axios from "axios";
 import { statusHttpPgdas } from '../../../modules/fiscal/domain/resultadoPgdas.js';
 import {prepararTransporteComandoFs12,custodiarRespostaComandoFs12} from '../../../modules/fiscal/publicComandosFs12.js';
-import { conferirTransporteCicloFiscal as conferirContextoCicloFiscal, conferirContribuinteCicloFiscal } from '../automacaoCicloFiscalContext.js';
+import { conferirTransporteCicloFiscal as conferirContextoCicloFiscal, conferirContribuinteCicloFiscal, execucaoDasAutomaticaAtual } from '../automacaoCicloFiscalContext.js';
 import { mapSerproError } from "./SerproErrorMapper.js";
 import { SerproAuthService } from "./SerproAuthService.js";
 import { getResolvedSerproCredentials } from "./SerproRuntimeSettings.js";
@@ -40,6 +40,12 @@ export class SerproHttpClient {
 
   async request({ method = "POST", path = "", data, headers = {}, params, raw = false, validateStatus, validarDocumento }) {
     const emissaoDas = data?.pedidoDados?.idSistema === 'PGDASD' && ['GERARDAS12','GERARDASCOBRANCA17'].includes(data?.pedidoDados?.idServico);
+    const conferirRotinaDas = async () => {
+      const execucao = execucaoDasAutomaticaAtual();
+      if (!emissaoDas || !execucao) return;
+      const { contextoInclusaoDasMensal } = await import('../../../composition/grupoEstabelecimentosPgdas.js');
+      await contextoInclusaoDasMensal({ portalClientId: execucao.portalClientId, competencia: execucao.competencia });
+    };
     const validarDas = async (resposta, reserva) => {
       if (typeof validarDocumento !== 'function') throw Object.assign(new Error('Emissão DAS sem conclusão documental comprovada.'), {code:'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA'});
       return validarDocumento(resposta,{reservaId:reserva?.id || null,payload:data,rota:path});
@@ -69,6 +75,7 @@ export class SerproHttpClient {
     // ponto central dos consumidores deste client, e a identificação (CNPJ + idServiço) sai do
     // próprio envelope `pedidoDados`: nenhuma chamada nova escapa por esquecimento do chamador.
     // Recusa vem como exceção `SerproGuardError` e sobe intacta até a tela.
+    await conferirRotinaDas();
     const autorizacao = await autorizarChamada({ payload: data, rota: path });
 
     let runtime, tokens, httpsAgent;
@@ -82,6 +89,12 @@ export class SerproHttpClient {
       throw mapSerproError(error);
     }
     // Não está no catch HTTP: bloqueio antes da rede não é resultado fiscal incerto.
+    try { await conferirRotinaDas(); }
+    catch (error) {
+      await concluirChamada(autorizacao, { abortadaAuth: true, erroCodigo: error.code,
+        erroMensagem: 'Autorização da rotina DAS alterada antes do despacho.' });
+      throw error;
+    }
     await autorizarDespacho(autorizacao);
     let response;
     const observe=async received=>{

@@ -10,6 +10,7 @@ import {
   findPortalClientByCnpj,
   getFriendlyGuideMessage,
   hashPdf,
+  MENSAGEM_DAS_EXISTENTE,
   toUnidentifiedGuideResponse,
 } from "./GuideService.js";
 
@@ -184,9 +185,11 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
 
   const duplicate = await prisma.guide.findFirst({
     where: { hash, status: "PROCESSED" },
-    select: { id: true },
+    select: { id: true, tipo: true, parcelamentoId: true, numeroParcela: true, parcela: { select: { id: true } } },
   });
   if (duplicate) {
+    if (duplicate.tipo === 'SIMPLES' && !duplicate.parcelamentoId && !duplicate.numeroParcela && !duplicate.parcela)
+      throw Object.assign(new Error(MENSAGEM_DAS_EXISTENTE), { code: 'GUIDE_DUPLICATE_OPERATION', status: 409 });
     const code = "GUIDE_DUPLICATE_HASH";
     const reason = "duplicate_hash";
     return {
@@ -320,7 +323,8 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
     extracted: buildExtractedPayload({ parsed: parsedData, hash, fileName }),
   });
 
-  await prisma.guide.deleteMany({
+  // DAS mensal exige exclusão explícita; nunca substituir silenciosamente.
+  if (!(parsedData.tipo === 'SIMPLES' && !parsedData.numeroParcela && !guide.parcelamentoId)) await prisma.guide.deleteMany({
     where: {
       portalClientId: portalClient.id,
       competencia: parsedData.competencia,
@@ -371,6 +375,10 @@ export async function processUploadedGuides({ files, requestId: uploadRequestId,
       );
     } catch (err) {
       const fileName = String(file.originalname || file.name || "guia.pdf");
+      if (['GUIDE_DUPLICATE_OPERATION', 'DAS_VINCULO_FISCAL_NECESSARIO', 'GRUPO_ACESSO_NEGADO'].includes(err?.code) || err?.dasMensalConflito) {
+        results.push({ status: 'ERROR', code: err.code, reason: err.message, message: err.message, fileName });
+        continue;
+      }
       const code = err?.code || "GUIDE_PROCESSING_ERROR";
       const reason = err?.message || "guide_processing_error";
       const errorEntry = buildErrorEntry({ code, reason });

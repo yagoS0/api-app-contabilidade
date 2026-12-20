@@ -1,3 +1,5 @@
+import { criarEmpresaFiscalDas } from '../../../../test-support/dasFiscalFixture.js';
+import { comContextoSerpro } from '../serproCallContext.js';
 import { registrarCustodiaDasPgdas } from '../../../../composition/custodiaSn.js';
 jest.mock('pdf-parse/lib/pdf-parse.js',()=>jest.fn());
 import custodyPdf from 'pdf-parse/lib/pdf-parse.js';
@@ -19,14 +21,14 @@ import pdfParse from 'pdf-parse';
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 const competencia = '2026-10', mockPost = jest.fn();
 async function company() {
-  const id = randomUUID();
-  return db.portalClient.create({ data: { id, razao: 'DAS443 SYNTHETIC', cnpj: BigInt('0x' + id.replace(/-/g, '').slice(0, 10)).toString().padStart(14, '0') } });
+  const portal = await criarEmpresaFiscalDas(db);
+  return portal;
 }
 const where = portal => ({ portalClientId_competencia: { portalClientId: portal.id, competencia } });
 const capture = async (portal, extra = {}) => {
  const circular=await db.companyMonthlyCircular.findUnique({where:where(portal)});
  custodyPdf.mockResolvedValue({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: ${circular?.pgdasNumeroDeclaracao || '123'}`});
- return capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra });
+ return comContextoSerpro({ userId: portal.fixtureActor, acaoId: extra.acaoId || portal.fixtureAction }, () => capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', ...extra }));
 };
 function response(number = randomUUID(), valor = 115) {
   return { pdf: Buffer.from('%PDF-SYNTHETIC-' + randomUUID() + '-'.repeat(100)).toString('base64'), numeroDocumento: number, valorTotal: valor, vencimento: '20261120' };
@@ -51,7 +53,15 @@ suite('005 real PostgreSQL, synthetic providers, exact declaration',()=>{
   const {portal}=await ready();const before=await entries(portal);
   await db.companyMonthlyCircular.update({where:where(portal),data:{pgdasNumeroDeclaracao:'456',pgdasDeclaracaoFileId:null,acrescimos:{DAS:{principal:90,juros:2,multa:1}}}});
   const partialBefore=await db.companyMonthlyCircular.findUnique({where:where(portal)});
-  mockPost.mockResolvedValue(response());const result=await capture(portal,{atualizar:true});
+  // 43.8 requires exclusion before replacement B; historical A remains immutable.
+  mockPost.mockResolvedValue(response());
+  await expect(capture(portal,{atualizar:true})).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION'});
+  const old=await db.guide.findFirst({where:{portalClientId:portal.id,status:'PROCESSED'}});
+  const excluded=await db.guide.update({where:{id:old.id},data:{status:'CANCELLED',hash:null,sourceFileId:null,extracted:{...old.extracted,cancelamentoGuia:{autorId:portal.fixtureActor,canceladaEm:new Date().toISOString(),hashOriginal:old.hash,sourceFileIdOriginal:old.sourceFileId,statusOriginal:old.status}}}});
+  portal.fixtureAction=randomUUID();
+  const result=await capture(portal,{atualizar:true});
+  expect(result.guide.guideId).not.toBe(old.id);
+  expect(await db.guide.findUnique({where:{id:old.id}})).toEqual(excluded);
   expect(result.accounting).toMatchObject({ok:false,reason:'declaracao_incompleta'});
   expect(await db.companyMonthlyCircular.findUnique({where:where(portal)})).toEqual(partialBefore);expect(await entries(portal)).toEqual(before);
   const g=await db.guide.findUnique({where:{id:result.guide.guideId}});expect(g.extracted.custodiaDas.numeroDeclaracao).toBe('456');expect(Number(g.valor)).toBe(115);

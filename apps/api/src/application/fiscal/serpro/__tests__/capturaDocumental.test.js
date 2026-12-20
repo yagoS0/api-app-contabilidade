@@ -1,16 +1,16 @@
 import {adaptarGuias} from './fixtureCandidatosDas.js';
-jest.mock('../../../../composition/custodiaSn.js',()=>({registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
+jest.mock('../../../../composition/custodiaSn.js',()=>({prepararCustodiaDasSistema: jest.requireActual('../../../../composition/custodiaSn.js').prepararCustodiaDasSistema, registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
 jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: {
  apuracaoSnapshot: { findUnique: jest.fn(async () => null) },
  appSetting: { findMany: jest.fn(async () => []) },
  portalClient: { findUnique: jest.fn(async () => ({ id: 'a', cnpj: '12345678000199' })) },
  serproChamada:{findFirst:jest.fn(async()=>null)}, guide: { findUnique:jest.fn(async()=>({id:'g'})), findFirst: jest.fn(async () => null), deleteMany: jest.fn() },
- companyMonthlyCircular: { findUnique: jest.fn(async () => ({ id: 'circular-a', lockedAt: '2026-10-01', receitaBruta: 900, updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: 'declaracao-123', serproSyncStatus: null })), upsert: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 1 })) },
+ companyMonthlyCircular: { findUnique: jest.fn(async () => ({ id: 'circular-a', portalClientId: 'a', competencia: '2026-10', lockedAt: '2026-10-01', receitaBruta: 900, updatedAt: new Date('2026-11-14T12:00:00Z'), pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: 'declaracao-123', serproSyncStatus: null })), upsert: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 1 })) },
 } }));
 jest.mock('../reutilizarGuia.js', () => ({ reutilizarGuia: jest.fn(async () => null) }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: async () => ({ certificate: { document: '12345678000199' } }) }));
 jest.mock('../SerproPgdasdService.js', () => ({ SERPRO_PGDASD_SERVICE_NORMAL: 'GERARDAS12', SERPRO_PGDASD_SERVICE_COBRANCA: 'GERARDASCOBRANCA17', SerproPgdasdService: jest.fn(() => ({ emitirDasNormal: async input => input.validarDocumento({status:200,dados:{pdf: Buffer.from('%PDF-' + 'test'.repeat(50)).toString('base64'), valorTotal: 100, numeroDocumento:'123', vencimento:'20261120'}}) })) }));
-jest.mock('../../../guides/GuideService.js', () => ({ createOrUpdateGuideFromProcessing: jest.fn(async () => ({ id: 'g' })), hashPdf: () => 'hash', toGuideResponse: g => ({ guideId: g.id }), PUBLICO: { ESCRITORIO: 'ESCRITORIO' } }));
+jest.mock('../../../guides/GuideService.js', () => ({ lerDasMensalParaInclusao: async () => null, createOrUpdateGuideFromProcessing: jest.fn(async () => ({ id: 'g' })), hashPdf: () => 'hash', toGuideResponse: g => ({ guideId: g.id }), PUBLICO: { ESCRITORIO: 'ESCRITORIO' } }));
 jest.mock('../../../accounting/AccountingEntryGeneratorService.js', () => ({ generateEntriesFromCircular: jest.fn(async () => ({ ok: true })), FONTE_VALOR_GUIA: 'GUIA' }));
 jest.mock('../../circularAcrescimos.js', () => ({ gravarAcrescimoCircular: jest.fn() }));
 jest.mock('pdf-parse', () => jest.fn(async () => ({ text: '' })));

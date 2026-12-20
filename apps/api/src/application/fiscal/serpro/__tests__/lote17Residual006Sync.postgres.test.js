@@ -1,3 +1,4 @@
+import { conferirDasManual } from '../../../../composition/conferenciaManualDas.js';
 import {revisaoConferenciaDas} from '../../../../modules/fiscal/publicPgdas.js';
 import PDFDocument from 'pdfkit';
 import {createHash} from 'node:crypto';
@@ -25,7 +26,7 @@ suite('006 real PostgreSQL circular and snapshot races',()=>{
  beforeEach(()=>{jest.restoreAllMocks();pdfParse.mockResolvedValue({text});});
  afterAll(async()=>{jest.restoreAllMocks();await db.$disconnect();await other?.$disconnect();});
  async function fixture(){const id=randomUUID();const company=await db.portalClient.create({data:{id,razao:'006 SYNTHETIC',cnpj:BigInt('0x'+id.replace(/-/g,'').slice(0,10)).toString().padStart(14,'0')}});const circular=await db.companyMonthlyCircular.create({data:{portalClientId:id,competencia,pgdasNumeroDeclaracao:'A',pgdasDeclaracaoFileId:'file-A',receitaBruta:1000,dasTotal:100,dasPago:false,metadata:{version:'A'}}});return {company,circular};}
- const response=mode=>mode==='NOT_FOUND'?{mensagens:[{texto:'não há declaração transmitida para o período informado'}]}:{dados:JSON.stringify({numeroDeclaracao:'A',...(mode==='SUCCESS'?{declaracao:{pdf:Buffer.from('%PDF-synthetic-A').toString('base64')}}:{})})};
+ const response=mode=>mode==='NOT_FOUND'?{mensagens:[{texto:'não há declaração transmitida para o período informado'}]}:{dados:JSON.stringify({numeroDeclaracao:'A',...(mode==='SUCCESS'?{declaracao:{pdf:Buffer.from('%PDF-synthetic-A').toString('base64')},recibo:{pdf:Buffer.from('%PDF-synthetic-receipt-A').toString('base64')}}:{})})};
  function transport(onResponse,mode='SUCCESS'){SerproHttpClient.mockImplementation(()=>({post:async(_route,payload)=>{if(payload.pedidoDados.idServico==='CONSDECLARACAO13')return {dados:JSON.stringify({numeroDeclaracao:'A',indiceDas:{dasPago:false}})};await onResponse();return response(mode);}}));}
  test.each(['SUCCESS','INCOMPLETE','NOT_FOUND'])('late A cannot overwrite B in %s branch',async mode=>{
   const {company,circular}=await fixture();let b;
@@ -67,7 +68,7 @@ suite('006 real PostgreSQL circular and snapshot races',()=>{
   },options));
   await syncPgdasByCompetencia({portalClientId:company.id,competencia,atualizar:true});expect(newer).toBeTruthy();expect(await db.apuracaoSnapshot.findUnique({where:{id:snap.id}})).toEqual(newer);
  });
- test('real PDF manual remains usable behind historical and invalid candidates after documentary refresh',async()=>{
+ test.each(['read','changed-between-reads','reservada','incerta'])('real PDF manual historical reader: %s',async mode=>{
   const {company,circular:original}=await fixture();const circular=await db.companyMonthlyCircular.update({where:{id:original.id},data:{pgdasNumeroDeclaracao:'123'}});
   const bytes=await new Promise(resolve=>{const doc=new PDFDocument({compress:false}),parts=[];doc.on('data',p=>parts.push(p));doc.on('end',()=>resolve(Buffer.concat(parts)));doc.text('CNPJ: '+company.cnpj+'\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123');doc.end();});
   const base={portalClientId:company.id,cnpj:company.cnpj,competencia,tipo:'SIMPLES',status:'PROCESSED',pdfBytes:bytes,hash:createHash('sha256').update(bytes).digest('hex')};
@@ -76,10 +77,54 @@ suite('006 real PostgreSQL circular and snapshot races',()=>{
   const oldBytes=Buffer.concat([bytes,Buffer.from('\n%historical')]),oldHash=createHash('sha256').update(oldBytes).digest('hex');
   await db.guide.create({data:{...base,pdfBytes:oldBytes,hash:oldHash,source:'SERPRO',updatedAt:new Date('2026-11-03'),extracted:{custodiaDas:{numeroDeclaracao:'456',portalClientId:company.id,competencia,hash:oldHash}}}});
   const post=jest.fn();SerproHttpClient.mockImplementation(()=>({post}));
+  if(mode!=='read'){
+   let changed;
+   const reservation=mode==='reservada'||mode==='incerta'?await db.serproChamada.create({data:{cnpj:company.cnpj,portalClientId:company.id,competencia,idSistema:'PGDASD',idServico:'GERARDAS12',rota:'/Emitir',assinatura:randomUUID(),status:mode}}):null;
+   const before=await db.guide.findMany({where:{portalClientId:company.id},orderBy:{id:'asc'}});
+   const authorize=jest.fn(async()=>{changed=await other.guide.update({where:{id:valid.id},data:{status:'CANCELLED'}});});
+   await expect(capturePgdasGuideForCompany({portalClientId:company.id,competencia,somenteDocumentos:true,...(mode==='changed-between-reads'?{validacaoDocumental:{numeroDeclaracao:'123',autorizar:authorize}}:{})})).rejects.toMatchObject({code:mode==='changed-between-reads'?'SN_DAS_CUSTODIA_PENDENTE':'DAS_VINCULO_FISCAL_NECESSARIO'});
+   if(mode==='changed-between-reads'){expect(authorize).toHaveBeenCalledTimes(1);expect(changed).toBeTruthy();}
+   expect(await db.guide.findMany({where:{portalClientId:company.id},orderBy:{id:'asc'}})).toEqual(before.map(g=>g.id===changed?.id?changed:g));
+   expect(await db.companyMonthlyCircular.findUnique({where:{id:circular.id}})).toEqual(circular);
+   expect(await db.accountingEntry.count({where:{portalClientId:company.id}})).toBe(0);
+   expect(await db.serproChamada.findMany({where:{portalClientId:company.id}})).toEqual(reservation?[reservation]:[]);
+   expect(post).not.toHaveBeenCalled();return;
+  }
   const captured=await comContextoSerpro({atualizar:true},()=>capturePgdasGuideForCompany({portalClientId:company.id,competencia,somenteDocumentos:true}));
   expect(captured.guide.guideId).toBe(valid.id);expect(captured.reutilizado).toBe(true);expect(post).not.toHaveBeenCalled();
   const sync=jest.fn();const result=await completarDocumentosOperacao(db,{portalClientId:company.id,competencia},{sync,disponibilidade:async(...args)=>({...await consultarDisponibilidadePgdas(...args),extrato:true})});
   expect(result.guia).toMatchObject({ok:true,reutilizado:true});expect(sync).not.toHaveBeenCalled();expect(await db.companyMonthlyCircular.findUnique({where:{id:circular.id}})).toEqual(circular);
+ });
+
+ test('real manual confirmation refuses invalid PDF without proof or audit',async()=>{
+  const {company}=await fixture();
+  const user=await db.user.create({data:{email:randomUUID()+'@synthetic.invalid',passwordHash:'synthetic',role:'contador',accountType:'FIRM',status:'active'}});
+  await db.companyFirmAccess.create({data:{companyId:company.id,userId:user.id,role:'ACCOUNTANT',status:'ACTIVE'}});
+  const bytes=Buffer.from('invalid-document-'+randomUUID());
+  const guide=await db.guide.create({data:{portalClientId:company.id,competencia,tipo:'SIMPLES',source:'UPLOAD',status:'PROCESSED',pdfBytes:bytes,hash:createHash('sha256').update(bytes).digest('hex')}});
+  await expect(conferirDasManual({guideId:guide.id,portalClientId:company.id,autorId:user.id,user,revisao:guide.updatedAt.toISOString(),hash:guide.hash,confirmado:true},db)).rejects.toMatchObject({code:'SN_DAS_CONFERENCIA_PENDENTE'});
+  expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(guide);
+  expect(await db.appSetting.count({where:{key:{startsWith:'das_conferencia:'},value:{path:['guideId'],equals:guide.id}}})).toBe(0);
+ });
+
+ // No fiscal link is intentionally created: historical reads do not authorize inclusion.
+ test.each(['corrupted-after-proof','cancelled','rectification','missing-document'])('historical manual %s cannot authorize capture without fiscal link',async mode=>{
+  const {company}=await fixture();
+  await db.companyMonthlyCircular.update({where:{portalClientId_competencia:{portalClientId:company.id,competencia}},data:{pgdasNumeroDeclaracao:'123'}});
+  const bytes=await new Promise(resolve=>{const doc=new PDFDocument({compress:false}),parts=[];doc.on('data',p=>parts.push(p));doc.on('end',()=>resolve(Buffer.concat(parts)));doc.text('CNPJ: '+company.cnpj+'\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123');doc.end();});
+  if(mode!=='missing-document'){
+   const documentBytes=bytes;
+   const base={portalClientId:company.id,cnpj:company.cnpj,competencia,tipo:'SIMPLES',source:'UPLOAD',status:mode==='cancelled'?'CANCELLED':'PROCESSED',pdfBytes:documentBytes,hash:createHash('sha256').update(documentBytes).digest('hex')};
+   const stored=await db.guide.create({data:{...base,extracted:{conferenciaManualDas:{autorId:'contador-sintetico',conferidaEm:'2026-11-01T00:00:00Z',numeroDeclaracao:'123',revisao:revisaoConferenciaDas(base)}}}});
+   if(mode==='corrupted-after-proof')await db.guide.update({where:{id:stored.id},data:{pdfBytes:Buffer.from('corrupted-after-valid-proof')}});
+  }
+  if(mode==='rectification')await db.apuracaoSnapshot.create({data:{portalClientId:company.id,competencia,rbt12:1000,receitaPorTipo:{},estado:'aberta',numeroDeclaracao:'123',idempotencyKey:'reaberta:'+randomUUID()}});
+  const before=await db.guide.findMany({where:{portalClientId:company.id},orderBy:{id:'asc'}});
+  const post=jest.fn();SerproHttpClient.mockImplementation(()=>({post}));
+  await expect(capturePgdasGuideForCompany({portalClientId:company.id,competencia,somenteDocumentos:true})).rejects.toMatchObject({code:'DAS_VINCULO_FISCAL_NECESSARIO'});
+  expect(post).not.toHaveBeenCalled();
+  expect(await db.guide.findMany({where:{portalClientId:company.id},orderBy:{id:'asc'}})).toEqual(before);
+  expect(await db.accountingEntry.count({where:{portalClientId:company.id}})).toBe(0);
  });
 
  test('missing row claim cannot silently adopt a row created by another connection',async()=>{

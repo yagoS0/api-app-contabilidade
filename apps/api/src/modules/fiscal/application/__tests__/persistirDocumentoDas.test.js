@@ -39,6 +39,7 @@ test("encaminha o contrato documental exato e conserva referencias e ordem", asy
   const payload = ports.createOrUpdateGuideFromProcessing.mock.calls[0][0];
   expect(payload).toStrictEqual({
     autorIdRecuperacao: undefined,
+    atualizacaoDaReferencia: false,
     existingGuideId: null,
     portalClientId: "portal-a",
     legacyCompanyId: "company-a",

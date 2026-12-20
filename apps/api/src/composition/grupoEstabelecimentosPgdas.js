@@ -1,12 +1,47 @@
 import { prisma } from '../infrastructure/db/prisma.js';
+import { execucaoDasAutomaticaAtual, conferirAutorizacaoDasAutomatica } from '../application/fiscal/automacaoCicloFiscalContext.js';
 import { Prisma } from '@prisma/client';
 import { verificarConsolidacaoLocalSn } from '../modules/fiscal/infrastructure/prisma/consolidacaoLocalSn.js';
 import { portasGrupoPgdas } from '../modules/fiscal/infrastructure/prisma/grupoEstabelecimentosPgdas.js';
 import { consultarGrupo, confirmarGrupo, exigirGrupo } from '../modules/fiscal/application/grupoEstabelecimentosPgdas.js';
 import { erroGrupo } from '../modules/fiscal/domain/grupoEstabelecimentosPgdas.js';
-import { persistenciaSnAtiva, transacaoSn, lerGrupoSn, autorizarProvaSn, prepararGruposSn } from '../modules/fiscal/infrastructure/prisma/persistenciaSn.js';
+import { persistenciaSnAtiva, transacaoSn, lerGrupoSn, autorizarProvaSn, prepararGruposSn, contextoSn, opcoesGrupoSn } from '../modules/fiscal/infrastructure/prisma/persistenciaSn.js';
 export { persistenciaSnAtiva, transacaoSn, prepararGruposSn };
 export { montarEstabelecimentosGrupo } from '../modules/fiscal/domain/grupoEstabelecimentosPgdas.js';
+
+// Novas inclusões mensais exigem o vínculo cadastral fiscal também no runtime legado.
+// Leitura histórica não passa por esta guarda e continua usando suas próprias permissões.
+export async function contextoInclusaoDasMensal(entrada, db = prisma) {
+  const negar = () => { throw Object.assign(new Error('Regularize o vínculo fiscal da pessoa jurídica e da matriz antes de adicionar o DAS.'), { code: 'DAS_VINCULO_FISCAL_NECESSARIO', status: 409 }); };
+  if (!entrada.portalClientId || !/^\d{4}-(0[1-9]|1[0-2])$/.test(entrada.competencia || '')) negar();
+  if (!entrada.autorId && execucaoDasAutomaticaAtual()) {
+    return transacaoSn(db, async tx => {
+      const execucao = await conferirAutorizacaoDasAutomatica(tx, entrada);
+      const rows = await tx.$queryRaw`SELECT * FROM public.sn_contexto_das_rotina(
+        ${execucao.key}, ${execucao.owner}, ${entrada.portalClientId}, ${entrada.competencia + '-01'}::date)`;
+      if (rows.length !== 1 || !rows[0].portais?.includes(entrada.portalClientId)) negar();
+      const r = rows[0];
+      return { orgId: r.org_id, carteiraId: r.carteira_id, vinculoId: r.vinculo_id,
+        identidadeFiscal: r.identidade_fiscal, papel: 'MATRIZ', portalClientIds: r.portais,
+        executor: 'SISTEMA', execucaoChave: execucao.key, execucaoOwner: execucao.owner };
+    });
+  }
+  if (!entrada.autorId) negar();
+  try {
+    return await transacaoSn(db, async tx => {
+      const contexto = await contextoSn(tx, entrada);
+      if (contexto.papel !== 'MATRIZ') negar();
+      const [acesso] = await tx.$queryRaw`SELECT public.sn_acesso_carteira(${contexto.orgId}::uuid, ${contexto.carteiraId}::uuid, true) AS permitido`;
+      if (!acesso?.permitido) negar();
+      const membros = await opcoesGrupoSn(tx, entrada);
+      if (!membros.some(m => m.portalClientId === entrada.portalClientId)) negar();
+      return { ...contexto, portalClientIds: membros.map(m => m.portalClientId) };
+    });
+  } catch (error) {
+    if (error.code === 'GRUPO_ACESSO_NEGADO' || /SN_CONTEXTO_/.test(error.message || '')) negar();
+    throw error;
+  }
+}
 const transacao=async(db,fn)=>{
   try {return persistenciaSnAtiva() ? await transacaoSn(db, tx=>fn(portasGrupoPgdas(tx))) : await db.$transaction(tx=>fn(portasGrupoPgdas(tx)),{isolationLevel:'Serializable'});}
   catch(e){if(['P2034','P2002'].includes(e.code)) throw Object.assign(new Error('Composição alterada concorrentemente. Recarregue.'),{code:'GRUPO_REVISAO_CONFLITO',status:409});throw e;}

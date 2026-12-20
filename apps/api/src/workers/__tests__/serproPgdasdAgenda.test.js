@@ -57,6 +57,28 @@ test("horário DAS não executa outras rotinas e não exige e-mail", async () =>
   expect(prisma.guide.findFirst.mock.calls[0][0].where).toMatchObject({ parcelamentoId: null, OR: [{ sourceFileId: null }, { NOT: { sourceFileId: { startsWith: "PARC-" } } }] });
 });
 
+test('DAS mensal local em conferência impede consultas automáticas sem afirmar disponibilidade ou exigir ator novo', async () => {
+  prisma.guide.findFirst.mockImplementation(async ({ where, select }) =>
+    select?.id && where.status?.notIn ? { id: 'existente-em-conferencia' } : null);
+  const result = await runSerproPgdasdWorkerOnce({ routines: ['das'], competencia: '2026-08' });
+  expect(result.results[0].status).toBe('aguardando_conferencia');
+  expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
+  expect(syncPgdasByCompetencia).not.toHaveBeenCalled();
+  expect(SerproProcurationService.mock.results.at(-1).value.checkCompanyProcuration).not.toHaveBeenCalled();
+});
+
+test('resposta local vinculada à reserva pode concluir custódia com transporte proibido', async () => {
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue(circularCompleta);
+  const guia = documentoCustodiado();
+  guia.extracted = { ...guia.extracted, preparacaoCustodiaDas: true, rawPayload: { sintetico: true }, operacaoDas: { reservaId: 'reserva-local' } };
+  prisma.guide.findFirst.mockImplementation(selecionarDocumento(guia));
+  prisma.serproChamada.findFirst.mockResolvedValue({ id: 'reserva-local', status: 'incerta' });
+  await runSerproPgdasdWorkerOnce({ routines: ['das'], competencia: '2026-08' });
+  expect(capturePgdasGuideForCompany).toHaveBeenCalledWith({ portalClientId: 'empresa', competencia: '2026-08',
+    existingGuideId: 'das', somenteDocumentos: true, somenteRecuperacaoLocal: true });
+  expect(SerproProcurationService.mock.results.at(-1).value.checkCompanyProcuration).not.toHaveBeenCalled();
+});
+
 test("contrato antigo acompanha sem abertura contábil e mesmo fora do Simples", async () => {
   prisma.company.findMany.mockResolvedValue([{ id: "legacy", regimeTributario: "LUCRO_PRESUMIDO" }]);
   await runSerproPgdasdWorkerOnce({ routines: ["parcelamento"] });
@@ -121,8 +143,7 @@ test("consulta negativa aguarda conferência sem repetir chamadas", async () => 
 test("DAS histórico sem declaração vigente não impede recuperar extrato ausente", async () => {
   prisma.guide.findFirst.mockImplementation(selecionarDocumento(documentoCustodiado()));
   await runSerproPgdasdWorkerOnce({ routines: ["das", "extrato"], competencia: "2026-08" });
-  expect(capturePgdasGuideForCompany).toHaveBeenCalledTimes(1);
-  expect(capturePgdasGuideForCompany).toHaveBeenCalledWith({portalClientId:"empresa",competencia:"2026-08",somenteDocumentos:true});
+  expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
   expect(syncPgdasByCompetencia).toHaveBeenCalledTimes(1);
 });
 
@@ -185,7 +206,7 @@ test('44: timeout é erro técnico, não ausência documental confirmada', async
   expect(capturePgdasGuideForCompany).toHaveBeenCalledTimes(1);
 });
 
-test.each([false, true])('DAS com bytes, pendência de custódia/reserva (%s), delega conferência sem anunciar conclusão', async reservaIncerta => {
+test.each([false, true])('DAS com bytes, pendência de custódia/reserva (%s), aguarda contador sem consulta automática', async reservaIncerta => {
   prisma.companyMonthlyCircular.findUnique.mockResolvedValue(circularCompleta);
   const guia = documentoCustodiado();
   if (!reservaIncerta) guia.extracted = {};
@@ -193,8 +214,8 @@ test.each([false, true])('DAS com bytes, pendência de custódia/reserva (%s), d
   prisma.serproChamada.findFirst.mockResolvedValue(reservaIncerta ? { id: 'reserva', status: 'incerta' } : null);
   const result = await runSerproPgdasdWorkerOnce({ routines: ['das'], competencia: '2026-08' });
   expect(result.results.some(item => item.status === 'documentos_ja_recuperados')).toBe(false);
-  expect(capturePgdasGuideForCompany).toHaveBeenCalledTimes(1);
-  expect(capturePgdasGuideForCompany).toHaveBeenCalledWith({ portalClientId: 'empresa', competencia: '2026-08', somenteDocumentos: true });
+  expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
+  expect(result.results[0].status).toBe('aguardando_conferencia');
   expect(prisma.serproChamada.findFirst).toHaveBeenCalledWith({ where: {
     cnpj: '12345678000100', competencia: '2026-08', idSistema: 'PGDASD',
     idServico: { in: ['GERARDAS12', 'GERARDASCOBRANCA17'] }, status: { in: ['reservada', 'incerta'] },
