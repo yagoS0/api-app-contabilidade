@@ -44,7 +44,7 @@ const pa = '2026-10';
 const clean = x => JSON.parse(JSON.stringify(x));
 afterAll(() => pg.$disconnect());
 
-async function fixture(run, { realTransmission = false, confirmed = true } = {}) {
+async function fixture(run, { realTransmission = false, confirmed = true, fiscalIdentity = false } = {}) {
   const userId = randomUUID(), clientId = randomUUID(), ids = [randomUUID(), randomUUID()], companyIds = [randomUUID(), randomUUID()];
   const queue = [], batches = [], calls = [];
   const credentials = async () => ({ certificate: { hasCertificate: true, document: '11111111000191' } });
@@ -73,10 +73,11 @@ async function fixture(run, { realTransmission = false, confirmed = true } = {})
     await pg.client.create({ data: { id: clientId, name: 'R2B SYNTHETIC', email: `${clientId}@example.test`, login: clientId, passwordHash: 'synthetic-no-login' } });
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i], companyId = companyIds[i];
-      const cnpj = (BigInt(`0x${randomUUID().replace(/-/g, '')}`) % 100000000000000n).toString().padStart(14, '0');
+      const cnpj = fiscalIdentity ? cnpjFiscalSintetico(id) : (BigInt(`0x${randomUUID().replace(/-/g, '')}`) % 100000000000000n).toString().padStart(14, '0');
       await pg.company.create({ data: { id: companyId, clientId, cnpj, razaoSocial: 'R2B SYNTHETIC', atividades: [], regimeTributario: 'SIMPLES', dataAbertura: new Date('2020-01-01T00:00:00Z') } });
       await pg.portalClient.create({ data: { id, companyId, cnpj, razao: `R2B ${i}`, status: 'ATIVA' } });
       await pg.companyFirmAccess.create({ data: { companyId: id, userId, role: 'ACCOUNTANT', status: 'ACTIVE' } });
+      if (fiscalIdentity) await vincularIdentidadeFiscal({ id, companyId, cnpj, actor: userId });
       await pg.cadastroFiscal.create({ data: { portalClientId: id, regime: 'SIMPLES_NACIONAL', regimeApuracao: 'COMPETENCIA', cnaePrincipal: '6201501', dataOpcaoSN: new Date('2020-01-01T00:00:00Z'), usaFatorR: false } });
       await pg.appSetting.create({ data: { key: `ciclo_simples_config:${id}`, value: { enabled: true, fontes: ['NFSE'] } } });
       await pg.appSetting.create({ data: { key: `serpro_procuration_status:${id}`, value: { cnpj, procuradorCnpj: '11111111000191', status: 'ATIVA', systems: ['PGDAS-D'], checkedAt: new Date().toISOString(), validUntil: new Date(Date.now() + 86400000).toISOString() } } });
@@ -114,11 +115,41 @@ async function fixture(run, { realTransmission = false, confirmed = true } = {})
     await pg.serproChamada.deleteMany({ where: { portalClientId: { in: ids } } });
     await pg.guide.deleteMany({ where: { portalClientId: { in: ids } } });
     await pg.manualTask.deleteMany({ where: { ownerId: userId } });
-    await pg.portalClient.deleteMany({ where: { id: { in: ids } } });
-    await pg.company.deleteMany({ where: { id: { in: companyIds } } });
-    await pg.client.deleteMany({ where: { id: clientId } });
-    await pg.user.deleteMany({ where: { id: userId } });
+    // Identidades com custódia e sua auditoria imutável permanecem no banco sintético.
+    // Não apagar vínculos, desabilitar triggers ou trocar o ator para limpar evidências.
+    if (!fiscalIdentity) {
+      await pg.portalClient.deleteMany({ where: { id: { in: ids } } });
+      await pg.company.deleteMany({ where: { id: { in: companyIds } } });
+      await pg.client.deleteMany({ where: { id: clientId } });
+      await pg.user.deleteMany({ where: { id: userId } });
+    }
   }
+}
+
+// Contrato fiscal real reaproveitado de dasFiscalFixture, sem substituir Company/Portal existentes.
+function cnpjFiscalSintetico(id) {
+  const raiz = BigInt('0x' + id.replace(/-/g, '').slice(0, 6)).toString().padStart(8, '0');
+  let cnpj = raiz + '0001';
+  for (const pesos of ['543298765432', '6543298765432']) {
+    const resto = [...cnpj].reduce((s, d, i) => s + Number(d) * Number(pesos[i]), 0) % 11;
+    cnpj += resto < 2 ? '0' : String(11 - resto);
+  }
+  return cnpj;
+}
+async function vincularIdentidadeFiscal({ id, companyId, cnpj, actor }) {
+  const org = randomUUID(), carteira = randomUUID(), raiz = cnpj.slice(0, 8);
+  const hash = createHash('sha256').update(id).digest('hex');
+  await pg.$transaction(async tx => {
+    await tx.$queryRaw`SELECT set_config('altan.user_id',${actor},true), set_config('altan.org_id',${org},true)`;
+    await tx.$executeRaw`INSERT INTO sn_organizacao (id,referencia_admin,nome,estado,prova_titularidade,origem_titularidade,verificada_por,verificada_em,autor_id,correlacao,hash_fonte)
+      VALUES (${org}::uuid,${id},'SYNTHETIC','ATIVA',${hash},'QA',${actor},now(),${actor},gen_random_uuid(),${hash})`;
+    await tx.$executeRaw`INSERT INTO sn_membro (org_id,usuario_id,papel,inicio,estado,autor_id,correlacao,hash_fonte)
+      VALUES (${org}::uuid,${actor},'ADMIN',now()-interval '1 day','ATIVO',${actor},gen_random_uuid(),${hash})`;
+    await tx.$executeRaw`INSERT INTO sn_carteira (id,org_id,raiz,identidade_fiscal,jurisdicao,prova_titularidade,origem_titularidade,estado,autor_id,correlacao,hash_fonte)
+      VALUES (${carteira}::uuid,${org}::uuid,${raiz},${hash},'BR',${hash},'QA','ATIVA',${actor},gen_random_uuid(),${hash})`;
+    await tx.$executeRaw`INSERT INTO sn_vinculo (id,org_id,carteira_id,portal_id,empresa_id,cnpj_completo,papel,situacao,inicio,prova_titularidade,origem_titularidade,autor_id,correlacao,hash_fonte)
+      VALUES (gen_random_uuid(),${org}::uuid,${carteira}::uuid,${id},${companyId},${cnpj},${'MATRIZ'},'ATIVO','2026-01-01',${hash},'QA',${actor},gen_random_uuid(),${hash})`;
+  }, { isolationLevel: 'Serializable' });
 }
 
 function textoHistoricoSintetico(cnpj, numero, periodo) {
@@ -279,7 +310,7 @@ test.each(['existing-declaration', 'changed-declaration-after-extract'])('Postgr
     }
     expect(await pg.accountingEntry.count({ where: { portalClientId: id } })).toBe(0);
   }
-}, { realTransmission: true }), 120000);
+}, { realTransmission: true, fiscalIdentity: mode === 'existing-declaration' }), 120000);
 
 test.each(['complete', 'pause-between-documents'])('PostgreSQL consumidor integral R2A/v1: %s', async mode => fixture(async f => {
   const requests = [], transmitted = new Set();
@@ -346,7 +377,7 @@ test.each(['complete', 'pause-between-documents'])('PostgreSQL consumidor integr
   const count = requests.length;
   await f.service.get({ userId: f.userId, batchId: accepted.id });
   expect(requests).toHaveLength(count);
-}, { realTransmission: true }), 120000);
+}, { realTransmission: true, fiscalIdentity: mode === 'pause-between-documents' }), 120000);
 
 test('PostgreSQL: R2A e v1 reais chegam ao despacho real; aceite concorrente, replay e tarefa durável', async () => fixture(async f => {
   const evidence = await pg.$transaction(tx => listarEvidenciasOperacoes(tx, f.ids, pa, { rootDb: pg }), { isolationLevel: 'RepeatableRead' });
