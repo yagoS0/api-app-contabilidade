@@ -18,7 +18,8 @@ jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: 
 jest.mock('../CompanySerproPolicy.js', () => ({ empresaDaChamada: jest.fn(), conferirPoliticaSerpro: jest.fn(), bloquearPoliticaEmpresa: jest.fn() }));
 jest.mock('../ConsultaPagamentoAutomaticaService.js', () => ({ conferirModoConsultaDespacho: jest.fn() }));
 jest.mock('../../AutomacaoCicloFiscalService.js', () => ({ bloquearCicloFiscal: jest.fn(), AutomacaoCicloFiscalError: class extends Error {} }));
-jest.mock('../../automacaoCicloFiscalContext.js', () => ({ conferirTransporteCicloFiscal: jest.fn(), conferirContribuinteCicloFiscal: jest.fn(), conferirContextoCicloFiscal: jest.fn(), conferirTentativaAutomaticaDespacho: jest.fn(), tentativaAutomaticaSemDespacho: jest.fn(), marcarDespachoTentativaAutomatica: jest.fn() }));
+// These FS12 scenarios have no automatic DAS job; keep the runtime getter explicit.
+jest.mock('../../automacaoCicloFiscalContext.js', () => ({ execucaoDasAutomaticaAtual: () => null, conferirTransporteCicloFiscal: jest.fn(), conferirContribuinteCicloFiscal: jest.fn(), conferirContextoCicloFiscal: jest.fn(), conferirTentativaAutomaticaDespacho: jest.fn(), tentativaAutomaticaSemDespacho: jest.fn(), marcarDespachoTentativaAutomatica: jest.fn() }));
 const guard = jest.requireActual('../SerproCallGuard.js');
 const envelope = (pa = 202610, indicadorTransmissao = false, idServico = 'TRANSDECLARACAO11') => ({ contribuinte: { numero: '00000000000100' }, pedidoDados: { idSistema: 'PGDASD', idServico, dados: JSON.stringify({ pa, indicadorTransmissao }) } });
 function ledger() {
