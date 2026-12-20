@@ -33,7 +33,7 @@ import { SerproHttpClient } from "../SerproHttpClient.js";
 import { generateEntriesFromCircular } from "../../../accounting/AccountingEntryGeneratorService.js";
 import { marcarSemFaturamento } from "../../../accounting/semFaturamento.js";
 import { capturePgdasGuideForCompany } from "../CaptureSerproGuidesService.js";
-import { markGuidePaidBySerpro } from "../../../guides/GuidePaymentStatusService.js";
+import { markGuidePaidBySerpro, markGuideOpenBySerpro } from "../../../guides/GuidePaymentStatusService.js";
 import pdfParse from 'pdf-parse';
 // clearAllMocks preserva filas Once que um throw anterior pode não consumir.
 // Restaurar os defaults após reset também isola os casos de cache/mês fechado.
@@ -59,7 +59,7 @@ test.each([{}, {dasPago:false}, {dasPago:true}])('P1 Operations documentary reco
  prisma.companyMonthlyCircular.update.mockImplementation(async({data})=>{persisted={...persisted,...data};return {...persisted};});
  prisma.serproChamada={findFirst:jest.fn(async()=>null)};
  prisma.apuracaoSnapshot.findUnique=jest.fn(async()=>null);
- SerproHttpClient.mockImplementation(()=>({post:jest.fn(async(_route,body)=>({dados:JSON.stringify(body.pedidoDados.idServico==='CONSDECLARACAO13'?{indiceDas:{numeroDas:'1',...payment}}:{numeroDeclaracao:'123',declaracao:{pdf:'JVBERi0x'},recibo:{pdf:'JVBERi0x'}})}))}));
+ SerproHttpClient.mockImplementation(()=>({post:jest.fn(async(_route,body)=>({dados:JSON.stringify(body.pedidoDados.idServico==='CONSDECLARACAO13'?{numeroDeclaracao:'123',indiceDas:{numeroDas:'1',...payment}}:{numeroDeclaracao:'123',declaracao:{pdf:'JVBERi0x'},recibo:{pdf:'JVBERi0x'}})}))}));
  const sync=jest.fn(syncPgdasByCompetencia);
  const result=await completarDocumentosOperacao(prisma,{portalClientId:'c',competencia:'2026-09'},{sync});
  expect(sync).toHaveBeenCalledTimes(1);
@@ -69,13 +69,30 @@ test.each([{}, {dasPago:false}, {dasPago:true}])('P1 Operations documentary reco
  expect(prisma.companyMonthlyCircular.update.mock.calls.every(([a])=>!Object.hasOwn(a.data,'dasPago')&&!Object.hasOwn(a.data,'dasStatus'))).toBe(true);
  expect(generateEntriesFromCircular).not.toHaveBeenCalled();expect(markGuidePaidBySerpro).not.toHaveBeenCalled();
 });
-test.each([true,false])('NOT_FOUND branch keeps documentary/payment intents separate: somenteDocumentos=%s',async somenteDocumentos=>{
- let persisted={id:'circ',portalClientId:'c',competencia:'2026-09',pgdasNumeroDeclaracao:'123',dasTotal:100,dasPago:false,dasStatus:'OPEN'};
+test.each([true,false])('inconclusive NOT_FOUND index refuses confirmation and preserves fiscal/payment facts: somenteDocumentos=%s',async somenteDocumentos=>{
+ const original={id:'circ',portalClientId:'c',competencia:'2026-09',pgdasNumeroDeclaracao:'123',
+  pgdasDeclaracaoFileId:'declaracao-123',pgdasReciboFileId:'recibo-123',receitaBruta:1000,
+  dasTotal:100,dasPago:false,dasStatus:'OPEN',metadata:{declaracaoPendente:'124',declaracaoConfirmadaEm:'2026-09-30T00:00:00.000Z'}};
+ let persisted={...original,metadata:{...original.metadata},updatedAt:new Date('2026-09-30T00:00:00.000Z')};
+ prisma.companyMonthlyCircular.updateMany.mockImplementation(async({where,data})=>{
+  const expected={id:persisted.id,updatedAt:persisted.updatedAt,pgdasNumeroDeclaracao:persisted.pgdasNumeroDeclaracao,pgdasDeclaracaoFileId:persisted.pgdasDeclaracaoFileId};
+  expect(where).toEqual(expected);
+  persisted={...persisted,...data,updatedAt:new Date()};return {count:1};
+ });
  prisma.companyMonthlyCircular.findUnique.mockImplementation(async()=>({...persisted}));
  prisma.companyMonthlyCircular.upsert.mockImplementation(async()=>({...persisted}));
  prisma.companyMonthlyCircular.update.mockImplementation(async({data})=>{persisted={...persisted,...data};return {...persisted};});
  SerproHttpClient.mockImplementation(()=>({post:jest.fn(async(_route,body)=>({dados:JSON.stringify(body.pedidoDados.idServico==='CONSDECLARACAO13'?{indiceDas:{numeroDas:'1',dasPago:true}}:{notFound:true})}))}));
- await syncPgdasByCompetencia({portalClientId:'c',competencia:'2026-09',somenteDocumentos,atualizar:true});
+ // GMR34–40: a notFound payload plus an unidentified index is inconclusive, not official absence.
+ await expect(syncPgdasByCompetencia({portalClientId:'c',competencia:'2026-09',somenteDocumentos,atualizar:true}))
+  .rejects.toMatchObject({code:'PGDAS_DECLARACAO_AMBIGUA',message:'Não foi possível concluir a consulta. Tente novamente.'});
+ expect(persisted).toMatchObject(original);
+ expect(persisted.serproSyncStatus).toBe('ERROR');
+ expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
+ expect(markGuidePaidBySerpro).not.toHaveBeenCalled();
+ expect(markGuideOpenBySerpro).not.toHaveBeenCalled();
+ expect(generateEntriesFromCircular).not.toHaveBeenCalled();
+ expect(marcarSemFaturamento).not.toHaveBeenCalled();
  expect({dasPago:persisted.dasPago,dasStatus:persisted.dasStatus}).toEqual({dasPago:false,dasStatus:'OPEN'});
  if(somenteDocumentos){expect(prisma.companyMonthlyCircular.update.mock.calls.every(([a])=>!Object.hasOwn(a.data,'dasPago')&&!Object.hasOwn(a.data,'dasStatus'))).toBe(true);expect(generateEntriesFromCircular).not.toHaveBeenCalled();}
 });
