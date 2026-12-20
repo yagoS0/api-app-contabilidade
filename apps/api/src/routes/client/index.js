@@ -95,6 +95,7 @@ import { buildCompanyDashboard } from "../../application/dashboard/buildCompanyD
 // fiscal, serviço de emissão e o mapa de desfechos — todos os mesmos de `POST /nfse/issue`.
 import { validateNfsePayload } from "../../application/validators/nfsePayload.js";
 import { NfseService } from "../../application/nfse/NfseService.js";
+import { createNfseRecorrenciasRouter } from "../nfseRecorrencias.js";
 import { resolveLegacyCompanyId } from "../middlewares/portalAccess.js";
 import { ensureEmissaoNfseAutorizada } from "../middlewares/emissaoNfseGate.js";
 import { responderResultadoEmissao, responderErroEmissao } from "../nfseEmissaoHttp.js";
@@ -295,51 +296,22 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
       legacy?.enderecoJson && typeof legacy.enderecoJson === "object"
         ? legacy.enderecoJson[field] || null
         : null;
-    /**
-     * ⚠⚠ O VISITANTE DO ESCRITÓRIO LISTA A CARTEIRA DELE, NÃO VÍNCULOS DE CLIENTE (30/08/2026).
-     *
-     * > Dono: *"não estou conseguindo acessar o portal do cliente com meu acesso de contador."*
-     *
-     * ⚠⚠ **ABRIR SÓ A PORTA ENTREGARIA UMA TELA VAZIA.** Esta rota lista por `companyClientUser`,
-     * e um usuário do escritório não tem vínculo nenhum ali — medido em 30/08/2026: **0** para o
-     * único usuário FIRM da base, contra **34** empresas na carteira dele (`companyFirmAccess`).
-     * Logado e sem empresa nenhuma é pior que a recusa clara.
-     *
-     * ⚠ A fonte muda; o RESTO da rota não. As duas consultas devolvem `{ role, company }`, então o
-     * serializador abaixo continua sendo um só — duas montagens do mesmo payload divergiriam na
-     * primeira correção.
-     * ⚠⚠ O papel devolvido é `FINANCEIRO`, o MESMO que `requireClientCompanyAccess` concede à
-     * visita. Mandar `OWNER` daqui faria a TELA oferecer emissão de nota e gestão de usuários que o
-     * servidor recusaria — botão impossível, e no caminho que pratica ato fiscal.
-     */
-    const ehVisitaDoEscritorio = req.auth?.user?.podeAbrirPortalDoCliente === true;
-    /**
-     * ⚠⚠ O MESTRE — decisão do dono, 01/09/2026: *"o meu login e senha em ambos os portais é de
-     * mestre, eu posso executar o que eu quiser, emitir nota em qualquer empresa etc, apenas o meu
-     * deve fazer isso."*
-     *
-     * ⚠⚠ ISTO REVERTE, PARA O `admin` E SÓ PARA ELE, o piso FINANCEIRO de 30/08. A mecânica já
-     * existia inteira: `role === "admin"` é o bypass dos três middlewares — em
-     * `requireClientCompanyAccess` ele vira OWNER ANTES do ramo da visita, e no portão de emissão
-     * ele passa por `isAdminLike` sem nunca receber a marca `visitaDoEscritorio`. O que faltava era
-     * ESTA listagem dizer a verdade: ela mandava `FINANCEIRO`, e a tela escondia botões que o
-     * servidor aceitaria — o "botão impossível" ao contrário, igualmente ruim.
-     *
-     * ⚠ O papel serializado ESPELHA o que `requireClientCompanyAccess` vai conceder — nunca decide.
-     * ⚠ A visita SEM `admin` continua exatamente como era: FINANCEIRO, só para ver. É o "apenas o
-     * meu": mestre é o role, não a marca da porta.
-     */
-    const ehMestre = String(req.auth?.user?.role || "").toLowerCase() === "admin";
-    const links = ehVisitaDoEscritorio
-      ? (await prisma.companyFirmAccess.findMany({
-          where: { userId, status: "ACTIVE" },
-          include: { company: { select: LEGACY_COMPANY_DA_LISTA } },
-        })).map((l) => ({ ...l, role: ehMestre ? "OWNER" : "FINANCEIRO" }))
-      : await prisma.companyClientUser.findMany({
-          where: { userId, status: "ACTIVE" },
-          include: { company: { select: LEGACY_COMPANY_DA_LISTA } },
-          orderBy: { createdAt: "desc" },
-        });
+    const visita = req.auth.user.podeAbrirPortalDoCliente === true;
+    const filtro = {
+      where: { userId, status: "ACTIVE" },
+      include: { company: { select: LEGACY_COMPANY_DA_LISTA } },
+    };
+    const links = !visita || String(req.auth.user.role).toLowerCase() === "admin"
+      ? await prisma.companyClientUser.findMany({ ...filtro, orderBy: { createdAt: "desc" } })
+      : [];
+    if (visita) {
+      const clientes = new Set(links.map(link => link.company.id));
+      for (const link of await prisma.companyFirmAccess.findMany(filtro)) {
+        if (!clientes.has(link.company.id)) {
+          links.push({ ...link, role: "FINANCEIRO", visitaDoEscritorio: true });
+        }
+      }
+    }
     const companyIds = links.map((link) => link.company.companyId).filter(Boolean);
     const legacyCompanies = companyIds.length
       ? await prisma.company.findMany({
@@ -374,6 +346,7 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
           companyId: link.company.id,
           portalId: link.company.id,
           myRole: link.role,
+          visitaDoEscritorio: link.visitaDoEscritorio === true,
           razao: link.company.razao,
           cnpj: link.company.cnpj,
           inscricaoMunicipal: link.company.inscricaoMunicipal || legacy?.inscricaoMunicipal || null,
@@ -385,10 +358,7 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
           // sendo `ensureEmissaoNfseAutorizada` (empresa liberada **e** papel ≥ CLIENT_ADMIN), no
           // servidor, a cada emissão. Aqui é só o que a tela precisa para não oferecer um botão que
           // vai ser recusado. `=== true` porque autorização não se abre por coerção de tipo.
-          // ⚠ O MESTRE vê o botão de emitir em toda empresa: `ensureEmissaoNfseAutorizada` o
-          // aceita por `isAdminLike` SEM consultar a flag, e esconder o botão aqui seria a tela
-          // recusando o que o servidor aceita. Para todo mundo, a flag continua mandando.
-          emissaoNfseLiberada: (ehVisitaDoEscritorio && ehMestre) || link.company.emissaoClienteLiberada === true,
+          emissaoNfseLiberada: link.company.emissaoClienteLiberada === true,
           guideNotificationEmail: link.company.guideNotificationEmail || null,
           email: legacyEmail,
           telefone: legacy?.telefone || null,
@@ -802,6 +772,7 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
   );
 
   // Reuso do módulo atual de notas/sync sob novo prefixo.
+  router.use("/companies/:clientId/invoices", requireClientCompanyAccess());
   router.use("/companies/:clientId/invoices/sync", syncRouter);
   router.use("/companies/:clientId/invoices", invoicesRouter);
 
@@ -1804,6 +1775,12 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
   // mesma família do `legacyCompanySelect`, que já mordeu três vezes.
   // ⚠ Só o escopo da MEMÓRIA usa o id resolvido; o de ACESSO continua sendo o do path.
   router.use(
+    "/companies/:companyId/nfse/recorrencias",
+    (req, res, next) => requireClientCompanyAccess(req.method === "GET" ? undefined : "CLIENT_ADMIN")(req, res, next),
+    createNfseRecorrenciasRouter({ log, portalCliente: true })
+  );
+
+  router.use(
     "/companies/:companyId/nfse/lote",
     requireClientCompanyAccess(),
     createNfseLoteRouter({ log, resolverCompanyId: resolveLegacyCompanyId })
@@ -2000,7 +1977,18 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
       if (!portao.ok) return;
 
       try {
+        const autorId = req.auth.user.id;
         const result = await NfseService.issue({
+          autorizarEnvioFinal: async () => {
+            const negar = () => {
+              throw Object.assign(new Error("Autorização de emissão indisponível."), { antesDoPost: true });
+            };
+            if (!(await ensureAuthorized(req, res, { allowApiKeyFallback: false })) || req.auth?.user?.id !== autorId) negar();
+            let permitido = false;
+            await requireClientCompanyAccess()(req, res, () => { permitido = true; });
+            if (!permitido || req.params.companyId !== portalClientId) negar();
+            if (!(await ensureEmissaoNfseAutorizada(req, res, legacyCompanyId, { log })).ok) negar();
+          },
           data: { ...validation.data, companyId: legacyCompanyId },
           log,
           // Reaproveita a linha da tentativa anterior em vez de queimar um número novo — não
@@ -2008,9 +1996,9 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
           // quando o desfecho anterior foi TRANSPORTE (número em estado indeterminado).
           retryInvoiceId: req.body?.retryInvoiceId || null,
         });
-        return responderResultadoEmissao(res, result);
+        if (!res.headersSent) return responderResultadoEmissao(res, result);
       } catch (err) {
-        return responderErroEmissao(res, err, { log });
+        if (!res.headersSent) return responderErroEmissao(res, err, { log });
       }
     }
   );

@@ -1,3 +1,4 @@
+import "./emissor-apresentacao.css";
 import { AvisoPeriodo } from "@contabilidade/shared/aviso-periodo";
 import { normalizarDocumento } from "@contabilidade/shared/documentos-fiscais";
 import { ConfigurarRecorrencia, ListaRecorrencias } from '@contabilidade/shared/nfse-recorrencias';
@@ -1330,8 +1331,9 @@ export function EmitirNotaPage({ empresa, aoVoltarParaNotas, aoRecarregarEmpresa
 
           <div className="page-split emissor-mobile">
             <form className="pane pane-form" onSubmit={emitir} id="formulario-emissao-nfse">
+              <p className="hint emissor-legenda"><span className="emissor-obrigatorio" aria-hidden="true">*</span> Campos obrigatórios</p>
               <fieldset>
-                <legend>Para quem</legend>
+                <legend>Tomador <span className="emissor-contexto">(para quem você está emitindo)</span></legend>
 
                 {/* ── OS TOMADORES PARA QUEM ESTA EMPRESA JÁ EMITIU ───────────────────────────
                     > Dono (20/08/2026): *"na aba de emissão deve haver um seletor para
@@ -1385,7 +1387,7 @@ export function EmitirNotaPage({ empresa, aoVoltarParaNotas, aoRecarregarEmpresa
                 ) : null}
 
                 <label htmlFor="emitir-doc">
-                  CNPJ ou CPF do tomador
+                  CNPJ ou CPF do tomador<span className="emissor-obrigatorio" aria-hidden="true">*</span>
                   <input
                     id="emitir-doc"
                     autoCapitalize="characters"
@@ -1451,7 +1453,7 @@ export function EmitirNotaPage({ empresa, aoVoltarParaNotas, aoRecarregarEmpresa
                 ) : null}
 
                 <label htmlFor="emitir-nome">
-                  Nome ou razão social
+                  Nome ou razão social<span className="emissor-obrigatorio" aria-hidden="true">*</span>
                   <RotuloOrigem origem={origemNome} daMemoria={escolhaDaMemoria?.nomeDaMemoria} />
                   <input
                     id="emitir-nome"
@@ -1502,7 +1504,7 @@ export function EmitirNotaPage({ empresa, aoVoltarParaNotas, aoRecarregarEmpresa
                   />
                 </legend>
                 <label htmlFor="emitir-cep">
-                  CEP
+                  CEP<span className="emissor-obrigatorio" aria-hidden="true">*</span>
                   <input id="emitir-cep" inputMode="numeric" required value={form.cep} onChange={event => {
                     const cepAnterior = apenasDigitos(formRef.current.cep);
                     if (cepAnterior && cepAnterior !== apenasDigitos(event.target.value)) {
@@ -1539,7 +1541,7 @@ export function EmitirNotaPage({ empresa, aoVoltarParaNotas, aoRecarregarEmpresa
                 />
 
                 <label htmlFor="emitir-logradouro">
-                  Logradouro
+                  Logradouro<span className="emissor-obrigatorio" aria-hidden="true">*</span>
                   <input
                     id="emitir-logradouro"
                     required
@@ -1549,7 +1551,7 @@ export function EmitirNotaPage({ empresa, aoVoltarParaNotas, aoRecarregarEmpresa
                 </label>
                 <div className="filters">
                   <label htmlFor="emitir-numero">
-                    Número
+                    Número<span className="emissor-obrigatorio" aria-hidden="true">*</span>
                     <input id="emitir-numero" required value={form.numero} onChange={campoDoTomador("numero", setOrigemEndereco)} />
                   </label>
                   <label htmlFor="emitir-complemento">
@@ -1562,7 +1564,7 @@ export function EmitirNotaPage({ empresa, aoVoltarParaNotas, aoRecarregarEmpresa
                   </label>
                 </div>
                 <label htmlFor="emitir-bairro">
-                  Bairro
+                  Bairro<span className="emissor-obrigatorio" aria-hidden="true">*</span>
                   <input id="emitir-bairro" required value={form.bairro} onChange={campoDoTomador("bairro", setOrigemEndereco)} />
                 </label>
               </fieldset>
@@ -1570,7 +1572,7 @@ export function EmitirNotaPage({ empresa, aoVoltarParaNotas, aoRecarregarEmpresa
               <fieldset>
                 <legend>O que foi prestado</legend>
                 <label htmlFor="emitir-descricao">
-                  Descrição do serviço
+                  Descrição do serviço<span className="emissor-obrigatorio" aria-hidden="true">*</span>
                   <textarea
                     id="emitir-descricao"
                     rows={3}
@@ -1666,7 +1668,7 @@ export function EmitirNotaPage({ empresa, aoVoltarParaNotas, aoRecarregarEmpresa
 
                 <div className="filters">
                   <label htmlFor="emitir-valor">
-                    Valor dos serviços (R$)
+                    Valor dos serviços (R$)<span className="emissor-obrigatorio" aria-hidden="true">*</span>
                     {/* ⚠⚠ CAMPO DE MOEDA MASCARADO — ele só consegue conter `1.234,56`. Era
                         `type="number"` (separador PONTO), e o dono pediu vírgula. A máscara não
                         "aceita as duas grafias": a ambígua não pode ser digitada. Ver
@@ -2021,7 +2023,7 @@ export function EmitirNotaPage({ empresa, aoVoltarParaNotas, aoRecarregarEmpresa
                     {aliquotaNoFormulario ? (
                       <>
                         <label htmlFor="emitir-aliquota">
-                          Alíquota do ISS (%)
+                          Alíquota do ISS (%)<span className="emissor-obrigatorio" aria-hidden="true">*</span>
                           <input
                             id="emitir-aliquota"
                             type="number"

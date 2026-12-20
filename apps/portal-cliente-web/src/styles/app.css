@@ -413,6 +413,25 @@ dl { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; f
 dl dt { color: var(--muted); }
 dl dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
+.emissor-resumo {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--gap);
+  padding: var(--gap);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.emissor-resumo > div:last-child {
+  grid-column: 1 / -1;
+}
+
+.emissor-resumo dd {
+  margin-top: 4px;
+  text-align: start;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
 /* O líquido em destaque. Verde é CONCLUÍDO/valor, o mesmo uso do protótipo. */
 .total { display: flex; justify-content: space-between; align-items: baseline; gap: var(--gap);
   border-top: 1px solid var(--border); margin-top: var(--gap); padding-top: var(--gap); }

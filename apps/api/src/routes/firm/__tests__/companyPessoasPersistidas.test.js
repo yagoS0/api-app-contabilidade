@@ -50,6 +50,8 @@ const COMPANY_LEGACY_ID = "company-legacy-1";
 const CNPJ = "11222333000181";
 
 const USUARIO_LOGADO = { id: "user-firm-1", role: "admin", accountType: "FIRM", email: "admin@escritorio.com" };
+const CLIENTE = { id: "user-client-1", role: "user", accountType: "CLIENT" };
+const FINANCEIRO = { ...CLIENTE, id: "user-financeiro-test" };
 
 function montarApp(user = USUARIO_LOGADO) {
   const app = express();
@@ -104,6 +106,13 @@ function prepararBanco({ titular = null, partners = [] } = {}) {
   prismaMock.partner.update.mockImplementation(async ({ where,data }) => { const p=banco.company.partners.find(p=>p.id===where.id); Object.assign(p,data); return p; });
   prismaMock.partner.delete.mockImplementation(async ({ where }) => { const p=banco.company.partners.find(p=>p.id===where.id); banco.company.partners=banco.company.partners.filter(p=>p.id!==where.id); return p; });
   prismaMock.companyClientUser.findFirst.mockResolvedValue(null);
+  prismaMock.companyClientUser.findUnique.mockImplementation(async ({ where }) => {
+    const par = where.companyId_userId;
+    if (par?.companyId !== PORTAL_ID) return null;
+    if (par.userId === CLIENTE.id) return { role: "CLIENT_ADMIN", status: "ACTIVE" };
+    if (par.userId === FINANCEIRO.id) return { role: "FINANCEIRO", status: "ACTIVE" };
+    return null;
+  });
   prismaMock.guide.findMany.mockResolvedValue([]);
 }
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -135,23 +144,23 @@ test('resolução explícita socios vazio permite titular sem limpeza implícita
 });
 test('client POST não acrescenta sócio a titular persistido',async()=>{
   prepararBanco({titular:TITULAR});const antes=clone(banco);
-  const r=await request(montarApp()).post(`/client/companies/${PORTAL_ID}/partners`).send({name:'Bia'});
+  const r=await request(montarApp(CLIENTE)).post(`/client/companies/${PORTAL_ID}/partners`).send({name:'Bia'});
   expect(r.status).toBe(400);expect(r.body.error).toBe('company_titular_invalid');expect(banco).toEqual(antes);expect(prismaMock.partner.create).not.toHaveBeenCalled();
 });
 test('client POST sem titular mantém cadastro de sócio permitido',async()=>{
-  prepararBanco();const r=await request(montarApp()).post(`/client/companies/${PORTAL_ID}/partners`).send({name:'Bia'});
+  prepararBanco();const r=await request(montarApp(CLIENTE)).post(`/client/companies/${PORTAL_ID}/partners`).send({name:'Bia'});
   expect(r.status).toBe(201);expect(banco.company.partners).toHaveLength(1);expect(prismaMock.$queryRaw).toHaveBeenCalled();
 });
 test('client PATCH recusa conflito legado sem alterar pessoa; DELETE explícito pode resolver',async()=>{
   prepararBanco({titular:TITULAR,partners:[SOCIO]});const antes=clone(banco);
-  let r=await request(montarApp()).patch(`/client/companies/${PORTAL_ID}/partners/${SOCIO.id}`).send({name:'Não alterar'});
+  let r=await request(montarApp(CLIENTE)).patch(`/client/companies/${PORTAL_ID}/partners/${SOCIO.id}`).send({name:'Não alterar'});
   expect(r.status).toBe(400);expect(banco).toEqual(antes);
-  r=await request(montarApp()).delete(`/client/companies/${PORTAL_ID}/partners/${SOCIO.id}`);
+  r=await request(montarApp(CLIENTE)).delete(`/client/companies/${PORTAL_ID}/partners/${SOCIO.id}`);
   expect(r.status).toBe(200);expect(banco.company.titular).toEqual(TITULAR);expect(banco.company.partners).toEqual([]);
 });
 test.each(['patch','delete'])('client %s não alcança pessoa ausente/fora da empresa',async metodo=>{
   prepararBanco({partners:[SOCIO]});const antes=clone(banco);
-  const r=await request(montarApp())[metodo](`/client/companies/${PORTAL_ID}/partners/other-company-person`).send({name:'Não alterar'});
+  const r=await request(montarApp(CLIENTE))[metodo](`/client/companies/${PORTAL_ID}/partners/other-company-person`).send({name:'Não alterar'});
   expect(r.status).toBe(404);expect(banco).toEqual(antes);
 });
 test('alteração sem campos de pessoas não converte nem apaga conflito legado',async()=>{
@@ -160,9 +169,23 @@ test('alteração sem campos de pessoas não converte nem apaga conflito legado'
   expect(r.status).toBe(200);expect(banco.company.titular).toEqual(antes.titular);expect(banco.company.partners).toEqual(antes.partners);
 });
 
+test.each([
+  [{ ...CLIENTE, id: 'user-sem-vinculo' }, PORTAL_ID],
+  [CLIENTE, 'portal-2'],
+])('client POST sem vínculo entre %j e %s recusa a inclusão sem gravação', async (usuario, empresa) => {
+  prepararBanco();
+  const antes = clone(banco);
+  const r = await request(montarApp(usuario)).post(`/client/companies/${empresa}/partners`).send({ name: 'Bia' });
+  expect(r.status).toBe(403);
+  expect(r.body.error).toBe('forbidden');
+  expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  expect(prismaMock.partner.create).not.toHaveBeenCalled();
+  expect(banco).toEqual(antes);
+});
+
 test('cliente financeiro continua sem permissão de alterar sócios, antes da transação',async()=>{
- prepararBanco();prismaMock.companyClientUser.findUnique.mockResolvedValue({role:'FINANCEIRO',status:'ACTIVE'});const antes=clone(banco);
- const app=montarApp({id:'user-financeiro-test',role:'user',accountType:'CLIENT'});
+ prepararBanco();const antes=clone(banco);
+ const app=montarApp(FINANCEIRO);
  for(const metodo of ['post','patch','delete']){
   const suffix=metodo==='post'?'':'/partner-test-1';const r=await request(app)[metodo](`/client/companies/${PORTAL_ID}/partners${suffix}`).send({name:'Não autorizado'});
   expect(r.status).toBe(403);expect(r.body.error).toBe('insufficient_role');

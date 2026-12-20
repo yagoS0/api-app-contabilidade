@@ -1,0 +1,49 @@
+.notas-emissao-acoes .btn-primary {
+  font-weight: 600;
+  padding-inline: 20px;
+}
+
+.notas-emissao-acoes .btn-primary span {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.lote-planilha-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-inline-start: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lote-planilha-acoes label {
+  min-width: 0;
+  margin: 0;
+}
+
+.lote-planilha-acoes input,
+.lote-planilha-acoes .btn,
+.notas-emissao-acoes .btn {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.emissor-legenda {
+  margin: 0 0 var(--gap);
+  text-align: end;
+}
+
+.emissor-obrigatorio {
+  color: var(--accent-orange);
+  font-weight: 600;
+  margin-inline-start: 3px;
+}
+
+@media (max-width: 640px) {
+  .lote-planilha-acoes,
+  .lote-planilha-acoes > * {
+    width: 100%;
+  }
+}

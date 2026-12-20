@@ -67,3 +67,42 @@ test('retomada não permite repetir o mês da última tentativa', async () => {
   db.nfseRecorrenciaExecucao.findFirst.mockResolvedValue({ competencia: '2026-10', status: 'REVISAO' });
   await expect(retomarRecorrencia({ companyId: 'empresa', id: 'rec', userId: 'u', inicio: '2026-10-31', db, hoje: '2026-10-06' })).rejects.toThrow('posterior');
 });
+
+test('PV04 — origem da autorização vem da rota e integra a idempotência', async () => {
+  const db = banco();
+  db.nfseRecorrencia.findUnique.mockResolvedValue(null);
+  const body = { requestId: '12345678-1234-4123-8123-123456789012', dia: 31, inicio: '2026-10-31',
+    confirmada: true, modelo: { ...modelo, portalClienteId: 'forjado' } };
+  const args = { companyId: 'empresa', userId: 'u', portalClienteId: 'pc', body, db, hoje: '2026-10-06' };
+  const salva = await criarRecorrencia(args);
+  expect(salva.modelo.portalClienteId).toBe('pc');
+  db.nfseRecorrencia.findUnique.mockResolvedValue(salva);
+  expect(await criarRecorrencia(args)).toEqual(salva);
+  await expect(criarRecorrencia({ ...args, portalClienteId: 'outra' })).rejects.toThrow('outros dados');
+});
+
+test.each([
+  ['pc', true], [undefined, true],
+  ['pc', false], [undefined, false],
+])('PV03/PV10 — portalClienteId %s, revogação após antesDeEnviar: %s', async (portalClienteId, revogar) => {
+  let autorizado = true;
+  const autorizar = jest.fn(async () => autorizado);
+  const envio = jest.fn();
+  const emitir = async ({ data, antesDeEnviar, autorizarEnvioFinal }) => {
+    expect(data.portalClienteId).toBeUndefined();
+    await antesDeEnviar('tentativa');
+    autorizado = !revogar;
+    await autorizarEnvioFinal();
+    envio();
+    return { status: 'issued', nfse: { id: 'tentativa' } };
+  };
+  const alvo = portalClienteId ? { ...item, modelo: { ...modelo, portalClienteId } } : item;
+  const resultado = await executarRecorrencia(alvo, { db: banco(), now, emitir, autorizar });
+  expect(autorizar).toHaveBeenCalledTimes(3);
+  expect(envio).toHaveBeenCalledTimes(revogar ? 0 : 1);
+  expect(resultado).toMatchObject({
+    invoiceId: 'tentativa',
+    status: revogar ? 'REVISAO' : 'EMITIDA',
+    erro: revogar ? 'Autorização interrompida antes da transmissão.' : null,
+  });
+});

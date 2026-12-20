@@ -386,22 +386,13 @@ describe("⚠⚠ o visitante do escritório é recusado no portão de emissão",
         reqDeVisita({ access: { role: "FINANCEIRO", visitaDoEscritorio: marca } }),
         res, "company-legada-1", {}
       );
-      // Sem a marca literal, o contador segue pelo caminho normal do escritório.
-      expect(r.ok).toBe(true);
+      expect(r.ok).toBe(false);
+      expect(res.corpo.error).not.toBe("EMISSAO_VISITA_DO_ESCRITORIO");
     }
   });
 });
 
-// ⚠⚠ O MESTRE EMITE PELO PORTAL DO CLIENTE — decisão do dono, 01/09/2026.
-//
-// > *"o meu login e senha em ambos os portais é de mestre, eu posso executar o que eu quiser,
-// > emitir nota em qualquer empresa etc, apenas o meu deve fazer isso."*
-//
-// ⚠ A trava da visita NÃO foi afrouxada — o mestre não passa POR ela, ele nunca a recebe:
-// `requireClientCompanyAccess` resolve `admin` ANTES do ramo da visita, então `req.access` chega
-// aqui como OWNER **sem** a marca `visitaDoEscritorio`, e o bypass `isAdminLike` faz o resto.
-// Mexer aqui não foi preciso, e este teste existe para provar que continua não sendo.
-describe("⚠⚠ o MESTRE (role admin) emite pelo portal do cliente", () => {
+describe("autorização por empresa e contexto de acesso", () => {
   function resFalso() {
     return {
       statusCode: null, corpo: null,
@@ -410,18 +401,46 @@ describe("⚠⚠ o MESTRE (role admin) emite pelo portal do cliente", () => {
     };
   }
 
-  it("⚠⚠ com o `req.access` que `requireClientCompanyAccess` REALMENTE monta para o admin, emite", async () => {
+  it.each([
+    ["FINANCEIRO", true, "EMISSAO_CLIENTE_PAPEL_INSUFICIENTE"],
+    ["CLIENT_ADMIN", false, "EMISSAO_CLIENTE_NAO_LIBERADA"],
+    ["CLIENT_ADMIN", true, null],
+  ])("PV09 — vínculo duplo com papel %s e liberação %s", async (role, liberada, codigo) => {
+    const user = usuarioCliente(role);
+    cenario.firmLink = { role: "ACCOUNTANT", status: "ACTIVE" };
+    cenario.emissaoClienteLiberada = liberada;
+    const req = { auth: { user }, params: { companyId: PORTAL_ID } };
+    const res = resFalso();
+    const cliente = await ensureEmissaoNfseAutorizada({ ...req, access: cenario.clientLink }, res, LEGACY_ID);
+    if (codigo) {
+      expect(cliente.ok).toBe(false);
+      expect(res.statusCode).toBe(403);
+      expect(res.corpo.codigo).toBe(codigo);
+    } else {
+      expect(cliente).toMatchObject({ ok: true, via: "CLIENTE_AUTORIZADO" });
+    }
+    const escritorio = await ensureEmissaoNfseAutorizada(req, resFalso(), LEGACY_ID);
+    expect(escritorio).toMatchObject({ ok: true, via: "ESCRITORIO" });
+  });
+
+  it.each([
+    [null, true, false], ["FINANCEIRO", true, false], ["OWNER", false, false],
+    ["CLIENT_ADMIN", true, true], ["OWNER", true, true],
+  ])("PV02 — vínculo %s e liberação %s", async (role, liberada, permitido) => {
+    cenario.emissaoClienteLiberada = liberada;
+    cenario.firmLink = { status: "ACTIVE" };
+    cenario.clientLink = role && { role, status: "ACTIVE" };
     const req = {
-      auth: { user: { id: "u-dono", role: "admin", accountType: "FIRM", podeAbrirPortalDoCliente: true } },
-      // A forma exata do ramo admin: OWNER, SEM a marca de visita.
-      access: { role: "OWNER", status: "ACTIVE" },
-      params: {}, body: {}, query: {},
+      auth: { user: { id: "u-mestre", role: "admin", accountType: "FIRM" } },
+      access: { role: "OWNER", status: "ACTIVE" }, params: { companyId: PORTAL_ID },
     };
     const res = resFalso();
-    const r = await ensureEmissaoNfseAutorizada(req, res, "company-legada-1", {});
-    expect(r.ok).toBe(true);
-    expect(r.via).toBe("ESCRITORIO");
-    expect(res.statusCode).toBeNull();
+    const r = await ensureEmissaoNfseAutorizada(req, res, LEGACY_ID);
+    expect(r.ok).toBe(permitido);
+    if (permitido) expect(r.via).toBe("CLIENTE_AUTORIZADO");
+    else expect(res.statusCode).toBe(403);
+    cenario.clientLink = null;
+    expect((await ensureEmissaoNfseAutorizada(req, resFalso(), LEGACY_ID)).ok).toBe(false);
   });
 
   it("⚠⚠ e o CONTADOR COMUM em visita continua recusado — o 'apenas o meu' é o role, não a marca", async () => {

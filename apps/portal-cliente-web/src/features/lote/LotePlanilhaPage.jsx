@@ -1,3 +1,4 @@
+import "../emitir/emissor-apresentacao.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { AlertaErro, Chip } from "../../components/ui";
@@ -405,23 +406,30 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
     <>
       <div className="page-header">
         <h1>Emissão em Lote</h1>
-        <div className="page-actions">
-          <button type="button" className="btn" onClick={aoVoltar}>
-            Voltar
+        <div className="lote-planilha-acoes">
+          <label htmlFor="arquivo-lote">
+            Planilha (.xlsx)
+            <input
+              id="arquivo-lote"
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={escolherArquivo}
+              disabled={fase !== "ocioso"}
+            />
+          </label>
+          <button type="button" className="btn" onClick={baixarModelo}>
+            Baixar modelo (.xlsx)
           </button>
         </div>
       </div>
 
+      <div>
+        <button type="button" className="btn" onClick={aoVoltar}>Voltar às notas</button>
+      </div>
+
       <div className="card">
         <h2>1. Baixe o modelo e preencha</h2>
-        <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-          <button type="button" className="btn" onClick={baixarModelo}>
-            Baixar modelo (.xlsx)
-          </button>
-          <span className="muted" style={{ fontSize: ".82rem" }}>
-            Uma linha por nota. A linha de exemplo do modelo não vira nota.
-          </span>
-        </div>
+        <p className="hint">Uma linha por nota. A linha de exemplo do modelo não vira nota.</p>
         {/* ⚠ DIZ O QUE FAZER, e é o que muda a decisão de quem preenche: são quatro colunas, e o
             resto do tomador só é pedido na conferência quando fizer falta. Sem esta frase, quem já
             usava o modelo de doze colunas procuraria por elas. */}
@@ -438,16 +446,7 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
 
       <div className="card">
         <h2>2. Envie a planilha preenchida</h2>
-        <label htmlFor="arquivo-lote">
-          Planilha (.xlsx)
-          <input
-            id="arquivo-lote"
-            type="file"
-            accept=".xlsx,.xls,.csv"
-            onChange={escolherArquivo}
-            disabled={fase !== "ocioso"}
-          />
-        </label>
+        {fase === "ocioso" && <p className="hint">{arquivo ? arquivo.name : 'Selecione o arquivo em Planilha no topo da página.'}</p>}
         {fase === "lendo" ? (
           <p className="muted" role="status">
             Conferindo a planilha…

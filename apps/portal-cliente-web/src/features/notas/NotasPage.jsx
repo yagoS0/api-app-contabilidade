@@ -1,3 +1,4 @@
+import "../emitir/emissor-apresentacao.css";
 import { dataEmissaoDaNota } from "./lib/dataEmissaoDaNota";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
@@ -361,60 +362,62 @@ export function NotasPage({ empresa, competencia: competenciaDaCasca, aoTrocarCo
     <>
       <div className="page-header">
         <h1>Notas emitidas</h1>
-        {/* ⚠⚠ ESTE BOTÃO SUBSTITUIU A ABA "EMITIR" (dono, 19/08/2026) — a aba foi removida
-            INTEIRA: menu, rota e estado (`shell/AppShell.jsx`, `lib/hooks.js`).
+        <div className="page-actions notas-emissao-acoes">
+          {/* ⚠⚠ O RÓTULO ERA "Preparar lote por planilha", E O COMENTÁRIO AQUI EXPLICAVA QUE ELE
+              NÃO PODIA PROMETER EMITIR — *"a emissão em lote não existe ainda"*. Ela passou a
+              existir em 20/08/2026, e a frase ficou falsa; **"Emissão em Lote" é o rótulo pedido
+              pelo dono em 21/08/2026**, e hoje ele é verdadeiro: a tela do outro lado confere linha
+              a linha E emite.
+              ⚠ Só o TEXTO mudou. `aoPrepararLote`, a chave de navegação e o `data-*` continuam como
+              estavam: neste app o despacho é por cadeia de `if` com chave em string, e renomear a
+              chave quebra em silêncio.
+              ⚠ Ele aparece SEMPRE, como o "Emitir nota" ao lado: baixar o modelo e conferir uma
+              planilha são LEITURA (a rota entra sem papel mínimo), então não há portão a espelhar —
+              quem recusa a EMISSÃO é o servidor, na rota que emite. */}
+          {/* ⚠ Mesma razão: preparar a planilha é leitura, mas a tela do lote EMITE — e a última
+              coisa que a visita pode fazer é emitir em série no CNPJ do cliente. */}
+          <button
+            type="button"
+            className="btn"
+            onClick={aoPrepararLote}
+            disabled={visitaDoEscritorio}
+            title={visitaDoEscritorio
+              ? "Você está como visita do escritório. A emissão em lote é feita pelo portal do escritório."
+              : undefined}
+          >
+            Emissão em Lote
+          </button>
+          {/* ⚠⚠ ESTE BOTÃO SUBSTITUIU A ABA "EMITIR" (dono, 19/08/2026) — a aba foi removida
+              INTEIRA: menu, rota e estado (`shell/AppShell.jsx`, `lib/hooks.js`).
 
-            ⚠ ELE APARECE SEMPRE, inclusive para quem NÃO pode emitir, e isso é a razão de a aba
-            aparecer sempre, herdada: escondê-lo deixaria o cliente sem saber que a emissão existe
-            e que ela depende de um clique do contador. Quem não pode cai na tela do outro lado,
-            que diz QUAL guarda está fechada e o que fazer — e que tem o seu próprio "Voltar".
-            Um botão desabilitado aqui não serviria: o motivo não cabe num `title`, e o portão é
-            resposta do servidor, não da lista. */}
-        {/* ⚠⚠ A EXCEÇÃO DA VISITA DO ESCRITÓRIO (31/08/2026) — e ela NÃO contradiz a regra acima.
-            A regra existe porque a lista **não sabe** se o portão do cliente está aberto: aquilo é
-            resposta do servidor. Aqui ela SABE, localmente e sem perguntar a ninguém — quem está
-            logado é do escritório, e a faixa no topo desta mesma tela já diz ao visitante que
-            *"emitir nota, pró-labore e o certificado ficam fechados aqui"*.
-            ⚠ Oferecer o botão depois dessa frase é a tela se contradizendo em duas linhas. E o
-            motivo CABE no `title`, porque é um só e é conhecido.
-            ⚠⚠ A GARANTIA CONTINUA SENDO O SERVIDOR: `ensureEmissaoNfseAutorizada` recusa a visita
-            com `EMISSAO_VISITA_DO_ESCRITORIO`, antes de tocar no banco. Isto aqui é a conveniência
-            de não oferecer um ato fiscal irreversível que vai ser recusado. */}
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={aoEmitir}
-          disabled={visitaDoEscritorio}
-          title={visitaDoEscritorio
-            ? "Você está como visita do escritório. Emitir nota em nome do cliente é feito pelo portal do escritório."
-            : undefined}
-        >
-          Emitir nota
-        </button>
-        {/* ⚠⚠ O RÓTULO ERA "Preparar lote por planilha", E O COMENTÁRIO AQUI EXPLICAVA QUE ELE
-            NÃO PODIA PROMETER EMITIR — *"a emissão em lote não existe ainda"*. Ela passou a
-            existir em 20/08/2026, e a frase ficou falsa; **"Emissão em Lote" é o rótulo pedido
-            pelo dono em 21/08/2026**, e hoje ele é verdadeiro: a tela do outro lado confere linha
-            a linha E emite.
-            ⚠ Só o TEXTO mudou. `aoPrepararLote`, a chave de navegação e o `data-*` continuam como
-            estavam: neste app o despacho é por cadeia de `if` com chave em string, e renomear a
-            chave quebra em silêncio.
-            ⚠ Ele aparece SEMPRE, como o "Emitir nota" ao lado: baixar o modelo e conferir uma
-            planilha são LEITURA (a rota entra sem papel mínimo), então não há portão a espelhar —
-            quem recusa a EMISSÃO é o servidor, na rota que emite. */}
-        {/* ⚠ Mesma razão: preparar a planilha é leitura, mas a tela do lote EMITE — e a última
-            coisa que a visita pode fazer é emitir em série no CNPJ do cliente. */}
-        <button
-          type="button"
-          className="btn"
-          onClick={aoPrepararLote}
-          disabled={visitaDoEscritorio}
-          title={visitaDoEscritorio
-            ? "Você está como visita do escritório. A emissão em lote é feita pelo portal do escritório."
-            : undefined}
-        >
-          Emissão em Lote
-        </button>
+              ⚠ ELE APARECE SEMPRE, inclusive para quem NÃO pode emitir, e isso é a razão de a aba
+              aparecer sempre, herdada: escondê-lo deixaria o cliente sem saber que a emissão existe
+              e que ela depende de um clique do contador. Quem não pode cai na tela do outro lado,
+              que diz QUAL guarda está fechada e o que fazer — e que tem o seu próprio "Voltar".
+              Um botão desabilitado aqui não serviria: o motivo não cabe num `title`, e o portão é
+              resposta do servidor, não da lista. */}
+          {/* ⚠⚠ A EXCEÇÃO DA VISITA DO ESCRITÓRIO (31/08/2026) — e ela NÃO contradiz a regra acima.
+              A regra existe porque a lista **não sabe** se o portão do cliente está aberto: aquilo é
+              resposta do servidor. Aqui ela SABE, localmente e sem perguntar a ninguém — quem está
+              logado é do escritório, e a faixa no topo desta mesma tela já diz ao visitante que
+              *"emitir nota, pró-labore e o certificado ficam fechados aqui"*.
+              ⚠ Oferecer o botão depois dessa frase é a tela se contradizendo em duas linhas. E o
+              motivo CABE no `title`, porque é um só e é conhecido.
+              ⚠⚠ A GARANTIA CONTINUA SENDO O SERVIDOR: `ensureEmissaoNfseAutorizada` recusa a visita
+              com `EMISSAO_VISITA_DO_ESCRITORIO`, antes de tocar no banco. Isto aqui é a conveniência
+              de não oferecer um ato fiscal irreversível que vai ser recusado. */}
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={aoEmitir}
+            disabled={visitaDoEscritorio}
+            title={visitaDoEscritorio
+              ? "Você está como visita do escritório. Emitir nota em nome do cliente é feito pelo portal do escritório."
+              : undefined}
+          >
+            <span aria-hidden="true">+</span> Emitir nota
+          </button>
+        </div>
       </div>
 
       <div className="card">
@@ -515,7 +518,7 @@ export function NotasPage({ empresa, competencia: competenciaDaCasca, aoTrocarCo
               </p>
             ) : null}
             {resposta?.summary?.datasIndeterminadas > 0 ? <p role="status">{resposta.summary.datasIndeterminadas} nota(s) com data de emissão a verificar.</p> : null}
-            <table className="table">
+            <table className="table table--notas-emitidas">
               <thead>
                 <tr>
                   {/*
@@ -582,11 +585,11 @@ export function NotasPage({ empresa, competencia: competenciaDaCasca, aoTrocarCo
                           onChange={() => alternar(nota.invoiceId)}
                         />
                       </td>
-                      <td>{texto(nota.numero)}</td>
+                      <td className="nota-numero">{texto(nota.numero)}</td>
                       <td>{texto(nota.type)}</td>
                       <td>{dataEmissaoDaNota(nota)}</td>
                       <td>{fmtCompetencia(nota.competencia)}</td>
-                      <td>
+                      <td className="nota-tomador">
                         <span className="truncar" title={texto(nota.tomador?.nome)}>
                           {texto(nota.tomador?.nome)}
                         </span>

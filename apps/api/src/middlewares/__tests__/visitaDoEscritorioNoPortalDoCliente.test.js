@@ -3,12 +3,6 @@
 // > Dono: *"não estou conseguindo acessar o portal do cliente com meu acesso de contador (…) o meu
 // > acesso admin deve ser o único a conseguir isso."*
 //
-// A porta é uma marca POR USUÁRIO (`podeAbrirPortalDoCliente`), e não o `role`. ⚠⚠ `role: "admin"`
-// é **bypass total** nos três middlewares desta casa: quem o tem ganha OWNER em qualquer empresa do
-// banco, fora da carteira inclusive. Promover a conta para abrir uma porta daria privilégio sobre o
-// sistema inteiro — e, medido em 30/08/2026, **zero** usuários têm esse role, então aquela exceção
-// nunca foi exercida por ninguém.
-//
 // ⚠⚠ O QUE ESTA SUÍTE PROTEGE NÃO É A PORTA, É O PISO. O portal do cliente **emite NFS-e**, e a
 // emissão exige `CLIENT_ADMIN`+. Com OWNER, o contador emitiria nota fiscal em nome do cliente, no
 // CNPJ dele, sem volta — a NFS-e não tem inutilização.
@@ -139,43 +133,35 @@ describe("⚠⚠ o ESCOPO — a carteira dele, nunca 'qualquer empresa'", () => 
   });
 });
 
-// ─────────────────────────────────────────────────────────────────────────────────────────────────
-// ⚠⚠ O MESTRE — decisão do dono, 01/09/2026, e ela REVERTE o piso para UMA conta.
-//
-// > Dono: *"o meu login e senha em ambos os portais é de mestre, eu posso executar o que eu quiser,
-// > emitir nota em qualquer empresa etc, apenas o meu deve fazer isso."*
-//
-// O cabeçalho desta suíte dizia que promover a conta a `admin` "daria privilégio sobre o sistema
-// inteiro" — e é LITERALMENTE o que foi pedido. O mecanismo não mudou uma linha: `role === "admin"`
-// sempre foi o bypass; o que mudou foi a conta do dono passar a tê-lo. O piso FINANCEIRO continua
-// de pé para QUALQUER OUTRO usuário com a marca da porta — mestre é o ROLE, não a marca.
-// ─────────────────────────────────────────────────────────────────────────────────────────────────
-describe("⚠⚠ o MESTRE — `role: admin` passa por cima do piso, e só ele", () => {
-  const MESTRE = { id: "u-dono", role: "admin", accountType: "FIRM", podeAbrirPortalDoCliente: true };
 
-  it("⚠⚠ entra como OWNER mesmo onde a visita é recusada — o piso não o alcança", async () => {
-    const { req, res } = chamada(MESTRE);
-    let passou = false;
-    await requireClientCompanyAccess("OWNER")(req, res, () => { passou = true; });
-    expect(passou).toBe(true);
-    expect(req.access.role).toBe("OWNER");
-    // ⚠ E SEM a marca de visita: é ela que o portão de emissão usa para recusar — o mestre não a
-    // recebe, e é por isso que ele emite.
-    expect(req.access.visitaDoEscritorio).toBeUndefined();
+describe("PV01–PV05 — administrador no portal do cliente", () => {
+  const mestre = { ...VISITANTE, role: "admin" };
+  it("recusa empresa sem vínculo e revalida a sessão após revogação", async () => {
+    mockFindUniqueFirm.mockResolvedValue(null);
+    mockFindUniqueClient.mockResolvedValueOnce({ status: "ACTIVE", role: "CLIENT_ADMIN" })
+      .mockResolvedValueOnce({ status: "SUSPENDED", role: "CLIENT_ADMIN" });
+    const next = jest.fn();
+    for (const companyId of ["pc-1", "pc-1", "outro-escritorio"]) {
+      const { req, res } = chamada(mestre, { companyId });
+      await requireClientCompanyAccess()(req, res, next);
+      if (req.access) expect(req.access.role).toBe("CLIENT_ADMIN");
+      else expect(res.statusCode).toBe(403);
+    }
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(mockFindUniqueClient).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { companyId_userId: { companyId: "outro-escritorio", userId: mestre.id } },
+    }));
   });
 
-  it("⚠ 'qualquer empresa' é literal — o ramo nem consulta a carteira", async () => {
-    const { req, res } = chamada(MESTRE, { companyId: "pc-de-outro-escritorio" });
-    let passou = false;
-    await requireClientCompanyAccess()(req, res, () => { passou = true; });
-    expect(passou).toBe(true);
-    expect(mockFindUniqueFirm).not.toHaveBeenCalled();
-    expect(mockFindUniqueClient).not.toHaveBeenCalled();
-  });
-
-  it("⚠⚠ e o VISITANTE COMUM continua no piso — é o 'apenas o meu'", async () => {
-    const { req, res } = chamada(VISITANTE);
-    await requireClientCompanyAccess("OWNER")(req, res, () => {});
-    expect(res.statusCode).toBe(403);
+  it.each([null, "FINANCEIRO", "CLIENT_ADMIN", "OWNER"])("respeita o papel %s", async role => {
+    mockFindUniqueClient.mockResolvedValue(role && { status: "ACTIVE", role });
+    const { req, res } = chamada(mestre);
+    await requireClientCompanyAccess()(req, res, jest.fn());
+    expect(req.access.role).toBe(role || "FINANCEIRO");
+    expect(Boolean(req.access.visitaDoEscritorio)).toBe(!role);
+    const next = jest.fn();
+    await requireClientCompanyAccess("OWNER")(req, res, next);
+    expect(next).toHaveBeenCalledTimes(role === "OWNER" ? 1 : 0);
+    if (role !== "OWNER") expect(res.statusCode).toBe(403);
   });
 });

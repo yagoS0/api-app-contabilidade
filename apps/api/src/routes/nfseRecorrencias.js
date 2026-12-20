@@ -1,3 +1,5 @@
+import { requireAccountType } from '../middlewares/requireAccountType.js';
+import { requireClientCompanyAccess } from '../middlewares/requireClientCompanyAccess.js';
 import { Router } from 'express';
 import { prisma } from '../infrastructure/db/prisma.js';
 import { NFSE_ENV } from '../config.js';
@@ -12,19 +14,40 @@ export async function autorizarExecucaoRecorrente(item) {
   if (!user || user.status !== 'active') return false;
   const req = { auth: { user } };
   const res = { status() { return this; }, json() { return this; } };
-  if (!(await ensureLegacyCompanyAccess(req, res, item.companyId)).ok) return false;
+  const origem = item.modelo?.portalClienteId;
+  // Sem origem comprovada, o mestre também precisa de autorização atual no estabelecimento.
+  if (origem || String(user.role).toLowerCase() === 'admin') {
+    if (!item.companyId) return false;
+    const portal = await prisma.portalClient.findUnique({
+      where: { companyId: item.companyId }, select: { id: true },
+    });
+    if (!portal?.id || (origem && origem !== portal.id)) return false;
+    let contaPermitida = false;
+    requireAccountType('CLIENT')(req, res, () => { contaPermitida = true; });
+    if (!contaPermitida) return false;
+    req.params = { companyId: portal.id };
+    let autorizado = false;
+    await requireClientCompanyAccess('CLIENT_ADMIN')(req, res, () => { autorizado = true; });
+    if (!autorizado) return false;
+  } else if (!(await ensureLegacyCompanyAccess(req, res, item.companyId)).ok) return false;
   return (await ensureEmissaoNfseAutorizada(req, res, item.companyId)).ok;
 }
 
-export function createNfseRecorrenciasRouter({ ensureAuthorized, log }) {
-  const router = Router();
+export function createNfseRecorrenciasRouter({ ensureAuthorized, log, portalCliente = false }) {
+  const router = Router({ mergeParams: true });
   router.use(async (req, res, next) => {
     try {
-      if (!(await ensureAuthorized(req, res, { allowApiKeyFallback: false }))) return;
-      const id = await resolveLegacyCompanyId(req.query.companyId || req.body?.companyId);
+      if (portalCliente && !req.access) return res.status(403).json({ error: 'forbidden' });
+      if (!portalCliente && !(await ensureAuthorized(req, res, { allowApiKeyFallback: false }))) return;
+      const id = portalCliente
+        ? (await prisma.portalClient.findUnique({
+            where: { id: req.params.companyId }, select: { companyId: true },
+          }))?.companyId
+        : await resolveLegacyCompanyId(req.query.companyId || req.body?.companyId);
       if (!id) return res.status(404).json({ message: 'Empresa não encontrada.' });
-      if (!(await ensureLegacyCompanyAccess(req, res, id)).ok) return;
-      if (!(await ensureEmissaoNfseAutorizada(req, res, id, { log })).ok) return;
+      if (!portalCliente && !(await ensureLegacyCompanyAccess(req, res, id)).ok) return;
+      const leituraCliente = portalCliente && req.method === 'GET';
+      if (!leituraCliente && !(await ensureEmissaoNfseAutorizada(req, res, id, { log })).ok) return;
       req.recorrenciaCompanyId = id;
       next();
     } catch (e) { next(e); }
@@ -34,7 +57,7 @@ export function createNfseRecorrenciasRouter({ ensureAuthorized, log }) {
     catch (e) { next(e); }
   });
   router.post('/', async (req, res, next) => {
-    try { res.status(201).json(await criarRecorrencia({ companyId: req.recorrenciaCompanyId, userId: req.auth.user.id, body: req.body })); }
+    try { res.status(201).json(await criarRecorrencia({ companyId: req.recorrenciaCompanyId, userId: req.auth.user.id, portalClienteId: portalCliente ? req.params.companyId : null, body: req.body })); }
     catch (e) { next(e); }
   });
   router.post('/:id/pausar', async (req, res, next) => {
@@ -46,7 +69,7 @@ export function createNfseRecorrenciasRouter({ ensureAuthorized, log }) {
   router.post('/:id/retomar', async (req, res, next) => {
     try {
       if (req.body.confirmada !== true) return res.status(400).json({ message: 'Confirme a retomada mensal.' });
-      await retomarRecorrencia({ companyId: req.recorrenciaCompanyId, id: req.params.id, userId: req.auth.user.id, inicio: req.body.inicio });
+      await retomarRecorrencia({ companyId: req.recorrenciaCompanyId, id: req.params.id, userId: req.auth.user.id, portalClienteId: portalCliente ? req.params.companyId : null, inicio: req.body.inicio });
       res.json({ ok: true });
     } catch (e) { next(e); }
   });
