@@ -15,8 +15,8 @@ async function main(){
  assert.equal(git('rev-parse','HEAD'),approvedRuntime);assert.equal(git('status','--porcelain'),'');
  const config=json(configPath);
  assert.equal(config.governance,approvedRuntime);
- assert.equal(config.budget.previousConsumed,28);assert.equal(config.budget.accumulatedMaximum,62);
- assert.equal(config.budget.phaseMaximum,34);
+ assert.equal(config.budget.previousConsumed,28);assert.equal(config.budget.accumulatedMaximum,63);
+ assert.equal(config.budget.phaseMaximum,35);
  const keyPath='C:/Users/yagoa/Documents/Codex/altan-fase6/adendo/confirmacao-409/transicao335/assinatura.dpapi';
  const ps="Add-Type -AssemblyName System.Security;[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes('"+keyPath+"'),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser))";
  const privateKey=createPrivateKey({format:'der',type:'pkcs8',key:Buffer.from(execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8'}).trim(),'base64')});
@@ -29,7 +29,7 @@ async function main(){
  assert.deepEqual(adoption.data.authors,config.authors);assert.deepEqual(adoption.data.budget,config.budget);
  const result=await runUnits({root:config.root,catalog:json(config.catalog),adoption,publicKey:trustedPublicKey,
   signEvent:data=>sign(null,Buffer.from(JSON.stringify(data)),privateKey).toString('base64'),journalDirectory:resolve(config.journalDirectory),
-  anchor,onAnchor:value=>console.log(JSON.stringify({anchor:value,custody:'record externally before continuation'})),runDir:resolve(config.runDir),remote:config.remote,authors:config.authors,reconciliations:(config.reconciliations||[]).map(json),humanReviews:config.humanReviews||{},maxNewCalls:config.maxNewCalls||34});
+  anchor,onAnchor:value=>console.log(JSON.stringify({anchor:value,custody:'record externally before continuation'})),runDir:resolve(config.runDir),remote:config.remote,authors:config.authors,reconciliations:(config.reconciliations||[]).map(json),humanReviews:config.humanReviews||{},maxNewCalls:config.maxNewCalls||35});
  console.log(JSON.stringify(result));
  if(!result.complete)process.exitCode=1;
 }

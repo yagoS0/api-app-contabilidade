@@ -9,7 +9,7 @@ import {digest,validateCatalog,unitContext,consolidateUnits,openUnitJournal,with
 import {validateHumanReview} from './review-units-human.mjs';
 const fileHash=path=>createHash('sha256').update(readFileSync(path)).digest('hex');
 async function executeUnits({root,catalog,adoption,publicKey,signEvent,journalDirectory,anchor,runDir,remote,authors,
- onAnchor=()=>{},reconciliations=[],humanReviews={},verifyRemote=verifyGitHubEvidence,recheckRemote=recheckGitHubEvidence,adapter=createCodexAdapter(),maxNewCalls=34,timeoutMs=600000}) {
+ onAnchor=()=>{},reconciliations=[],humanReviews={},verifyRemote=verifyGitHubEvidence,recheckRemote=recheckGitHubEvidence,adapter=createCodexAdapter(),maxNewCalls=35,timeoutMs=600000}) {
  validateCatalog(catalog);clean(root);
  const head=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
  assert.equal(catalog.candidate,head,'catalog candidate differs from actual HEAD');
@@ -31,8 +31,8 @@ async function executeUnits({root,catalog,adoption,publicKey,signEvent,journalDi
   if(evidence===adoption.data.complexDomainProof){assert.equal(receipt.data.kind,'complex-domain');assert.match(receipt.data.anchor,/^[a-f0-9]{64}$/);assert.ok(receipt.data.units.length>=2);complexProof=receipt.data;}
  }
  const budget=adoption.data.budget;
- if(budget){assert.equal(budget.previousConsumed,28);assert.equal(budget.phaseMaximum,34);assert.equal(budget.accumulatedMaximum,62);}
- assert.ok(Number.isInteger(maxNewCalls)&&maxNewCalls>0&&maxNewCalls<=34);
+ if(budget){assert.equal(budget.previousConsumed,28);assert.equal(budget.phaseMaximum,35);assert.equal(budget.accumulatedMaximum,63);}
+ assert.ok(Number.isInteger(maxNewCalls)&&maxNewCalls>0&&maxNewCalls<=35);
  const verified=await verifyRemote({root,...remote,base:catalog.base});
  assert.equal(verified.provenance.head,catalog.candidate);assert.equal(verified.provenance.base,catalog.base);
  const book=await openUnitJournal(journalDirectory,publicKey,anchor);
@@ -146,7 +146,7 @@ async function executeUnits({root,catalog,adoption,publicKey,signEvent,journalDi
   if(state.approved.includes(unit.id))continue;
   if(!unit.dependsOn.every(id=>state.approved.includes(id)))continue;
   const count=book.entries.filter(e=>e.data.type==='dispatch').length;
-  assert.ok(count<(adoption.data.budget?.phaseMaximum??34)&&count-previousDispatches<maxNewCalls,'review budget exhausted');
+  assert.ok(count<(adoption.data.budget?.phaseMaximum??35)&&count-previousDispatches<maxNewCalls,'review budget exhausted');
   const hashes=Object.fromEntries([...active].filter(([id])=>state.approved.includes(id)).map(([id,r])=>[id,semanticReceiptHash(r)]));
   const context=unitContext(catalog,unit,inputs,hashes);
   const callId=String(count+1).padStart(3,'0')+'-'+unit.id;
