@@ -1,3 +1,10 @@
+// Synthetic local vault configuration belongs to this fixture, not the invoking shell.
+// Keep real encryption with an ephemeral synthetic key and KMS disabled.
+jest.mock('../../../../config.js', () => ({
+  ...jest.requireActual('../../../../config.js'),
+  CERT_SECRET_KEY: require('node:crypto').randomBytes(48).toString('base64'),
+  AWS_KMS_CERT_KEY_ID: '',
+}));
 jest.mock('pdf-parse/lib/pdf-parse.js', () => jest.fn());
 jest.mock('axios', () => ({ request: jest.fn(), isAxiosError: e => Boolean(e?.isAxiosError) }));
 import axios from 'axios';
