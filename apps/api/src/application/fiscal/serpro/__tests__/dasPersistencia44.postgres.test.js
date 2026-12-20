@@ -18,8 +18,6 @@ jest.mock('../../../guides/lerLinhaDigitavelDoPdf.js', () => ({
 import { PrismaClient } from '@prisma/client';
 import { autorizarChamada, concluirChamada } from '../SerproCallGuard.js';
 import { randomUUID, createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { comAutomacaoCicloFiscal, comAutomacaoEmpresa } from '../../automacaoCicloFiscalContext.js';
 import { lerAutomacaoCicloFiscal } from '../../AutomacaoCicloFiscalService.js';
 import { resolverAutorizacaoRotinaDas } from '../SerproRuntimeSettings.js';
@@ -134,20 +132,28 @@ async function declarationFixture(tx, portal) {
   await tx.$queryRaw`SELECT set_config('altan.user_id','',true),set_config('altan.org_id','',true)`;
 }
 
-async function installSystemCustodyFixture(tx) {
-  const sql = readFileSync(path.resolve(process.cwd(), 'prisma/migrations/20261215122000_sn_custodia_das_sistema/migration.sql'), 'utf8');
-  let start = 0, quoted = false, dollar = false, comment = false;
-  for (let i = 0; i < sql.length; i++) {
-    if (comment) { if (sql[i] === '\n') comment = false; continue; }
-    if (!quoted && !dollar && sql.slice(i, i + 2) === '--') { comment = true; i++; continue; }
-    if (!quoted && sql.slice(i, i + 2) === '$$') { dollar = !dollar; i++; continue; }
-    if (!dollar && sql[i] === "'") { if (quoted && sql[i + 1] === "'") { i++; continue; } quoted = !quoted; }
-    if (!quoted && !dollar && sql[i] === ';') {
-      const statement = sql.slice(start, i + 1); start = i + 1;
-      const clean = statement.replace(/--[^\n]*/g, '').trim();
-      if (clean && !/^(BEGIN|COMMIT);$/.test(clean)) await tx.$executeRawUnsafe(statement);
-    }
-  }
+// Test the migrated schema; only fixture data and temporary role grants roll back.
+async function migratedCustodyState(client) {
+  const [row] = await client.$queryRaw`SELECT jsonb_build_object(
+    'functions', (SELECT jsonb_agg(jsonb_build_object('signature',p.oid::regprocedure::text,
+      'name',p.proname,'definition',pg_get_functiondef(p.oid),'owner',p.proowner::text,
+      'acl',p.proacl::text,'config',p.proconfig) ORDER BY p.oid::regprocedure::text)
+      FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='public' AND p.proname LIKE 'sn_%' AND p.prokind='f'),
+    'constraints', (SELECT jsonb_agg(jsonb_build_object('table',c.conrelid::regclass::text,
+      'name',c.conname,'definition',pg_get_constraintdef(c.oid),'validated',c.convalidated) ORDER BY c.conname)
+      FROM pg_constraint c WHERE c.conrelid IN ('public.sn_documento'::regclass,'public.sn_evento'::regclass)),
+    'indexes', (SELECT jsonb_agg(indexdef ORDER BY indexname) FROM pg_indexes
+      WHERE schemaname='public' AND tablename IN ('sn_documento','sn_evento')),
+    'authors', (SELECT jsonb_agg(jsonb_build_object('table',a.attrelid::regclass::text,'notNull',a.attnotnull) ORDER BY a.attrelid)
+      FROM pg_attribute a WHERE a.attrelid IN ('public.sn_documento'::regclass,'public.sn_evento'::regclass) AND a.attname='autor_id'),
+    'relationACL', (SELECT jsonb_agg(jsonb_build_object('name',c.relname,'owner',c.relowner::text,'acl',c.relacl::text) ORDER BY c.relname)
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public'),
+    'schemaACL', (SELECT nspacl::text FROM pg_namespace WHERE nspname='public')
+  ) AS state`;
+  expect(row.state.functions.map(f => f.name)).toEqual(expect.arrayContaining(['sn_contexto_das_rotina','sn_prova_custodia_das_sistema']));
+  expect(row.state.constraints.map(c => c.name)).toEqual(expect.arrayContaining(['sn_documento_autoria_delimitada','sn_evento_autoria_delimitada']));
+  return row.state;
 }
 
 suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
@@ -177,8 +183,8 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
     const tombstone = await realDb.guide.findUnique({ where: { id: old.id } });
     const cancelledDelivery = await realDb.envioGuia.findUnique({ where: { id: oldDelivery.id } });
     expect(tombstone.status).toBe('CANCELLED'); expect(cancelledDelivery.status).toBe('cancelado');
-    const source = readFileSync(path.resolve(process.cwd(), 'prisma/migrations/20261215121000_sn_contexto_das_rotina/migration.sql'), 'utf8');
-    const definition = source.match(/CREATE FUNCTION[\s\S]*?END \$\$;/)[0];
+    const schemaBefore = await migratedCustodyState(realDb);
+    const capabilityRole = 'das45_' + randomUUID().replaceAll('-', '');
     const previousMode = process.env.ALTAN_SN_PERSISTENCIA;
     const rollback = new Error('AUTOMATIC_FIXTURE_ROLLBACK'), requestedIsolation = [];
     const { SerproHttpClient: RealClient } = jest.requireActual('../SerproHttpClient.js');
@@ -189,7 +195,6 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
     custodyPdf.mockResolvedValue({ numpages: 1, text: `CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123` });
     try {
       await expect(realDb.$transaction(async tx => {
-        await tx.$executeRawUnsafe(definition);
         await tx.$executeRawUnsafe('REVOKE ALL ON FUNCTION public.sn_contexto_das_rotina(text,text,text,date) FROM PUBLIC');
         await tx.company.update({ where: { id: portal.companyId }, data: { regimeTributario: 'SIMPLES' } });
         await tx.companyRotina.create({ data: { portalClientId: portal.id, rotina: 'das', enabled: true } });
@@ -201,7 +206,7 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
           leaseUntil: new Date(Date.now() + 60000).toISOString(), configuracaoDas, agendaResolvidaDas } } });
         const policy = await lerAutomacaoCicloFiscal(tx);
         // Real Prisma SQL in one enclosing Serializable transaction keeps the
-        // temporary function visible and rolls it back. Nested ReadCommitted
+        // fixture data visible and rolls back data/role grants. Nested ReadCommitted
         // scopes are strengthened, not emulated: this is not a concurrency proof.
         const adapter = new Proxy(tx, { get(target, property) {
           if (property !== '$transaction') return target[property];
@@ -221,7 +226,19 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
               const recover = (acaoId = action) => comContextoSerpro({ userId: null, origem: 'worker:serpro_pgdasd', acaoId }, () =>
                 capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', somenteDocumentos: true }));
               process.env.ALTAN_SN_PERSISTENCIA = 'estruturada';
-              await expect(recover()).rejects.toMatchObject({ code: 'SN_DAS_AUTORIA_SISTEMA_PENDENTE' });
+              // Installed capability is unavailable to this restricted caller, not absent from the schema.
+              await tx.$executeRawUnsafe(`CREATE ROLE "${capabilityRole}" NOLOGIN NOBYPASSRLS NOINHERIT`);
+              await tx.$executeRawUnsafe(`GRANT USAGE ON SCHEMA public TO "${capabilityRole}"`);
+              await tx.$executeRawUnsafe(`GRANT SELECT ON public."PortalClient",public."Company",public."AppSetting",public.company_rotinas,
+                public."Guide",public.parcelas,public.company_monthly_circulars,public.apuracao_snapshots,public.serpro_chamadas TO "${capabilityRole}"`);
+              await tx.$executeRawUnsafe(`GRANT EXECUTE ON FUNCTION public.sn_contexto_das_rotina(text,text,text,date) TO "${capabilityRole}"`);
+              await tx.$executeRawUnsafe(`SET LOCAL ROLE "${capabilityRole}"`);
+              try {
+                const [capability] = await tx.$queryRaw`SELECT has_function_privilege(current_user,
+                  'public.sn_custodiar_documento(text,text,date,text,text,text,text,text,jsonb)','EXECUTE') AS permitido`;
+                expect(capability.permitido).toBe(false);
+                await expect(recover()).rejects.toMatchObject({ code: 'SN_DAS_AUTORIA_SISTEMA_PENDENTE' });
+              } finally { await tx.$executeRawUnsafe('RESET ROLE'); }
               expect(axios.request).not.toHaveBeenCalled();
               expect(await tx.serproChamada.count({ where: { cnpj: portal.cnpj } })).toBe(0);
               // Explicitly exercise the pre-existing legacy profile. Product
@@ -257,8 +274,9 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
         throw rollback;
       }, { isolationLevel: 'Serializable', timeout: 35000 })).rejects.toBe(rollback);
       expect(requestedIsolation).toEqual(expect.arrayContaining(['Serializable', 'ReadCommitted']));
-      const [after] = await realDb.$queryRaw`SELECT to_regprocedure('public.sn_contexto_das_rotina(text,text,text,date)')::text AS func`;
-      expect(after.func).toBeNull();
+      expect(await migratedCustodyState(realDb)).toEqual(schemaBefore);
+      const [roleAfter] = await realDb.$queryRaw`SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=${capabilityRole}) AS role_exists`;
+      expect(roleAfter.role_exists).toBe(false);
       expect(await realDb.guide.findUnique({ where: { id: old.id } })).toEqual(tombstone);
     } finally {
       if (previousMode === undefined) delete process.env.ALTAN_SN_PERSISTENCIA;
@@ -276,8 +294,7 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
     const tombstone = await realDb.guide.findUnique({ where: { id: old.id } });
     const cancelledDelivery = await realDb.envioGuia.findUnique({ where: { id: oldDelivery.id } });
     expect(tombstone.status).toBe('CANCELLED'); expect(cancelledDelivery.status).toBe('cancelado');
-    const source = readFileSync(path.resolve(process.cwd(), 'prisma/migrations/20261215121000_sn_contexto_das_rotina/migration.sql'), 'utf8');
-    const definition = source.match(/CREATE FUNCTION[\s\S]*?END \$\$;/)[0];
+    const schemaBefore = await migratedCustodyState(realDb);
     const previousMode = process.env.ALTAN_SN_PERSISTENCIA;
     const rollback = new Error('AUTOMATIC_FIXTURE_ROLLBACK'), requestedIsolation = [];
     let revokeAtDispatch = false;
@@ -289,7 +306,6 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
     custodyPdf.mockResolvedValue({ numpages: 1, text: `CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123` });
     try {
       await expect(realDb.$transaction(async tx => {
-        await installSystemCustodyFixture(tx);
         process.env.ALTAN_SN_PERSISTENCIA = 'estruturada';
         await declarationFixture(tx, portal);
         await declarationFixture(tx, second);
@@ -306,7 +322,7 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
           leaseUntil: new Date(Date.now() + 60000).toISOString(), configuracaoDas, agendaResolvidaDas } } });
         const policy = await lerAutomacaoCicloFiscal(tx);
         // Real Prisma SQL in one enclosing Serializable transaction keeps the
-        // temporary function visible and rolls it back. Nested ReadCommitted
+        // fixture data visible and rolls back data/role grants. Nested ReadCommitted
         // scopes are strengthened, not emulated: this is not a concurrency proof.
         const adapter = new Proxy(tx, { get(target, property) {
           if (property === 'serproChamada') return new Proxy(target.serproChamada, { get(model, method) {
@@ -398,8 +414,7 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
         throw rollback;
       }, { isolationLevel: 'Serializable', timeout: 35000 })).rejects.toBe(rollback);
       expect(requestedIsolation).toEqual(expect.arrayContaining(['Serializable', 'ReadCommitted']));
-      const [after] = await realDb.$queryRaw`SELECT to_regprocedure('public.sn_contexto_das_rotina(text,text,text,date)')::text AS func`;
-      expect(after.func).toBeNull();
+      expect(await migratedCustodyState(realDb)).toEqual(schemaBefore);
       expect(await realDb.guide.findUnique({ where: { id: old.id } })).toEqual(tombstone);
     } finally {
       if (previousMode === undefined) delete process.env.ALTAN_SN_PERSISTENCIA;
@@ -412,13 +427,10 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
     await db.company.update({ where: { id: portal.companyId }, data: { regimeTributario: 'SIMPLES' } });
     await db.company.update({ where: { id: filial.companyId }, data: { regimeTributario: 'SIMPLES' } });
     const expected = await contextoInclusaoDasMensal({ portalClientId: portal.id, competencia, autorId: portal.fixtureActor }, db);
-    const sql = readFileSync(path.resolve(process.cwd(), 'prisma/migrations/20261215121000_sn_contexto_das_rotina/migration.sql'), 'utf8');
-    const definition = sql.match(/CREATE FUNCTION[\s\S]*?END \$\$;/)?.[0];
-    expect(definition).toBeTruthy();
+    const schemaBefore = await migratedCustodyState(db);
     const role = 'das43_' + randomUUID().replaceAll('-', '');
     const rollback = new Error('SYNTHETIC_ROLLBACK');
     await expect(db.$transaction(async tx => {
-      await tx.$executeRawUnsafe(definition);
       await tx.$executeRawUnsafe('REVOKE ALL ON FUNCTION public.sn_contexto_das_rotina(text,text,text,date) FROM PUBLIC');
       await tx.$executeRawUnsafe(`CREATE ROLE "${role}" NOLOGIN NOBYPASSRLS NOINHERIT`);
       const [before] = await tx.$queryRaw`SELECT has_function_privilege(${role},'public.sn_contexto_das_rotina(text,text,text,date)','EXECUTE') AS permitido`;
@@ -467,9 +479,9 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
       await tx.$executeRawUnsafe(`SET LOCAL ROLE "${role}"`); await refuse(portal.id);
       throw rollback;
     }, { isolationLevel: 'Serializable', timeout: 30000 })).rejects.toBe(rollback);
-    const [after] = await db.$queryRaw`SELECT to_regprocedure('public.sn_contexto_das_rotina(text,text,text,date)')::text AS func,
-      EXISTS(SELECT 1 FROM pg_roles WHERE rolname=${role}) AS role_exists`;
-    expect(after).toEqual({ func: null, role_exists: false });
+    expect(await migratedCustodyState(db)).toEqual(schemaBefore);
+    const [after] = await db.$queryRaw`SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=${role}) AS role_exists`;
+    expect(after.role_exists).toBe(false);
     expect(mockPost).not.toHaveBeenCalled();
   }, 35000);
 
