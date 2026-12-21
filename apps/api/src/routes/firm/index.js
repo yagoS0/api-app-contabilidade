@@ -601,6 +601,62 @@ function sanitizeFirmRole(role) {
   return value;
 }
 
+// VAZIO mensal é um marcador sem documento; nunca uma preparação ou guia descaracterizada.
+const RELACOES_MARCADOR_DAS = ['taxDocuments', 'accountingEntries', 'envios', 'tributosParcela', 'composicoesParcelamento'];
+const INCLUDE_MARCADOR_DAS = { parcela: true, _count: { select: Object.fromEntries(RELACOES_MARCADOR_DAS.map(k => [k, true])) } };
+const CAMPOS_DOCUMENTAIS_MARCADOR_DAS = ['pdfBytes', 'hash', 'sourceFileId', 'sourcePath', 'storageKey', 'storageUrl',
+  'storageProvider', 'driveFinalFileId', 'driveInboxFolderId', 'driveFinalFolderId', 'comprovantePdfFileId',
+  'serproService', 'serproLastCheckedAt', 'serproLastSeenAt', 'serproLastCheckResult', 'valor', 'valorOriginal',
+  'vencimento', 'cnpj', 'linhaDigitavel', 'linhaDigitavelLidaEm', 'linhaDigitavelMotivo', 'linhaDigitavelValorLidoCentavos',
+  'emailStatus', 'emailSentAt', 'emailLastError', 'emailNextRetryAt', 'paymentStatusSource', 'paymentConfirmedAt',
+  'paymentConfirmedByUserId', 'clienteConfirmouEm', 'clienteConfirmouPorUserId', 'lancamentoId', 'dataBaixa', 'quantidadeParcelas', 'anoMesParcela', 'parcelaEstado', 'liberadaEm', 'liberadaPor'];
+function marcadorVazioDasPuro(guide) {
+  return dasMensal(guide) && guide.status === 'VAZIO' && guide.source === 'MANUAL' && !guiaCancelada(guide)
+    && CAMPOS_DOCUMENTAIS_MARCADOR_DAS.every(k => guide[k] == null)
+    && (guide.extracted == null || (typeof guide.extracted === 'object' && !Array.isArray(guide.extracted) && Object.keys(guide.extracted).length === 0))
+    && guide.errors == null && !guide.emailAttempts && !guide.liberadaCliente && !guide.baixada
+    && RELACOES_MARCADOR_DAS.every(k => guide._count?.[k] === 0);
+}
+const erroReferenciaMensalPreservada = () => Object.assign(new Error('Já existe uma referência de DAS mensal. Use o cancelamento da guia para excluí-la.'), { code: 'guide_already_present', status: 409 });
+async function alterarMarcadorVazioDas({ portalClientId, competencia, userId, auditoria, remover = false }) {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(73517001)`;
+    const [user, link] = await Promise.all([
+      tx.user.findUnique({ where: { id: userId } }),
+      tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId: portalClientId, userId } } }),
+    ]);
+    const access = avaliarAcessoEmpresaEscritorio({ user, link, minRole: 'ACCOUNTANT' });
+    if (user?.status !== 'active' || user.accountType !== 'FIRM' || !['admin', 'contador'].includes(String(user.role).toLowerCase()) || access.error)
+      throw Object.assign(new Error('Acesso à empresa não confirmado.'), { code: 'forbidden', status: 403 });
+    await bloquearFechamentoContabil(tx, portalClientId);
+    if (await isMonthClosed(portalClientId, competencia, tx))
+      throw Object.assign(new Error('Mês fechado — reabra a empresa para alterar guias desta competência.'), { code: 'mes_fechado', status: 409 });
+    const where = { portalClientId, competencia, tipo: 'SIMPLES', parcelamentoId: null, numeroParcela: null, parcela: null,
+      status: remover ? 'VAZIO' : { notIn: ['CANCELLED', 'DOCUMENTO_NAO_ARRECADATORIO'] } };
+    const referencias = await tx.guide.findMany({ where, include: INCLUDE_MARCADOR_DAS });
+    if (referencias.some(g => !marcadorVazioDasPuro(g))) throw erroReferenciaMensalPreservada();
+    if (remover) {
+      let removed = 0;
+      for (const guia of referencias) {
+        const deleted = await tx.guide.deleteMany({ where: { ...where, id: guia.id, updatedAt: guia.updatedAt, source: 'MANUAL',
+          ...Object.fromEntries(CAMPOS_DOCUMENTAIS_MARCADOR_DAS.map(k => [k, null])),
+          ...Object.fromEntries(RELACOES_MARCADOR_DAS.map(k => [k, { none: {} }])),
+        } });
+        if (deleted.count !== 1) throw Object.assign(new Error('A guia mudou. Atualize antes de desfazer Vazio.'), { code: 'GUIA_ALTERADA', status: 409 });
+        removed += deleted.count;
+      }
+      return { ok: true, removed };
+    }
+    const data = { status: 'VAZIO', source: 'MANUAL', reviewedByUserId: userId, reviewedAt: new Date(), ...auditoria };
+    if (!referencias.length) return tx.guide.create({ data: { portalClientId, competencia, tipo: 'SIMPLES', ...data } });
+    return atualizarGuiaComEvidencia(tx, referencias[0].id, atual => {
+      if (atual.portalClientId !== portalClientId || atual.competencia !== competencia || !marcadorVazioDasPuro(atual))
+        throw erroReferenciaMensalPreservada();
+      return data;
+    }, { includeAtual: INCLUDE_MARCADOR_DAS });
+  }, { isolationLevel: 'Serializable' });
+}
+
 export function createFirmPortalRouter({ ensureAuthorized, log }) {
   const router = Router();
   // A guia precisa pertencer à carteira antes de aceitar a tarefa.
@@ -2867,10 +2923,17 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     const competencia = normalizeCompetencia(req.body?.competencia || "");
     if (!portalClientId) return res.status(400).json({ ok: false, error: "portal_client_id_required" });
     if (!competencia) return res.status(400).json({ ok: false, error: "competencia_invalida" });
-    if (await isMonthClosed(portalClientId, competencia)) {
+    if (tipo !== 'SIMPLES' && await isMonthClosed(portalClientId, competencia)) {
       return res.status(409).json({ ok: false, error: "mes_fechado", message: "Mês fechado — reabra a empresa para alterar guias desta competência." });
     }
     try {
+      if (tipo === 'SIMPLES') {
+        const guide = await alterarMarcadorVazioDas({ portalClientId, competencia, userId: String(req.auth.user.id),
+          auditoria: { vazioEm: new Date(), vazioPor: req.auth.user.id, vazioMotivo: String(req.body?.motivo || '').trim() || null } });
+        return res.json({ ok: true, guideId: guide.id, status: guide.status,
+          vazioEm: guide.vazioEm, vazioPor: guide.vazioPor, vazioMotivo: guide.vazioMotivo });
+      }
+
       // Idempotente: se já existe guia (qualquer status) pra (empresa, tipo, competência),
       // não sobrescreve uma guia real PROCESSED; só cria o marcador VAZIO quando não há guia real.
       const existing = await prisma.guide.findFirst({
@@ -2912,6 +2975,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         vazioEm: guide.vazioEm, vazioPor: guide.vazioPor, vazioMotivo: guide.vazioMotivo,
       });
     } catch (err) {
+      if (tipo === 'SIMPLES' && err?.status) return res.status(err.status).json({ ok: false, error: err.code, message: err.message });
       log.error({ err }, "Falha ao marcar guia como Vazio");
       return res.status(500).json({ ok: false, error: "guide_vazio_failed", message: err?.message });
     }
@@ -2931,15 +2995,18 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     }
     // Simétrico ao POST: se o mês está fechado, não se marca NEM se desmarca. A assimetria antiga
     // deixava desfazer uma afirmação fiscal dentro de um mês já fechado, sem reabertura.
-    if (await isMonthClosed(portalClientId, competencia)) {
+    if (tipo !== 'SIMPLES' && await isMonthClosed(portalClientId, competencia)) {
       return res.status(409).json({ ok: false, error: "mes_fechado", message: "Mês fechado — reabra a empresa para alterar guias desta competência." });
     }
     try {
+      if (tipo === 'SIMPLES') return res.json(await alterarMarcadorVazioDas({ portalClientId, competencia, userId: String(req.auth.user.id), remover: true }));
+
       const result = await prisma.guide.deleteMany({
         where: { portalClientId, tipo, competencia, status: "VAZIO" },
       });
       return res.json({ ok: true, removed: result.count });
     } catch (err) {
+      if (tipo === 'SIMPLES' && err?.status) return res.status(err.status).json({ ok: false, error: err.code, message: err.message });
       log.error({ err }, "Falha ao desfazer Vazio");
       return res.status(500).json({ ok: false, error: "guide_vazio_undo_failed", message: err?.message });
     }

@@ -21,7 +21,7 @@
     "Autorização expressaproprietário: implementar avaliacao-custodia-sistema-simplificada41.md; quatrochamadaspróprias adicionais,teto45; remotas34/62preservadas. Regra43.8integral, efeitosprodutivosbloqueados."
   ],
   "base": "00e13c071e4653534a4cc69937479c509f66d109",
-  "status": "official013_corrected_independent_focal_reviews_passed_new_ci_pending",
+  "status": "official014_corrected_independent_focal_reviews_passed_new_ci_pending",
   "evidence": "Workspace ALTAN/output/governanca2-335/lote33/010-correcoes: backend42-manifesto-final.json, backend42-adendo-leitura-manual.json, pareceres-nativos43-44-custodia45.json, parecer44-leitura-historica-final.json e resultados QA45.",
   "correction011": {
     "base": "d0f864563e94232128eb09ff83db2bbbbbe6cd9e",
@@ -93,5 +93,25 @@
     "limitations": "No transaction held across HTTP. Automatic negative dispatch uses valid ALS/configuration/claim, not the complete scheduler loop. Human and SYSTEM cases are distinguished. Providers and parser simulated. No schema, public interface, configuration or authorization architecture change.",
     "remaining": "New authenticated CI, affected evidence reconciliation,24 official units and renewed homologation. Current authorized caps remain46 own/35 phase/63 accumulated;22 remote calls remain. No implicit renewal.",
     "manifestSha256": "0df8a22c85b8a9f6811336cebc7e885be8da35c826d255a30af8d4a1cc583300"
+  },
+  "correction014": {
+    "base": "d31035e771ee8a71c3bb668a5dcb29ac8f0d324f",
+    "officialReview": "Workspace ALTAN/output/governanca2-335/revisoes-oficiais/014-domain-das-capture-accounting.result.json",
+    "findings": [
+      "Monthly pending DAS could be overwritten as VAZIO and physically deleted",
+      "Synthetic INSS identifier could link a monthly DAS to an installment and remove monthly classification",
+      "Missing independent-session evidence for concurrent SYSTEM authorization revocation"
+    ],
+    "operationalImpact": "No new operational rule. Preserve43.8 monthly references and existing pure VAZIO marker without imposing a new fiscal-link requirement. Other guide types and legitimate installments retain existing behavior.",
+    "implementation": [
+      "Monthly VAZIO transaction uses existing global coordination, real company ACL, accounting closure lock, complete monthly inventory and pure-marker CAS/delete predicates",
+      "Synthetic INSS requires actual INSS type on the locked row in the same transaction as linkage",
+      "Two independent-session SYSTEM revocation scenarios prove pre-dispatch and pre-custody refusal, preservation and local recovery without another HTTP"
+    ],
+    "baselineManifestSha256": "48f0a66ea6bda453434defb4edd936400a32942b75e29da1650d9987fa246206",
+    "manifestSha256": "d30ac830771d3caab9864a993f6e1b395cf3425c8ebee1816601d07bfa49b398",
+    "validation": "66 selected nominal cases:9new PostgreSQL,12unit(4renewed/8reviewed reuse),45prior PostgreSQL reused by additive-only test diff and invariant consumers. Not integral54PG or12unit execution. Baselines/raws preserved.",
+    "limitations": "DELETE race conservatively refuses with P2034/HTTP500, not friendly409. SYSTEM revocation after authentication is abortada_auth; after HTTP real pre-custody guard refuses before SQL function9. No atomicity claim between commit and HTTP; providers simulated. Preexisting VAZIO company-ACL finding for other tax types registered outside monthly scope for owner triage.",
+    "remaining": "Independent technical/fiscal43 and security44 approved focal014. New authenticated CI, nominal reconciliation,24official units and homologation remain. Caps46own/35phase/63accumulated unchanged;21remote calls remain, no implicit renewal."
   }
 }
