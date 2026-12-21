@@ -29,6 +29,8 @@ function connection() {
 async function fixture(serviceId) {
   // Real human fiscal identity; immutable audit/identity stays in the disposable database.
   const portal = await criarEmpresaFiscalDas(db), cnpj = portal.cnpj;
+  const circular=await db.companyMonthlyCircular.create({data:{portalClientId:portal.id,competencia:'2026-10',pgdasNumeroDeclaracao:'123'}});
+  portal.fixtureReference={portalClientId:portal.id,competencia:circular.competencia,cnpj,numeroDeclaracao:circular.pgdasNumeroDeclaracao};
   const payload = { contribuinte: { numero: cnpj, tipo: 2 }, pedidoDados: {
     idSistema: 'PGDASD', idServico: serviceId, dados: JSON.stringify({ periodoApuracao: '202610' }),
   } };
@@ -36,7 +38,7 @@ async function fixture(serviceId) {
 }
 const rows = (client, signature) => client.serproChamada.findMany({ where: { assinatura: signature }, orderBy: { createdAt: 'asc' } });
 const postHuman = (portal, payload, options) => comContextoSerpro(
-  { userId: portal.fixtureActor, acaoId: portal.fixtureAction },
+  { userId: portal.fixtureActor, acaoId: portal.fixtureAction, referenciaDas: portal.fixtureReference },
   () => new SerproHttpClient().post(route, payload, options),
 );
 const reserve = (payload, client = db) => autorizarChamada({ payload, rota: route }, client);

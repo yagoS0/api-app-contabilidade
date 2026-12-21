@@ -23,11 +23,18 @@ const competencia = '2026-10', mockPost = jest.fn();
 const providerFixture = criarProvedorDasComOrigem({ db, responder: async (path, payload) => ({ status: 200, dados: await mockPost(path, payload) }) });
 // Direct transport fixtures use the same existing human identity as capture().
 const postHuman = (portal, client, payload, options) => comContextoSerpro(
-  { userId: portal.fixtureActor, acaoId: portal.fixtureAction },
+  { userId: portal.fixtureActor, acaoId: portal.fixtureAction, referenciaDas: portal.fixtureReference },
   () => client.post('/Emitir', payload, options),
 );
 async function company() {
   const portal = await criarEmpresaFiscalDas(db);
+  return portal;
+}
+// Only direct HTTP scenarios need to supply the declaratory context normally set by Capture.
+async function transportCompany() {
+  const portal=await company();
+  const circular=await db.companyMonthlyCircular.create({data:{portalClientId:portal.id,competencia,pgdasNumeroDeclaracao:'123'}});
+  portal.fixtureReference={portalClientId:portal.id,competencia:circular.competencia,cnpj:portal.cnpj,numeroDeclaracao:circular.pgdasNumeroDeclaracao};
   return portal;
 }
 const where = portal => ({ portalClientId_competencia: { portalClientId: portal.id, competencia } });
@@ -50,7 +57,7 @@ suite('lote17 residual004 PostgreSQL real, external provider synthetic',()=>{
  beforeEach(()=>{jest.restoreAllMocks();mockPost.mockReset();axios.request.mockReset();providerFixture.reset(); SerproHttpClient.mockImplementation(() => ({ post: providerFixture.post }));pdfParse.mockReset().mockResolvedValue({text:'composition unavailable'});});
  afterAll(async()=>{jest.restoreAllMocks();await db.$disconnect();});
  test.each(['GERARDAS12','GERARDASCOBRANCA17'])('P1 cache from older emission cannot settle new HTTP202 reservation: %s',async idServico=>{
-  const portal=await company();
+  const portal=await transportCompany();
   const payload={contribuinte:{numero:portal.cnpj},pedidoDados:{idSistema:'PGDASD',idServico,dados:JSON.stringify({periodoApuracao:'202610'})}};
   const older={status:200,dados:{...response('OLD'),cnpj:portal.cnpj,numeroDeclaracao:'123',periodoApuracao:'202610'}};
   // Seed bytes written by the former cache contract, without reinterpreting them as new provenance.
@@ -87,7 +94,7 @@ suite('lote17 residual004 PostgreSQL real, external provider synthetic',()=>{
   expect(resolveAmount({pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'decl',serproSyncStatus,dasTotal:100,acrescimos:{DAS:{principal:90,juros:5,multa:20}}},'das_total')).toBe(100);
  });
  test.each(['same','other','race'])('cache provenance reconciliation %s uses exact reservation before callback',async mode=>{
-  const portal=await company(),payload={contribuinte:{numero:portal.cnpj},pedidoDados:{idSistema:'PGDASD',idServico:'GERARDAS12',dados:JSON.stringify({periodoApuracao:'202610'})}};
+  const portal=await transportCompany(),payload={contribuinte:{numero:portal.cnpj},pedidoDados:{idSistema:'PGDASD',idServico:'GERARDAS12',dados:JSON.stringify({periodoApuracao:'202610'})}};
   const {SerproHttpClient:RealClient}=jest.requireActual('../SerproHttpClient.js');
   const client=new RealClient({authService:{authenticate:async()=>({}),buildHttpsAgent:async()=>null}});
   const body={status:200,dados:{...response('123456'),cnpj:portal.cnpj,numeroDeclaracao:'123',periodoApuracao:'202610'}};
