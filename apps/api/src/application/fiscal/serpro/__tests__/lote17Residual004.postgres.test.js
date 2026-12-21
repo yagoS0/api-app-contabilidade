@@ -19,6 +19,11 @@ import { SerproHttpClient } from '../SerproHttpClient.js';
 import pdfParse from 'pdf-parse';
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 const competencia = '2026-10', mockPost = jest.fn();
+// Direct transport fixtures use the same existing human identity as capture().
+const postHuman = (portal, client, payload, options) => comContextoSerpro(
+  { userId: portal.fixtureActor, acaoId: portal.fixtureAction },
+  () => client.post('/Emitir', payload, options),
+);
 async function company() {
   const portal = await criarEmpresaFiscalDas(db);
   return portal;
@@ -53,10 +58,10 @@ suite('lote17 residual004 PostgreSQL real, external provider synthetic',()=>{
   const client=new RealClient({authService:{authenticate:async()=>({}),buildHttpsAgent:async()=>null}});
   axios.request.mockResolvedValue({status:202,data:{status:202},headers:{}});
   const validarDocumento=jest.fn(async value=>value);
-  await expect(client.post('/Emitir',payload,{validarDocumento})).rejects.toMatchObject({code:'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA'});
+  await expect(postHuman(portal,client,payload,{validarDocumento})).rejects.toMatchObject({code:'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA'});
   const reserved=await db.serproChamada.findFirst({where:{cnpj:portal.cnpj,status:'incerta'}});expect(reserved).not.toBeNull();
   await db.$disconnect();
-  let error;try{await client.post('/Emitir',payload,{validarDocumento});}catch(e){error=e;}
+  let error;try{await postHuman(portal,client,payload,{validarDocumento});}catch(e){error=e;}
   const after=await db.serproChamada.findUnique({where:{id:reserved.id}});
   expect({status:after.status,httpStatus:after.httpStatus,validationCalls:validarDocumento.mock.calls.length,requests:axios.request.mock.calls.length,errorCode:error?.code}).toEqual({status:'incerta',httpStatus:202,validationCalls:0,requests:1,errorCode:'SERPRO_CHAMADA_EM_ANDAMENTO'});
  });
@@ -85,7 +90,7 @@ suite('lote17 residual004 PostgreSQL real, external provider synthetic',()=>{
   const client=new RealClient({authService:{authenticate:async()=>({}),buildHttpsAgent:async()=>null}});
   const body={status:200,dados:{...response('123456'),cnpj:portal.cnpj,numeroDeclaracao:'123',periodoApuracao:'202610'}};
   axios.request.mockResolvedValue({status:200,data:body,headers:{}});
-  await expect(client.post('/Emitir',payload,{validarDocumento:async()=>{throw Error('custody temporarily unavailable');}})).rejects.toThrow('custody temporarily unavailable');
+  await expect(postHuman(portal,client,payload,{validarDocumento:async()=>{throw Error('custody temporarily unavailable');}})).rejects.toThrow('custody temporarily unavailable');
   const pending=await db.serproChamada.findFirst({where:{cnpj:portal.cnpj,status:'incerta'}});
   const row=await db.serproRespostaCache.findUnique({where:{chave:chaveResposta(payload,'/Emitir')}});
   expect(row.resposta).toMatchObject({tipo:'ALTAN_DAS_CACHE_V1',reservaId:pending.id,resposta:body});
@@ -98,7 +103,7 @@ suite('lote17 residual004 PostgreSQL real, external provider synthetic',()=>{
     jest.spyOn(guard,'reservaDocumentoDas').mockImplementationOnce(async(...args)=>{await replace();return original(...args);});
   }
   await db.$disconnect();const validarDocumento=jest.fn(async value=>value);let failure,result;
-  try{result=await client.post('/Emitir',payload,{validarDocumento});}catch(error){failure=error;}
+  try{result=await postHuman(portal,client,payload,{validarDocumento});}catch(error){failure=error;}
   expect(axios.request).toHaveBeenCalledTimes(1);
   if(mode==='same'){expect(failure).toBeUndefined();expect(result).toEqual(body);expect(validarDocumento).toHaveBeenCalledTimes(1);expect(await db.serproChamada.findUnique({where:{id:pending.id}})).toMatchObject({status:'ok',httpStatus:200});}
   else{expect(failure).toMatchObject({code:'SERPRO_CHAMADA_EM_ANDAMENTO'});expect(validarDocumento).not.toHaveBeenCalled();expect(await db.serproChamada.findUnique({where:{id:replacement.id}})).toMatchObject({status:'incerta'});}

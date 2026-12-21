@@ -14,6 +14,7 @@ import { prisma as db } from '../../../../infrastructure/db/prisma.js';
 import { SerproHttpClient } from '../SerproHttpClient.js';
 import { autorizarChamada, autorizarDespacho, concluirChamada } from '../SerproCallGuard.js';
 import { chaveResposta, lerResposta, guardarResposta } from '../SerproRespostaCache.js';
+import { criarEmpresaFiscalDas } from '../../../../test-support/dasFiscalFixture.js';
 import { comContextoSerpro } from '../serproCallContext.js';
 
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
@@ -26,15 +27,18 @@ function connection() {
   connections.push(client); return client;
 }
 async function fixture(serviceId) {
-  const id = randomUUID();
-  const cnpj = BigInt('0x' + id.replace(/-/g, '').slice(0, 10)).toString().padStart(14, '0');
-  const portal = await db.portalClient.create({ data: { id, cnpj, razao: 'DAS444 SYNTHETIC ' + id } });
+  // Real human fiscal identity; immutable audit/identity stays in the disposable database.
+  const portal = await criarEmpresaFiscalDas(db), cnpj = portal.cnpj;
   const payload = { contribuinte: { numero: cnpj, tipo: 2 }, pedidoDados: {
     idSistema: 'PGDASD', idServico: serviceId, dados: JSON.stringify({ periodoApuracao: '202610' }),
   } };
   return { portal, payload, signature: chaveResposta(payload, route) };
 }
 const rows = (client, signature) => client.serproChamada.findMany({ where: { assinatura: signature }, orderBy: { createdAt: 'asc' } });
+const postHuman = (portal, payload, options) => comContextoSerpro(
+  { userId: portal.fixtureActor, acaoId: portal.fixtureAction },
+  () => new SerproHttpClient().post(route, payload, options),
+);
 const reserve = (payload, client = db) => autorizarChamada({ payload, rota: route }, client);
 
 
@@ -46,16 +50,16 @@ suite('006 real PostgreSQL uncertain gateway emission',()=>{
  test.each(['GERARDAS12','GERARDASCOBRANCA17'].flatMap(service=>[502,503,504].flatMap(status=>['reject','resolve','raw'].map(mode=>({service,status,mode})))))('$service $status $mode remains uncertain after reconnection and blocks alternate signature',async({service,status,mode})=>{
   const {portal,payload,signature}=await fixture(service);const received={status,data:{status},headers:{}};
   if(mode==='reject')axios.request.mockRejectedValue(Object.assign(Error('synthetic gateway'),{isAxiosError:true,response:received}));else axios.request.mockResolvedValue(received);
-  const validarDocumento=jest.fn();await expect(new SerproHttpClient().post(route,payload,{raw:mode==='raw',validarDocumento})).rejects.toMatchObject({code:'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA'});
+  const validarDocumento=jest.fn();await expect(postHuman(portal,payload,{raw:mode==='raw',validarDocumento})).rejects.toMatchObject({code:'SERPRO_PGDAS_RESPOSTA_INCONCLUSIVA'});
   const [saved]=await rows(db,signature);expect(saved).toMatchObject({status:'incerta',httpStatus:status});expect(validarDocumento).not.toHaveBeenCalled();
   await db.$disconnect();const fresh=connection();expect((await rows(fresh,signature))[0].id).toBe(saved.id);
   const alternate={...payload,pedidoDados:{...payload.pedidoDados,idServico:service==='GERARDAS12'?'GERARDASCOBRANCA17':'GERARDAS12',dados:JSON.stringify({periodoApuracao:'202610',dataConsolidacao:'20261121'})}};
-  await expect(comContextoSerpro({forcar:true,origem:'006-synthetic'},()=>reserve(alternate,fresh))).rejects.toMatchObject({code:'SERPRO_CHAMADA_EM_ANDAMENTO'});
-  await expect(new SerproHttpClient().post(route,alternate,{validarDocumento})).rejects.toMatchObject({code:'SERPRO_CHAMADA_EM_ANDAMENTO'});
+  await expect(comContextoSerpro({forcar:true,origem:'006-synthetic',userId:portal.fixtureActor,acaoId:portal.fixtureAction},()=>reserve(alternate,fresh))).rejects.toMatchObject({code:'SERPRO_CHAMADA_EM_ANDAMENTO'});
+  await expect(postHuman(portal,alternate,{validarDocumento})).rejects.toMatchObject({code:'SERPRO_CHAMADA_EM_ANDAMENTO'});
   expect(axios.request).toHaveBeenCalledTimes(1);expect(await fresh.guide.count({where:{portalClientId:portal.id}})).toBe(0);
  });
  test('definitive HTTP400 refusal retains its error classification',async()=>{
-  const {payload,signature}=await fixture('GERARDAS12');axios.request.mockRejectedValue(Object.assign(Error('synthetic refusal'),{isAxiosError:true,response:{status:400,data:{status:400},headers:{}}}));
-  await expect(new SerproHttpClient().post(route,payload)).rejects.toBeTruthy();expect((await rows(db,signature))[0].status).toBe('erro');expect(axios.request).toHaveBeenCalledTimes(1);
+  const {portal,payload,signature}=await fixture('GERARDAS12');axios.request.mockRejectedValue(Object.assign(Error('synthetic refusal'),{isAxiosError:true,response:{status:400,data:{status:400},headers:{}}}));
+  await expect(postHuman(portal,payload)).rejects.toBeTruthy();expect((await rows(db,signature))[0].status).toBe('erro');expect(axios.request).toHaveBeenCalledTimes(1);
  });
 });
