@@ -10,7 +10,8 @@ jest.mock('axios', () => ({ request: jest.fn(), isAxiosError: () => false }));
 jest.mock('../SerproCallGuard.js', () => ({ autorizarChamada: jest.fn(), autorizarDespacho: jest.fn(), concluirChamada: jest.fn(), reservaDocumentoDas: jest.fn(async () => null) }));
 jest.mock('../SerproRespostaCache.js', () => ({ lerResposta: jest.fn(), guardarResposta: jest.fn(), chaveResposta: () => 'assinatura-canonica-local' }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn(async () => ({ baseUrl: 'https://invalid.test', timeoutMs: 1000 })) }));
-jest.mock('../../automacaoCicloFiscalContext.js', () => ({ conferirTransporteCicloFiscal: jest.fn(), conferirContribuinteCicloFiscal: jest.fn() }));
+// These transport/cache scenarios have no automatic DAS job; keep null after resetAllMocks.
+jest.mock('../../automacaoCicloFiscalContext.js', () => ({ execucaoDasAutomaticaAtual: () => null, conferirTransporteCicloFiscal: jest.fn(), conferirContribuinteCicloFiscal: jest.fn() }));
 const payload = dados => ({ pedidoDados: { idSistema: 'PGDASD', idServico: 'TRANSDECLARACAO11', dados: JSON.stringify(dados) } });
 let auth, client;
 beforeEach(() => {
