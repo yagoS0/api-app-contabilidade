@@ -6,8 +6,7 @@ import { mapSerproError } from "./SerproErrorMapper.js";
 import { SerproAuthService } from "./SerproAuthService.js";
 import { getResolvedSerproCredentials } from "./SerproRuntimeSettings.js";
 import { autorizarChamada, autorizarDespacho, concluirChamada, reservaDocumentoDas } from "./SerproCallGuard.js";
-import { lerResposta, guardarResposta } from "./SerproRespostaCache.js";
-import { contextoSerproAtual } from './serproCallContext.js';
+import { lerResposta, guardarResposta, descartarCacheDasConcluido } from "./SerproRespostaCache.js";
 
 const SERVICOS_PGDAS_CONCLUSIVOS = new Set(['TRANSDECLARACAO11', 'CONSDECLARACAO13', 'CONSULTIMADECREC14', 'GERARDAS12', 'GERARDASCOBRANCA17']);
 
@@ -65,15 +64,22 @@ export class SerproHttpClient {
       const erro = conferirPgdas ? erroRespostaPgdasInconclusiva({ status: 200, data: salva }, emissaoDas) : null;
       if (erro) throw erro;
       if (emissaoDas) {
-        if (!cache.reservaId && execucaoDasAutomaticaAtual() && !contextoSerproAtual().userId)
+        if (!cache.reservaId)
           throw Object.assign(new Error('A origem da resposta DAS não está comprovada. Nenhuma nova guia foi preparada.'), { code: 'SERPRO_REGISTRO_INDETERMINADO', status: 409 });
         const reserva = await reservaDocumentoDas(data,path,undefined,{reservaId:cache.reservaId,resposta:salva});
+        if (!reserva) throw Object.assign(new Error('Resposta DAS sem reserva comprovada.'), { code: 'SERPRO_REGISTRO_INDETERMINADO', status: 409 });
         if(reserva && reserva.id!==cache.reservaId)throw Object.assign(new Error('A reserva mudou desde a leitura da resposta DAS.'),{code:'SERPRO_CHAMADA_EM_ANDAMENTO',status:409});
-        const documento = await validarDas(salva,reserva);
-        if(reserva && reserva.status !== 'ok') await concluirChamada(reserva,{httpStatus:200,recuperada:true});
-        return documento;
+        try {
+          const documento = await validarDas(salva,reserva);
+          if(reserva.status !== 'ok') await concluirChamada(reserva,{httpStatus:200,recuperada:true});
+          return documento;
+        } catch (error) {
+          if (error?.cacheDasDeclaracaoIncompativel !== true || reserva.status !== 'ok') throw error;
+          await descartarCacheDasConcluido(data, path, reserva.id, salva);
+          // No force or recursion: the normal authorization, cost and dispatch guards run below.
+        }
       }
-      return raw ? { status: 200, data: salva, headers: {} } : salva;
+      else return raw ? { status: 200, data: salva, headers: {} } : salva;
     }
     // GUARDA DE CUSTO — antes de qualquer coisa, inclusive antes de autenticar. Este é o único
     // ponto central dos consumidores deste client, e a identificação (CNPJ + idServiço) sai do

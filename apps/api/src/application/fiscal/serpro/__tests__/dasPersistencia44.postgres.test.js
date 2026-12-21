@@ -23,12 +23,12 @@ jest.mock('../../../guides/lerLinhaDigitavelDoPdf.js', () => ({
 }));
 
 import { PrismaClient } from '@prisma/client';
-import { autorizarChamada, concluirChamada } from '../SerproCallGuard.js';
+import { autorizarChamada, autorizarDespacho, concluirChamada } from '../SerproCallGuard.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { comAutomacaoCicloFiscal, comAutomacaoEmpresa } from '../../automacaoCicloFiscalContext.js';
 import { lerAutomacaoCicloFiscal } from '../../AutomacaoCicloFiscalService.js';
 import { resolverAutorizacaoRotinaDas } from '../SerproRuntimeSettings.js';
-import { comContextoSerpro } from '../serproCallContext.js';
+import { comContextoSerpro, contextoSerproAtual } from '../serproCallContext.js';
 import { prisma as db } from '../../../../infrastructure/db/prisma.js';
 import { capturePgdasGuideForCompany } from '../CaptureSerproGuidesService.js';
 import { SerproHttpClient } from '../SerproHttpClient.js';
@@ -40,6 +40,31 @@ import { exigirEnvioDasNaoCancelado } from '../../../../composition/envioDas.js'
 
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 const mockPost = jest.fn();
+// Human provider-boundary fixture: real reservation/dispatch/cache precede custody.
+// Repeated callbacks of the exact response reuse the same origin, never a second dispatch.
+let mockOrigins = new Map();
+async function providerWithRealOrigin(path, payload, options) {
+  const raw = {status:200,dados:await mockPost(path,payload)};
+  const key = JSON.stringify([path,payload,raw]);
+  if (!mockOrigins.has(key)) mockOrigins.set(key,(async()=>{
+    const reservation=await autorizarChamada({payload,rota:path});
+    await autorizarDespacho(reservation);
+    const {guardarResposta}=await import('../SerproRespostaCache.js');
+    await guardarResposta(payload,path,{status:200,data:raw},db,{reservaId:reservation.id});
+    return {reservation,active:0,completed:false};
+  })());
+  const origin=await mockOrigins.get(key);origin.active++;
+  try {
+    const result=await options.validarDocumento(raw,{reservaId:origin.reservation.id,payload,rota:path});
+    if(!origin.completed){await concluirChamada(origin.reservation,{httpStatus:200});origin.completed=true;}
+    return result;
+  } catch(error) {
+    if(!origin.completed && origin.active===1)
+      await concluirChamada(origin.reservation,{erroCodigo:error.code || 'SYNTHETIC_DOCUMENT_FAILURE'});
+    throw error;
+  } finally {origin.active--;}
+}
+
 let mockLineGate = null;
 const competencia = '2026-10';
 function response(id = randomUUID(), valor = 100) {
@@ -103,7 +128,7 @@ async function httpFor(portal) {
 async function cancelGuide(portal, guideId) { return (await httpFor(portal)).delete('/firm/guides/' + guideId).send({}); }
 
 // Historical declaration through the existing local ports; no provider transmission.
-async function declarationFixture(tx, portal) {
+async function declarationFixture(tx, portal, retificavel = false) {
   const { contextoSn } = await import('../../../../modules/fiscal/infrastructure/prisma/persistenciaSn.js');
   const { prepararApuracaoSn, persistirApuracaoSn } = await import('../../../../modules/fiscal/infrastructure/prisma/apuracaoSn.js');
   const { politicaCalculoSimples } = await import('../../../../modules/fiscal/domain/politicaCalculoSimples.js');
@@ -112,7 +137,7 @@ async function declarationFixture(tx, portal) {
   const ctx = await contextoSn(tx, entrada), hash = hashPdf(Buffer.from(randomUUID())), calculoId = hashPdf(Buffer.from(randomUUID()));
   await tx.$executeRaw`INSERT INTO sn_mandato
     (org_id,carteira_id,identidade_fiscal,acoes,pa_inicio,pa_fim,exec_inicio,exec_fim,concedente,hash_prova,origem_prova,autor_id,correlacao,hash_fonte)
-    VALUES (${ctx.orgId}::uuid,${ctx.carteiraId}::uuid,${ctx.identidadeFiscal},ARRAY['TRANSMITIR'],'2026-10-01','2026-11-01',
+    VALUES (${ctx.orgId}::uuid,${ctx.carteiraId}::uuid,${ctx.identidadeFiscal},CASE WHEN ${retificavel} THEN ARRAY['TRANSMITIR','RETIFICAR'] ELSE ARRAY['TRANSMITIR'] END,'2026-10-01','2026-11-01',
       now()-interval '1 day',now()+interval '1 day','QA',${hash},'QA',${entrada.autorId},gen_random_uuid(),${hash})`;
   await tx.atividadePgdasd.createMany({ data: [{ idAtividade: 1, descricao: 'QA', anexoImplicito: 'I', mercado: 'INTERNO', vigenciaInicio: new Date('2026-09-30') }], skipDuplicates: true });
   const inicioAtividade = '2026-10-01', detalhe = { pa: competencia, valorInterno: 100, valorExterno: 0 };
@@ -137,6 +162,50 @@ async function declarationFixture(tx, portal) {
   await tx.apuracaoSnapshot.update({ where: { id: snapshot.id }, data: { estado: 'transmitida', numeroDeclaracao: '123' } });
   await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`; await tx.$executeRaw`SET CONSTRAINTS ALL DEFERRED`;
   await tx.$queryRaw`SELECT set_config('altan.user_id','',true),set_config('altan.org_id','',true)`;
+}
+
+// Independent local writers consume pre-existing, exactly identified historical responses.
+async function raceHistoricalWriters(portal, originals) {
+  const peers=[new PrismaClient({datasources:{db:{url:process.env.DATABASE_URL}}}),new PrismaClient({datasources:{db:{url:process.env.DATABASE_URL}}})];
+  let started=0,release;const gate=new Promise(resolve=>{release=resolve;});const pids=[];
+  const actions=[randomUUID(),randomUUID()];
+  const spy=jest.spyOn(db,'$transaction').mockImplementation((fn,options)=>{
+    expect(options.isolationLevel).toBe('Serializable');
+    const peer=peers[actions.indexOf(contextoSerproAtual().acaoId)];expect(peer).toBeDefined();
+    return peer.$transaction(async tx=>{
+      let seen=false;
+      const observed=new Proxy(tx,{get(target,key){
+        if(key!=='$queryRaw')return target[key];
+        return async(...args)=>{
+          const sql=Array.isArray(args[0])?args[0].join(' '):String(args[0]);
+          if(!seen&&sql.includes('73517001')){
+            seen=true;
+            const [session]=await tx.$queryRaw`SELECT pg_backend_pid() AS pid, current_setting('transaction_isolation') AS isolation`;
+            expect(session.isolation).toBe('serializable');pids.push(session.pid);
+            if(++started===2)release();await gate;
+          }
+          return target.$queryRaw(...args);
+        };
+      }});
+      return fn(observed);
+    },options);
+  });
+  try {
+    const results=await Promise.allSettled(originals.map((original,index)=>comContextoSerpro({userId:portal.fixtureActor,acaoId:actions[index]},()=>createOrUpdateGuideFromProcessing({
+      portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,source:'SERPRO',sourceFileId:'012-local:'+randomUUID(),
+      parsed:{tipo:'SIMPLES',competencia,cnpj:portal.cnpj,valor:Number(original.valor),vencimento:original.vencimento},
+      pdfBytes:Buffer.from(original.pdfBytes),hash:original.hash,status:'PENDING',serproService:original.serproService,
+      extracted:{...original.extracted,custodiaDas:undefined,preparacaoCustodiaDas:true,acaoInclusaoDas:actions[index]},
+    }))));
+    process.stderr.write('QA45_WRITER_SETUP '+JSON.stringify(results.map(r=>({status:r.status,code:r.reason?.code,meta:r.reason?.meta,message:r.reason?.message})))+'\n');
+    expect(pids).toHaveLength(2);expect(pids[0]).not.toBe(pids[1]);
+    return results;
+  } finally {release();spy.mockRestore();await Promise.all(peers.map(peer=>peer.$disconnect()));}
+}
+async function finishHistoricalWriter(portal, prepared) {
+  const {registrarCustodiaDasPgdas}=await import('../../../../composition/custodiaSn.js');
+  await comContextoSerpro({userId:portal.fixtureActor,acaoId:randomUUID()},()=>registrarCustodiaDasPgdas({portalClientId:portal.id,competencia,cnpj:portal.cnpj,numeroDeclaracao:'123',autorId:portal.fixtureActor},prepared));
+  return db.guide.findUnique({where:{id:prepared.id}});
 }
 
 // Test the migrated schema; only fixture data and temporary role grants roll back.
@@ -174,8 +243,8 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
     expect(Number(actual.version)).toBeLessThan(170000);
   });
   beforeEach(() => {
-    jest.clearAllMocks(); mockLineGate = null; mockPost.mockReset();
-    SerproHttpClient.mockImplementation(() => ({ post: async (path, payload, options) => options.validarDocumento({ status: 200, dados: await mockPost(path, payload) }) }));
+    jest.clearAllMocks(); mockLineGate = null; mockPost.mockReset(); mockOrigins = new Map();
+    SerproHttpClient.mockImplementation(() => ({ post: providerWithRealOrigin }));
     generateEntriesFromCircular.mockReset().mockResolvedValue({ ok: true, generatedEntries: [] });
     generateProvisionsFromGuide.mockReset().mockResolvedValue({ skipped: true });
   });
@@ -528,6 +597,315 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
       if (previousMode === undefined) delete process.env.ALTAN_SN_PERSISTENCIA; else process.env.ALTAN_SN_PERSISTENCIA = previousMode;
     }
   }, 45000);
+  test('012 P1 declaration A cache cannot prepare a guide after confirmed rectification B', async () => {
+    const realDb = db, portal = await company(), r = response(), previousMode = process.env.ALTAN_SN_PERSISTENCIA;
+    const rollback = new Error('P2_FIXTURE_ROLLBACK');
+    const { SerproHttpClient: RealClient } = jest.requireActual('../SerproHttpClient.js');
+    SerproHttpClient.mockImplementation(() => new RealClient({ authService: {
+      authenticate: async () => ({ accessToken: 'SYNTHETIC', jwtToken: 'SYNTHETIC' }), buildHttpsAgent: async () => null,
+    } }));
+    axios.request.mockReset().mockResolvedValue({ status: 200, data: r.payload, headers: {} });
+    custodyPdf.mockResolvedValue({ numpages: 1, text: `CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123` });
+    try {
+      await expect(realDb.$transaction(async tx => {
+        process.env.ALTAN_SN_PERSISTENCIA = 'estruturada';
+        await declarationFixture(tx, portal, true);
+        await tx.company.update({ where: { id: portal.companyId }, data: { regimeTributario: 'SIMPLES' } });
+        await tx.companyRotina.create({ data: { portalClientId: portal.id, rotina: 'das', enabled: true } });
+        const runtime = { enabled: true, rotinas: { das: { enabled: true, day: 9, hour: 7 } } };
+        await tx.appSetting.upsert({ where: { key: 'serpro_runtime_settings' }, create: { key: 'serpro_runtime_settings', value: runtime }, update: { value: runtime } });
+        const configuracaoDas = { enabled: true, agenda: runtime.rotinas.das }, agendaResolvidaDas = resolverAutorizacaoRotinaDas(runtime);
+        const policy = await lerAutomacaoCicloFiscal(tx);
+        // Real SQL and deliberate rollback; this cache/provenance test is not a concurrency proof.
+        let savepointSequence = 0;
+        const adapter = new Proxy(tx, { get(target, property) {
+          if (property !== '$transaction') return target[property];
+          return async (fn, options = {}) => {
+            if (typeof fn !== 'function' || (options.isolationLevel && !['Serializable', 'ReadCommitted'].includes(options.isolationLevel)))
+              throw Error('Unsupported transactional fixture contract');
+            const savepoint = 'qa45_cache_' + (++savepointSequence);
+            await tx.$executeRawUnsafe('SAVEPOINT ' + savepoint);
+            try {
+              const result = await fn(tx);
+              await tx.$executeRawUnsafe('RELEASE SAVEPOINT ' + savepoint);
+              return result;
+            } catch (error) {
+              await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT ' + savepoint);
+              await tx.$executeRawUnsafe('RELEASE SAVEPOINT ' + savepoint);
+              throw error;
+            }
+          };
+        } });
+        const replacement = jest.replaceProperty(jest.requireActual('../../../../infrastructure/db/prisma.js'), 'prisma', adapter);
+        try {
+          const claims = [];
+          const recover = async () => {
+            const key = 'fiscal_schedule:das:synthetic-' + randomUUID(), owner = randomUUID();
+            claims.push({ key, owner });
+            await tx.appSetting.create({ data: { key, value: { routine: 'das', status: 'RUNNING', owner, competencia,
+              leaseUntil: new Date(Date.now() + 60000).toISOString(), configuracaoDas, agendaResolvidaDas } } });
+            return comAutomacaoCicloFiscal({ version: policy.version, scheduledAt: new Date().toISOString(),
+              execucaoDas: { key, owner, competencia, configuracaoDas, agendaResolvidaDas } }, () =>
+              comAutomacaoEmpresa(portal.id, () => comContextoSerpro({ userId: null, origem: 'worker:serpro_pgdasd', acaoId: randomUUID() }, () =>
+                capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', somenteDocumentos: true })), adapter), adapter);
+          };
+          const first = await recover();
+          await tx.guide.update({ where: { id: first.guide.guideId }, data: { emailAttempts: 4, emailLastError: 'SYNTHETIC_OLD_ATTEMPT' } });
+          const delivery = await tx.envioGuia.create({ data: { guideId: first.guide.guideId, canal: 'EMAIL', destino: 'synthetic@example.test', status: 'pendente' } });
+          expect((await cancelGuide(portal, first.guide.guideId)).status).toBe(200);
+          const tombstone = await tx.guide.findUnique({ where: { id: first.guide.guideId } });
+          const callsBefore = await tx.serproChamada.findMany({ where: { portalClientId: portal.id } });
+          expect(callsBefore).toHaveLength(1); expect(callsBefore[0].status).toBe('ok');
+          const cacheBefore = await tx.serproRespostaCache.findUnique({ where: { chave: callsBefore[0].assinatura } });
+          expect(cacheBefore).toBeTruthy(); expect(cacheBefore.expiraEm.getTime()).toBeGreaterThan(Date.now());
+          const {contextoSn}=await import('../../../../modules/fiscal/infrastructure/prisma/persistenciaSn.js');
+          const {hashDespachoSn}=await import('../../../../modules/fiscal/infrastructure/prisma/despachoSn.js');
+          const ctx=await contextoSn(tx,{autorId:portal.fixtureActor,portalClientId:portal.id,competencia});
+          const hash=hashPdf(Buffer.from(randomUUID())), key=randomUUID(), requestHash=hashPdf(Buffer.from(randomUUID()));
+          const snapshot=await tx.apuracaoSnapshot.findUnique({where:{portalClientId_competencia:{portalClientId:portal.id,competencia}}});
+          const calc=snapshot.idempotencyKey,pa=competencia+'-01';
+          const [b]=await tx.$queryRaw`SELECT sn_reservar_despacho(${portal.id},${portal.fixtureActor},${pa}::date,${calc},'RETIFICADORA',${key},${requestHash},null)::text AS id`;
+          await tx.$queryRaw`SELECT sn_mudar_despacho(${portal.id},${portal.fixtureActor},${pa}::date,${b.id}::uuid,${calc},${requestHash},'ENVIADO')::text`;
+          await tx.$queryRaw`SELECT sn_confirmar_despacho(${portal.id},${portal.fixtureActor},${pa}::date,${key},${calc},null,${portal.cnpj},${hashDespachoSn('456')},'v1:fixtureB',${hash})::text`;
+          await tx.apuracaoSnapshot.update({where:{id:snapshot.id},data:{numeroDeclaracao:'456'}});
+          await tx.companyMonthlyCircular.update({where:{portalClientId_competencia:{portalClientId:portal.id,competencia}},data:{pgdasNumeroDeclaracao:'456'}});
+          await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;await tx.$executeRaw`SET CONSTRAINTS ALL DEFERRED`;
+          await tx.$queryRaw`SELECT set_config('altan.user_id','',true),set_config('altan.org_id','',true)`;
+          axios.request.mockClear();generateEntriesFromCircular.mockClear();
+          await expect(recover()).rejects.toMatchObject({code:'SERPRO_CHAMADA_REPETIDA'});
+          expect(await tx.guide.findMany({where:{portalClientId:portal.id,status:{not:'CANCELLED'}}})).toEqual([]);
+          expect(await tx.serproRespostaCache.findUnique({where:{chave:cacheBefore.chave}})).toBeNull();
+          expect(await tx.serproChamada.findUnique({where:{id:callsBefore[0].id}})).toEqual(callsBefore[0]);
+          expect(axios.request).not.toHaveBeenCalled();
+          // Synthetic passage of the cooldown only; do not force or change production policy.
+          const originalAfterTime=await tx.serproChamada.update({where:{id:callsBefore[0].id},data:{createdAt:new Date(Date.now()-360000)}});
+          // Restore the exact original, still-valid evidence to exercise A rejection before B again.
+          await tx.serproRespostaCache.create({data:cacheBefore});
+
+          const next=response();
+          custodyPdf.mockImplementation(async bytes=>({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: ${Buffer.from(bytes).equals(r.bytes)?'123':'456'}`}));
+          axios.request.mockImplementationOnce(async()=>{
+            // At the new request boundary A has not occupied the monthly position.
+            expect(await tx.guide.findMany({where:{portalClientId:portal.id,status:{not:'CANCELLED'}}})).toEqual([]);
+            expect(generateEntriesFromCircular).not.toHaveBeenCalled();
+            return {status:200,data:next.payload,headers:{}};
+          });
+          const recovered=await recover();
+          const active=await tx.guide.findMany({where:{portalClientId:portal.id,status:{not:'CANCELLED'}}});
+          expect(active).toHaveLength(1);
+          expect(active[0]).toMatchObject({id:recovered.guide.guideId,status:'PROCESSED',hash:hashPdf(next.bytes),extracted:{pgdasNumeroDeclaracao:'456'}});
+          expect(await tx.guide.count({where:{portalClientId:portal.id,hash:hashPdf(r.bytes),status:{not:'CANCELLED'}}})).toBe(0);
+          expect(await tx.serproChamada.findUnique({where:{id:callsBefore[0].id}})).toEqual(originalAfterTime);
+          expect(await tx.serproChamada.count({where:{portalClientId:portal.id,status:'ok'}})).toBe(2);
+          expect(await tx.guide.findUnique({where:{id:tombstone.id}})).toEqual(tombstone);
+          expect(axios.request).toHaveBeenCalledTimes(1);
+        } finally { replacement.restore(); }
+        throw rollback;
+      }, { isolationLevel: 'Serializable', timeout: 35000 })).rejects.toBe(rollback);
+    } finally {
+      if (previousMode === undefined) delete process.env.ALTAN_SN_PERSISTENCIA; else process.env.ALTAN_SN_PERSISTENCIA = previousMode;
+    }
+  }, 45000);
+  test.each(['ttl', 'update-delete', 'same-key-upsert'])('012 P2 pending custody preserves original cache proof: %s', async mode => {
+    const realDb = db, portal = await company(), r = response(), previousMode = process.env.ALTAN_SN_PERSISTENCIA;
+    const rollback = new Error('P2_FIXTURE_ROLLBACK');
+    const { SerproHttpClient: RealClient } = jest.requireActual('../SerproHttpClient.js');
+    SerproHttpClient.mockImplementation(() => new RealClient({ authService: {
+      authenticate: async () => ({ accessToken: 'SYNTHETIC', jwtToken: 'SYNTHETIC' }), buildHttpsAgent: async () => null,
+    } }));
+    axios.request.mockReset().mockResolvedValue({ status: 200, data: r.payload, headers: {} });
+    custodyPdf.mockResolvedValue({ numpages: 1, text: `CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123` });
+    try {
+      await expect(realDb.$transaction(async tx => {
+        process.env.ALTAN_SN_PERSISTENCIA = 'estruturada';
+        await declarationFixture(tx, portal);
+        await tx.company.update({ where: { id: portal.companyId }, data: { regimeTributario: 'SIMPLES' } });
+        await tx.companyRotina.create({ data: { portalClientId: portal.id, rotina: 'das', enabled: true } });
+        const runtime = { enabled: true, rotinas: { das: { enabled: true, day: 9, hour: 7 } } };
+        await tx.appSetting.upsert({ where: { key: 'serpro_runtime_settings' }, create: { key: 'serpro_runtime_settings', value: runtime }, update: { value: runtime } });
+        const configuracaoDas = { enabled: true, agenda: runtime.rotinas.das }, agendaResolvidaDas = resolverAutorizacaoRotinaDas(runtime);
+        const policy = await lerAutomacaoCicloFiscal(tx);
+        // Real SQL and deliberate rollback; this cache/provenance test is not a concurrency proof.
+        let savepointSequence = 0;
+        const adapter = new Proxy(tx, { get(target, property) {
+          if (property !== '$transaction') return target[property];
+          return async (fn, options = {}) => {
+            if (typeof fn !== 'function' || (options.isolationLevel && !['Serializable', 'ReadCommitted'].includes(options.isolationLevel)))
+              throw Error('Unsupported transactional fixture contract');
+            const savepoint = 'qa45_cache_' + (++savepointSequence);
+            await tx.$executeRawUnsafe('SAVEPOINT ' + savepoint);
+            try {
+              const result = await fn(tx);
+              await tx.$executeRawUnsafe('RELEASE SAVEPOINT ' + savepoint);
+              return result;
+            } catch (error) {
+              await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT ' + savepoint);
+              await tx.$executeRawUnsafe('RELEASE SAVEPOINT ' + savepoint);
+              throw error;
+            }
+          };
+        } });
+        const replacement = jest.replaceProperty(jest.requireActual('../../../../infrastructure/db/prisma.js'), 'prisma', adapter);
+        try {
+          const claims = [];
+          const recover = async (extra = {}) => {
+            const key = 'fiscal_schedule:das:synthetic-' + randomUUID(), owner = randomUUID();
+            claims.push({ key, owner });
+            await tx.appSetting.create({ data: { key, value: { routine: 'das', status: 'RUNNING', owner, competencia,
+              leaseUntil: new Date(Date.now() + 60000).toISOString(), configuracaoDas, agendaResolvidaDas } } });
+            return comAutomacaoCicloFiscal({ version: policy.version, scheduledAt: new Date().toISOString(),
+              execucaoDas: { key, owner, competencia, configuracaoDas, agendaResolvidaDas } }, () =>
+              comAutomacaoEmpresa(portal.id, () => comContextoSerpro({ userId: null, origem: 'worker:serpro_pgdasd', acaoId: randomUUID() }, () =>
+                capturePgdasGuideForCompany({ portalClientId: portal.id, competencia, serviceId: 'GERARDAS12', somenteDocumentos: true, ...extra })), adapter), adapter);
+          };
+          const first = await recover();
+          await tx.guide.update({ where: { id: first.guide.guideId }, data: { emailAttempts: 4, emailLastError: 'SYNTHETIC_OLD_ATTEMPT' } });
+          const delivery = await tx.envioGuia.create({ data: { guideId: first.guide.guideId, canal: 'EMAIL', destino: 'synthetic@example.test', status: 'pendente' } });
+          expect((await cancelGuide(portal, first.guide.guideId)).status).toBe(200);
+          const tombstone = await tx.guide.findUnique({ where: { id: first.guide.guideId } });
+          const callsBefore = await tx.serproChamada.findMany({ where: { portalClientId: portal.id } });
+          expect(callsBefore).toHaveLength(1); expect(callsBefore[0].status).toBe('ok');
+          const cacheBefore = await tx.serproRespostaCache.findUnique({ where: { chave: callsBefore[0].assinatura } });
+          expect(cacheBefore).toBeTruthy(); expect(cacheBefore.expiraEm.getTime()).toBeGreaterThan(Date.now());
+          const custody = await import('../../../../composition/custodiaSn.js');
+          const transient = new Error('012_TRANSIENT_CUSTODY');
+          const failureOnce = jest.spyOn(custody, 'registrarCustodiaDasPgdas').mockRejectedValueOnce(transient);
+          axios.request.mockClear();
+          try { await expect(recover()).rejects.toBe(transient); } finally { failureOnce.mockRestore(); }
+          const pending = await tx.guide.findFirst({where:{portalClientId:portal.id,status:'PENDING'}});
+          expect(pending).toBeTruthy();
+          expect(pending.extracted.operacaoDas.reservaId).toBe(callsBefore[0].id);
+          expect((await tx.serproChamada.findUnique({where:{id:callsBefore[0].id}})).status).toBe('ok');
+          const cache = await import('../SerproRespostaCache.js');
+          const op = pending.extracted.operacaoDas;
+          if (mode === 'ttl') {
+            await tx.serproRespostaCache.update({where:{chave:cacheBefore.chave},data:{expiraEm:new Date(Date.now()-1000)}});
+            await cache.guardarResposta({pedidoDados:{idServico:'CONSULTIMADECREC14',dados:randomUUID()}},'/Consultar',
+              {status:200,data:{synthetic:true}},adapter);
+          } else if (mode === 'update-delete') {
+            await expect(comContextoSerpro({userId:portal.fixtureActor,atualizar:true},()=>cache.lerResposta(op.payload,op.rota,adapter)))
+              .rejects.toMatchObject({code:'SERPRO_CHAMADA_EM_ANDAMENTO'});
+          } else {
+            await expect(cache.guardarResposta(op.payload,op.rota,{status:200,data:response().payload},adapter,{reservaId:callsBefore[0].id}))
+              .rejects.toMatchObject({code:'SERPRO_CHAMADA_EM_ANDAMENTO'});
+          }
+          const evidenceAfter = await tx.serproRespostaCache.findUnique({where:{chave:cacheBefore.chave}});
+          let resumed, resumeError;
+          try { resumed = await recover({somenteRecuperacaoLocal:true}); } catch(error) { resumeError=error; }
+          const finalGuide = await tx.guide.findUnique({where:{id:pending.id}});
+          expect({cacheProof:evidenceAfter?.resposta, error:resumeError?.message, status:finalGuide.status})
+            .toEqual({cacheProof:cacheBefore.resposta,error:undefined,status:'PROCESSED'});
+          expect(resumed.guide.guideId).toBe(pending.id);
+          expect(await tx.serproChamada.findMany({where:{portalClientId:portal.id}})).toEqual(callsBefore);
+          expect(await tx.guide.findUnique({where:{id:tombstone.id}})).toEqual(tombstone);
+          expect(axios.request).not.toHaveBeenCalled();
+        } finally { replacement.restore(); }
+        throw rollback;
+      }, { isolationLevel: 'Serializable', timeout: 35000 })).rejects.toBe(rollback);
+    } finally {
+      if (previousMode === undefined) delete process.env.ALTAN_SN_PERSISTENCIA; else process.env.ALTAN_SN_PERSISTENCIA = previousMode;
+    }
+  }, 45000);
+
+  test.each(['ttl','upsert'].flatMap(mutator=>['preparation-first','mutation-first'].map(order=>({mutator,order}))))
+  ('012 race human $mutator $order keeps preparation and cache consistent', async ({mutator,order}) => {
+    // Committed human fixture, two actual connections. This is not a SYSTEM authorization race.
+    const portal=await company(),r=response(),peer=new PrismaClient({datasources:{db:{url:process.env.DATABASE_URL}}});
+    const {SerproHttpClient:RealClient}=jest.requireActual('../SerproHttpClient.js');
+    SerproHttpClient.mockImplementation(()=>new RealClient({authService:{authenticate:async()=>({}),buildHttpsAgent:async()=>null}}));
+    axios.request.mockReset().mockResolvedValue({status:200,data:r.payload,headers:{}});
+    const first=await capture(portal);
+    const original=await db.guide.findUnique({where:{id:first.guide.guideId}});
+    expect((await cancelGuide(portal,original.id)).status).toBe(200);
+    const tombstone=await db.guide.findUnique({where:{id:original.id}});
+    const op=original.extracted.operacaoDas;
+    const cache=await import('../SerproRespostaCache.js');
+    const key=cache.chaveResposta(op.payload,op.rota);
+    if(mutator==='ttl')await db.serproRespostaCache.update({where:{chave:key},data:{expiraEm:new Date(Date.now()-1000)}});
+    const before=await db.serproRespostaCache.findUnique({where:{chave:key}});
+    const [[a],[b]]=await Promise.all([db.$queryRaw`SELECT pg_backend_pid() AS pid`,peer.$queryRaw`SELECT pg_backend_pid() AS pid`]);
+    expect(a.pid).not.toBe(b.pid);
+    let release,held,attempted;
+    const releaseGate=new Promise(resolve=>{release=resolve;});
+    const heldGate=new Promise(resolve=>{held=resolve;});
+    const attemptGate=new Promise(resolve=>{attempted=resolve;});
+    const winner=order==='preparation-first'?'preparation':'mutation';
+    const observe=(client,role)=>{
+      const transaction=client.$transaction.bind(client);let seen=false;
+      return jest.spyOn(client,'$transaction').mockImplementation((fn,options)=>transaction(async tx=>{
+        const observed=new Proxy(tx,{get(target,property){
+          if(property!=='$queryRaw')return target[property];
+          return async(...args)=>{
+            const sql=Array.isArray(args[0])?args[0].join(' '):String(args[0]);
+            if(!seen&&sql.includes('73517001')){
+              seen=true;if(role!==winner)attempted();
+              const result=await target.$queryRaw(...args);
+              if(role===winner){held();await releaseGate;}
+              return result;
+            }
+            return target.$queryRaw(...args);
+          };
+        }});
+        return fn(observed);
+      },options));
+    };
+    const observers=[observe(db,'preparation'),observe(peer,'mutation')];
+    axios.request.mockClear();
+    const prepare=()=>comContextoSerpro({userId:portal.fixtureActor,acaoId:randomUUID()},()=>createOrUpdateGuideFromProcessing({
+      portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,source:'SERPRO',sourceFileId:'012:'+randomUUID(),
+      parsed:{tipo:'SIMPLES',competencia,cnpj:portal.cnpj,valor:100},pdfBytes:r.bytes,hash:hashPdf(r.bytes),status:'PENDING',
+      extracted:{...original.extracted,custodiaDas:undefined,preparacaoCustodiaDas:true},
+    }));
+    const mutate=()=>mutator==='ttl'
+      ?cache.guardarResposta({pedidoDados:{idServico:'CONSULTIMADECREC14',dados:randomUUID()}},'/Consultar',{status:200,data:{synthetic:true}},peer)
+      :cache.guardarResposta(op.payload,op.rota,{status:200,data:response().payload},peer,{reservaId:op.reservaId});
+    const settle=fn=>fn().then(value=>({value}),error=>({error}));
+    try {
+      const firstRun=settle(winner==='preparation'?prepare:mutate);
+      await heldGate;
+      const secondRun=settle(winner==='preparation'?mutate:prepare);
+      await attemptGate;release();
+      const [one,two]=await Promise.all([firstRun,secondRun]);
+      const prep=winner==='preparation'?one:two,mutation=winner==='mutation'?one:two;
+      const active=await db.guide.findMany({where:{portalClientId:portal.id,status:{not:'CANCELLED'}}});
+      const evidence=await peer.serproRespostaCache.findUnique({where:{chave:key}});
+      if(winner==='preparation'){
+        expect(prep.error).toBeUndefined();expect(active).toHaveLength(1);
+        expect(evidence.resposta).toEqual(before.resposta);
+        if(mutator==='upsert')expect(mutation.error).toMatchObject({code:'SERPRO_CHAMADA_EM_ANDAMENTO'});
+        else expect(mutation.error).toBeUndefined();
+        observers.forEach(observer=>observer.mockRestore());
+        const resumed=await capture(portal,{somenteRecuperacaoLocal:true,acaoId:randomUUID()});
+        expect(resumed.guide.guideId).toBe(active[0].id);
+        expect((await db.guide.findUnique({where:{id:active[0].id}})).status).toBe('PROCESSED');
+      }else{
+        process.stderr.write('QA45_RACE_REFUSAL '+JSON.stringify({mutator,order,code:prep.error?.code,meta:prep.error?.meta,message:prep.error?.message})+'\n');
+        expect(mutation.error).toBeUndefined();
+        expect(prep.error).toMatchObject({code:'P2010',meta:{code:'40001'}});
+        expect(active).toEqual([]);
+      }
+      expect(await peer.guide.findUnique({where:{id:tombstone.id}})).toEqual(tombstone);
+      expect(axios.request).not.toHaveBeenCalled();
+    } finally {release();observers.forEach(o=>o.mockRestore());await peer.$disconnect();}
+  },45000);
+
+  test('012 P3 human legacy cache without reservation refuses before new custody or accounting', async () => {
+    const portal=await company(), r=response();
+    const {SerproHttpClient:RealClient}=jest.requireActual('../SerproHttpClient.js');
+    SerproHttpClient.mockImplementation(()=>new RealClient({authService:{authenticate:async()=>({}),buildHttpsAgent:async()=>null}}));
+    const {chaveResposta}=await import('../SerproRespostaCache.js');
+    const payload={contratante:{numero:'12345678000199',tipo:2},autorPedidoDados:{numero:'12345678000199',tipo:2},
+      contribuinte:{numero:portal.cnpj,tipo:2},pedidoDados:{idSistema:'PGDASD',idServico:'GERARDAS12',versaoSistema:'1.0',dados:JSON.stringify({periodoApuracao:'202610'})}};
+    await db.serproRespostaCache.create({data:{chave:chaveResposta(payload,'/Emitir'),resposta:r.payload,expiraEm:new Date(Date.now()+60000)}});
+    axios.request.mockClear(); let failure;
+    try { await capture(portal); } catch(error) {failure=error;}
+    const guides=await db.guide.findMany({where:{portalClientId:portal.id}});
+    expect({code:failure?.code,states:guides.map(g=>g.status),accounting:generateEntriesFromCircular.mock.calls.length})
+      .toEqual({code:'SERPRO_REGISTRO_INDETERMINADO',states:[],accounting:0});
+    expect(await db.serproChamada.count({where:{portalClientId:portal.id}})).toBe(0);
+    expect(axios.request).not.toHaveBeenCalled();
+  });
+
 
   test.each(['manual-wins', 'no-manual'])('011 P3 human pre-dispatch with independent authentication: %s', async mode => {
     const realDb = db, portal = await company(), peer = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
@@ -883,61 +1261,48 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
     expect(await db.guide.count({ where: { portalClientId: owner.id } })).toBe(1);
   });
 
-  test('simultaneous responses race on the unique document; replay reuses the winner', async () => {
-    const portal = await company(), r = response(); mockPost.mockResolvedValue(r.payload);
-    let arrived = 0, release; const barrier = new Promise(resolve => { release = resolve; });
-    mockLineGate = async () => { if (++arrived === 2) release(); await barrier; };
-    const results = await Promise.allSettled([capture(portal), capture(portal)]);
-    mockLineGate = null;
-    expect(results.filter(x => x.status === 'fulfilled')).toHaveLength(1);
-    // Equal PDFs can conflict on the unique hash (P2002) or on the monthly
-    // predicate's Serializable dependency (P2034), depending on PostgreSQL order.
-    expect(['P2002', 'P2034']).toContain(results.find(x => x.status === 'rejected').reason.code);
-    expect(mockPost).toHaveBeenCalledTimes(2); // HTTP guard is doubled: this characterizes persistence, not provider idempotence.
-    expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(1);
-    const replay = await capture(portal);
-    expect(replay.reutilizado).toBe(true);
-    expect(replay.guide.guideId).toBe(results.find(x => x.status === 'fulfilled').value.guide.guideId);
-    expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(1);
-    expect(mockPost).toHaveBeenCalledTimes(2);
-  });
+  test('same historical response races through independent local writers; replay reuses the winner', async () => {
+    const portal=await company(),r=response();mockPost.mockResolvedValue(r.payload);
+    const captured=await capture(portal),original=await db.guide.findUnique({where:{id:captured.guide.guideId}});
+    expect((await cancelGuide(portal,original.id)).status).toBe(200);
+    const tombstone=await db.guide.findUnique({where:{id:original.id}});
+    const results=await raceHistoricalWriters(portal,[original,original]);
+    expect(results.filter(x=>x.status==='fulfilled')).toHaveLength(1);
+    const error=results.find(x=>x.status==='rejected').reason;
+    process.stderr.write('QA45_LOCAL_WRITER '+JSON.stringify({scenario:'same',code:error.code,meta:error.meta})+'\n');
+    expect(['P2002','P2034']).toContain(error.code);
+    const winner=await finishHistoricalWriter(portal,results.find(x=>x.status==='fulfilled').value);
+    expect(winner.status).toBe('PROCESSED');
+    expect(await db.guide.count({where:{portalClientId:portal.id,status:{not:'CANCELLED'}}})).toBe(1);
+    expect(await db.guide.findUnique({where:{id:tombstone.id}})).toEqual(tombstone);
+    const replay=await capture(portal,{acaoId:winner.extracted.acaoInclusaoDas});expect(replay.reutilizado).toBe(true);expect(replay.guide.guideId).toBe(winner.id);
+    expect(mockPost).toHaveBeenCalledTimes(1); // Only the historical setup uses the provider boundary.
+  },30000);
 
-  test('different PDFs competing for the same monthly slot cause a serializable rollback and preserve the winner', async () => {
-    const portal = await company(), first = response(), second = response();
-    mockPost.mockResolvedValueOnce(first.payload).mockResolvedValueOnce(second.payload);
-    let arrived = 0, release;
-    const barrier = new Promise(resolve => { release = resolve; });
-    const transaction = db.$transaction.bind(db);
-    // Both real transactions read the empty monthly predicate before either writes.
-    const spy = jest.spyOn(db, '$transaction').mockImplementation((fn, options) => transaction(async tx => {
-      const guide = new Proxy(tx.guide, { get(target, key) {
-        if (key !== 'findFirst') return target[key];
-        return async args => {
-          const result = await target.findFirst(args);
-          if (args.where?.portalClientId?.in?.includes(portal.id) && args.where?.status?.notIn) {
-            if (++arrived === 2) release();
-            await barrier;
-          }
-          return result;
-        };
-      } });
-      return fn(new Proxy(tx, { get(target, key) { return key === 'guide' ? guide : target[key]; } }));
-    }, options));
-    let results;
-    try { results = await Promise.allSettled([capture(portal), capture(portal)]); }
-    finally { spy.mockRestore(); }
-    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
-    expect(results.find(r => r.status === 'rejected').reason.code).toBe('P2034');
-    const winner = results.find(r => r.status === 'fulfilled').value;
-    expect(await db.guide.count({ where: { portalClientId: portal.id } })).toBe(1);
-    const saved = await db.guide.findUnique({ where: { id: winner.guide.guideId } });
-    expect(saved.status).toBe('PROCESSED');
-    expect([hashPdf(first.bytes), hashPdf(second.bytes)]).toContain(saved.hash);
-    const replay = await capture(portal);
-    expect(replay.guide.guideId).toBe(saved.id);
-    expect(replay.reutilizado).toBe(true);
-    expect(mockPost).toHaveBeenCalledTimes(2);
-  });
+  test('different historical DAS12/DAS17 PDFs compete through independent local writers for one monthly slot', async () => {
+    const portal=await company(),first=response(),second=response(),originals=[],tombstones=[];
+    for(const [serviceId,responseValue] of [['GERARDAS12',first],['GERARDASCOBRANCA17',second]]){
+      mockPost.mockResolvedValue(responseValue.payload);
+      const captured=await capture(portal,{serviceId,acaoId:randomUUID()});
+      originals.push(await db.guide.findUnique({where:{id:captured.guide.guideId}}));
+      expect((await cancelGuide(portal,captured.guide.guideId)).status).toBe(200);
+      tombstones.push(await db.guide.findUnique({where:{id:captured.guide.guideId}}));
+    }
+    expect(originals[0].extracted.operacaoDas.reservaId).not.toBe(originals[1].extracted.operacaoDas.reservaId);
+    expect(originals[0].extracted.operacaoDas.payload.pedidoDados.idServico).toBe('GERARDAS12');
+    expect(originals[1].extracted.operacaoDas.payload.pedidoDados.idServico).toBe('GERARDASCOBRANCA17');
+    const results=await raceHistoricalWriters(portal,originals);
+    expect(results.filter(x=>x.status==='fulfilled')).toHaveLength(1);
+    const error=results.find(x=>x.status==='rejected').reason;
+    process.stderr.write('QA45_LOCAL_WRITER '+JSON.stringify({scenario:'different',code:error.code,meta:error.meta})+'\n');
+    expect(error.code).toBe('P2034');
+    const winner=await finishHistoricalWriter(portal,results.find(x=>x.status==='fulfilled').value);
+    expect(winner.status).toBe('PROCESSED');expect([hashPdf(first.bytes),hashPdf(second.bytes)]).toContain(winner.hash);
+    expect(await db.guide.count({where:{portalClientId:portal.id,status:{not:'CANCELLED'}}})).toBe(1);
+    for(const old of tombstones)expect(await db.guide.findUnique({where:{id:old.id}})).toEqual(old);
+    const replay=await capture(portal,{acaoId:winner.extracted.acaoInclusaoDas});expect(replay.reutilizado).toBe(true);expect(replay.guide.guideId).toBe(winner.id);
+    expect(mockPost).toHaveBeenCalledTimes(2); // Both real origins predate this local-only race.
+  },30000);
 
   test('real reservation guard serializes independent connections and preserves uncertain result across reconnect', async () => {
     const portal = await company();

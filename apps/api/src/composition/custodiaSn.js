@@ -7,7 +7,7 @@ import { persistenciaSnAtiva, transacaoSn } from '../modules/fiscal/infrastructu
 import { custodiarDocumentosSn, autorizarLeituraCustodiaSn, autorizarGuiaCustodiadaSn, negarLeituraSn } from '../modules/fiscal/infrastructure/prisma/custodiaSn.js';
 import { lerDownloadDocumentoPgdas, validarDasManualPgdas } from './documentosPgdas.js';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
-import { identidadeDocumentoPgdasConfere } from '../modules/fiscal/domain/identidadeDocumentoPgdas.js';
+import { identidadeDocumentoPgdasConfere, numeroDeclaracaoDocumentoPgdas } from '../modules/fiscal/domain/identidadeDocumentoPgdas.js';
 import { contextoInclusaoDasMensal } from './grupoEstabelecimentosPgdas.js';
 
 // Capacidade local antes do transporte; não muda o perfil nem concede autoria.
@@ -50,7 +50,7 @@ export async function lerDocumentoCustodiadoSn(entrada, fonte, tipo, ler = lerDo
 
 // A guide without exact declaration identity is a pending custody item, never
 // silently attached to the latest declaration of the period.
-export async function registrarCustodiaDasPgdas(entrada, guia, db = prisma) {
+export async function validarIdentidadeDasPgdas(entrada, guia, { antesDaPreparacao = false } = {}) {
   const buffer = guia?.pdfBytes ? Buffer.from(guia.pdfBytes) : null;
   const negar = () => { throw Object.assign(new Error('DAS sem prova da versão fiscal exata.'), { code: 'SN_DAS_CUSTODIA_PENDENTE' }); };
   if (!buffer?.length || buffer.length > 8 * 1024 * 1024 || !entrada.numeroDeclaracao
@@ -58,8 +58,24 @@ export async function registrarCustodiaDasPgdas(entrada, guia, db = prisma) {
     || guia.tipo !== 'SIMPLES' || guia.parcelamentoId || guia.parcelaId
     || createHash('sha256').update(buffer).digest('hex') !== guia.hash) negar();
   const pdf = await pdfParse(new Uint8Array(buffer), { max: 50 });
-  if (pdf.numpages > 50 || pdf.text?.length > 2 * 1024 * 1024
-    || !identidadeDocumentoPgdasConfere(pdf.text, entrada)) negar();
+  if (pdf.numpages > 50 || pdf.text?.length > 2 * 1024 * 1024) negar();
+  if (!identidadeDocumentoPgdasConfere(pdf.text, entrada)) {
+    const numeroRecebido = numeroDeclaracaoDocumentoPgdas(pdf.text);
+    // Only a valid PDF of another declaration can make a completed cache obsolete.
+    // Malformed bytes, another taxpayer/period and failures after writing cannot do so.
+    if (antesDaPreparacao && numeroRecebido
+      && identidadeDocumentoPgdasConfere(pdf.text, { ...entrada, numeroDeclaracao: numeroRecebido }))
+      throw Object.assign(new Error('O DAS salvo pertence a outra declaração confirmada.'), {
+        code: 'PGDAS_DECLARACAO_DIVERGENTE', cacheDasDeclaracaoIncompativel: true, status: 409,
+      });
+    negar();
+  }
+  return buffer;
+}
+
+export async function registrarCustodiaDasPgdas(entrada, guia, db = prisma) {
+  const buffer = await validarIdentidadeDasPgdas(entrada, guia);
+  const negar = () => { throw Object.assign(new Error('DAS sem prova da versão fiscal exata.'), { code: 'SN_DAS_CUSTODIA_PENDENTE' }); };
   return transacaoSn(db, async tx => {
     const atual = await tx.guide.findUnique({where:{id:guia.id}});
     const circular = await tx.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:entrada.portalClientId,competencia:entrada.competencia}}});

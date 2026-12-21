@@ -2,6 +2,7 @@ import { avaliarAcessoEmpresaEscritorio } from '../../modules/identity/public.js
 import { lerConsultaIndicePgdas } from '../../modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js';
 import { disponibilidadeEnvioDas, dasMensal } from '../../modules/fiscal/publicPgdas.js';
 import { impedimentoFiscalDas } from '../../modules/fiscal/domain/referenciaDeclaratoriaDas.js';
+import { buildPgdasGuidePayload } from '../../modules/fiscal/domain/interpretacaoDas.js';
 import { STATUS_DOCUMENTO, exigirGuiaArrecadatoria } from './lib/documentoNaoArrecadatorio.js';
 import { reconfirmacaoPagamentoTx, listarConfirmacoesPagamento, resumoConfirmacaoPagamento, versaoPagamentoGuia } from './ConfirmacaoPagamentoClienteService.js';
 import crypto from "node:crypto";
@@ -600,6 +601,30 @@ export async function exigirAusenciaDasMensal(db, entrada) {
 async function conferirVersaoDaPreparacaoDas(db, data) {
   if (data.source !== 'SERPRO' || data.tipo !== 'SIMPLES' || data.parcelamentoId
     || !data.extracted?.preparacaoCustodiaDas) return;
+  // First lock, shared with cache mutation/reservation/dispatch. Locking the rows
+  // also refuses a stale Serializable snapshot after a concurrent cache removal.
+  await db.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(73517001)`;
+  const operacao = data.extracted.operacaoDas;
+  if (!operacao?.reservaId || !data.extracted.rawPayload)
+    throw Object.assign(new Error('Preparação DAS sem reserva de origem comprovada.'), { code: 'SERPRO_REGISTRO_INDETERMINADO', status: 409 });
+  const prova = await db.$queryRaw`
+    SELECT r.id, c.resposta FROM public.serpro_chamadas r JOIN public.serpro_respostas_cache c ON c.chave = r.assinatura
+    WHERE r.id = ${operacao.reservaId} AND r."portalClientId" = ${data.portalClientId}
+      AND r.competencia = ${data.competencia} AND r.cnpj = ${data.cnpj}
+      AND r."idSistema" = 'PGDASD' AND r."idServico" IN ('GERARDAS12','GERARDASCOBRANCA17')
+      AND (r.status IN ('reservada','incerta') OR (r.status = 'ok' AND r."httpStatus" = 200))
+      AND c.resposta->>'tipo' = 'ALTAN_DAS_CACHE_V1' AND c.resposta->>'reservaId' = r.id
+      AND c.resposta->'resposta' = ${JSON.stringify(data.extracted.rawPayload)}::jsonb
+    FOR SHARE OF c, r`;
+  if (prova.length !== 1)
+    throw Object.assign(new Error('A prova da resposta DAS mudou antes da preparação.'), { code: 'SERPRO_REGISTRO_INDETERMINADO', status: 409 });
+  let bytes;
+  try { bytes = buildPgdasGuidePayload({ response: prova[0].resposta.resposta }).pdfBuffer; } catch { /* refuse below */ }
+  if (!Buffer.isBuffer(bytes) || !bytes.equals(Buffer.from(data.pdfBytes || [])) || hashPdf(bytes) !== data.hash
+    || (Object.hasOwn(prova[0].resposta, 'hashDocumento') && prova[0].resposta.hashDocumento !== data.hash))
+    throw Object.assign(new Error('Os bytes não correspondem à resposta DAS comprovada.'), { code: 'SERPRO_REGISTRO_INDETERMINADO', status: 409 });
+  // An older envelope without hash remains recoverable: custody retains its existing
+  // exact-response CAS enrichment. This check derives bytes, never provenance.
   const where = { portalClientId_competencia: { portalClientId: data.portalClientId, competencia: data.competencia } };
   const [snapshot, circular] = await Promise.all([
     db.apuracaoSnapshot.findUnique({ where }), db.companyMonthlyCircular.findUnique({ where }),

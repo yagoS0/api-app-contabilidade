@@ -1,3 +1,4 @@
+import { criarProvedorDasComOrigem } from '../../../../test-support/dasRespostaFiscalFixture.js';
 import { criarEmpresaFiscalDas } from '../../../../test-support/dasFiscalFixture.js';
 import { comContextoSerpro } from '../serproCallContext.js';
 jest.mock('pdf-parse/lib/pdf-parse.js',()=>jest.fn());
@@ -19,6 +20,7 @@ import { SerproHttpClient } from '../SerproHttpClient.js';
 import pdfParse from 'pdf-parse';
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 const competencia = '2026-10', mockPost = jest.fn();
+const providerFixture = criarProvedorDasComOrigem({ db, responder: async (path, payload) => ({ status: 200, dados: await mockPost(path, payload) }) });
 // Direct transport fixtures use the same existing human identity as capture().
 const postHuman = (portal, client, payload, options) => comContextoSerpro(
   { userId: portal.fixtureActor, acaoId: portal.fixtureAction },
@@ -45,7 +47,7 @@ import { guardarResposta, chaveResposta } from '../SerproRespostaCache.js';
 import { resolveAmount } from '../../../accounting/AccountingEntryGeneratorService.js';
 suite('lote17 residual004 PostgreSQL real, external provider synthetic',()=>{
  beforeAll(async()=>{const u=new URL(process.env.DATABASE_URL);if(process.env.NODE_ENV!=='test'||u.hostname!=='127.0.0.1'||u.port!=='55490'||u.pathname!=='/altan_piloto_governance_test'||u.search)throw Error('explicit isolated pilot required');const [actual]=await db.$queryRaw`SELECT current_database() AS name`;expect(actual.name).toBe('altan_piloto_governance_test');});
- beforeEach(()=>{jest.restoreAllMocks();mockPost.mockReset();axios.request.mockReset();SerproHttpClient.mockImplementation(()=>({post:async(path,payload,options)=>options.validarDocumento({status:200,dados:await mockPost(path,payload)})}));pdfParse.mockReset().mockResolvedValue({text:'composition unavailable'});});
+ beforeEach(()=>{jest.restoreAllMocks();mockPost.mockReset();axios.request.mockReset();providerFixture.reset(); SerproHttpClient.mockImplementation(() => ({ post: providerFixture.post }));pdfParse.mockReset().mockResolvedValue({text:'composition unavailable'});});
  afterAll(async()=>{jest.restoreAllMocks();await db.$disconnect();});
  test.each(['GERARDAS12','GERARDASCOBRANCA17'])('P1 cache from older emission cannot settle new HTTP202 reservation: %s',async idServico=>{
   const portal=await company();

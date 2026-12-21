@@ -1,6 +1,11 @@
+// Only these exact synthetic bytes represent this fiscal identity; unknown bytes are refused.
+jest.mock('pdf-parse/lib/pdf-parse.js', () => async input => {
+  if (!Buffer.from(input).equals(Buffer.from('%PDF-1.4\n' + 'synthetic fixture '.repeat(20)))) throw Error('Unknown synthetic PDF bytes');
+  return { numpages: 1, text: 'CNPJ: 12345678000199\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123' };
+});
 import { comContextoSerpro } from '../serproCallContext.js';
 import {adaptarGuias} from './fixtureCandidatosDas.js';
-jest.mock('../../../../composition/custodiaSn.js',()=>({prepararCustodiaDasSistema: jest.requireActual('../../../../composition/custodiaSn.js').prepararCustodiaDasSistema, registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
+jest.mock('../../../../composition/custodiaSn.js',()=>({validarIdentidadeDasPgdas: jest.requireActual('../../../../composition/custodiaSn.js').validarIdentidadeDasPgdas, prepararCustodiaDasSistema: jest.requireActual('../../../../composition/custodiaSn.js').prepararCustodiaDasSistema, registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
 // Characterization, not recovery authorization. HTTP client/cache/capture are real; persistence,
 // reservation, credentials, PDF parsing and accounting are explicit doubles in this suite.
 // Documentary CAS/paid duplicates/closed periods remain covered by 44/442/443 PostgreSQL suites.
@@ -14,10 +19,11 @@ jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: 
 })) }));
 jest.mock('../SerproCallGuard.js', () => ({ autorizarChamada: jest.fn(), autorizarDespacho: jest.fn(), reservaDocumentoDas:jest.fn(async()=>({id:"reservation-444"})), concluirChamada: jest.fn() }));
 jest.mock('../../../../infrastructure/db/prisma.js', () => ({ prisma: {
+  $transaction: jest.fn(), $queryRaw: jest.fn(),
   apuracaoSnapshot: { findUnique: jest.fn(async()=>null) },
-  portalClient: { findUnique: jest.fn() }, guide: { findFirst: jest.fn(),findUnique:jest.fn(), deleteMany: jest.fn() },
+  portalClient: { findUnique: jest.fn() }, guide: { findMany: jest.fn(), findFirst: jest.fn(),findUnique:jest.fn(), deleteMany: jest.fn() },
   companyMonthlyCircular: { findFirst: jest.fn(), findUnique: jest.fn(),updateMany:jest.fn(), upsert: jest.fn() },
-  serproChamada: { findFirst: jest.fn() },
+  serproChamada: { findMany: jest.fn(), findFirst: jest.fn() },
   serproRespostaCache: { findUnique: jest.fn(), upsert: jest.fn(), deleteMany: jest.fn() },
   fiscalExecutionLog: { create: jest.fn(), update: jest.fn() },
 } }));
@@ -50,15 +56,43 @@ const body = {status:200,dados: { pdf: bytes.toString('base64'), numeroDocumento
 const payload = serviceId => ({ contribuinte: { numero: company.cnpj }, pedidoDados: {
   idSistema: 'PGDASD', idServico: serviceId, dados: JSON.stringify({ periodoApuracao: '202610' }),
 } });
-let cache;
+let cache, preparedGuide;
 beforeEach(() => {
-  jest.resetAllMocks(); cache = new Map();
+  jest.resetAllMocks(); cache = new Map(); preparedGuide = null;
+  prisma.$transaction.mockImplementation(async (fn, options) => {
+    expect(options).toEqual({isolationLevel:'ReadCommitted',maxWait:10000,timeout:15000});
+    return fn(prisma);
+  });
+  prisma.$queryRaw.mockImplementation(async parts => {
+    expect(parts.join('')).toBe('SELECT 1 AS locked FROM pg_advisory_xact_lock(73517001)');
+    return [{locked:1}];
+  });
+  prisma.guide.findMany.mockImplementation(async ({where,select}) => {
+    expect(where).toEqual({source:'SERPRO',tipo:'SIMPLES',parcelamentoId:null,numeroParcela:null,parcela:null,
+      status:{not:'CANCELLED'},extracted:{path:['preparacaoCustodiaDas'],equals:true}});
+    expect(select).toEqual({extracted:true});
+    return preparedGuide?.source==='SERPRO' && preparedGuide.tipo==='SIMPLES' && preparedGuide.status!=='CANCELLED'
+      && preparedGuide.parcelamentoId==null && preparedGuide.numeroParcela==null && preparedGuide.parcela==null
+      && preparedGuide.extracted?.preparacaoCustodiaDas===true ? [{extracted:preparedGuide.extracted}] : [];
+  });
+  prisma.serproChamada.findMany.mockImplementation(async ({where,select}) => {
+    expect(select).toEqual({assinatura:true});
+    const original=autorizarChamada.mock.calls.at(-1)?.[0];
+    if(!original)return [];
+    const row={id:'reservation-444',status:'reservada',assinatura:chaveResposta(original.payload,original.rota)};
+    return where.OR.some(clause=>clause.id?.in?.includes(row.id)||clause.status?.in?.includes(row.status))
+      ? [{assinatura:row.assinatura}] : [];
+  });
   // resetAllMocks also resets the auth/credentials factories; restore explicitly below.
   prisma.serproRespostaCache.findUnique.mockImplementation(async ({ where }) => cache.get(where.chave) || null);
-  prisma.serproRespostaCache.upsert.mockImplementation(async ({ where, create }) => { cache.set(where.chave, create); return create; });
+  prisma.serproRespostaCache.upsert.mockImplementation(async ({ where, create, update }) => { const row=cache.has(where.chave)?{...cache.get(where.chave),...update}:create; cache.set(where.chave,row); return row; });
   prisma.serproRespostaCache.deleteMany.mockImplementation(async ({ where }) => {
-    if (where.chave) cache.delete(where.chave);
-    return { count: 0 };
+    let count=0;
+    for(const [key,row] of cache) {
+      const matchKey=typeof where.chave==='string'?key===where.chave:!where.chave?.notIn?.includes(key);
+      if(matchKey&&(!where.expiraEm?.lte||row.expiraEm<=where.expiraEm.lte)){cache.delete(key);count++;}
+    }
+    return { count };
   });
   autorizarChamada.mockResolvedValue({ id: 'reservation-444', inicio: Date.now() });
   autorizarDespacho.mockResolvedValue(); concluirChamada.mockResolvedValue();
@@ -71,7 +105,7 @@ beforeEach(() => {
   prisma.guide.findUnique.mockImplementation(async()=>{const call=createOrUpdateGuideFromProcessing.mock.results.at(-1);return call?call.value:null;});
   require('../SerproCallGuard.js').reservaDocumentoDas.mockResolvedValue({id:'reservation-444'});
   require('../../../../composition/custodiaSn.js').registrarCustodiaDasPgdas.mockResolvedValue([]);
-  createOrUpdateGuideFromProcessing.mockImplementation(async data => ({ ...data.parsed, ...data, id: 'guide-444', valor: data.parsed.valor, competencia: data.parsed.competencia, tipo: 'SIMPLES' }));
+  createOrUpdateGuideFromProcessing.mockImplementation(async data => (preparedGuide={ ...data.parsed, ...data, id: 'guide-444', valor: data.parsed.valor, competencia: data.parsed.competencia, tipo: 'SIMPLES' }));
   generateEntriesFromCircular.mockResolvedValue({ ok: true, generatedEntries: [] });
   prisma.fiscalExecutionLog.create.mockResolvedValue({ id: 'execution-444' });
   prisma.fiscalExecutionLog.update.mockResolvedValue({});

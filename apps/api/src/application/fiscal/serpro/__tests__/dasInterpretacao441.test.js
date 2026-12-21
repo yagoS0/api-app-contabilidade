@@ -1,6 +1,11 @@
+// Only these exact synthetic bytes represent this fiscal identity; unknown bytes are refused.
+jest.mock('pdf-parse/lib/pdf-parse.js', () => async input => {
+  if (!Buffer.from(input).equals(Buffer.from('%PDF-1.4\n' + 'synthetic DAS interpretation '.repeat(8)))) throw Error('Unknown synthetic PDF bytes');
+  return { numpages: 1, text: 'CNPJ: 12345678000199\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123' };
+});
 import {adaptarGuias} from './fixtureCandidatosDas.js';
 // Custódia é borda simulada nesta suíte; provas PG/PDF reais permanecem separadas no lote17.
-jest.mock('../../../../composition/custodiaSn.js', () => ({ prepararCustodiaDasSistema: jest.requireActual('../../../../composition/custodiaSn.js').prepararCustodiaDasSistema, registrarCustodiaDasPgdas: jest.fn() }));
+jest.mock('../../../../composition/custodiaSn.js', () => ({ validarIdentidadeDasPgdas: jest.requireActual('../../../../composition/custodiaSn.js').validarIdentidadeDasPgdas, prepararCustodiaDasSistema: jest.requireActual('../../../../composition/custodiaSn.js').prepararCustodiaDasSistema, registrarCustodiaDasPgdas: jest.fn() }));
 import { registrarCustodiaDasPgdas } from '../../../../composition/custodiaSn.js';
 let mockGuide = null;
 // Interpretation golden captured on 010e094; persistence trace explicitly updated for the authorized conditional DAS write.

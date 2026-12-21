@@ -88,8 +88,18 @@ suite('DAS 4.4.4 real PostgreSQL16 — persistent uncertainty and cache boundari
 
     test('HTTP accepted but cache write fails: reservation and dispatch survive without response or local document', async () => {
       const { portal, payload, signature, post, reserve } = await fixture(serviceId);
-      const fail = jest.spyOn(db.serproRespostaCache, 'upsert').mockRejectedValueOnce(Error('synthetic cache outage'));
+      const transact = db.$transaction.bind(db);
+      const cacheFailure = jest.fn(async () => { throw Error('synthetic cache outage'); });
+      // Pass through the real transaction/locks; inject failure only at its cache write.
+      const fail = jest.spyOn(db, '$transaction').mockImplementation((work, options) =>
+        transact(tx => work(new Proxy(tx, { get(target, key) {
+          if (key === 'serproRespostaCache') return new Proxy(target[key], { get(delegate, method) {
+            return method === 'upsert' ? cacheFailure : Reflect.get(delegate, method);
+          } });
+          return Reflect.get(target, key);
+        } })), options));
       await expect(post()).rejects.toMatchObject({ code: 'SERPRO_REGISTRO_INDETERMINADO' });
+      expect(cacheFailure).toHaveBeenCalledTimes(1);
       fail.mockRestore();
       const [reservation] = await rows(db, signature);
       expect(reservation).toMatchObject({ status: 'reservada', httpStatus: null });

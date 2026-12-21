@@ -1,3 +1,4 @@
+import { criarProvedorDasComOrigem } from '../../../../test-support/dasRespostaFiscalFixture.js';
 import { criarEmpresaFiscalDas } from '../../../../test-support/dasFiscalFixture.js';
 import { comContextoSerpro } from '../serproCallContext.js';
 jest.mock('pdf-parse/lib/pdf-parse.js',()=>jest.fn());
@@ -19,6 +20,7 @@ import { SerproHttpClient } from '../SerproHttpClient.js';
 import pdfParse from 'pdf-parse';
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 const competencia = '2026-10', mockPost = jest.fn();
+const providerFixture = criarProvedorDasComOrigem({ db, responder: async (path, payload) => ({ status: 200, dados: await mockPost(path, payload) }) });
 async function company() {
   const portal = await criarEmpresaFiscalDas(db);
   return portal;
@@ -44,7 +46,7 @@ suite('stabilization PostgreSQL',()=>{
   });
   beforeEach(() => {
     jest.restoreAllMocks(); mockPost.mockReset();
-    SerproHttpClient.mockImplementation(() => ({ post: async (path,payload,options) => options.validarDocumento({status:200,dados:await mockPost(path,payload)}) }));
+    providerFixture.reset(); SerproHttpClient.mockImplementation(() => ({ post: providerFixture.post }));
     pdfParse.mockReset().mockResolvedValue({ text: 'Totais\n100,00 5,00 10,00 115,00' });
   });
   afterAll(async () => { jest.restoreAllMocks(); await db.$disconnect(); });

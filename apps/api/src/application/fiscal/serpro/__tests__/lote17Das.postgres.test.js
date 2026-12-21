@@ -1,3 +1,4 @@
+import { criarProvedorDasComOrigem } from '../../../../test-support/dasRespostaFiscalFixture.js';
 import { criarEmpresaFiscalDas } from '../../../../test-support/dasFiscalFixture.js';
 import { comContextoSerpro } from '../serproCallContext.js';
 import { cancelarEnvioDas, revisaoCancelamentoEnvioDas, conferirEnvioDasAntesEfeito } from '../../../../composition/envioDas.js';
@@ -27,6 +28,7 @@ import { SerproHttpClient } from '../SerproHttpClient.js';
 import pdfParse from 'pdf-parse';
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 const competencia = '2026-10', mockPost = jest.fn();
+const providerFixture = criarProvedorDasComOrigem({ db, responder: async (path, payload) => mockPost(path, payload) });
 async function company() {
   const portal = await criarEmpresaFiscalDas(db);
   return portal;
@@ -40,7 +42,7 @@ const entries = portal => db.accountingEntry.findMany({ where: { portalClientId:
 import { generateEntriesFromCircular } from '../../../accounting/AccountingEntryGeneratorService.js';
 suite('lote17 durable invariants',()=>{
  beforeAll(async()=>{const raw=process.env.TEST_CICLO_PG_URL;const u=new URL(raw);if(process.env.NODE_ENV!=='test'||u.hostname!=='127.0.0.1'||!u.pathname.endsWith('_governance_test')||raw!==process.env.DATABASE_URL)throw Error('isolated profile required');});
- beforeEach(()=>{jest.restoreAllMocks();mockPost.mockReset();SerproHttpClient.mockImplementation(()=>({post:mockPost}));pdfParse.mockResolvedValue({text:'Totais\n100,00 5,00 10,00 115,00'});});
+ beforeEach(()=>{jest.restoreAllMocks();mockPost.mockReset();providerFixture.reset(); SerproHttpClient.mockImplementation(() => ({ post: providerFixture.post }));pdfParse.mockResolvedValue({text:'Totais\n100,00 5,00 10,00 115,00'});});
  afterAll(async()=>{await db.$disconnect();});
  test.each(['service','date'])('P1 uncertain reservation survives changed %s and reconnect',async variant=>{
  const {PrismaClient}=await import('@prisma/client');const other=new PrismaClient();const portal=await company();
@@ -92,7 +94,7 @@ suite('lote17 durable invariants',()=>{
  const payload={status:200,dados:{...response('123456'),cnpj:portal.cnpj,periodoApuracao:'202610',numeroDeclaracao:'123'}};
  custodyPdf.mockResolvedValue({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123`});
  custodiarDocumentosSn.mockImplementation(async()=>{if(mode==='refusal')throw Error('synthetic custody refusal');return ['synthetic'];});
- mockPost.mockImplementation(async(_path,_payload,options)=>options.validarDocumento(payload));
+ mockPost.mockResolvedValue(payload);
  const operation=capture(portal,{somenteDocumentos:true});
  if(mode==='success')await operation;else await expect(operation).rejects.toThrow('synthetic custody refusal');
  const guides=await db.guide.findMany({where:{portalClientId:portal.id,competencia}});expect(guides).toHaveLength(1);
@@ -109,7 +111,7 @@ suite('lote17 durable invariants',()=>{
  await db.companyMonthlyCircular.create({data:{portalClientId:portal.id,competencia,pgdasNumeroDeclaracao:'123',dasTotal:100,serproSyncStatus:'SUCCESS',serproLastSyncAt:new Date('2026-12-01')}});
  const payload={status:200,dados:{...response('123456'),cnpj:portal.cnpj,periodoApuracao:'202610',numeroDeclaracao:'123'}};
  custodyPdf.mockResolvedValue({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123`});custodiarDocumentosSn.mockResolvedValue(['synthetic']);
- mockPost.mockImplementation(async(_path,_payload,options)=>options.validarDocumento(payload));
+ mockPost.mockResolvedValue(payload);
  const initial=await capture(portal,{somenteDocumentos:true,atualizar:true});
  const guide=await db.guide.findUnique({where:{id:initial.guide.guideId}});
  const requestId=randomUUID();await cancelarEnvioDas({requestId,portalClientId:portal.id,competencia,userId:user.id,guideId:guide.id,revisaoDocumento:revisaoCancelamentoEnvioDas(guide)},db);
@@ -134,7 +136,7 @@ suite('lote17 durable invariants',()=>{
  const payload={status:200,dados:{...response('124456'),cnpj:portal.cnpj,periodoApuracao:'202610',numeroDeclaracao:numeroB}};
  custodyPdf.mockResolvedValue({numpages:1,text:`CNPJ: ${portal.cnpj}\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: ${numeroB}`});
  custodiarDocumentosSn.mockResolvedValue(['synthetic-B']);
- mockPost.mockImplementation(async(_path,_payload,options)=>options.validarDocumento(payload));
+ mockPost.mockResolvedValue(payload);
  // 43.8 requires exclusion before replacing A with B.
  await expect(capture(portal,{somenteDocumentos:true,atualizar:true})).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION'});
  expect(mockPost).not.toHaveBeenCalled();

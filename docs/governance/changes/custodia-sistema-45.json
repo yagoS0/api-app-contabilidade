@@ -21,7 +21,7 @@
     "Autorização expressaproprietário: implementar avaliacao-custodia-sistema-simplificada41.md; quatrochamadaspróprias adicionais,teto45; remotas34/62preservadas. Regra43.8integral, efeitosprodutivosbloqueados."
   ],
   "base": "00e13c071e4653534a4cc69937479c509f66d109",
-  "status": "official011_corrected_independent_focal_reviews_passed_new_ci_pending",
+  "status": "official012_corrected_independent_focal_reviews_passed_new_ci_pending",
   "evidence": "Workspace ALTAN/output/governanca2-335/lote33/010-correcoes: backend42-manifesto-final.json, backend42-adendo-leitura-manual.json, pareceres-nativos43-44-custodia45.json, parecer44-leitura-historica-final.json e resultados QA45.",
   "correction011": {
     "base": "d0f864563e94232128eb09ff83db2bbbbbe6cd9e",
@@ -49,5 +49,30 @@
     "limitations": "Pre-dispatch validation does not claim a transaction held across the external network. No real provider, paid consultation, dispatch, merge or productive action.",
     "manifestSha256": "805cddc7267bebf773078f434080d0a871946bfe7239d31bca36f35cc3320896",
     "remaining": "New authenticated CI, affected evidence reconciliation,24 official units and final homologation. Current budget has23 remote calls remaining; no automatic extension."
+  },
+  "correction012": {
+    "base": "70d0009fe68dd28a7f13303288e1ba5fbd7c1a84",
+    "officialReview": "Workspace ALTAN/output/governanca2-335/revisoes-oficiais/012-domain-das-capture-accounting.result.json",
+    "findings": [
+      "Cached declaration A could create preparation for B before PDF validation",
+      "Cache expiration, deletion or replacement could remove proof required by pending custody",
+      "Human capture could accept legacy cache without exact reservation provenance"
+    ],
+    "operationalImpact": "No new operational rule. Enforce43.8: validate declaration and PDF before preparation; require exact persisted origin for human and SYSTEM monthly capture; preserve evidence required by active preparations. Historical consultation, installments and other guides remain unchanged.",
+    "implementation": [
+      "Reuse strict PDF identity validator before PENDING; allow normal guarded recovery only for proven obsolete declaration of same PJ/PA in completed cache",
+      "Serialize cache mutations and preparation inventory through existing PostgreSQL transactions and advisory lock; preserve pending custody proof",
+      "Check exact reservation, response envelope and derived PDF bytes before preparation, with row locks in existing Serializable transaction"
+    ],
+    "compatibility": "No new migration, schema, configuration, interface or authorization architecture. All API and worker cache writers must be updated together; old cleanup consumers cannot safely coexist with pending SYSTEM proof.",
+    "rollback": "Contain external dispatch and incompatible cache writers before rollback. Preserve pending preparation cache proof, reservations, NULL-author SYSTEM document/event evidence, cancelled references and audit history. No blind rollback to old cleanup or mandatory human authorship.",
+    "validation": "Five baseline defects reproduced.18 selected suites266 distinct nominal passes:110 PostgreSQL and156 unit cases. Results combine preserved integral runs and reviewed focal replacements, not one integral execution. Nine new focal cases include four human two-connection races; SYSTEM custody proof tested separately. Additional direct regressions complete. No failed case remains in the selected nominal inventory.",
+    "manifestSha256": "5a799f471fa9026073831a8d35644714040446b2ab6caa9df29b9148abb21b67",
+    "limitations": "Human writer races do not claim SYSTEM authorization concurrency. No real provider or paid consultation. Prior green CI70d does not approve these changes.",
+    "remaining": "New authenticated CI, affected evidence reconciliation,24 official units and renewed homologation. Independent technical/fiscal43 and security44 approved the focal corrections and selected evidence; no official or productive approval inferred.23 remote calls remain; no implicit budget extension.",
+    "additionalManifestSha256": [
+      "ece37901b001eb817746a3df64913f3f93860512aa775fe1dfac3775a394cc30",
+      "71fae4c1390e96c3ab8ed123d78270c5384b73b6c4f172f237e173062bf9af5e"
+    ]
   }
 }

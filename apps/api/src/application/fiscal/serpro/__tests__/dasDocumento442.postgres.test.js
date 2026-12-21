@@ -1,3 +1,4 @@
+import { criarProvedorDasComOrigem } from '../../../../test-support/dasRespostaFiscalFixture.js';
 import { atualizarGuiaComEvidencia } from '../../../guides/atualizarGuiaComEvidencia.js';
 import { criarEmpresaFiscalDas } from '../../../../test-support/dasFiscalFixture.js';
 import { comContextoSerpro } from '../serproCallContext.js';
@@ -24,6 +25,7 @@ import { hashPdf } from '../../../guides/GuideService.js';
 
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 const mockPost = jest.fn();
+const providerFixture = criarProvedorDasComOrigem({ db, responder: async (path, payload) => ({ status: 200, dados: await mockPost(path, payload) }) });
 const competencia = '2026-10';
 function response(number = randomUUID(), amount = 100, revision = randomUUID()) {
   const bytes = Buffer.from('%PDF-SYNTHETIC-' + revision + '-'.repeat(110));
@@ -54,7 +56,7 @@ suite('DAS documentary persistence baseline 4.4.2 — PostgreSQL16', () => {
   });
   beforeEach(() => {
     jest.restoreAllMocks(); jest.clearAllMocks(); mockPost.mockReset();
-    SerproHttpClient.mockImplementation(() => ({ post: async (path, payload, options) => options.validarDocumento({ status: 200, dados: await mockPost(path, payload) }) }));
+    providerFixture.reset(); SerproHttpClient.mockImplementation(() => ({ post: providerFixture.post }));
     generateEntriesFromCircular.mockReset().mockResolvedValue({ ok: true, generatedEntries: [] });
     generateProvisionsFromGuide.mockReset().mockResolvedValue({ skipped: true });
   });

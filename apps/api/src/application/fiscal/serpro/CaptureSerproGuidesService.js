@@ -4,7 +4,8 @@ import { custodiaDasConfere } from '../../../modules/fiscal/publicPgdas.js';
 import { impedimentoFiscalDas } from '../../../modules/fiscal/domain/referenciaDeclaratoriaDas.js';
 import { execucaoDasAutomaticaAtual } from '../automacaoCicloFiscalContext.js';
 import { concluirChamada, reservaDocumentoDas } from './SerproCallGuard.js';
-import { registrarCustodiaDasPgdas, prepararCustodiaDasSistema } from '../../../composition/custodiaSn.js';
+import { registrarCustodiaDasPgdas, prepararCustodiaDasSistema, validarIdentidadeDasPgdas } from '../../../composition/custodiaSn.js';
+import { createHash } from 'node:crypto';
 import { validarDasDocumentalPgdas } from '../../../modules/fiscal/publicPgdas.js';
 import { contabilizarDasCapturadoComLegado } from "../../../composition/contabilidadeDasCapturado.js";
 import { persistirDocumentoDasComGuias } from "../../../composition/persistenciaDocumentoDas.js";
@@ -236,7 +237,20 @@ export async function capturePgdasGuideForCompany({
   });
 
   if (validacaoDocumental) {
-    validarDasDocumentalPgdas(response, mapped, { ...validacaoDocumental, cnpj: portalClient.cnpj, competencia: normalizedCompetencia });
+    const validarPdf = () => validarIdentidadeDasPgdas({ portalClientId: normalizedCompanyId, competencia: normalizedCompetencia,
+      numeroDeclaracao: validacaoDocumental.numeroDeclaracao, cnpj: portalClient.cnpj }, {
+      portalClientId: normalizedCompanyId, competencia: normalizedCompetencia, tipo: mapped.parsed.tipo,
+      pdfBytes: mapped.pdfBuffer, hash: createHash('sha256').update(mapped.pdfBuffer).digest('hex'),
+    }, { antesDaPreparacao: true });
+    try {
+      validarDasDocumentalPgdas(response, mapped, { ...validacaoDocumental, cnpj: portalClient.cnpj, competencia: normalizedCompetencia });
+    } catch (error) {
+      // Preserve existing business errors before parsing. A conflicting JSON declaration
+      // never permits a fresh request unless the actual PDF proves another declaration.
+      if (error?.code === 'PGDAS_DECLARACAO_DIVERGENTE') await validarPdf();
+      throw error;
+    }
+    await validarPdf();
     await validacaoDocumental.autorizar();
     // Identidade recebida da consulta oficial autenticada, nunca do corpo HTTP.
     mapped.pgdasNumeroDeclaracao = validacaoDocumental.numeroDeclaracao;

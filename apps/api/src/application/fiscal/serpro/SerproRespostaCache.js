@@ -26,6 +26,48 @@ export function ehSimulacaoPgdas(payload, rota) {
   return dados?.indicadorTransmissao === false;
 }
 export function podeReutilizarResposta(payload, rota) { return DOCUMENTOS.has(payload?.pedidoDados?.idServico) || ehSimulacaoPgdas(payload, rota); }
+const provaPendente = () => Object.assign(new Error('A resposta DAS sustenta uma preparação pendente e deve ser preservada.'), { code: 'SERPRO_CHAMADA_EM_ANDAMENTO', status: 409 });
+async function transacaoCacheDas(client, action) {
+  return client.$transaction(async tx => {
+    // Same first lock as reservation/dispatch and preparation. No HTTP in this TX.
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(73517001)`;
+    return action(tx);
+  }, { isolationLevel: 'ReadCommitted', maxWait: 10000, timeout: 15000 });
+}
+async function chavesComProvaPendente(tx, { apenasPreparacoes = false } = {}) {
+  const guias = await tx.guide.findMany({ where: { source: 'SERPRO', tipo: 'SIMPLES',
+    parcelamentoId: null, numeroParcela: null, parcela: null, status: { not: 'CANCELLED' },
+    extracted: { path: ['preparacaoCustodiaDas'], equals: true } }, select: { extracted: true } });
+  const ids = guias.map(g => g.extracted?.operacaoDas?.reservaId).filter(id => typeof id === 'string' && id);
+  const reservas = await tx.serproChamada.findMany({ where: { OR: [
+    ...(!apenasPreparacoes ? [{ status: { in: ['reservada', 'incerta'] } }] : []), { id: { in: ids } },
+  ] }, select: { assinatura: true } });
+  const chaves = new Set(reservas.map(r => r.assinatura));
+  for (const guia of guias) {
+    const op = guia.extracted?.operacaoDas;
+    if (op?.payload && op.rota) chaves.add(chaveResposta(op.payload, op.rota));
+  }
+  return chaves;
+}
+// Discard only a completed, exactly identified response of another declaration.
+// A pending preparation or uncertain operation can never become a fresh request.
+export async function descartarCacheDasConcluido(payload, rota, reservaId, resposta, client = prisma) {
+  return transacaoCacheDas(client, async tx => {
+    const chave = chaveResposta(payload, rota);
+    if ((await chavesComProvaPendente(tx)).has(chave)) throw provaPendente();
+    const row = await tx.serproChamada.findUnique({ where: { id: reservaId } });
+    const cache = await tx.serproRespostaCache.findUnique({ where: { chave } });
+    if (!row || row.assinatura !== chave || row.status !== 'ok' || row.httpStatus !== 200
+      || row.idSistema !== 'PGDASD' || !['GERARDAS12', 'GERARDASCOBRANCA17'].includes(row.idServico)
+      || cache?.resposta?.tipo !== 'ALTAN_DAS_CACHE_V1' || cache.resposta.reservaId !== row.id
+      || JSON.stringify(jsonCanonico(cache.resposta.resposta)) !== JSON.stringify(jsonCanonico(resposta)))
+      throw Object.assign(new Error('A origem da resposta DAS mudou.'), { code: 'SERPRO_REGISTRO_INDETERMINADO', status: 409 });
+    const pendente = await tx.serproChamada.findFirst({ where: { cnpj: row.cnpj, competencia: row.competencia,
+      idSistema: 'PGDASD', idServico: { in: ['GERARDAS12', 'GERARDASCOBRANCA17'] }, status: { in: ['reservada', 'incerta'] } } });
+    if (pendente) throw provaPendente();
+    await tx.serproRespostaCache.deleteMany({ where: { chave } });
+  });
+}
 export async function lerResposta(payload, rota, client = prisma, { comReserva = false } = {}) {
   if (!podeReutilizarResposta(payload, rota)) return null;
   const chave = chaveResposta(payload, rota);
@@ -66,7 +108,11 @@ export async function lerResposta(payload, rota, client = prisma, { comReserva =
   }
   // Invalidar antes do envio impede reaproveitar versão anterior se a atualização falhar.
   if (contextoSerproAtual().atualizar === true) {
-    await client.serproRespostaCache.deleteMany({ where: { chave } });
+    if (emissaoDas) await transacaoCacheDas(client, async tx => {
+      if ((await chavesComProvaPendente(tx)).has(chave)) throw provaPendente();
+      await tx.serproRespostaCache.deleteMany({ where: { chave } });
+    });
+    else await client.serproRespostaCache.deleteMany({ where: { chave } });
     return null;
   }
   const row = await client.serproRespostaCache.findUnique({ where: { chave } });
@@ -92,10 +138,21 @@ export async function guardarResposta(payload, rota, response, client = prisma, 
     } catch { /* a validação documental existente decide a resposta inconclusiva */ }
   }
   const data = { resposta: JSON.parse(JSON.stringify(resposta)), expiraEm: new Date(Date.now() + 60 * 60 * 1000) };
-  await client.serproRespostaCache.upsert({ where: { chave }, create: { chave, ...data }, update: data });
+  const guardar = tx => tx.serproRespostaCache.upsert({ where: { chave }, create: { chave, ...data }, update: data });
+  if (emissaoDas) await transacaoCacheDas(client, async tx => {
+    const protegidas = await chavesComProvaPendente(tx, { apenasPreparacoes: true });
+    const atual = await tx.serproRespostaCache.findUnique({ where: { chave } });
+    // The first response of a new reservation may replace an unreferenced cache.
+    if (protegidas.has(chave)
+      && JSON.stringify(jsonCanonico(atual?.resposta)) !== JSON.stringify(jsonCanonico(data.resposta))) throw provaPendente();
+    await guardar(tx);
+  });
+  else await guardar(client);
   // Expiração lógica é verificada na leitura; remover resíduos não pode invalidar a resposta salva.
   try {
-    const pendentes=await client.serproChamada.findMany({where:{status:{in:['reservada','incerta']}},select:{assinatura:true}});
-    await client.serproRespostaCache.deleteMany({where:{expiraEm:{lte:new Date()},chave:{notIn:pendentes.map(r=>r.assinatura)}}});
+    await transacaoCacheDas(client, async tx => {
+      const protegidas = await chavesComProvaPendente(tx);
+      await tx.serproRespostaCache.deleteMany({where:{expiraEm:{lte:new Date()},chave:{notIn:[...protegidas]}}});
+    });
   } catch { /* failed inventory preserves evidence */ }
 }

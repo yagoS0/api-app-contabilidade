@@ -1,6 +1,11 @@
+// Only these exact synthetic bytes represent this fiscal identity; unknown bytes are refused.
+jest.mock('pdf-parse/lib/pdf-parse.js', () => async input => {
+  if (!Buffer.from(input).equals(Buffer.from('%PDF-SYNTHETIC-443-' + '-'.repeat(120)))) throw Error('Unknown synthetic PDF bytes');
+  return { numpages: 1, text: 'CNPJ: 12345678000199\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123' };
+});
 import {adaptarGuias} from './fixtureCandidatosDas.js';
 // Custódia é borda simulada nesta suíte; provas PG/PDF reais permanecem separadas no lote17.
-jest.mock('../../../../composition/custodiaSn.js', () => ({ prepararCustodiaDasSistema: jest.requireActual('../../../../composition/custodiaSn.js').prepararCustodiaDasSistema, registrarCustodiaDasPgdas: jest.fn() }));
+jest.mock('../../../../composition/custodiaSn.js', () => ({ validarIdentidadeDasPgdas: jest.requireActual('../../../../composition/custodiaSn.js').validarIdentidadeDasPgdas, prepararCustodiaDasSistema: jest.requireActual('../../../../composition/custodiaSn.js').prepararCustodiaDasSistema, registrarCustodiaDasPgdas: jest.fn() }));
 import { registrarCustodiaDasPgdas } from '../../../../composition/custodiaSn.js';
 let mockGuide = null;
 // Baseline 4.4.3: capture and parsing are real; provider and persistence boundaries are doubles.

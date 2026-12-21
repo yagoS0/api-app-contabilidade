@@ -1,6 +1,11 @@
+// Only these exact synthetic bytes represent this fiscal identity; unknown bytes are refused.
+jest.mock('pdf-parse/lib/pdf-parse.js', () => async input => {
+  if (!Buffer.from(input).equals(Buffer.from('%PDF-1.4\n' + 'synthetic '.repeat(20)))) throw Error('Unknown synthetic PDF bytes');
+  return { numpages: 1, text: 'CNPJ: 12345678000199\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123' };
+});
 import {adaptarGuias} from './fixtureCandidatosDas.js';
 import {prisma} from '../../../../infrastructure/db/prisma.js';
-jest.mock('../../../../composition/custodiaSn.js',()=>({prepararCustodiaDasSistema: jest.requireActual('../../../../composition/custodiaSn.js').prepararCustodiaDasSistema, registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
+jest.mock('../../../../composition/custodiaSn.js',()=>({validarIdentidadeDasPgdas: jest.requireActual('../../../../composition/custodiaSn.js').validarIdentidadeDasPgdas, prepararCustodiaDasSistema: jest.requireActual('../../../../composition/custodiaSn.js').prepararCustodiaDasSistema, registrarCustodiaDasPgdas:jest.fn(async()=>[])}));
 const mockPost = jest.fn();
 const mockPersistir = jest.fn(async () => ({ guide: { id: 'g' }, now: new Date() }));
 const mockContabilizar = jest.fn(async () => ({ circular: null, accounting: { somenteDocumentos: true } }));
@@ -16,7 +21,7 @@ import { capturePgdasGuideForCompany } from '../CaptureSerproGuidesService.js';
 import { lerTextoPdfDas } from '../../../../modules/fiscal/infrastructure/documentos/lerTextoPdfDas.js';
 const cnpj = '12345678000199';
 const bytes = Buffer.from('%PDF-1.4\n' + 'synthetic '.repeat(20));
-const entrada = { portalClientId: 'p', competencia: '2026-10', somenteDocumentos: true, validacaoDocumental: { numeroDeclaracao: 'decl', autorizar: async () => {} } };
+const entrada = { portalClientId: 'p', competencia: '2026-10', somenteDocumentos: true, validacaoDocumental: { numeroDeclaracao: '123', autorizar: async () => {} } };
 const resposta = detalhe => ({ status: 200, contratante: { numero: '99999999000199' }, dados: JSON.stringify({ detalhamentoDas: { cnpj, periodoApuracao: '202610', numeroDocumento: '123', dataVencimento: '20261120', ...detalhe }, pdf: bytes.toString('base64') }) });
 beforeEach(() => { jest.clearAllMocks(); mockPost.mockResolvedValue(resposta({ valorTotalDocumento: 100 })); });
 test.each([{ cnpj: '00000000000100' }, { periodoApuracao: '202611' }, { numeroDeclaracao: 'outra' }])('eco aninhado divergente impede escrita %j', async detalhe => {
@@ -26,7 +31,18 @@ test.each([{ cnpj: '00000000000100' }, { periodoApuracao: '202611' }, { numeroDe
 test('intérprete e fallback reais preservam valor PDF e ignoram CNPJ contratante', async () => {
   mockPost.mockResolvedValue(resposta({})); await capturePgdasGuideForCompany(entrada);
   expect(lerTextoPdfDas).toHaveBeenCalled();
-  expect(mockPersistir).toHaveBeenCalledWith(expect.objectContaining({ mapped: expect.objectContaining({ pgdasNumeroDeclaracao: 'decl', numeroDocumento: '123', parsed: expect.objectContaining({ valor: 150 }) }) }));
+  expect(mockPersistir).toHaveBeenCalledWith(expect.objectContaining({ mapped: expect.objectContaining({ pgdasNumeroDeclaracao: '123', numeroDocumento: '123', parsed: expect.objectContaining({ valor: 150 }) }) }));
+});
+
+test('012 JSON declaration A with PDF B preserves the JSON refusal without a cache-fallback marker', async () => {
+  // The exact known bytes identify declaration 123; JSON deliberately claims 456.
+  mockPost.mockResolvedValue(resposta({numeroDeclaracao:'456',valorTotalDocumento:100}));
+  let failure;
+  try { await capturePgdasGuideForCompany(entrada); } catch(error) { failure=error; }
+  expect(failure).toMatchObject({code:'PGDAS_DECLARACAO_DIVERGENTE'});
+  expect(failure.cacheDasDeclaracaoIncompativel).toBeUndefined();
+  expect(mockPersistir).not.toHaveBeenCalled(); expect(mockContabilizar).not.toHaveBeenCalled();
+  expect(mockPost).toHaveBeenCalledTimes(1); // Provider boundary only: no second request/fallback.
 });
 test.each(['20260230', '30/02/2026', '2026-02-30'])('data inexistente não aceita rollover do parser: %s', async dataVencimento => {
   mockPost.mockResolvedValue(resposta({ dataVencimento, valorTotalDocumento: 100 }));
@@ -41,4 +57,4 @@ test('erro do provedor não é neutralizado pela presença do PDF', async () => 
   await expect(capturePgdasGuideForCompany(entrada)).rejects.toThrow(); expect(mockPersistir).not.toHaveBeenCalled();
 });
 
-beforeEach(()=>{prisma.apuracaoSnapshot={findUnique:jest.fn(async()=>null)};prisma.appSetting={findMany:jest.fn(async()=>[])};prisma.companyMonthlyCircular={findUnique:jest.fn(async()=>({portalClientId:entrada.portalClientId,competencia:entrada.competencia,pgdasNumeroDeclaracao:'decl'}))};adaptarGuias(prisma);});
+beforeEach(()=>{prisma.apuracaoSnapshot={findUnique:jest.fn(async()=>null)};prisma.appSetting={findMany:jest.fn(async()=>[])};prisma.companyMonthlyCircular={findUnique:jest.fn(async()=>({portalClientId:entrada.portalClientId,competencia:entrada.competencia,pgdasNumeroDeclaracao:'123'}))};adaptarGuias(prisma);});

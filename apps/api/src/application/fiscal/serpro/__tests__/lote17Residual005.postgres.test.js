@@ -1,3 +1,4 @@
+import { criarProvedorDasComOrigem } from '../../../../test-support/dasRespostaFiscalFixture.js';
 import { criarEmpresaFiscalDas } from '../../../../test-support/dasFiscalFixture.js';
 import { comContextoSerpro } from '../serproCallContext.js';
 import { registrarCustodiaDasPgdas } from '../../../../composition/custodiaSn.js';
@@ -20,6 +21,7 @@ import { SerproHttpClient } from '../SerproHttpClient.js';
 import pdfParse from 'pdf-parse';
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 const competencia = '2026-10', mockPost = jest.fn();
+const providerFixture = criarProvedorDasComOrigem({ db, responder: async (path, payload) => ({ status: 200, dados: await mockPost(path, payload) }) });
 async function company() {
   const portal = await criarEmpresaFiscalDas(db);
   return portal;
@@ -46,7 +48,7 @@ import { PrismaClient } from '@prisma/client';
 suite('005 real PostgreSQL, synthetic providers, exact declaration',()=>{
  let other;
  beforeAll(async()=>{const u=new URL(process.env.DATABASE_URL);if(process.env.NODE_ENV!=='test'||u.hostname!=='127.0.0.1'||u.port!=='55490'||u.pathname!=='/altan_piloto_governance_test'||u.search)throw Error('isolated pilot required');expect((await db.$queryRaw`SELECT current_database() AS name`)[0].name).toBe('altan_piloto_governance_test');other=new PrismaClient();});
- beforeEach(()=>{jest.restoreAllMocks();mockPost.mockReset();SerproHttpClient.mockImplementation(()=>({post:async(p,b,o)=>o.validarDocumento({status:200,dados:await mockPost(p,b)})}));pdfParse.mockReset().mockResolvedValue({text:'composition unavailable'});});
+ beforeEach(()=>{jest.restoreAllMocks();mockPost.mockReset();providerFixture.reset(); SerproHttpClient.mockImplementation(() => ({ post: providerFixture.post }));pdfParse.mockReset().mockResolvedValue({text:'composition unavailable'});});
  afterAll(async()=>{jest.restoreAllMocks();await db.$disconnect();await other?.$disconnect();});
  async function ready(){const portal=await company();await db.companyMonthlyCircular.create({data:{portalClientId:portal.id,competencia,receitaBruta:1000,dasTotal:100,pgdasNumeroDeclaracao:'123',pgdasDeclaracaoFileId:'file-A'}});mockPost.mockResolvedValue(response());const result=await capture(portal);const guide=await db.guide.findUnique({where:{id:result.guide.guideId}});return {portal,guide,esperado:{portalClientId:portal.id,competencia,numeroDeclaracao:'123',pgdasDeclaracaoFileId:'file-A',hash:guide.hash,updatedAt:guide.updatedAt}};}
  test('partial B stores document115 but preserves prior100 and lines; complete B resumes normally',async()=>{
@@ -58,6 +60,10 @@ suite('005 real PostgreSQL, synthetic providers, exact declaration',()=>{
   await expect(capture(portal,{atualizar:true})).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION'});
   const old=await db.guide.findFirst({where:{portalClientId:portal.id,status:'PROCESSED'}});
   const excluded=await db.guide.update({where:{id:old.id},data:{status:'CANCELLED',hash:null,sourceFileId:null,extracted:{...old.extracted,cancelamentoGuia:{autorId:portal.fixtureActor,canceladaEm:new Date().toISOString(),hashOriginal:old.hash,sourceFileIdOriginal:old.sourceFileId,statusOriginal:old.status}}}});
+  const reservationA=await db.serproChamada.findUnique({where:{id:old.extracted.operacaoDas.reservaId}});
+  expect(reservationA).toMatchObject({portalClientId:portal.id,competencia,status:'ok',userId:portal.fixtureActor});
+  // Synthetic elapsed time only: B remains subject to the real 300s cooldown and all other guards.
+  await db.serproChamada.update({where:{id:reservationA.id},data:{createdAt:new Date(Date.now()-360000)}});
   portal.fixtureAction=randomUUID();
   const result=await capture(portal,{atualizar:true});
   expect(result.guide.guideId).not.toBe(old.id);
