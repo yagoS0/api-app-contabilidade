@@ -14,9 +14,9 @@ export function preservarProvasGuia(atual, dados) {
   if (conferencia) extracted.conferenciaManualDas = conferencia;
   return {...dados,extracted,...(extracted.cancelamentoEnvioDas && dados.emailStatus !== undefined ? {emailStatus:atual.emailStatus==='SENT'?'SENT':'CANCELLED',emailNextRetryAt:null} : {})};
 }
-export async function atualizarGuiaComEvidencia(db, guideId, construirDados, { include } = {}) {
+export async function atualizarGuiaComEvidencia(db, guideId, construirDados, { include, includeAtual } = {}) {
   for (let tentativa = 0; tentativa < 4; tentativa += 1) {
-    const atual = await db.guide.findUnique({ where: { id: String(guideId) } });
+    const atual = await db.guide.findUnique({ where: { id: String(guideId) }, ...(includeAtual ? { include: includeAtual } : {}) });
     if (!atual) throw Object.assign(new Error("Guia não encontrada."), { code: "guide_not_found" });
     exigirGuiaArrecadatoria(atual);
     const alterada = await db.guide.updateMany({

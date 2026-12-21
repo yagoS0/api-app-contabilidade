@@ -27,6 +27,13 @@ function banco() {
       } });
       return null;
     }) },
+    apuracaoSnapshot: {findUnique:jest.fn(async query=>{
+      expect(query).toEqual({where:{portalClientId_competencia:{portalClientId:'company',competencia:'2026-10'}}});return null;
+    })},
+    companyMonthlyCircular: {findUnique:jest.fn(async query=>{
+      expect(query).toEqual({where:{portalClientId_competencia:{portalClientId:'company',competencia:'2026-10'}}});
+      return {portalClientId:'company',competencia:'2026-10',pgdasNumeroDeclaracao:'123'};
+    })},
     portalClient: { findMany: jest.fn(async () => [{ id: 'company' }]), count: jest.fn(async () => 1) },
     appSetting: { findUnique: jest.fn(async ({ where }) => settings.get(where.key) || null), create: jest.fn(async ({ data }) => settings.set(data.key, data)) },
     serproChamada: {
@@ -53,7 +60,7 @@ test('pausa entre reserva e despacho cancela sem orçamento e audita motivo', as
   expect(db.rows[0]).toMatchObject({ status: 'abortada_politica', erroCodigo: 'SERPRO_EMPRESA_PAUSADA' });
   expect(db.settings.has(`serpro_dispatch:${auth.id}`)).toBe(false);
 });
-test('despacho autorizado persiste marca; replay não reenvia e falha DB não autoriza', async () => comContextoSerpro({ userId: 'human-policy-fixture' }, async () => {
+test('despacho autorizado persiste marca; replay não reenvia e falha DB não autoriza', async () => comContextoSerpro({ userId: 'human-policy-fixture', referenciaDas: {portalClientId:'company',competencia:'2026-10',cnpj:payload.contribuinte.numero,numeroDeclaracao:'123'} }, async () => {
   const db = banco(), auth = await reserve(db);
   await autorizarDespacho(auth, db);
   expect(db.settings.has(`serpro_dispatch:${auth.id}`)).toBe(true);

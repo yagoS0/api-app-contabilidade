@@ -580,6 +580,13 @@ export function toUnidentifiedGuideResponse(item) {
 
 export const MENSAGEM_DAS_EXISTENTE = 'Já existe um DAS para esta competência.\nExclua a guia atual antes de adicionar outra.';
 
+export function exigirIdentidadeDaReferenciaDas(anterior, destino) {
+  if (!dasMensal(anterior) || !anterior.portalClientId) return;
+  if (!dasMensal(destino) || destino.portalClientId !== anterior.portalClientId
+    || destino.competencia !== anterior.competencia || destino.source !== anterior.source)
+    throw Object.assign(new Error(MENSAGEM_DAS_EXISTENTE), { code: 'GUIDE_DUPLICATE_OPERATION', status: 409 });
+}
+
 export async function lerDasMensalParaInclusao(db, { portalClientId, competencia, autorId, existingGuideId = null }) {
   const { contextoInclusaoDasMensal } = await import('../../composition/grupoEstabelecimentosPgdas.js');
   const contexto = await contextoInclusaoDasMensal({ portalClientId, competencia, autorId }, db);
@@ -830,7 +837,11 @@ export async function createOrUpdateGuideFromProcessing({
     // inclusive uma confirmação concorrente, em vez de regravar o snapshot lido antes da API.
     for (const campo of ["paymentStatus", "paymentStatusSource", "paymentConfirmedAt", "paymentConfirmedByUserId"]) delete data[campo];
     // Cada tentativa relê a evidência; confirmação concorrente não é perdida.
-    return atualizarGuiaComEvidencia(db, existingGuideId, anterior => ({
+    return atualizarGuiaComEvidencia(db, existingGuideId, anterior => {
+      // Judge the current source on every CAS attempt, even when the requested
+      // destination is DARF/another type and does not enter the monthly branch.
+      exigirIdentidadeDaReferenciaDas(anterior, { ...data, numeroParcela: parsed?.numeroParcela });
+      return {
       ...data,
       extracted: {
         ...data.extracted,
@@ -839,7 +850,8 @@ export async function createOrUpdateGuideFromProcessing({
         ...(anterior.extracted?.recalculoGuia ? { recalculoGuia: anterior.extracted.recalculoGuia } : {}),
         ...(anterior.extracted?.comprovante ? { comprovante: anterior.extracted.comprovante } : {}),
       },
-    }));
+      };
+    }, { includeAtual: { parcela: true } });
     };
     savedGuide = data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela
       ? await prisma.$transaction(atualizar, { isolationLevel: 'Serializable' }) : await atualizar(prisma);

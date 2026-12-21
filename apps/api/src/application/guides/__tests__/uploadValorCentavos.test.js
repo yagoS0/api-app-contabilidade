@@ -2,6 +2,7 @@ jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: { guide: { fi
 jest.mock('../GuideRuntimeSettings.js', () => ({ getGuideRuntimeSettings: async () => ({ pdfReaderUrl: 'mock' }) }));
 jest.mock('../GuideParserClient.js', () => ({ GuideParserClient: { create: jest.fn() } }));
 jest.mock('../GuideService.js', () => ({
+  exigirIdentidadeDaReferenciaDas: jest.requireActual('../GuideService.js').exigirIdentidadeDaReferenciaDas,
   hashPdf: () => 'hash', buildUploadSourceFileId: () => 'upload:hash',
   createOrUpdateGuideFromProcessing: jest.fn(async args => ({ id: 'guia', ...args.parsed, extracted: args.extracted })),
 }));

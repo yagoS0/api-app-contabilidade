@@ -7,6 +7,7 @@ import { getGuideRuntimeSettings } from "./GuideRuntimeSettings.js";
 import {
   buildUploadSourceFileId,
   createOrUpdateGuideFromProcessing,
+  exigirIdentidadeDaReferenciaDas,
   findPortalClientByCnpj,
   getFriendlyGuideMessage,
   hashPdf,
@@ -513,10 +514,16 @@ export async function uploadGuideForPortalClient({ portalClientId, fileBuffer, f
   exigirGuiaArrecadatoria(await prisma.guide.findFirst({ where: { hash } }));
   const existingGuide = await prisma.guide.findFirst({
     where: { sourceFileId },
-    select: { id: true, portalClientId: true, parcelamentoId: true },
+    select: { id: true, portalClientId: true, parcelamentoId: true, parcela: true,
+      numeroParcela: true, tipo: true, competencia: true, source: true },
   });
 
   if (existingGuide?.portalClientId && existingGuide.portalClientId !== portalClient.id) throw Object.assign(new Error("Este documento pertence a outra empresa."), { code: "GUIDE_CNPJ_MISMATCH" });
+  // Refuse monthly-reference reclassification before a parcelamento helper
+  // can create anything. The shared writer repeats this check against its CAS read.
+  exigirIdentidadeDaReferenciaDas(existingGuide, { tipo: merged.tipo, competencia: merged.competencia,
+    portalClientId: portalClient.id, source: 'UPLOAD', numeroParcela: metadata?.numeroParcela,
+    parcelamentoId: metadata?.parcelamentoId, parcela: metadata?.isParcelamento === true });
   const contratoGuia = await prepararParcelamentoDaGuia({ portalClientId: portalClient.id, metadata, guiaExistente: existingGuide });
 
   const guide = await createOrUpdateGuideFromProcessing({

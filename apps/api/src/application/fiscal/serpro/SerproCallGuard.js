@@ -11,6 +11,7 @@ import { SERPRO_GUARDA_ATIVA, SERPRO_COOLDOWN_SEGUNDOS, SERPRO_TETO_DIARIO_EMPRE
 import { contextoSerproAtual } from "./serproCallContext.js";
 import { chaveResposta, jsonCanonico } from "./SerproRespostaCache.js";
 import { buildPgdasGuidePayload } from '../../../modules/fiscal/domain/interpretacaoDas.js';
+import { impedimentoFiscalDas, referenciaDeclaratoriaDas } from '../../../modules/fiscal/domain/referenciaDeclaratoriaDas.js';
 import { empresaDaChamada, conferirPoliticaSerpro, bloquearPoliticaEmpresa } from './CompanySerproPolicy.js';
 
 // Ledger/contrato global desta instalação: modelo atual não tem firmId. Lock só durante reserva.
@@ -177,12 +178,24 @@ export async function autorizarDespacho(autorizacao, client = prisma) {
               recusaSqlDas = error;
             throw error;
           }
+          const where = { portalClientId_competencia: { portalClientId: reserva.portalClientId, competencia: reserva.competencia } };
+          const [snapshot, circular] = await Promise.all([
+            tx.apuracaoSnapshot.findUnique({ where }), tx.companyMonthlyCircular.findUnique({ where }),
+          ]);
+          const impedimento = impedimentoFiscalDas(reserva, { snapshot, circular });
+          if (impedimento) throw new SerproGuardError(impedimento.motivo, 'Confirme a versão fiscal antes de recuperar o DAS.');
+          const esperada = contextoSerproAtual().referenciaDas;
+          if (!esperada?.numeroDeclaracao || esperada.portalClientId !== reserva.portalClientId
+            || esperada.competencia !== reserva.competencia || esperada.cnpj !== reserva.cnpj)
+            throw new SerproGuardError('SN_DAS_CUSTODIA_PENDENTE', 'A identidade declaratória da recuperação não está comprovada.');
+          if (referenciaDeclaratoriaDas({ snapshot, circular }) !== esperada.numeroDeclaracao)
+            throw new SerproGuardError('PGDAS_VERSAO_DIVERGENTE', 'A declaração mudou antes do despacho do DAS.');
         }
         // Global/company-policy locks already held; FS12 coordination -> ACL/context -> revision.
         await revalidarFs12NaTx(tx,reserva);
       }
       catch (error) {
-        if (!error.code?.startsWith('SERPRO_') && !error.code?.startsWith('AUTOMACAO_EMPRESA_') && !error.code?.startsWith('AUTOMACAO_DAS_') && !['DAS_VINCULO_FISCAL_NECESSARIO','GUIDE_DUPLICATE_OPERATION'].includes(error.code) && !error.code?.startsWith('FS12_') && !(identidadeComandoFs12Atual() && [400,403,404,409,422].includes(error.status)) && !(error instanceof AutomacaoCicloFiscalError)) throw error;
+        if (!error.code?.startsWith('SERPRO_') && !error.code?.startsWith('AUTOMACAO_EMPRESA_') && !error.code?.startsWith('AUTOMACAO_DAS_') && !['DAS_VINCULO_FISCAL_NECESSARIO','GUIDE_DUPLICATE_OPERATION','SN_RETIFICACAO_PENDENTE','PGDAS_VERSAO_DIVERGENTE','GUIA_CONTEXTO_INCOMPLETO','SN_DAS_CUSTODIA_PENDENTE'].includes(error.code) && !error.code?.startsWith('FS12_') && !(identidadeComandoFs12Atual() && [400,403,404,409,422].includes(error.status)) && !(error instanceof AutomacaoCicloFiscalError)) throw error;
         const abortada = await tx.serproChamada.updateMany({ where: { id: reserva.id, status: 'reservada' }, data: { status: 'abortada_politica', erroCodigo: error.code, erroMensagem: error.message.slice(0, 300), duracaoMs: Date.now() - autorizacao.inicio } });
         if (abortada.count !== 1) throw new SerproGuardError('SERPRO_REGISTRO_INDETERMINADO', 'Não foi possível confirmar o cancelamento antes do despacho. Confira o registro; nenhuma nova operação foi enviada.');
         return { recusa: Object.assign(new SerproGuardError(error.code, error.message, error.detalhe), { recusaAntesDespacho: tentativaAutomaticaSemDespacho() }) };

@@ -21,7 +21,7 @@
     "Autorização expressaproprietário: implementar avaliacao-custodia-sistema-simplificada41.md; quatrochamadaspróprias adicionais,teto45; remotas34/62preservadas. Regra43.8integral, efeitosprodutivosbloqueados."
   ],
   "base": "00e13c071e4653534a4cc69937479c509f66d109",
-  "status": "official012_corrected_independent_focal_reviews_passed_new_ci_pending",
+  "status": "official013_corrected_independent_focal_reviews_passed_new_ci_pending",
   "evidence": "Workspace ALTAN/output/governanca2-335/lote33/010-correcoes: backend42-manifesto-final.json, backend42-adendo-leitura-manual.json, pareceres-nativos43-44-custodia45.json, parecer44-leitura-historica-final.json e resultados QA45.",
   "correction011": {
     "base": "d0f864563e94232128eb09ff83db2bbbbbe6cd9e",
@@ -74,5 +74,24 @@
       "ece37901b001eb817746a3df64913f3f93860512aa775fe1dfac3775a394cc30",
       "71fae4c1390e96c3ab8ed123d78270c5384b73b6c4f172f237e173062bf9af5e"
     ]
+  },
+  "correction013": {
+    "base": "6d4b5b2fad5e0aae7e5c3be957cc23ec40694131",
+    "officialReview": "Workspace ALTAN/output/governanca2-335/revisoes-oficiais/013-domain-das-capture-accounting.result.json",
+    "findings": [
+      "Pending rectification committed during authentication did not prevent an external DAS dispatch",
+      "Reupload could reclassify the existing monthly DAS reference as DARF and reset delivery state without exclusion"
+    ],
+    "operationalImpact": "No new operational rule. Enforce43.8 before external dispatch and preserve existing monthly identity independently of requested target type. Other guides and installments retain existing contracts.",
+    "implementation": [
+      "Internal immutable DAS reference travels through existing ALS; existing domain fiscal checks run inside post-authentication pre-marker transaction",
+      "Known fiscal refusals abort the reservation without HTTP; database uncertainty retains existing conservative behavior",
+      "Upload refuses reclassification before installment side effects; shared writer revalidates current monthly identity on every CAS attempt with the installment relation included"
+    ],
+    "baselineManifestSha256": "85e059365fe4865d94bfae02b23668a23926c819993cf08e7889539aa1681c3d",
+    "validation": "Two baseline failures reproduced before patch.145 distinct nominal cases in10 selected suites passed, including seven new013 scenarios. PostgreSQL persistence44 integral plus one automatic focal separately; other reviewed focal replacements and reuse explicitly recorded. Independent technical/fiscal43 and security44 favorable to final sources and evidence.",
+    "limitations": "No transaction held across HTTP. Automatic negative dispatch uses valid ALS/configuration/claim, not the complete scheduler loop. Human and SYSTEM cases are distinguished. Providers and parser simulated. No schema, public interface, configuration or authorization architecture change.",
+    "remaining": "New authenticated CI, affected evidence reconciliation,24 official units and renewed homologation. Current authorized caps remain46 own/35 phase/63 accumulated;22 remote calls remain. No implicit renewal.",
+    "manifestSha256": "0df8a22c85b8a9f6811336cebc7e885be8da35c826d255a30af8d4a1cc583300"
   }
 }

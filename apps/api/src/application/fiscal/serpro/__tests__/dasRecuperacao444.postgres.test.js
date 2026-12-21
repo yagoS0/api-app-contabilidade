@@ -31,11 +31,14 @@ async function fixture(serviceId) {
   // Immutable identity/audit rows are retained in this disposable database.
   const portal = await criarEmpresaFiscalDas(db);
   const cnpj = portal.cnpj;
+  const circular = await db.companyMonthlyCircular.create({data:{portalClientId:portal.id,competencia:'2026-10',pgdasNumeroDeclaracao:'123'}});
+  const referenciaDas={portalClientId:portal.id,competencia:circular.competencia,cnpj,numeroDeclaracao:circular.pgdasNumeroDeclaracao};
   const payload = { contribuinte: { numero: cnpj, tipo: 2 }, pedidoDados: {
     idSistema: 'PGDASD', idServico: serviceId, dados: JSON.stringify({ periodoApuracao: '202610' }),
   } };
-  const human = fn => comContextoSerpro({ userId: portal.fixtureActor, origem: 'das444-synthetic' }, fn);
+  const human = fn => comContextoSerpro({ userId: portal.fixtureActor, origem: 'das444-synthetic', referenciaDas }, fn);
   return {
+    dispatch: (reservation, client=db) => human(() => autorizarDespacho(reservation, client)),
     portal, payload, signature: chaveResposta(payload, route),
     post: options => human(() => new SerproHttpClient().post(route, payload, options)),
     reserve: (client = db, request = payload) => human(() => autorizarChamada({ payload: request, rota: route }, client)),
@@ -142,9 +145,9 @@ suite('DAS 4.4.4 real PostgreSQL16 — persistent uncertainty and cache boundari
     });
 
     test('incerta preserves cached evidence after expiration and requires documentary validation without HTTP', async () => {
-      const { payload, signature, post, reserve } = await fixture(serviceId);
+      const { payload, signature, post, reserve, dispatch } = await fixture(serviceId);
       const reservation = await reserve();
-      await autorizarDespacho(reservation);
+      await dispatch(reservation);
       await concluirChamada(reservation, { erroCodigo: 'SERPRO_TIMEOUT' });
       const accepted = response();
       await guardarResposta(payload, route, accepted, db, { reservaId: reservation.id });
@@ -182,7 +185,7 @@ suite('DAS 4.4.4 real PostgreSQL16 — persistent uncertainty and cache boundari
         });
       });
       let dispatches;
-      try { dispatches = await Promise.allSettled([autorizarDespacho(winner), autorizarDespacho(winner, other)]); }
+      try { dispatches = await Promise.allSettled([a.dispatch(winner), a.dispatch(winner, other)]); }
       finally { observers.forEach(observer => observer.mockRestore()); }
       expect(dispatches.filter(result => result.status === 'fulfilled')).toHaveLength(1);
       expect(dispatches.find(result => result.status === 'rejected').reason).toMatchObject({ code: 'SERPRO_CHAMADA_EM_ANDAMENTO' });

@@ -907,6 +907,199 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
   });
 
 
+
+  test('013 P1 external rectification committed during authentication prevents obsolete HTTP', async () => {
+    const portal=await company(), peer=new PrismaClient({datasources:{db:{url:process.env.DATABASE_URL}}});
+    const {SerproHttpClient:RealClient}=jest.requireActual('../SerproHttpClient.js');
+    const {registrarIndicacaoRetificacaoExterna}=await import('../../../notas/apuracao/v2/FechamentoService.js');
+    let pending;
+    const authenticate=jest.fn(async()=>{
+      const [localPid]=await db.$queryRaw`SELECT pg_backend_pid() AS pid`;
+      const [peerPid]=await peer.$queryRaw`SELECT pg_backend_pid() AS pid`;
+      expect(peerPid.pid).not.toBe(localPid.pid);
+      const result=await registrarIndicacaoRetificacaoExterna({portalClientId:portal.id,competencia,userId:portal.fixtureActor,
+        motivo:'SYNTHETIC external rectification during auth',numeroDeclaracaoEsperado:'123'},peer);
+      expect(result.retificacaoExterna.estado).toBe('PENDENTE');
+      pending=await peer.companyMonthlyCircular.findUnique({where:{id:portal.fixtureCircular.id}});
+      return {accessToken:'SYNTHETIC',jwtToken:'SYNTHETIC'};
+    });
+    SerproHttpClient.mockImplementation(()=>new RealClient({authService:{authenticate,buildHttpsAgent:async()=>null}}));
+    axios.request.mockReset().mockResolvedValue({status:200,data:response().payload,headers:{}});
+    let failure;
+    try {
+      try {await capture(portal,{somenteDocumentos:true});} catch(error){failure=error;}
+      expect(authenticate).toHaveBeenCalledTimes(1);
+      expect(pending.pgdasNumeroDeclaracao).toBe('123');
+      expect(await db.companyMonthlyCircular.findUnique({where:{id:pending.id}})).toEqual(pending);
+      console.info('QA45_013_AUTH',JSON.stringify({code:failure?.code,http:axios.request.mock.calls.length}));
+      expect(failure).toMatchObject({code:'SN_RETIFICACAO_PENDENTE'});
+      expect(axios.request).not.toHaveBeenCalled();
+      expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(0);
+      expect(await db.serproChamada.findMany({where:{portalClientId:portal.id},select:{status:true,erroCodigo:true}}))
+        .toEqual([{status:'abortada_politica',erroCodigo:'SN_RETIFICACAO_PENDENTE'}]);
+      expect(await db.appSetting.count({where:{key:{startsWith:'serpro_dispatch:'},value:{path:['companyId'],equals:portal.id}}})).toBe(0);
+    } finally {await peer.$disconnect();}
+  },45000);
+
+
+  test('013 P1 automatic worker rejects external rectification committed during authentication',async()=>{
+    const portal=await company(),peer=new PrismaClient({datasources:{db:{url:process.env.DATABASE_URL}}});
+    const {SerproHttpClient:RealClient}=jest.requireActual('../SerproHttpClient.js');
+    const {registrarIndicacaoRetificacaoExterna}=await import('../../../notas/apuracao/v2/FechamentoService.js');
+    const settingKey='serpro_runtime_settings',previous=await db.appSetting.findUnique({where:{key:settingKey}});
+    const runtime={enabled:true,rotinas:{das:{enabled:true,day:9,hour:7}}};
+    const key='fiscal_schedule:das:synthetic-013-'+randomUUID(),owner=randomUUID();
+    const configuracaoDas={enabled:true,agenda:runtime.rotinas.das},agendaResolvidaDas=resolverAutorizacaoRotinaDas(runtime);
+    let pending;
+    const authenticate=jest.fn(async()=>{
+      const [localPid]=await db.$queryRaw`SELECT pg_backend_pid() AS pid`;
+      const [peerPid]=await peer.$queryRaw`SELECT pg_backend_pid() AS pid`;
+      expect(peerPid.pid).not.toBe(localPid.pid);
+      await registrarIndicacaoRetificacaoExterna({portalClientId:portal.id,competencia,userId:portal.fixtureActor,
+        motivo:'SYNTHETIC external indication during worker auth',numeroDeclaracaoEsperado:'123'},peer);
+      pending=await peer.companyMonthlyCircular.findUnique({where:{id:portal.fixtureCircular.id}});
+      return {accessToken:'SYNTHETIC',jwtToken:'SYNTHETIC'};
+    });
+    SerproHttpClient.mockImplementation(()=>new RealClient({authService:{authenticate,buildHttpsAgent:async()=>null}}));
+    axios.request.mockReset().mockResolvedValue({status:200,data:response().payload,headers:{}});
+    try{
+      // Committed setup, no enclosing transaction; the worker keeps its real authorization context.
+      await db.company.update({where:{id:portal.companyId},data:{regimeTributario:'SIMPLES'}});
+      await db.companyRotina.create({data:{portalClientId:portal.id,rotina:'das',enabled:true}});
+      await db.appSetting.upsert({where:{key:settingKey},create:{key:settingKey,value:runtime},update:{value:runtime}});
+      await db.appSetting.create({data:{key,value:{routine:'das',status:'RUNNING',owner,competencia,
+        leaseUntil:new Date(Date.now()+60000).toISOString(),configuracaoDas,agendaResolvidaDas}}});
+      const policy=await lerAutomacaoCicloFiscal(db);
+      await expect(comAutomacaoCicloFiscal({version:policy.version,scheduledAt:new Date().toISOString(),
+        execucaoDas:{key,owner,competencia,configuracaoDas,agendaResolvidaDas}},()=>
+        comAutomacaoEmpresa(portal.id,()=>comContextoSerpro({userId:null,origem:'worker:serpro_pgdasd',acaoId:randomUUID()},()=>
+          capturePgdasGuideForCompany({portalClientId:portal.id,competencia,serviceId:'GERARDAS12',somenteDocumentos:true})),db),db))
+        .rejects.toMatchObject({code:'SN_RETIFICACAO_PENDENTE'});
+      expect(authenticate).toHaveBeenCalledTimes(1);expect(axios.request).not.toHaveBeenCalled();
+      expect(pending.metadata.dasRetificacao).toMatchObject({estado:'PENDENTE',autorId:portal.fixtureActor,numeroDeclaracaoAnterior:'123'});
+      expect(await db.companyMonthlyCircular.findUnique({where:{id:pending.id}})).toEqual(pending);
+      expect(await db.serproChamada.findMany({where:{portalClientId:portal.id},select:{status:true,erroCodigo:true,userId:true,origem:true}}))
+        .toEqual([{status:'abortada_politica',erroCodigo:'SN_RETIFICACAO_PENDENTE',userId:null,origem:'worker:serpro_pgdasd'}]);
+      expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(0);
+      expect(await db.appSetting.count({where:{key:{startsWith:'serpro_dispatch:'},value:{path:['companyId'],equals:portal.id}}})).toBe(0);
+    }finally{
+      await db.appSetting.deleteMany({where:{key}});
+      if(previous)await db.appSetting.update({where:{key:settingKey},data:{value:previous.value}});
+      else await db.appSetting.deleteMany({where:{key:settingKey}});
+      await peer.$disconnect();
+    }
+  },45000);
+
+  test('013 P1 declaration identity changed during authentication prevents obsolete HTTP', async () => {
+    const portal=await company(), peer=new PrismaClient({datasources:{db:{url:process.env.DATABASE_URL}}});
+    const {SerproHttpClient:RealClient}=jest.requireActual('../SerproHttpClient.js');
+    let pending;
+    const authenticate=jest.fn(async()=>{
+      const [localPid]=await db.$queryRaw`SELECT pg_backend_pid() AS pid`;
+      const [peerPid]=await peer.$queryRaw`SELECT pg_backend_pid() AS pid`;
+      expect(peerPid.pid).not.toBe(localPid.pid);
+      await peer.companyMonthlyCircular.update({where:{id:portal.fixtureCircular.id},data:{pgdasNumeroDeclaracao:'456'}});
+      pending=await peer.companyMonthlyCircular.findUnique({where:{id:portal.fixtureCircular.id}});
+      return {accessToken:'SYNTHETIC',jwtToken:'SYNTHETIC'};
+    });
+    SerproHttpClient.mockImplementation(()=>new RealClient({authService:{authenticate,buildHttpsAgent:async()=>null}}));
+    axios.request.mockReset().mockResolvedValue({status:200,data:response().payload,headers:{}});
+    let failure;
+    try {
+      try {await capture(portal,{somenteDocumentos:true});} catch(error){failure=error;}
+      expect(authenticate).toHaveBeenCalledTimes(1);
+      expect(pending.pgdasNumeroDeclaracao).toBe('456');
+      expect(pending.metadata?.dasRetificacao).toBeUndefined();
+      expect(await db.companyMonthlyCircular.findUnique({where:{id:pending.id}})).toEqual(pending);
+      console.info('QA45_013_AUTH',JSON.stringify({code:failure?.code,http:axios.request.mock.calls.length}));
+      expect(failure).toMatchObject({code:'PGDAS_VERSAO_DIVERGENTE'});
+      expect(axios.request).not.toHaveBeenCalled();
+      expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(0);
+      expect(await db.serproChamada.findMany({where:{portalClientId:portal.id},select:{status:true,erroCodigo:true}}))
+        .toEqual([{status:'abortada_politica',erroCodigo:'PGDAS_VERSAO_DIVERGENTE'}]);
+      expect(await db.appSetting.count({where:{key:{startsWith:'serpro_dispatch:'},value:{path:['companyId'],equals:portal.id}}})).toBe(0);
+    } finally {await peer.$disconnect();}
+  },45000);
+
+  test('013 P2 individual reupload cannot reclassify active monthly DAS as DARF', async () => {
+    const portal=await company(),bytes=response().bytes;
+    const original=await manual(portal,bytes);
+    const before=await db.guide.update({where:{id:original.id},data:{paymentStatus:'PAID',paymentStatusSource:'MANUAL',
+      emailStatus:'SENT',emailAttempts:2,extracted:{...original.extracted,comprovante:{fixture:true}}}});
+    const runtime=await import('../../../guides/GuideRuntimeSettings.js');
+    const {GuideParserClient}=await import('../../../guides/GuideParserClient.js');
+    const {uploadGuideForPortalClient}=await import('../../../guides/GuideUploadService.js');
+    const {lerDasMensalParaInclusao}=await import('../../../guides/GuideService.js');
+    jest.spyOn(runtime,'getGuideRuntimeSettings').mockResolvedValue({pdfReaderUrl:'https://invalid.test'});
+    jest.spyOn(GuideParserClient,'create').mockReturnValue({parsePdf:async received=>{
+      expect(received.buffer).toEqual(bytes);
+      return {tipo:'SIMPLES',competencia,cnpj:portal.cnpj,valor:100};
+    }});
+    let failure,result;
+    try {result=await uploadGuideForPortalClient({portalClientId:portal.id,fileBuffer:bytes,fileName:'same-das.pdf',
+      metadata:{tipo:'DARF',competencia},autorId:portal.fixtureActor});} catch(error){failure=error;}
+    const after=await db.guide.findUnique({where:{id:before.id}});
+    console.info('QA45_013_REUPLOAD',JSON.stringify({code:failure?.code,id:result?.guideId,before:before.tipo,after:after.tipo}));
+    expect({code:failure?.code,guide:after}).toEqual({code:'GUIDE_DUPLICATE_OPERATION',guide:before});
+    expect(await lerDasMensalParaInclusao(db,{portalClientId:portal.id,competencia,autorId:portal.fixtureActor})).toEqual(before);
+    expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(1);
+    expect(await db.serproChamada.count({where:{portalClientId:portal.id}})).toBe(0);
+    expect(mockPost).not.toHaveBeenCalled();expect(axios.request).not.toHaveBeenCalled();
+  });
+
+
+  test('013 P2 direct writer cannot reclassify active monthly DAS as DARF', async()=>{
+    const portal=await company(),bytes=response().bytes,before=await manual(portal,bytes);
+    await expect(createOrUpdateGuideFromProcessing({existingGuideId:before.id,portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,
+      parsed:{tipo:'DARF',competencia,cnpj:portal.cnpj,valor:100},source:'UPLOAD',sourceFileId:before.sourceFileId,
+      hash:before.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}})).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION'});
+    expect(await db.guide.findUnique({where:{id:before.id}})).toEqual(before);
+    expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(1);
+    expect(mockPost).not.toHaveBeenCalled();expect(axios.request).not.toHaveBeenCalled();
+  });
+
+  test('013 P2 CAS rereads concurrent monthly source before reclassification',async()=>{
+    const portal=await company(),bytes=response().bytes,peer=new PrismaClient({datasources:{db:{url:process.env.DATABASE_URL}}});
+    const before=await manual(portal,bytes,{parsed:{tipo:'DARF',competencia,cnpj:portal.cnpj,valor:100}});
+    const update=db.guide.updateMany.bind(db.guide),read=db.guide.findUnique.bind(db.guide);
+    let winner,conflictCount;
+    const reads=jest.spyOn(db.guide,'findUnique').mockImplementation(args=>read(args));
+    const writes=jest.spyOn(db.guide,'updateMany').mockImplementation(async args=>{
+      if(args.where.id===before.id && !winner){
+        const [localPid]=await db.$queryRaw`SELECT pg_backend_pid() AS pid`;
+        const [peerPid]=await peer.$queryRaw`SELECT pg_backend_pid() AS pid`;
+        expect(peerPid.pid).not.toBe(localPid.pid);
+        winner=await peer.guide.update({where:{id:before.id},data:{tipo:'SIMPLES',updatedAt:new Date(before.updatedAt.getTime()+1000)}});
+        const result=await update(args);conflictCount=result.count;return result;
+      }
+      return update(args);
+    });
+    try{
+      await expect(createOrUpdateGuideFromProcessing({existingGuideId:before.id,portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,
+        parsed:{tipo:'DARF',competencia,cnpj:portal.cnpj,valor:100},source:'UPLOAD',sourceFileId:before.sourceFileId,
+        hash:before.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}})).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION'});
+      expect(conflictCount).toBe(0);expect(writes).toHaveBeenCalledTimes(1);
+      expect(reads.mock.calls.filter(([args])=>args.where.id===before.id && args.include?.parcela===true)).toHaveLength(2);
+      expect(await peer.guide.findUnique({where:{id:before.id}})).toEqual(winner);
+      expect(mockPost).not.toHaveBeenCalled();expect(axios.request).not.toHaveBeenCalled();
+    }finally{writes.mockRestore();reads.mockRestore();await peer.$disconnect();}
+  });
+
+  test('013 P2 legacy installment relation remains outside monthly-reference guard',async()=>{
+    const portal=await company(),bytes=response().bytes,guide=await manual(portal,bytes);
+    const contract=await db.parcelamento.create({data:{portalClientId:portal.id,label:'SYNTHETIC legacy relation',kind:'SIMPLES'}});
+    const installment=await db.parcela.create({data:{portalClientId:portal.id,parcelamentoId:contract.id,guiaId:guide.id,numeroParcela:1,competencia}});
+    expect(guide.parcelamentoId).toBeNull();expect(guide.numeroParcela).toBeNull();
+    const result=await createOrUpdateGuideFromProcessing({existingGuideId:guide.id,portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,
+      parsed:{tipo:'DARF',competencia,cnpj:portal.cnpj,valor:100},source:'UPLOAD',sourceFileId:guide.sourceFileId,
+      hash:guide.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}});
+    expect(result).toMatchObject({id:guide.id,tipo:'DARF',hash:guide.hash,sourceFileId:guide.sourceFileId});
+    expect(await db.parcela.findUnique({where:{id:installment.id}})).toEqual(installment);
+    expect(await db.parcelamento.findUnique({where:{id:contract.id}})).toEqual(contract);
+    expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(1);
+    expect(mockPost).not.toHaveBeenCalled();expect(axios.request).not.toHaveBeenCalled();
+  });
+
   test.each(['manual-wins', 'no-manual'])('011 P3 human pre-dispatch with independent authentication: %s', async mode => {
     const realDb = db, portal = await company(), peer = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
     const { SerproHttpClient: RealClient } = jest.requireActual('../SerproHttpClient.js');

@@ -339,6 +339,11 @@ export async function capturePgdasGuideForCompany({
   }
   const params={contratanteCnpj:procuradorCnpj,contribuinteCnpj:portalClient.cnpj,periodoApuracao:normalizedCompetencia,
     dataConsolidacao,validarDocumento:concluirDocumento};
-  return resolvedServiceId === SERPRO_PGDASD_SERVICE_COBRANCA ? service.emitirDasCobranca(params) : service.emitirDasNormal(params);
+  // Internal intent, never serialized into the provider payload. The dispatch
+  // guard compares it with the fiscal state again after authentication.
+  return comContextoSerpro({ referenciaDas: Object.freeze({ portalClientId: normalizedCompanyId,
+    competencia: normalizedCompetencia, cnpj: onlyDigits(portalClient.cnpj),
+    numeroDeclaracao: String(validacaoDocumental.numeroDeclaracao).trim() }) },
+  () => resolvedServiceId === SERPRO_PGDASD_SERVICE_COBRANCA ? service.emitirDasCobranca(params) : service.emitirDasNormal(params));
 
 }
