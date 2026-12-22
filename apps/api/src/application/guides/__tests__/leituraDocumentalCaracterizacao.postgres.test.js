@@ -3,8 +3,9 @@ import {randomUUID} from 'node:crypto';
 import {prisma} from '../../../infrastructure/db/prisma.js';
 import {listGuidesByCompany} from '../GuideService.js';
 const suite=process.env.ALTAN_TESTE_POSTGRES==='1'?describe:describe.skip;
-suite('010 listagem preserva cancelados fora do DAS mensal — PostgreSQL real',()=>{
- let portal,agreement;const guides={};
+suite('016 listagem ativa exclui cancelados e preserva histórico — PostgreSQL real',()=>{
+ let portal,agreement,historico;const guides={};
+ const lerHistorico=()=>prisma.guide.findMany({where:{portalClientId:portal.id},include:{parcela:true},orderBy:{id:'asc'}});
  beforeAll(async()=>{
   const raw=process.env.DATABASE_URL, u=new URL(raw);
   if(process.env.NODE_ENV!=='test'||u.protocol!=='postgresql:'||u.hostname!=='127.0.0.1'||u.port!=='55490'
@@ -25,15 +26,17 @@ suite('010 listagem preserva cancelados fora do DAS mensal — PostgreSQL real',
   for(const [key,extra] of Object.entries({mensal:{},ativo:{status:'PROCESSED'},inss:{tipo:'INSS'},acordo:{parcelamentoId:agreement.id},numero:{numeroParcela:7},relacao:{},documento:{status:'DOCUMENTO_NAO_ARRECADATORIO'}}))
    guides[key]=await prisma.guide.create({data:{portalClientId:portal.id,competencia:'2026-10',tipo:'SIMPLES',source:'LOCAL',status:'CANCELLED',liberadaCliente:true,...extra}});
   await prisma.parcela.create({data:{portalClientId:portal.id,parcelamentoId:agreement.id,guiaId:guides.relacao.id}});
+  historico=await lerHistorico();
  });
  afterAll(async()=>{
   if(portal){await prisma.parcela.deleteMany({where:{portalClientId:portal.id}});await prisma.guide.deleteMany({where:{portalClientId:portal.id}});await prisma.parcelamento.deleteMany({where:{portalClientId:portal.id}});await prisma.portalClient.delete({where:{id:portal.id}});}
   await prisma.$disconnect();
  });
- test.each(['todos','status','mensal','inss','acordo','numero','relacao'])('listagem %s preserva identidade e count sem liberar mensal cancelado',async modo=>{
+ test.each(['todos','status','mensal','inss','acordo','numero','relacao'])('listagem %s preserva identidade, count e histórico sem liberar cancelados',async modo=>{
   const filtros=modo==='status'?{status:'CANCELLED'}:modo==='todos'?{}:{guideId:guides[modo].id,status:'CANCELLED'};
   const r=await listGuidesByCompany({portalClientId:portal.id,competencia:'2026-10',apenasLiberadas:true,...filtros});
-  const keys=modo==='todos'?['ativo','inss','acordo','numero','relacao']:modo==='status'?['inss','acordo','numero','relacao']:modo==='mensal'?[]:[modo];
+  const keys=modo==='todos'?['ativo']:[];
   expect(r.items.map(g=>g.id).sort()).toEqual(keys.map(k=>guides[k].id).sort());expect(r.total).toBe(keys.length);
+  expect(await lerHistorico()).toEqual(historico);
  });
 });
