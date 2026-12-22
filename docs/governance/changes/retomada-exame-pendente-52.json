@@ -1,0 +1,18 @@
+{
+  "id": "retomada-exame-pendente-52",
+  "risk": "high",
+  "status": "tested_pending_independent_review_not_adopted",
+  "scope": "Classificação autenticada de exame incompleto ou não realizado no controlador incremental existente",
+  "authorization": "Autorização expressa do proprietário de22/12/2026 para proposta-retomada-cobertura-pendente.md",
+  "productCandidateFrozen": "8f7530a763a8ed6449be4ab0a440480b72698e4f",
+  "governanceBase": "7017f53a2567dff428b060ec585d71c05aefe686",
+  "operationalImpact": "Somente governança técnica, complemento da seção39; nenhuma alteração operacional produtiva.",
+  "domains": ["governance"],
+  "consumers": ["review-units-cli", "review-units-run", "adoção assinada", "journal existente"],
+  "contracts": ["correção produtiva obrigatória", "insuficiência evidencial preservada", "classificação independente vinculada ao resultado original", "72 obrigações sem aprovação administrativa", "histórico e orçamento intactos"],
+  "tests": "64/64, zero ignorados, três suítes sequenciais com heap512MiB; log retomada-pendente-testes-v2.log. Inclui retomada real sintética com avanço parcial e recusa de identidade/vínculo/cobertura adulterados, P1 disfarçado, falta de correção produtiva e falsa conclusão.",
+  "independentReview": "Pendente. Não reutilizar aprovação52 da ACL como aprovação deste delta.",
+  "budget": {"ownMaximum":52,"phaseMaximum":35,"accumulatedMaximum":63,"ownConsumed":52,"remotePhaseConsumed":15,"remoteAccumulatedConsumed":43},
+  "rollback": "Não adotar o delta antes da revisão; manter7017 e os journals intactos. Em recusa, preservar o checkpoint e suspender despachos.",
+  "publication": "Sem push/adocao deste delta até revisão favorável; sem merge/deploy/atos reais; PR337 pausado."
+}

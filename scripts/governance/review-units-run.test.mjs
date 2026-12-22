@@ -167,6 +167,45 @@ test('consolidated rejection survives documentation-only new candidate without a
  assert.equal(result.complete,false);assert.equal(result.status,'correction_required');assert.equal(calls,1);
  const after=await openUnitJournal(f.options.journalDirectory,publicKey,result.anchor);assert.equal(after.entries.filter(e=>e.data.type==='dispatch').length,1);assert.deepEqual(after.entries.find(e=>e.data.type==='result').data.receipt,original);
 });
+test('015 runner retains mixed rejection, requires authenticated classification and accumulates only fresh reviewed coverage',async()=>{
+ const {buildConsolidatedCatalog,openUnitJournal}=await import('./review-units.mjs');const f=setup();
+ f.options.catalog.contracts[1].domains=['other'];
+ f.options.catalog.units=[{id:'domain',specialty:'domain',scope:'fiscal',contracts:['a','b'],dependsOn:[]}];
+ f.options.catalog.requiredCoverage=['guides','other'].map(domain=>({specialty:'domain',domain}));
+ f.options.catalog=buildConsolidatedCatalog(f.options.catalog);
+ f.options.adoption=signed({...f.options.adoption.data,state:'consolidated-pilot',catalog:digest(f.options.catalog),budget:{previousConsumed:28,phaseMaximum:35,accumulatedMaximum:63}});
+ const findings=['[P1] source:1 access defect','[Evidência insuficiente] cumulative examination missing'];let calls=0;
+ f.options.adapter=async({runDir,callId,schema})=>{
+  calls++;const prefix=resolve(runDir,callId),scope=JSON.parse(readFileSync(prefix+'.scope.json','utf8'));
+  const make=(id,verdict)=>({id,verdict,source:'source:1',consumer:'source:1',evidence:'source:1',assessment:'synthetic inspection'});
+  const result=calls===1?{verdict:'rejected',summary:'source:1 mixed result',findings,obligations:[make('domain:guides','rejected'),make('domain:other','inconclusive')],complementary:[]}:
+   {verdict:'inconclusive',summary:'synthetic measurable partial review',findings:[],obligations:[make('domain:other','approved')],complementary:[]};
+  writeFileSync(prefix+'.schema.json',JSON.stringify(schema));writeFileSync(prefix+'.stderr.log','');writeFileSync(prefix+'.result.json',JSON.stringify(result));
+  writeFileSync(prefix+'.stdout.log',[{type:'thread.started',thread_id:'independent-fiscal'},{type:'item.completed',item:{type:'agent_message',text:JSON.stringify(result)}},{type:'turn.completed'}].map(JSON.stringify).join('\n'));return result;
+ };
+ const rejected=await runUnits(f.options);assert.equal(calls,1);
+ const book=await openUnitJournal(f.options.journalDirectory,publicKey,rejected.anchor),original=book.entries.find(e=>e.data.type==='result').data.receipt;
+ const previous=f.options.catalog.candidate;
+ writeFileSync(join(f.options.root,'source'),'corrected source');execFileSync('git',['add','source'],{cwd:f.options.root});execFileSync('git',['commit','-qm','synthetic focal correction'],{cwd:f.options.root});
+ const head=execFileSync('git',['rev-parse','HEAD'],{cwd:f.options.root,encoding:'utf8'}).trim();
+ const legacy=structuredClone(f.options.catalog);delete legacy.consolidation;legacy.candidate=head;const catalog=buildConsolidatedCatalog(legacy);
+ const correction={prefix:original.data.executionPrefix,previousCandidate:previous,candidate:head,unit:'fiscal',findings:[{kind:'productive',finding:findings[0],explanation:'source corrected',sources:['source']},{kind:'review-pending',finding:findings[1],explanation:'still requires examination',obligations:['domain:other']}]};
+ const adoption=()=>signed({...f.options.adoption.data,catalog:digest(catalog),materialCorrections:[correction]});
+ const options={...f.options,catalog,anchor:rejected.anchor,verifyRemote:async()=>({provenance:{head,base:catalog.base,prNumber:1}})};
+ await assert.rejects(()=>runUnits({...options,adoption:adoption()}));assert.equal(calls,1);
+ const review=join(f.options.runDir,'classification-observation.json'),proof=join(f.options.runDir,'classification.json');
+ const data={kind:'pending-examination',result:'pending',originalReceipt:digest(original),prefix:original.data.executionPrefix,previousCandidate:previous,candidate:head,unit:'fiscal',finding:findings[1],obligations:['domain:other'],reviewer:'independent-classifier'};
+ writeFileSync(review,JSON.stringify({...data,source:'collaboration',reviewedCommit:head,summary:'synthetic independent classification',executedAt:new Date().toISOString()}));
+ writeFileSync(proof,JSON.stringify(signed({...data,independentReview:{path:review,hash:hashFile(review)}})));
+ correction.findings[1].evidence={path:proof,hash:hashFile(proof)};
+ const partial=await runUnits({...options,adoption:adoption()});assert.equal(calls,2);assert.equal(partial.complete,false);assert.equal(partial.pilotComplete,false);
+ const after=await openUnitJournal(f.options.journalDirectory,publicKey,partial.anchor);
+ const receipts=after.entries.filter(e=>e.data.type==='result').map(e=>e.data.receipt);
+ assert.equal(receipts.length,2);assert.deepEqual(receipts[0],original);
+ assert.deepEqual(receipts[1].data.obligations.map(o=>[o.id,o.verdict]),[['domain:other','approved']]);
+ assert.equal(after.entries.filter(e=>e.data.type==='dispatch').length,2);
+});
+
 async function incompatibleFixture(rawResult,configure=()=>{}) {
  const f=setup();configure(f);let anchor='initial';
  const original=f.options.adapter;

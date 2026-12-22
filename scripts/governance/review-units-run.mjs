@@ -8,14 +8,52 @@ import {verifyGitHubEvidence,recheckGitHubEvidence,clean,githubClient} from './r
 import {digest,validateCatalog,unitContext,consolidateUnits,openUnitJournal,withUnitLock,validateUnitBindings,attestEquivalentUnit,semanticReceiptHash,validateSegments,validateConsolidatedCatalog,obligationContext,consolidateObligations,validateObligationResult,authenticateReceipt,attestEquivalentObligations} from './review-units.mjs';
 import {validateHumanReview} from './review-units-human.mjs';
 const fileHash=path=>createHash('sha256').update(readFileSync(path)).digest('hex');
-export function validateCorrectionFindings({correction,findings,changedProduct,changedTests,verifyEvidence}) {
+export function validateCorrectionFindings({correction,findings,changedProduct,changedTests,verifyEvidence,verifyPending}) {
  if(!correction||!findings.length||correction.findings?.length!==findings.length)return false;
  return correction.findings.every((f,i)=>{
-  if(f.finding!==findings[i]||!f.explanation?.trim()||!f.sources?.length)return false;
+  if(f.finding!==findings[i]||!f.explanation?.trim())return false;
+  if(f.kind==='review-pending')return /^\[(Evid[eê]ncia insuficiente|Exame incompleto)\]/i.test(f.finding)&&verifyPending?.(f)===true;
+  if(!f.sources?.length)return false;
   if(f.kind===undefined||f.kind==='productive')return f.sources.every(p=>changedProduct.includes(p));
   if(f.kind!=='evidential'||!/^\[Evid[eê]ncia insuficiente\]/i.test(findings[i])||!f.sources.every(p=>changedTests.includes(p)))return false;
   return verifyEvidence(f)===true;
  });
+}
+
+// Classification permits another examination only. It neither resolves the original
+// finding nor contributes approval, equivalence or coverage to the journal.
+export function verifyPendingExamination(f,{receipt,actual,candidate,publicKey,authors}) {
+ const original=authenticateReceipt(receipt,publicKey);
+ assert.equal(original.consolidated,1);assert.equal(original.result,'rejected');
+ assert.ok(original.risks.includes(f.finding));
+ assert.deepEqual(actual.result.findings,original.risks);
+ assert.deepEqual(actual.scope.requested,original.requested);
+ assert.deepEqual(actual.scope.requestedComplements,original.requestedComplements);
+ validateObligationResult(actual.result,original.requested,original.requestedComplements);
+ assert.ok(f.evidence?.path&&f.evidence.hash);assert.equal(fileHash(f.evidence.path),f.evidence.hash);
+ const classification=JSON.parse(readFileSync(f.evidence.path,'utf8'));
+ assert.ok(verify(null,Buffer.from(JSON.stringify(classification.data)),publicKey,Buffer.from(classification.signature,'base64')),'pending examination signature');
+ const r=classification.data;
+ assert.equal(r.kind,'pending-examination');assert.equal(r.result,'pending');
+ assert.equal(r.originalReceipt,digest(receipt));assert.equal(r.prefix,original.executionPrefix);
+ assert.equal(r.previousCandidate,original.candidate);assert.equal(r.candidate,candidate);
+ assert.equal(r.unit,original.unitId);assert.equal(r.finding,f.finding);
+ assert.ok(r.reviewer?.trim()&&!authors.includes(r.reviewer));
+ assert.ok(Array.isArray(r.obligations)&&r.obligations.length>0);
+ assert.equal(new Set(r.obligations).size,r.obligations.length);
+ assert.deepEqual(r.obligations,f.obligations);
+ for(const id of r.obligations){
+  assert.ok(original.requested.includes(id),'pending obligation outside original assignment');
+  const item=actual.result.obligations.find(o=>o.id===id);
+  assert.ok(!item||item.verdict==='inconclusive','rejected or approved obligation cannot be reclassified');
+ }
+ const review=r.independentReview;assert.ok(review?.path&&review.hash);assert.equal(fileHash(review.path),review.hash);
+ const observation=JSON.parse(readFileSync(review.path,'utf8'));
+ assert.equal(observation.source,'collaboration');assert.equal(observation.reviewer,r.reviewer);
+ assert.equal(observation.reviewedCommit,candidate);assert.equal(observation.result,'pending');
+ for(const key of ['kind','originalReceipt','prefix','previousCandidate','candidate','unit','finding','obligations'])assert.deepEqual(observation[key],r[key]);
+ assert.ok(observation.summary?.trim()&&observation.executedAt);
+ return true;
 }
 
 // The independent observation authenticates exact source and nominal test output;
@@ -145,7 +183,7 @@ async function executeUnits({root,catalog,adoption,publicKey,signEvent,journalDi
    const changedProduct=changed.filter(p=>indexed.has(p)&&cited(p)&&!/(^|\/)(docs|__tests__|tests|fixtures|test-support|\.codex)(\/|$)|scripts\/governance|\.(test|spec)\.|\.(md|json|ya?ml)$/.test(p));
    const changedTests=changed.filter(p=>indexed.has(p)&&cited(p)&&/\.(test|spec)\.[cm]?[jt]sx?$/.test(p));
    const correction=adoption.data.materialCorrections?.find(c=>c.prefix===r.executionPrefix&&c.previousCandidate===r.candidate&&c.candidate===catalog.candidate&&c.unit===r.unitId);
-   if(!validateCorrectionFindings({correction,findings:r.risks,changedProduct,changedTests,verifyEvidence:f=>verifyEvidentialCorrection(f,{root,candidate:catalog.candidate,publicKey,authors})}))return{status:'correction_required',complete:false,anchor,reason:'legacy_rejection_requires_correction',prefix:r.executionPrefix};
+   if(!validateCorrectionFindings({correction,findings:r.risks,changedProduct,changedTests,verifyEvidence:f=>verifyEvidentialCorrection(f,{root,candidate:catalog.candidate,publicKey,authors}),verifyPending:f=>verifyPendingExamination(f,{receipt,actual,candidate:catalog.candidate,publicKey,authors})}))return{status:'correction_required',complete:false,anchor,reason:'legacy_rejection_requires_correction',prefix:r.executionPrefix};
    correctionHistory.push({unit:r.unitId,rejected:actual.result,correction});
   }
  }

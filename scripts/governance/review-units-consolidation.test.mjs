@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {generateKeyPairSync,sign} from 'node:crypto';
 import {buildConsolidatedCatalog,validateConsolidatedCatalog,obligationContext,validateObligationResult,consolidateObligations,attestEquivalentObligations,authenticateReceipt,digest} from './review-units.mjs';
-import {validateCorrectionFindings,verifyEvidentialCorrection} from './review-units-run.mjs';
+import {validateCorrectionFindings,verifyEvidentialCorrection,verifyPendingExamination} from './review-units-run.mjs';
 
 // Synthetic fixtures exercise behavior; the optional immutable catalog checks real provenance.
 const specialties=['domain','backend','data','ui','ux','system'];
@@ -107,6 +107,62 @@ test('014 mixed productive and evidential correction requires pertinent changed 
  assert.equal(validateCorrectionFindings({...args,correction:disguised}),false);
  const docs=structuredClone(correction);docs.findings[1].sources=['README.md'];
  assert.equal(validateCorrectionFindings({...args,correction:docs}),false);
+});
+
+test('015 pending examination allows no artificial source change but never waives a productive correction',()=>{
+ const findings=['[P1] access defect','[Evidência insuficiente] cumulative examination missing'];
+ const correction={findings:[{finding:findings[0],kind:'productive',sources:['a.js'],explanation:'fixed'},
+  {finding:findings[1],kind:'review-pending',obligations:['domain:b'],explanation:'still pending'}]};
+ const args={correction,findings,changedProduct:['a.js'],changedTests:[],verifyPending:()=>true};
+ assert.equal(validateCorrectionFindings(args),true);
+ assert.equal(validateCorrectionFindings({...args,changedProduct:[]}),false);
+ assert.equal(validateCorrectionFindings({...args,verifyPending:undefined}),false);
+ assert.equal(validateCorrectionFindings({...args,verifyPending:()=>false}),false);
+ const disguised=structuredClone(correction);disguised.findings[0].kind='review-pending';
+ assert.equal(validateCorrectionFindings({...args,correction:disguised}),false);
+ const evidential=structuredClone(correction);evidential.findings[1].kind='evidential';
+ assert.equal(validateCorrectionFindings({...args,correction:evidential,verifyEvidence:()=>true}),false);
+});
+
+test('015 authenticates exact pending classification and refuses identity, binding, coverage and approval substitutions',async()=>{
+ const {mkdtempSync,writeFileSync}=await import('node:fs');const {tmpdir}=await import('node:os');const {join}=await import('node:path');const {createHash}=await import('node:crypto');
+ const root=mkdtempSync(join(tmpdir(),'altan-pending-review-'));
+ const hash=p=>createHash('sha256').update(readFileSync(p)).digest('hex');
+ const review=join(root,'review.json'),proof=join(root,'proof.json');
+ const finding='[Evidência insuficiente] cumulative examination missing';
+ const initial=receipt('fiscal');initial.data.consolidated=1;initial.data.executionPrefix='synthetic/015';
+ initial.data.result='rejected';initial.data.risks=['[P1] defect',finding];
+ initial.data.obligations[0].verdict='rejected';initial.data.obligations[1].verdict='inconclusive';
+ const original=signed(initial.data);
+ const actual={scope:{requested:original.data.requested,requestedComplements:[]},result:{verdict:'rejected',summary:'synthetic partial',findings:original.data.risks,obligations:original.data.obligations.map(({context,...o})=>o),complementary:[]}};
+ const candidate='c'.repeat(40);
+ const data={kind:'pending-examination',result:'pending',originalReceipt:digest(original),prefix:original.data.executionPrefix,previousCandidate:original.data.candidate,candidate,unit:'fiscal',finding,obligations:['domain:b'],reviewer:'independent-classifier'};
+ const observation={...data,source:'collaboration',reviewedCommit:candidate,summary:'synthetic classification only, not approval',executedAt:'2026-12-22T00:00:00Z'};
+ const seal=()=>{writeFileSync(review,JSON.stringify(observation));data.independentReview={path:review,hash:hash(review)};writeFileSync(proof,JSON.stringify(signed(data)));return {kind:'review-pending',finding,obligations:['domain:b'],evidence:{path:proof,hash:hash(proof)}};};
+ const args={receipt:original,actual,candidate,publicKey,authors:['author']};
+ assert.equal(verifyPendingExamination(seal(),args),true);
+ const snapshot=structuredClone(original);
+ assert.throws(()=>verifyPendingExamination(seal(),{...args,authors:['independent-classifier']}));
+ assert.throws(()=>verifyPendingExamination(seal(),{...args,candidate:'d'.repeat(40)}));
+ for(const [key,value] of [['originalReceipt','0'.repeat(64)],['prefix','other'],['previousCandidate','d'.repeat(40)],['unit','backend'],['finding','other'],['result','approved'],['kind','evidential-correction']]){
+  const saved=data[key];data[key]=value;assert.throws(()=>verifyPendingExamination(seal(),args),key);data[key]=saved;
+ }
+ for(const obligations of [['domain:a'],['domain:unknown'],['domain:b','domain:b'],[]]){
+  data.obligations=obligations;observation.obligations=obligations;const f=seal();f.obligations=obligations;
+  assert.throws(()=>verifyPendingExamination(f,args));
+ }
+ data.obligations=['domain:b'];observation.obligations=['domain:b'];
+ observation.reviewer='author';assert.throws(()=>verifyPendingExamination(seal(),args));observation.reviewer=data.reviewer;
+ observation.result='approved';assert.throws(()=>verifyPendingExamination(seal(),args));observation.result='pending';
+ const unsigned=seal();const changed=JSON.parse(readFileSync(proof,'utf8'));changed.signature='';writeFileSync(proof,JSON.stringify(changed));unsigned.evidence.hash=hash(proof);
+ assert.throws(()=>verifyPendingExamination(unsigned,args));
+ const approved=structuredClone(actual);approved.result.obligations[1].verdict='approved';
+ assert.throws(()=>verifyPendingExamination(seal(),{...args,actual:approved}));
+ const omitted=structuredClone(actual);omitted.result.obligations.pop();
+ assert.equal(verifyPendingExamination(seal(),{...args,actual:omitted}),true);
+ assert.deepEqual(original,snapshot);
+ const state=consolidateObligations(catalog,[original],options);
+ assert.equal(state.complete,false);assert.deepEqual(state.approved,[]);assert.ok(state.rejected.includes('domain:a'));assert.ok(state.inconclusive.includes('domain:b'));
 });
 test('014 verifies signed nominal evidence and rejects changed source, failed test and false independent identity',async()=>{
  const {mkdtempSync,writeFileSync}=await import('node:fs');const {tmpdir}=await import('node:os');const {join}=await import('node:path');const {createHash}=await import('node:crypto');
