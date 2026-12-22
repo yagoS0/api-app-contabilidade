@@ -124,6 +124,17 @@ test('015 pending examination allows no artificial source change but never waive
  assert.equal(validateCorrectionFindings({...args,correction:evidential,verifyEvidence:()=>true}),false);
 });
 
+test('016 coverage label still requires independent pending verification and every productive correction',()=>{
+ const findings=['[P1] identity defect','[Cobertura] examination incomplete'];
+ const correction={findings:[{kind:'productive',finding:findings[0],sources:['a.js'],explanation:'fixed'},
+  {kind:'review-pending',finding:findings[1],obligations:['domain:b'],explanation:'remains pending'}]};
+ const args={correction,findings,changedProduct:['a.js'],changedTests:[],verifyPending:()=>true};
+ assert.equal(validateCorrectionFindings(args),true);
+ for(const change of [{changedProduct:[]},{verifyPending:undefined},{verifyPending:()=>false}])assert.equal(validateCorrectionFindings({...args,...change}),false);
+ const disguised=structuredClone(correction);disguised.findings[0].kind='review-pending';
+ assert.equal(validateCorrectionFindings({...args,correction:disguised}),false);
+});
+
 test('015 authenticates exact pending classification and refuses identity, binding, coverage and approval substitutions',async()=>{
  const {mkdtempSync,writeFileSync}=await import('node:fs');const {tmpdir}=await import('node:os');const {join}=await import('node:path');const {createHash}=await import('node:crypto');
  const root=mkdtempSync(join(tmpdir(),'altan-pending-review-'));

@@ -12,7 +12,7 @@ export function validateCorrectionFindings({correction,findings,changedProduct,c
  if(!correction||!findings.length||correction.findings?.length!==findings.length)return false;
  return correction.findings.every((f,i)=>{
   if(f.finding!==findings[i]||!f.explanation?.trim())return false;
-  if(f.kind==='review-pending')return /^\[(Evid[eê]ncia insuficiente|Exame incompleto)\]/i.test(f.finding)&&verifyPending?.(f)===true;
+  if(f.kind==='review-pending')return /^\[(Evid[eê]ncia insuficiente|Exame incompleto|Cobertura)\]/i.test(f.finding)&&verifyPending?.(f)===true;
   if(!f.sources?.length)return false;
   if(f.kind===undefined||f.kind==='productive')return f.sources.every(p=>changedProduct.includes(p));
   if(f.kind!=='evidential'||!/^\[Evid[eê]ncia insuficiente\]/i.test(findings[i])||!f.sources.every(p=>changedTests.includes(p)))return false;

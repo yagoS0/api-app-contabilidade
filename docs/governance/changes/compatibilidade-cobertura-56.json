@@ -1,0 +1,14 @@
+{
+  "id": "compatibilidade-cobertura-56",
+  "risk": "high",
+  "status": "tested_pending_independent_review",
+  "base": "74b830c1dfc0fb23b09a16d47ba880e3a0ea095c",
+  "authorization": "Proprietário: Autorizar somente essa compatibilidade de rótulo,22/12/2026",
+  "scope": "Reconhecer [Cobertura] na whitelist existente de review-pending, sem alterar autenticação, classificação, cobertura ou gates",
+  "operationalImpact": "Nenhum impacto operacional produtivo; compatibilidade delimitada do resultado016 com o mecanismo já aprovado53",
+  "tests": "17/17 consolidação com catálogo real; correção produtiva e verificação independente continuam obrigatórias. Provas64/64 anteriores preservadas para código inalterado; sem somar seleções sobrepostas.",
+  "review": "Independente55 pendente, na atribuição já ativa autorizada; nenhum novo agente ou orçamento",
+  "budget": {"ownMaximum":56,"phaseMaximum":35,"accumulatedMaximum":63},
+  "rollback": "Não adotar antes da revisão. Preservar74b830c1, resultados e journals sem reescrita.",
+  "publication": "Semmerge/deploy/atosreais; PR337pausado."
+}
