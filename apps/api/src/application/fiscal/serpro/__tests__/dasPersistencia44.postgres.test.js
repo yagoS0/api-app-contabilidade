@@ -1106,7 +1106,10 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
       expect(await peer.guide.findUnique({where:{id:winner.id}})).toEqual(winner);
       expect(await peer.guide.count({where:{portalClientId:portal.id}})).toBe(1);
       expect(rawError.code).toBe('P2034');
-      expect(result.status).toBe(500);expect(result.body.error).toBe('guide_vazio_undo_failed');
+      // 43.10: the original serialization conflict remains observable above;
+      // HTTP now reports a stale operation, without losing the peer's document.
+      expect(result.status).toBe(409);expect(result.body.error).toBe('GUIA_ALTERADA');
+      expect(result.body.message).toBe('Esta guia foi alterada durante a operação. Atualize a página e tente novamente.');
       expect(mockPost).not.toHaveBeenCalled();
     }finally{observer.mockRestore();await peer.$disconnect();}
   },20000);
@@ -1312,7 +1315,7 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
     const portal=await company(),bytes=response().bytes,before=await manual(portal,bytes);
     await expect(createOrUpdateGuideFromProcessing({existingGuideId:before.id,portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,
       parsed:{tipo:'DARF',competencia,cnpj:portal.cnpj,valor:100},source:'UPLOAD',sourceFileId:before.sourceFileId,
-      hash:before.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}})).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION'});
+      hash:before.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}})).rejects.toMatchObject({code:'GUIA_IDENTIDADE_IMUTAVEL',status:409});
     expect(await db.guide.findUnique({where:{id:before.id}})).toEqual(before);
     expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(1);
     expect(mockPost).not.toHaveBeenCalled();expect(axios.request).not.toHaveBeenCalled();
@@ -1337,7 +1340,7 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
     try{
       await expect(createOrUpdateGuideFromProcessing({existingGuideId:before.id,portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,
         parsed:{tipo:'DARF',competencia,cnpj:portal.cnpj,valor:100},source:'UPLOAD',sourceFileId:before.sourceFileId,
-        hash:before.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}})).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION'});
+        hash:before.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}})).rejects.toMatchObject({code:'GUIA_IDENTIDADE_IMUTAVEL',status:409});
       expect(conflictCount).toBe(0);expect(writes).toHaveBeenCalledTimes(1);
       expect(reads.mock.calls.filter(([args])=>args.where.id===before.id && args.include?.parcela===true)).toHaveLength(2);
       expect(await peer.guide.findUnique({where:{id:before.id}})).toEqual(winner);
@@ -1345,15 +1348,19 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
     }finally{writes.mockRestore();reads.mockRestore();await peer.$disconnect();}
   });
 
-  test('013 P2 legacy installment relation remains outside monthly-reference guard',async()=>{
+  test('016 legacy installment preserves same-type update and rejects reclassification',async()=>{
     const portal=await company(),bytes=response().bytes,guide=await manual(portal,bytes);
     const contract=await db.parcelamento.create({data:{portalClientId:portal.id,label:'SYNTHETIC legacy relation',kind:'SIMPLES'}});
     const installment=await db.parcela.create({data:{portalClientId:portal.id,parcelamentoId:contract.id,guiaId:guide.id,numeroParcela:1,competencia}});
     expect(guide.parcelamentoId).toBeNull();expect(guide.numeroParcela).toBeNull();
     const result=await createOrUpdateGuideFromProcessing({existingGuideId:guide.id,portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,
-      parsed:{tipo:'DARF',competencia,cnpj:portal.cnpj,valor:100},source:'UPLOAD',sourceFileId:guide.sourceFileId,
+      parsed:{tipo:'SIMPLES',competencia,cnpj:portal.cnpj,valor:100},source:'UPLOAD',sourceFileId:guide.sourceFileId,
       hash:guide.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}});
-    expect(result).toMatchObject({id:guide.id,tipo:'DARF',hash:guide.hash,sourceFileId:guide.sourceFileId});
+    expect(result).toMatchObject({id:guide.id,tipo:'SIMPLES',hash:guide.hash,sourceFileId:guide.sourceFileId,pdfBytes:bytes});
+    await expect(createOrUpdateGuideFromProcessing({existingGuideId:guide.id,portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,
+      parsed:{tipo:'DARF',competencia,cnpj:portal.cnpj,valor:100},source:'UPLOAD',sourceFileId:guide.sourceFileId,
+      hash:guide.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}})).rejects.toMatchObject({code:'GUIA_IDENTIDADE_IMUTAVEL',status:409});
+    expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(result);
     expect(await db.parcela.findUnique({where:{id:installment.id}})).toEqual(installment);
     expect(await db.parcelamento.findUnique({where:{id:contract.id}})).toEqual(contract);
     expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(1);

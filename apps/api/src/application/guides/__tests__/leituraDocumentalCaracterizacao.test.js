@@ -41,7 +41,8 @@ test('leitura binária não infere liberação, entrega, pagamento nem operaçã
 test('lista do portal conserva escopo e liberação nas duas queries e não inclui não arrecadatório', async () => {
   prisma.$transaction.mockResolvedValue([[], 0]);
   const result = await listGuidesByCompany({ portalClientId: 'tenant-a', apenasLiberadas: true, competencia: '2026-10' });
-  const where = { portalClientId: 'tenant-a', competencia: '2026-10', liberadaCliente: true, AND: [{ status: { not: 'DOCUMENTO_NAO_ARRECADATORIO' } }, { NOT: { AND: [{ status: 'CANCELLED' }, { tipo: 'SIMPLES' }, { parcelamentoId: null }, { numeroParcela: null }, { parcela: null }] } }] };
+  // 43.10 retains all cancelled references for history; none is an active portal guide.
+  const where = { portalClientId: 'tenant-a', competencia: '2026-10', liberadaCliente: true, AND: [{ status: { notIn: ['DOCUMENTO_NAO_ARRECADATORIO', 'CANCELLED'] } }] };
   expect(prisma.guide.findMany).toHaveBeenCalledWith(expect.objectContaining({ where, orderBy: { updatedAt: 'desc' }, skip: 0, take: 25 }));
   expect(prisma.guide.count).toHaveBeenCalledWith({ where });
   expect(result.items).toEqual([]);
