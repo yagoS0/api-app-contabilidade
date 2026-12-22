@@ -1,5 +1,15 @@
 # Política de risco e aprovação
 
+## Consolidação independente aprovada em 22/12/2026 — adoção condicionada
+
+A decisão do proprietário no anexo d0fc64a9-413d-4cbf-8763-839962668364 autoriza consolidar a entrega complexa da Apuração em seis pareceres especializados: fiscal/contábil, backend/arquitetura, segurança/isolamento, banco/concorrência, interface/experiência e integração/publicação. Preservar as 72 obrigações nominais, 16 contratos e 24 unidades de origem. Segurança registra verificações complementares por contrato, sem substituir obrigações anteriores. Cada obrigação identifica responsável, aceite, evidência e resultado; parcial nunca aprova a entrega. Interfaces e experiência permanecem distinguíveis no parecer combinado. Dependências contratuais transitivas continuam obrigatórias; integração só conclui após as especialidades e suas provas válidas.
+
+Adoção depende de testes e revisão independente favorável do runtime. O piloto consolidado cobre o domínio fiscal completo com resultados autenticados antes da adoção em massa; a autorização de implementação não substitui essa prova. Históricos e rejeições permanecem íntegros; troca de candidato exige vínculo de correção pertinente para achados rejeitados. Insuficiência de evidência original permite correção exclusivamente evidencial por teste pertinente alterado, resultado nominal autenticado e revisão independente, sem mudança produtiva artificial. Isso permite nova revisão, não aprovação administrativa.
+
+Esta composição não altera a seleção proporcional D057/D058 em outras entregas. O catálogo consolidado é explícito; seis pareceres não se tornam exigência universal. Não há novo controlador ou infraestrutura. Produto effb3579 permanece congelado e suas evidências válidas são reutilizáveis; PR337 pausado. Limites próprios50/remotos35 na fase63 acumulados, sem renovar consumo ou criar chamada por obrigação. Esta decisão substitui apenas a composição incompatível anterior e a proposta pendente47/38/66. Merge, produção e atos reais continuam dependentes de autorização concreta.
+
+Reconciliação: a referência viva é C:/Users/yagoa/Documents/ChatGPT/ALTAN/altan-regras-operacionais/REGRAS_OPERACIONAIS.md, seção39. O snapshot histórico desta árvore recebe o complemento aprovado; demais divergências de produto não são implementadas nem reabertas neste incremento de governança.
+
 ### Complemento aprovado D052 — gates remotos verificáveis
 
 Testes focais locais proporcionais ao diff; regressões amplas na CI existente e
@@ -126,3 +136,11 @@ homologação/ressalvas; memória canônica conserva estado e ponteiro, sem tran
 Reuso exige equivalência comprovada; não atribuir teste antigo ao novo SHA. Aprovação
 consolidada vale somente para versão/escopo/condições autorizados. Nada autoriza
 merge/deploy, ativação de rotinas ou atos fiscais por parecer técnico.
+
+## Transição excepcional do PR 335 em 15/12/2026
+
+Somente 61152d3a47022aad185407573f300410bdad0271 sobre 181ce1e95f0c362cc19f3a95ddb95b5694a980fb, CI 49635143306 tentativa 1. Cessa por perda de identidade ou validade da CI, publicação ou revogação. Sem efeito nas regras de produto e na política permanente. Orçamentos separados de quatro chamadas próprias e 27+17 remotas, sem renovação. Decisão do proprietário em 41daac61-ffc9-4887-bcc0-aabab83950d2.
+
+Exigir revisão independente favorável do commit separado e dos recortes antes de usar transition335.mjs. Coordenador confere o SHA aprovado, árvore limpa, memória canônica, saldo e última âncora em custódia externa. Executar da raiz do candidato com Node e caminho absoluto da entrada versionada, SHA aprovado e âncora externa (initial exclusivamente no primeiro início). Não aceitar âncora extraída apenas do próprio journal. Registrar as âncoras emitidas fora da árvore. Se houver perda de custódia, divergência, trava ou dúvida sobre despacho interrompido, suspender e reconciliar antes de prosseguir. Nenhum editor manual do journal. Chave local Ed25519 protegida por DPAPI do coordenador. O modelo assume integridade da conta e do host, sem acesso de escrita pelos revisores. Sem importar resultados legados.
+
+Mantêm-se verificação oficial de CI e governança do produto, perfis, seleção, limite de tempo, adaptador independente em leitura e finalização nativos. Uma chamada por parecer com segmentos obrigatórios por domínio. Doze pareceres de domínio, cinco transversais com doze segmentos cada, sistêmico por último. A presença de campos não comprova mérito. Coordenador confere suficiência das referências, contradições e impedimentos antes de liberar. A reserva assinada anterior ao despacho conta conservadoramente. Retomada reautentica a CI e exige recibo assinado, resposta CLI, logs e identidade íntegros. Cada parecer depende dos resultados anteriores apresentados no prompt. Mudança invalida a cadeia afetada. Reuso identificado por restored.json, sem nova chamada. O registro de adaptação do orquestrador não substitui o contador de despachos. Inconclusão ou interrupção interrompe a sequência, exige diagnóstico e saldo antes de retomar. Reprovação material bloqueia o candidato. Não autoriza integração nem publicação.

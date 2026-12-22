@@ -1,0 +1,41 @@
+{
+  "id": "consolidacao-50",
+  "risk": "high",
+  "status": "independently_approved_pending_ci_and_authenticated_pilot",
+  "scope": "Governança incremental: catálogo, agendamento, resultados individuais, retomada e invalidação",
+  "authorization": "d0fc64a9-413d-4cbf-8763-839962668364",
+  "productCandidateFrozen": "effb3579ebd750fda272bfd07ba20d42b07335a8",
+  "governanceBase": "30f209c22a8673285dbfebe0bc4bdbd5ee8df852",
+  "operationalImpact": "Exclusivamente governança técnica; seção39 aprovada. DAS mensal43.8, produto e Portal preservados.",
+  "domains": [
+    "governance",
+    "documentation"
+  ],
+  "consumers": [
+    "review-units-cli",
+    "review-units-run",
+    "catálogo PR335",
+    "journal autenticado existente"
+  ],
+  "contracts": [
+    "72 obrigações originais",
+    "16 contratos",
+    "24 unidades de origem",
+    "6 pareceres",
+    "segurança complementar",
+    "provas e histórico autenticados",
+    "correção produtiva versus evidencial"
+  ],
+  "budget": {
+    "ownMaximum": 50,
+    "phaseMaximum": 35,
+    "accumulatedMaximum": 63,
+    "ownConsumed": 50,
+    "remotePhaseConsumed": 14,
+    "remoteAccumulatedConsumed": 42
+  },
+  "tests": "60/60 regressões; 14/14 consolidação renovada com catálogo real; 2/2 focais renovados (40 não selecionados), sem somar execuções sobrepostas.",
+  "independentReview": "Revisores nativos49 técnico/sistêmico e50 segurança favoráveis aos hashes954a5e97 e3def1ad8; testesQA48 observados. Não aprova produto nem adoção em massa antes piloto autenticado.",
+  "rollback": "Suspender adoção/despachos, preservar journals e resultados; runtime30f209c2 permanece checkpoint histórico. Não executar versão antiga contra novos eventos sem validação de compatibilidade.",
+  "publication": "Sem merge, deploy, migrações produtivas ou atos fiscais reais. PR337 pausado."
+}
