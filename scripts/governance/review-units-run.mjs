@@ -5,22 +5,58 @@ import {createHash,verify} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {createCodexAdapter,schemas} from './orchestrate.mjs';
 import {verifyGitHubEvidence,recheckGitHubEvidence,clean,githubClient} from './remote-evidence.mjs';
-import {digest,validateCatalog,unitContext,consolidateUnits,openUnitJournal,withUnitLock,validateUnitBindings,attestEquivalentUnit,semanticReceiptHash,validateSegments} from './review-units.mjs';
+import {digest,validateCatalog,unitContext,consolidateUnits,openUnitJournal,withUnitLock,validateUnitBindings,attestEquivalentUnit,semanticReceiptHash,validateSegments,validateConsolidatedCatalog,obligationContext,consolidateObligations,validateObligationResult,authenticateReceipt,attestEquivalentObligations} from './review-units.mjs';
 import {validateHumanReview} from './review-units-human.mjs';
 const fileHash=path=>createHash('sha256').update(readFileSync(path)).digest('hex');
+export function validateCorrectionFindings({correction,findings,changedProduct,changedTests,verifyEvidence}) {
+ if(!correction||!findings.length||correction.findings?.length!==findings.length)return false;
+ return correction.findings.every((f,i)=>{
+  if(f.finding!==findings[i]||!f.explanation?.trim()||!f.sources?.length)return false;
+  if(f.kind===undefined||f.kind==='productive')return f.sources.every(p=>changedProduct.includes(p));
+  if(f.kind!=='evidential'||!/^\[Evid[eê]ncia insuficiente\]/i.test(findings[i])||!f.sources.every(p=>changedTests.includes(p)))return false;
+  return verifyEvidence(f)===true;
+ });
+}
+
+// The independent observation authenticates exact source and nominal test output;
+// this allows another review, never creates an approved product receipt.
+export function verifyEvidentialCorrection(f,{root,candidate,publicKey,authors}) {
+ assert.ok(f.evidence?.path&&f.evidence.hash);assert.equal(fileHash(f.evidence.path),f.evidence.hash);
+ const receipt=JSON.parse(readFileSync(f.evidence.path,'utf8')),r=receipt.data;
+ assert.ok(verify(null,Buffer.from(JSON.stringify(r)),publicKey,Buffer.from(receipt.signature,'base64')),'evidential correction signature');
+ assert.equal(r.kind,'evidential-correction');assert.equal(r.result,'approved');assert.equal(r.candidate,candidate);assert.equal(r.finding,f.finding);
+ assert.ok(r.reviewer?.trim()&&!authors.includes(r.reviewer));
+ assert.deepEqual(r.sources.map(s=>s.path),f.sources);
+ for(const source of r.sources)assert.equal(fileHash(resolve(root,source.path)),source.hash,'evidence source changed');
+ const review=r.independentReview;assert.ok(review?.path&&review.hash);assert.equal(fileHash(review.path),review.hash);
+ const observation=JSON.parse(readFileSync(review.path,'utf8'));
+ assert.equal(observation.source,'collaboration');assert.equal(observation.reviewer,r.reviewer);assert.equal(observation.reviewedCommit,candidate);assert.equal(observation.result,'approved');
+ assert.equal(observation.finding,f.finding);assert.deepEqual(observation.sources,r.sources);assert.deepEqual(observation.tests,r.tests);
+ assert.ok(observation.summary?.trim()&&observation.executedAt);
+ assert.ok(Array.isArray(r.tests)&&r.tests.length>0);
+ for(const t of r.tests){
+  assert.ok(f.sources.includes(t.source));assert.equal(fileHash(t.path),t.hash);
+  const raw=JSON.parse(readFileSync(t.path,'utf8'));assert.ok(Array.isArray(raw.testResults));
+  const suites=raw.testResults.filter(s=>s.name.replace(/\\/g,'/').endsWith('/'+t.source));assert.equal(suites.length,1);
+  const cases=suites[0].assertionResults.filter(a=>a.fullName===t.name);assert.equal(cases.length,1);assert.equal(cases[0].status,'passed');
+ }
+ return true;
+}
 async function executeUnits({root,catalog,adoption,publicKey,signEvent,journalDirectory,anchor,runDir,remote,authors,
  onAnchor=()=>{},reconciliations=[],humanReviews={},verifyRemote=verifyGitHubEvidence,recheckRemote=recheckGitHubEvidence,adapter=createCodexAdapter(),maxNewCalls=35,timeoutMs=600000}) {
  validateCatalog(catalog);clean(root);
  const head=execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();
  assert.equal(catalog.candidate,head,'catalog candidate differs from actual HEAD');
  assert.ok(verify(null,Buffer.from(JSON.stringify(adoption.data)),publicKey,Buffer.from(adoption.signature,'base64')),'adoption signature');
- assert.equal(adoption.data.catalog,digest(catalog));assert.ok(['pilot-only','adopted'].includes(adoption.data.state));
+ assert.equal(adoption.data.catalog,digest(catalog));assert.ok(['pilot-only','adopted','consolidated-pilot'].includes(adoption.data.state));
  assert.equal(remote.trustedGovernance,adoption.data.ciGovernance);
- const pilot=adoption.data.state==='pilot-only';let complexProof;
- const pilotScope=pilot?catalog.pilots?.find(p=>p.id===adoption.data.pilotScope):null;
- if(pilot){assert.ok(pilotScope);assert.deepEqual(adoption.data.pilotUnits,pilotScope.units);assert.ok(pilotScope.contracts.length>=2);}
- const selected=pilot?catalog.units.filter(u=>pilotScope.units.includes(u.id)):catalog.units;
- if(pilot){assert.ok(selected.length>=2&&selected.length===pilotScope.units.length);assert.ok(selected.every(u=>u.specialty==='domain'));}
+ const consolidated=Boolean(catalog.consolidation);if(consolidated)validateConsolidatedCatalog(catalog);
+ assert.ok(adoption.data.state!=='consolidated-pilot'||consolidated);
+ const pilot=['pilot-only','consolidated-pilot'].includes(adoption.data.state);let complexProof;
+ const pilotScope=pilot&&!consolidated?catalog.pilots?.find(p=>p.id===adoption.data.pilotScope):null;
+ if(pilot&&!consolidated){assert.ok(pilotScope);assert.deepEqual(adoption.data.pilotUnits,pilotScope.units);assert.ok(pilotScope.contracts.length>=2);}
+ const selected=pilot&&!consolidated?catalog.units.filter(u=>pilotScope.units.includes(u.id)):catalog.units;
+ if(pilot&&!consolidated){assert.ok(selected.length>=2&&selected.length===pilotScope.units.length);assert.ok(selected.every(u=>u.specialty==='domain'));}
 
  for(const evidence of [adoption.data.independentReview,...(pilot?[]:[adoption.data.complexDomainProof])]){
   assert.ok(evidence && evidence.path && evidence.hash);assert.equal(fileHash(evidence.path),evidence.hash,'adoption evidence changed');
@@ -28,7 +64,7 @@ async function executeUnits({root,catalog,adoption,publicKey,signEvent,journalDi
   assert.ok(verify(null,Buffer.from(JSON.stringify(receipt.data)),publicKey,Buffer.from(receipt.signature,'base64')),'adoption evidence signature');
   assert.equal(receipt.data.result,'approved');assert.equal(receipt.data.governance,adoption.data.governance);assert.ok(!authors.includes(receipt.data.reviewer));
   if(evidence===adoption.data.independentReview){const proof=receipt.data.executionProof;assert.ok(proof?.path&&proof?.hash);assert.equal(fileHash(proof.path),proof.hash);const actual=JSON.parse(readFileSync(proof.path,'utf8'));assert.equal(actual.source,'collaboration');assert.equal(actual.reviewer,receipt.data.reviewer);assert.equal(actual.reviewedCommit,adoption.data.governance);assert.equal(actual.result,'approved');assert.ok(actual.summary?.trim()&&actual.scope?.length&&actual.executedAt);}
-  if(evidence===adoption.data.complexDomainProof){assert.equal(receipt.data.kind,'complex-domain');assert.match(receipt.data.anchor,/^[a-f0-9]{64}$/);assert.ok(receipt.data.units.length>=2);complexProof=receipt.data;}
+  if(evidence===adoption.data.complexDomainProof){assert.equal(receipt.data.kind,consolidated?'consolidated-domain':'complex-domain');assert.match(receipt.data.anchor,/^[a-f0-9]{64}$/);if(!consolidated)assert.ok(receipt.data.units.length>=2);complexProof=receipt.data;}
  }
  const budget=adoption.data.budget;
  if(budget){assert.equal(budget.previousConsumed,28);assert.equal(budget.phaseMaximum,35);assert.equal(budget.accumulatedMaximum,63);}
@@ -85,15 +121,37 @@ async function executeUnits({root,catalog,adoption,publicKey,signEvent,journalDi
    const changedPaths=new Set(execFileSync('git',['diff','--name-only','--no-renames',event.candidate,catalog.candidate],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/));
    const changed=relevant.filter(p=>changedPaths.has(p));
    const correction=adoption.data.materialCorrections?.find(c=>c.prefix===event.resolution.data.prefix&&c.previousCandidate===event.candidate&&c.candidate===catalog.candidate&&c.unit===actual.scope.unit.id);
-   corrected=changed.length>0&&correction?.findings?.length===event.rawResult.findings.length&&event.rawResult.findings.length>0&&correction.findings.every((f,i)=>f.finding===event.rawResult.findings[i]&&f.explanation?.trim()&&f.sources?.length&&f.sources.every(p=>changed.includes(p)));
+   corrected=validateCorrectionFindings({correction,findings:event.rawResult.findings,changedProduct:changed,changedTests:[...changedPaths].filter(p=>/\.(test|spec)\.[cm]?[jt]sx?$/.test(p)&&cited(p)),verifyEvidence:f=>verifyEvidentialCorrection(f,{root,candidate:catalog.candidate,publicKey,authors})});
    if(corrected)correctionHistory.push({unit:actual.scope.unit.id,rejected:event.rawResult,correction});
   }
   if(sameCandidate||(event.rawVerdict==='rejected'&&!corrected))return {status:event.rawVerdict==='rejected'?'correction_required':'insufficient_evidence',complete:false,anchor,reason:event.rawVerdict==='rejected'?'material_correction_required':'completed_incompatible_result',prefix:event.resolution.data.prefix};
  }
 
  if(unfinished.length)return {state:'environment_blocked',reason:'unreconciled_dispatch',anchor,pending:unfinished.map(e=>e.prefix)};
+ if(consolidated){
+  const latest=new Map();for(const e of book.entries)if(e.data.type==='result'&&!e.data.receipt.data.consolidated)latest.set(e.data.receipt.data.unitId,e.data.receipt);
+  const groupedRejections=book.entries.filter(e=>e.data.type==='result'&&e.data.receipt.data.consolidated===1&&e.data.receipt.data.result==='rejected').map(e=>e.data.receipt);
+  for(const receipt of [...latest.values(),...groupedRejections]){
+   const r=authenticateReceipt(receipt,publicKey);if(r.result!=='rejected')continue;
+   assert.ok(!authors.includes(r.reviewer));const actual=completedArtifacts(r.executionPrefix);
+   assert.equal(actual.reviewer,r.reviewer);assert.equal(actual.result.verdict,r.result);assert.deepEqual(actual.result.findings,r.risks);
+   assert.equal(fileHash(r.scopeManifest.path),r.scopeManifest.hash);
+   assert.equal(r.proof,digest(['.schema.json','.stdout.log','.stderr.log','.result.json'].map(s=>fileHash(r.executionPrefix+s))));
+   const changed=execFileSync('git',['diff','--name-only','--no-renames',r.candidate,catalog.candidate],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/);
+   const paths=execFileSync('git',['ls-tree','-r','--name-only',catalog.candidate],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/);
+   const citations=[actual.result.summary,...r.risks,...[...(actual.result.segments||[]),...(actual.result.obligations||[]),...(actual.result.complementary||[])].flatMap(s=>[s.source,s.consumer,s.evidence,s.assessment])].join('\n').replace(/\\/g,'/');
+   const cited=p=>{const escaped=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');const exact=s=>new RegExp('(^|[^A-Za-z0-9_./-])'+escaped(s)+'(?=$|[^A-Za-z0-9_./-])').test(citations);const name=p.split('/').at(-1);return exact(p)||(paths.filter(s=>s.split('/').at(-1)===name).length===1&&exact(name));};
+   const indexed=new Set(catalog.contracts.flatMap(c=>[...c.files,...c.consumers]));
+   const changedProduct=changed.filter(p=>indexed.has(p)&&cited(p)&&!/(^|\/)(docs|__tests__|tests|fixtures|test-support|\.codex)(\/|$)|scripts\/governance|\.(test|spec)\.|\.(md|json|ya?ml)$/.test(p));
+   const changedTests=changed.filter(p=>indexed.has(p)&&cited(p)&&/\.(test|spec)\.[cm]?[jt]sx?$/.test(p));
+   const correction=adoption.data.materialCorrections?.find(c=>c.prefix===r.executionPrefix&&c.previousCandidate===r.candidate&&c.candidate===catalog.candidate&&c.unit===r.unitId);
+   if(!validateCorrectionFindings({correction,findings:r.risks,changedProduct,changedTests,verifyEvidence:f=>verifyEvidentialCorrection(f,{root,candidate:catalog.candidate,publicKey,authors})}))return{status:'correction_required',complete:false,anchor,reason:'legacy_rejection_requires_correction',prefix:r.executionPrefix};
+   correctionHistory.push({unit:r.unitId,rejected:actual.result,correction});
+  }
+ }
  const fingerprints=()=>Object.fromEntries([...new Set(catalog.contracts.flatMap(c=>[...c.files,...c.consumers,...c.evidence]))].map(p=>[p,fileHash(resolve(root,p))]));
  const inputs=fingerprints();mkdirSync(runDir,{recursive:true});
+ if(consolidated)return executeConsolidated({root,catalog,adoption,publicKey,signEvent,book,anchor,runDir,authors,inputs,fingerprints,verified,adapter,maxNewCalls,timeoutMs,onAnchor,recheckRemote,pilot,complexProof,correctionHistory});
  const active=new Map();
  for(const entry of book.entries) if(['result','equivalence'].includes(entry.data.type))active.set(entry.data.receipt.data.unitId,entry.data.receipt);
  const humanProofs=new Map();
@@ -170,6 +228,92 @@ async function executeUnits({root,catalog,adoption,publicKey,signEvent,journalDi
  }
  await recheckRemote(root,verified);
  return pilot?{...state,status:selected.every(u=>state.approved.includes(u.id))?'awaiting_adoption':'partially_reviewed',complete:false,pilotComplete:selected.every(u=>state.approved.includes(u.id)),anchor}:{...state,anchor};
+}
+
+async function executeConsolidated({root,catalog,adoption,publicKey,signEvent,book,anchor,runDir,authors,inputs,fingerprints,verified,adapter,maxNewCalls,timeoutMs,onAnchor,recheckRemote,pilot,complexProof,correctionHistory}) {
+ const plan=catalog.consolidation;
+ const historical=book.entries.filter(e=>e.data.type==='catalog-context').map(e=>e.data);
+ if(!historical.some(e=>digest(e.catalog)===digest(catalog)&&digest(e.inputs)===digest(inputs))){anchor=await book.append({type:'catalog-context',catalog,inputs},signEvent);await onAnchor(anchor);}
+ const active=new Map();for(const e of book.entries)if(['result','consolidated-equivalence'].includes(e.data.type)&&e.data.receipt.data.consolidated===1)active.set(e.data.receipt.data.executionPrefix,e.data.receipt);
+ const receipts=[...active.values()];
+ const proof=receipt=>{
+  const r=receipt.data,p=r.executionPrefix;assert.equal(fileHash(r.scopeManifest.path),r.scopeManifest.hash);
+  const scope=JSON.parse(readFileSync(r.scopeManifest.path,'utf8'));
+  const origin=book.entries.find(e=>e.data.type==='catalog-context'&&digest(e.data.catalog)===scope.catalogDigest)?.data;assert.ok(origin,'missing grouped catalog');
+  validateConsolidatedCatalog(origin.catalog);
+  const group=origin.catalog.consolidation.groups.find(g=>g.id===r.unitId);assert.ok(group);
+  assert.deepEqual(scope.group,group);assert.equal(scope.base,r.equivalence?.sourceBase||r.base);assert.equal(scope.candidate,r.equivalence?.sourceCandidate||r.candidate);
+  assert.equal(r.context,digest(scope));assert.deepEqual(r.requested,scope.requested);assert.deepEqual(r.requestedComplements,scope.requestedComplements);
+  assert.ok(scope.requested.every(id=>group.obligations.includes(id)));assert.ok(scope.requestedComplements.every(id=>group.complements.includes(id)));
+  const events=readFileSync(p+'.stdout.log','utf8').trim().split(/\r?\n/).map(JSON.parse);
+  assert.equal(events.at(-1)?.type,'turn.completed');const threads=events.filter(e=>e.type==='thread.started');assert.equal(threads.length,1);assert.equal(threads[0].thread_id,r.reviewer);
+  const actual=JSON.parse(readFileSync(p+'.result.json','utf8'));
+  const message=events.filter(e=>e.type==='item.completed'&&e.item.type==='agent_message').at(-1);assert.deepEqual(JSON.parse(message.item.text),actual);
+  validateObligationResult(actual,scope.requested,scope.requestedComplements);
+  assert.equal(r.result,actual.verdict);assert.equal(r.summary,actual.summary);assert.deepEqual(r.risks,actual.findings);
+  assert.deepEqual(r.obligations,actual.obligations.map(i=>({...i,context:scope.contexts[i.id]})));
+  assert.deepEqual(r.complementary,actual.complementary.map(i=>({...i,context:scope.contexts['security:'+i.id]})));
+  return r.proof===digest(['.schema.json','.stdout.log','.stderr.log','.result.json'].map(s=>fileHash(p+s)));
+ };
+ const consolidate=()=>consolidateObligations(catalog,receipts,{publicKey,authors,inputs,verifyProof:proof});
+ let state=consolidate();
+ for(let i=0;i<receipts.length;i++){
+  const r=receipts[i];if(r.data.candidate===catalog.candidate&&r.data.base===catalog.base)continue;
+  const dependencies={...state.hashes};for(const g of plan.groups.filter(g=>g.id!=='integration')){const ids=[...g.obligations,...g.complements.map(id=>'security:'+id)];if(ids.every(id=>state.hashes[id]))dependencies['@group:'+g.id]=digest(ids.map(id=>[id,state.hashes[id]]));}
+  try{const updated=await attestEquivalentObligations({receipt:r,catalog,inputs,dependencies,publicKey,authors,verifyProof:proof,signEvent});anchor=await book.append({type:'consolidated-equivalence',receipt:updated},signEvent);await onAnchor(anchor);receipts[i]=updated;state=consolidate();}
+  catch(error){if(!(error instanceof assert.AssertionError))throw error;}
+ }
+ if(!pilot){
+  assert.ok(complexProof);const boundary=book.entries.findIndex(e=>digest(e)===complexProof.anchor);assert.ok(boundary>=0,'pilot anchor absent');
+  const fiscal=plan.groups.find(g=>g.id==='fiscal');assert.deepEqual(complexProof.obligations,fiscal.obligations);
+  const initialReceipts=book.entries.slice(0,boundary+1).filter(e=>e.data.type==='result'&&e.data.receipt.data.consolidated===1).map(e=>e.data.receipt);
+  const originContext=book.entries.slice(0,boundary+1).findLast(e=>e.data.type==='catalog-context'&&e.data.catalog.consolidation)?.data;assert.ok(originContext);
+  const initial=consolidateObligations(originContext.catalog,initialReceipts,{publicKey,authors,inputs:originContext.inputs,verifyProof:proof});
+  assert.ok(fiscal.obligations.every(id=>initial.approved.includes(id)),'complex domain incomplete');
+  // Historical pilot proves adoption. Current fiscal validity is enforced by
+  // dependency scheduling and completion, allowing affected items to be renewed.
+  assert.deepEqual(complexProof.receipts,initialReceipts.filter(r=>r.data.unitId==='fiscal').map(digest));
+ }
+ const initialCount=book.entries.filter(e=>e.data.type==='dispatch').length;
+ for(const group of plan.groups){
+  if(pilot&&group.id!=='fiscal')continue;
+  if(state.completedGroups.includes(group.id))continue;
+  if(!group.dependsOn.every(id=>state.completedGroups.includes(id)))continue;
+  const all=[...group.obligations,...group.complements.map(id=>'security:'+id)];
+  // Preserve and report related findings from other specialties before corrections.
+  if(all.some(id=>state.rejected.includes(id)))continue;
+  const requested=group.obligations.filter(id=>!state.approved.includes(id));
+  const requestedComplements=group.complements.filter(id=>!state.approved.includes('security:'+id));
+  const count=book.entries.filter(e=>e.data.type==='dispatch').length;
+  if(count>=adoption.data.budget.phaseMaximum||count-initialCount>=maxNewCalls)return{...state,anchor,reason:'review_budget_limit'};
+  const dependencies={...state.hashes};
+  for(const g of plan.groups.filter(g=>g.id!=='integration')){const ids=[...g.obligations,...g.complements.map(id=>'security:'+id)];if(ids.every(id=>state.hashes[id]))dependencies['@group:'+g.id]=digest(ids.map(id=>[id,state.hashes[id]]));}
+  const obligations=plan.obligations.filter(o=>requested.includes(o.id));
+  const complements=requestedComplements.map(id=>({id:'security:'+id,owner:'security',contracts:[id],dependencies:[],complement:true}));
+  const contexts=Object.fromEntries([...obligations,...complements].map(o=>[o.id,obligationContext(catalog,o,inputs,dependencies)]));
+  const scope={group,catalogDigest:digest(catalog),base:catalog.base,candidate:catalog.candidate,requested,requestedComplements,contexts,dependencies};
+  const context=digest(scope),callId=String(count+1).padStart(3,'0')+'-'+group.id,prefix=resolve(runDir,callId);
+  const scopeManifest={path:prefix+'.scope.json'};writeFileSync(scopeManifest.path,JSON.stringify(scope,null,2),{flag:'wx'});scopeManifest.hash=fileHash(scopeManifest.path);
+  const catalogPath=resolve(runDir,'catalog-'+digest(catalog)+'.json');if(!existsSync(catalogPath))writeFileSync(catalogPath,JSON.stringify(catalog,null,2),{flag:'wx'});else assert.equal(digest(JSON.parse(readFileSync(catalogPath,'utf8'))),digest(catalog));
+  const packet=obligations.map(o=>({id:o.id,specialty:o.specialty,domain:o.domain,originalUnits:o.units,contracts:o.contracts}));
+  const prompt=`Independent read-only ${group.id} review. Do not edit, delegate, invoke providers or run regressions. Review ${catalog.base}..${catalog.candidate}. Read immutable catalog ${catalogPath} (semantic digest ${digest(catalog)}) and exact assignment ${scopeManifest.path} (SHA256 ${scopeManifest.hash}). Inspect only relevant contracts, their consumers and dependencies, using immutable evidence; do not reread unrelated material. The catalog retains all original units and acceptance criteria. Assigned obligations: ${JSON.stringify(packet)}. Complementary security contracts: ${JSON.stringify(requestedComplements)}; for each verify authorization, organizational isolation, least privilege, fiscal identity and evidence integrity in its concrete consumers, with grounded non-impact when applicable. Each returned item must have exact ID, source, consumer, evidence, assessment and individual verdict. UI and UX obligations remain distinct even within one review. Evidence citations must identify files/lines and actual test results, not counts alone. You may return partial coverage with inconclusive verdict; omitted obligations remain pending. Never mark approved unless all requested items are approved. Material defect requires rejected item and finding; insufficient proof is inconclusive. Return concise segmented JSON, no reproduced logs. Prior current results: ${JSON.stringify({approved:state.approved,rejected:state.rejected,dependencies})}. Prior rejected findings and claimed corrections (not approvals): ${JSON.stringify(correctionHistory)}. Authenticated CI: ${JSON.stringify(verified.provenance)}.`;
+  const profileNames=[group.role,...(group.id==='interface'?['altan_ux_reviewer']:[])];
+  const profiles=profileNames.map(name=>readFileSync(new URL('../../.codex/agents/'+name+'.toml',import.meta.url),'utf8')).join('\n');
+  const fullPrompt=prompt+'\nApplicable independent profiles:\n'+profiles;
+  writeFileSync(prefix+'.prompt.txt',fullPrompt,{flag:'wx'});
+  const itemSchema=ids=>({type:'array',items:{type:'object',additionalProperties:false,required:['id','source','consumer','evidence','assessment','verdict'],properties:{id:{type:'string',...(ids.length?{enum:ids}:{})},source:{type:'string'},consumer:{type:'string'},evidence:{type:'string'},assessment:{type:'string'},verdict:{type:'string',enum:['approved','inconclusive','rejected']}}},maxItems:ids.length});
+  const schema={type:'object',additionalProperties:false,required:['verdict','summary','findings','obligations','complementary'],properties:{verdict:{type:'string',enum:['approved','inconclusive','rejected']},summary:{type:'string'},findings:{type:'array',items:{type:'string'}},obligations:itemSchema(requested),complementary:itemSchema(requestedComplements)}};
+  anchor=await book.append({type:'dispatch',unit:group.id,context,base:catalog.base,candidate:catalog.candidate,prefix},signEvent);await onAnchor(anchor);
+  let result;try{result=await adapter({kind:'reviewer',role:group.role,domains:[...new Set(obligations.map(o=>o.domain))],root,runDir,callId,prompt:fullPrompt,schema,timeoutMs});}
+  catch(error){anchor=await book.append({type:'environment_blocked',unit:group.id,message:error.message},signEvent);await onAnchor(anchor);return{...state,status:'environment_blocked',complete:false,anchor};}
+  clean(root);assert.deepEqual(fingerprints(),inputs,'inputs changed during review');validateObligationResult(result,requested,requestedComplements);
+  const events=readFileSync(prefix+'.stdout.log','utf8').trim().split(/\r?\n/).map(JSON.parse);
+  const data={consolidated:1,unitId:group.id,reviewer:events.find(e=>e.type==='thread.started')?.thread_id,competence:group.id,executedAt:new Date().toISOString(),context,base:catalog.base,candidate:catalog.candidate,policy:catalog.policy,scope:group.id,proof:digest(['.schema.json','.stdout.log','.stderr.log','.result.json'].map(s=>fileHash(prefix+s))),executionPrefix:prefix,scopeManifest,contracts:[...new Set([...obligations.flatMap(o=>o.contracts),...requestedComplements])],result:result.verdict,risks:result.findings,reservations:[],summary:result.summary,requested,requestedComplements,obligations:result.obligations.map(i=>({...i,context:contexts[i.id]})),complementary:result.complementary.map(i=>({...i,context:contexts['security:'+i.id]}))};
+  const receipt={data,signature:await signEvent(data)};assert.equal(proof(receipt),true);
+  anchor=await book.append({type:'result',receipt},signEvent);await onAnchor(anchor);receipts.push(receipt);state=consolidate();
+ }
+ await recheckRemote(root,verified);
+ return pilot?{...state,status:state.completedGroups.includes('fiscal')?'awaiting_adoption':state.status,complete:false,pilotComplete:state.completedGroups.includes('fiscal'),anchor}:{...state,anchor};
 }
 
 export async function runUnits(options){mkdirSync(options.journalDirectory,{recursive:true});return withUnitLock(resolve(options.journalDirectory,'execution.lock'),()=>executeUnits(options));}

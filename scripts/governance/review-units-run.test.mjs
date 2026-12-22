@@ -111,6 +111,62 @@ test('semantic dependency identity survives equivalent candidate migration',asyn
 });
 
 const hashFile=path=>createHash('sha256').update(readFileSync(path)).digest('hex');
+test('consolidated runner resumes partial fiscal review, adopts pilot and completes six groups without redispatch',async()=>{
+ const {buildConsolidatedCatalog,openUnitJournal}=await import('./review-units.mjs');
+ const f=setup(),specialties=['domain','backend','data','ui','ux','system'];
+ f.options.catalog.units=specialties.map(s=>({id:s,specialty:s,scope:s,contracts:['a','b'],dependsOn:[]}));
+ f.options.catalog.requiredCoverage=specialties.flatMap(specialty=>['guides','other'].map(domain=>({specialty,domain})));
+ f.options.catalog.contracts[1].domains=['other'];
+ f.options.catalog=buildConsolidatedCatalog(f.options.catalog);
+ f.options.adoption=signed({...f.options.adoption.data,state:'consolidated-pilot',catalog:digest(f.options.catalog),budget:{previousConsumed:28,phaseMaximum:35,accumulatedMaximum:63}});
+ let calls=0;const assignments=[];
+ f.options.adapter=async({runDir,callId,schema})=>{
+  calls++;const prefix=resolve(runDir,callId),scope=JSON.parse(readFileSync(prefix+'.scope.json','utf8'));
+  assignments.push({group:scope.group.id,ids:scope.requested});
+  const make=id=>({id,verdict:'approved',source:'source:1',consumer:'source:1',evidence:'source:1',assessment:'synthetic result'});
+  const result={verdict:calls===1?'inconclusive':'approved',summary:'synthetic',findings:[],obligations:(calls===1?scope.requested.slice(0,1):scope.requested).map(make),complementary:scope.requestedComplements.map(make)};
+  writeFileSync(prefix+'.schema.json',JSON.stringify(schema));writeFileSync(prefix+'.stderr.log','');writeFileSync(prefix+'.result.json',JSON.stringify(result));
+  writeFileSync(prefix+'.stdout.log',[{type:'thread.started',thread_id:'independent-'+scope.group.id},{type:'item.completed',item:{type:'agent_message',text:JSON.stringify(result)}},{type:'turn.completed'}].map(JSON.stringify).join('\n'));
+  return result;
+ };
+ const partial=await runUnits(f.options);assert.equal(partial.complete,false);assert.equal(calls,1);
+ const pilot=await runUnits({...f.options,anchor:partial.anchor});assert.equal(pilot.pilotComplete,true);assert.equal(calls,2);
+ assert.equal(assignments[1].ids.length,1);assert.ok(!assignments[1].ids.includes(assignments[0].ids[0]));
+ const book=await openUnitJournal(f.options.journalDirectory,publicKey,pilot.anchor);
+ const receipts=book.entries.filter(e=>e.data.type==='result').map(e=>digest(e.data.receipt));
+ const path=join(f.options.journalDirectory,'..','consolidated-proof.json');
+ writeFileSync(path,JSON.stringify(signed({result:'approved',governance:f.options.catalog.candidate,reviewer:'independent',kind:'consolidated-domain',anchor:pilot.anchor,obligations:f.options.catalog.consolidation.groups.find(g=>g.id==='fiscal').obligations,receipts})));
+ const adoption=signed({...f.options.adoption.data,state:'adopted',complexDomainProof:{path,hash:hashFile(path)}});
+ const complete=await runUnits({...f.options,adoption,anchor:pilot.anchor});assert.equal(complete.complete,true);assert.equal(calls,7);
+ assert.equal(assignments.at(-1).group,'integration');assert.equal(new Set(assignments.map(a=>a.group)).size,6);
+ const resumed=await runUnits({...f.options,adoption,anchor:complete.anchor});assert.equal(resumed.complete,true);assert.equal(calls,7);
+ // All fixture contracts consume source: changing it includes the fiscal checks.
+ writeFileSync(join(f.options.root,'source'),'new reviewed behavior');execFileSync('git',['add','source'],{cwd:f.options.root});execFileSync('git',['commit','-qm','change fiscal source'],{cwd:f.options.root});
+ const head=execFileSync('git',['rev-parse','HEAD'],{cwd:f.options.root,encoding:'utf8'}).trim();
+ const legacy=structuredClone(f.options.catalog);delete legacy.consolidation;legacy.candidate=head;const nextCatalog=buildConsolidatedCatalog(legacy);
+ const refreshed=await runUnits({...f.options,catalog:nextCatalog,adoption:signed({...adoption.data,catalog:digest(nextCatalog)}),anchor:resumed.anchor,verifyRemote:async()=>({provenance:{head,base:nextCatalog.base,prNumber:1}})});
+ assert.equal(refreshed.complete,true);assert.equal(calls,13);assert.equal(assignments[7].group,'fiscal');assert.equal(assignments.at(-1).group,'integration');
+});
+test('consolidated rejection survives documentation-only new candidate without another dispatch',async()=>{
+ const {buildConsolidatedCatalog,openUnitJournal}=await import('./review-units.mjs');const f=setup();
+ f.options.catalog=buildConsolidatedCatalog(f.options.catalog);
+ f.options.adoption=signed({...f.options.adoption.data,state:'consolidated-pilot',catalog:digest(f.options.catalog),budget:{previousConsumed:28,phaseMaximum:35,accumulatedMaximum:63}});
+ let calls=0;
+ f.options.adapter=async({runDir,callId,schema})=>{
+  calls++;const prefix=resolve(runDir,callId),scope=JSON.parse(readFileSync(prefix+'.scope.json','utf8'));
+  const result={verdict:'rejected',summary:'source:1 material defect',findings:['[P1] source:1 material defect'],obligations:scope.requested.map(id=>({id,verdict:'rejected',source:'source:1',consumer:'source:1',evidence:'source:1',assessment:'defect'})),complementary:[]};
+  writeFileSync(prefix+'.schema.json',JSON.stringify(schema));writeFileSync(prefix+'.stderr.log','');writeFileSync(prefix+'.result.json',JSON.stringify(result));
+  writeFileSync(prefix+'.stdout.log',[{type:'thread.started',thread_id:'independent-fiscal'},{type:'item.completed',item:{type:'agent_message',text:JSON.stringify(result)}},{type:'turn.completed'}].map(JSON.stringify).join('\n'));return result;
+ };
+ const rejected=await runUnits(f.options);assert.equal(rejected.complete,false);assert.equal(calls,1);
+ const book=await openUnitJournal(f.options.journalDirectory,publicKey,rejected.anchor);const original=book.entries.find(e=>e.data.type==='result').data.receipt;
+ writeFileSync(join(f.options.root,'README.md'),'documentation only');execFileSync('git',['add','README.md'],{cwd:f.options.root});execFileSync('git',['commit','-qm','documentation only'],{cwd:f.options.root});
+ const head=execFileSync('git',['rev-parse','HEAD'],{cwd:f.options.root,encoding:'utf8'}).trim();
+ const legacy=structuredClone(f.options.catalog);delete legacy.consolidation;legacy.candidate=head;const catalog=buildConsolidatedCatalog(legacy);
+ const result=await runUnits({...f.options,catalog,anchor:rejected.anchor,adoption:signed({...f.options.adoption.data,catalog:digest(catalog)}),verifyRemote:async()=>({provenance:{head,base:catalog.base,prNumber:1}})});
+ assert.equal(result.complete,false);assert.equal(result.status,'correction_required');assert.equal(calls,1);
+ const after=await openUnitJournal(f.options.journalDirectory,publicKey,result.anchor);assert.equal(after.entries.filter(e=>e.data.type==='dispatch').length,1);assert.deepEqual(after.entries.find(e=>e.data.type==='result').data.receipt,original);
+});
 async function incompatibleFixture(rawResult,configure=()=>{}) {
  const f=setup();configure(f);let anchor='initial';
  const original=f.options.adapter;
