@@ -101,11 +101,11 @@ beforeEach(()=>{
   prisma.guide.findMany.mockResolvedValue([]);
 });
 
-function montarApp() {
+function montarApp(user = CONTADOR) {
   const app = express();
   app.use(express.json());
   app.locals.ensureAuthorized = async (req) => {
-    req.auth = { user: { ...CONTADOR } };
+    req.auth = { user: { ...user } };
     return true;
   };
   const log = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
@@ -225,6 +225,93 @@ describe("POST /firm/guides/vazio com faturamento", () => {
       .send({ portalClientId: "portal-1", tipo: "SIMPLES", competencia: "2026-08" });
     expect(res.status).toBe(409);
     expect(res.body.error).toBe("mes_fechado");
+    expect(prisma.guide.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('AEV01–AEV06 autorização empresarial VAZIO não-SIMPLES', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    isMonthClosed.mockResolvedValue(false);
+    prisma.guide.findFirst.mockResolvedValue(null);
+    prisma.guide.create.mockImplementation(async ({data}) => ({id:'marker',...data}));
+    prisma.guide.deleteMany.mockResolvedValue({count:1});
+  });
+  const call = (method, company = 'portal-1') => request(montarApp())[method]('/firm/guides/vazio')
+    .send({portalClientId:company,tipo:'INSS',competencia:'2026-08'});
+  const noWrites = () => {
+    for (const method of ['create','update','updateMany','delete','deleteMany'])
+      expect(prisma.guide[method]).not.toHaveBeenCalled();
+  };
+  test.each(['post','delete'])('%s recusa vínculo ausente antes de ler dados fiscais', async method => {
+    prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
+    expect((await call(method)).status).toBe(403);
+    noWrites();
+    expect(isMonthClosed).not.toHaveBeenCalled();
+    expect(prisma.guide.findFirst).not.toHaveBeenCalled();
+  });
+  test.each(['post','delete'])('%s recusa vínculo revogado e papel insuficiente', async method => {
+    for (const link of [{role:'ACCOUNTANT',status:'REMOVED'}, {role:'STAFF',status:'ACTIVE'}]) {
+      prisma.companyFirmAccess.findUnique.mockResolvedValue(link);
+      expect((await call(method)).status).toBe(403);
+      noWrites();
+    }
+  });
+  test.each(['post','delete'])('%s não transfere vínculo entre empresas/organizações', async method => {
+    prisma.companyFirmAccess.findUnique.mockImplementation(async ({where}) =>
+      where.companyId_userId.companyId === 'portal-1' && where.companyId_userId.userId === CONTADOR.id
+        ? {role:'ACCOUNTANT',status:'ACTIVE'} : null);
+    for (const company of ['outra-empresa','empresa-outro-escritorio']) {
+      expect((await call(method,company)).status).toBe(403);
+      noWrites();
+    }
+    expect((await call(method)).status).toBe(200);
+  });
+  test.each(['post','delete'])('%s revalida revogação durante preparação', async method => {
+    isMonthClosed.mockImplementation(async () => {
+      prisma.companyFirmAccess.findUnique.mockResolvedValue(null); return false;
+    });
+    expect((await call(method)).status).toBe(403);
+    noWrites();
+  });
+  test.each(['post','delete'])('%s administrador global também exige papel no vínculo', async method => {
+    prisma.user.findUnique.mockResolvedValue({...CONTADOR,role:'admin',status:'active'});
+    prisma.companyFirmAccess.findUnique.mockResolvedValue({role:'STAFF',status:'ACTIVE'});
+    expect((await call(method)).status).toBe(403);
+    noWrites();
+    prisma.companyFirmAccess.findUnique.mockResolvedValue({role:'FIRM_ADMIN',status:'ACTIVE'});
+    expect((await call(method)).status).toBe(200);
+  });
+});
+
+
+describe('VAZIO revalidação no CAS e sessão administrativa', () => {
+  beforeEach(() => { jest.clearAllMocks(); isMonthClosed.mockResolvedValue(false); });
+  test('sessão admin sem vínculo é recusada', async () => {
+    prisma.user.findUnique.mockResolvedValue({...CONTADOR,role:'admin',status:'active'});
+    prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
+    const res = await request(montarApp({...CONTADOR,role:'admin'})).post('/firm/guides/vazio')
+      .send({portalClientId:'portal-1',tipo:'INSS',competencia:'2026-08'});
+    expect(res.status).toBe(403); expect(prisma.guide.create).not.toHaveBeenCalled();
+  });
+  test.each(['active-client','inactive'])('identidade revogada %s é recusada', async state => {
+    prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:state === 'inactive' ? 'inactive' : 'active',accountType:state === 'active-client' ? 'CLIENT' : 'FIRM'});
+    const res = await request(montarApp()).delete('/firm/guides/vazio')
+      .send({portalClientId:'portal-1',tipo:'INSS',competencia:'2026-08'});
+    expect(res.status).toBe(403); expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
+  });
+  test.each([false,true])('atualização existente revalida no CAS, revogado=%s', async revoked => {
+    const marker={id:'marker',portalClientId:'portal-1',tipo:'INSS',competencia:'2026-08',status:'VAZIO',updatedAt:new Date()};
+    prisma.guide.findFirst.mockResolvedValue(marker);
+    prisma.guide.findUnique.mockImplementation(async () => {
+      if (revoked) prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
+      return marker;
+    });
+    prisma.guide.updateMany.mockResolvedValue({count:1});
+    const res=await request(montarApp()).post('/firm/guides/vazio')
+      .send({portalClientId:'portal-1',tipo:'INSS',competencia:'2026-08'});
+    expect(res.status).toBe(revoked ? 403 : 200);
+    expect(prisma.guide.updateMany).toHaveBeenCalledTimes(revoked ? 0 : 1);
     expect(prisma.guide.create).not.toHaveBeenCalled();
   });
 });
