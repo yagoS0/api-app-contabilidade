@@ -31,6 +31,7 @@ function fixture() {
     company: model({ id: 'company', dataAbertura: new Date('2020-01-01'), regimeTributario: 'SIMPLES', regimeHistorico: history }),
     regimeHistorico: model(history), cadastroFiscal: model({ regime: 'SIMPLES_NACIONAL', regimeApuracao: 'COMPETENCIA' }),
     companyMonthlyCircular: model(documentos), apuracaoSnapshot: model(null), accountingEntry: model([]),
+    apuracaoFs12Revisao: { findFirst: jest.fn(async () => null) },
     portalInvoice: { ...model([]), count: jest.fn(async () => 0) }, pendenciaPosFechamento: { count: jest.fn(async () => 0) },
     rbtExtratoCache: { upsert: jest.fn() },
     appSetting: { findUnique: jest.fn(async ({ where }) => settings.has(where.key) ? { value: settings.get(where.key) } : null),

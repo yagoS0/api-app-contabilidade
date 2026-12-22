@@ -246,3 +246,111 @@ it('filtro tem rascunho, aplicação explícita e retorno de foco sem alterar co
  render(<OperationsPage companies={companies} competencia="2026-10"/>);fireEvent.click(screen.getByRole('button',{name:/^Pago /}));const trigger=screen.getByRole('button',{name:'Filtros 0'});fireEvent.click(trigger);
  expect(screen.getByRole('heading',{name:'Filtros'})).toHaveFocus();fireEvent.change(screen.getByLabelText('Situação da etapa'),{target:{value:'unknown'}});fireEvent.click(screen.getByRole('button',{name:'Voltar'}));await waitFor(()=>expect(trigger).toHaveFocus());expect(trigger).toHaveTextContent('Filtros 0');fireEvent.click(trigger);expect(screen.getByLabelText('Situação da etapa')).toHaveValue('all');fireEvent.change(screen.getByLabelText('Situação da etapa'),{target:{value:'pending'}});fireEvent.click(screen.getByRole('button',{name:'Aplicar'}));expect(screen.getByRole('button',{name:'Filtros 1'})).toBeInTheDocument();expect(screen.queryByRole('combobox',{name:'Situação da etapa'})).not.toBeInTheDocument();
 });
+
+test('estado local distingue ausência, zero confirmado e restrição', () => {
+  const { estadoLocalCalculado } = require('../OperationsPage');
+  expect(estadoLocalCalculado(null)).toBe('Sem dados locais comprovados');
+  expect(estadoLocalCalculado({ revisao:1, formulario: { semMovimento: true, valorInterno:0, valorExterno:0 } })).toBe('Sem movimento confirmado');
+  expect(estadoLocalCalculado({ formulario: {} })).not.toBe('Sem movimento confirmado');
+  expect(estadoLocalCalculado({ pendencias: [{ motivo: 'CONSOLIDACAO_ACESSO_INCOMPLETO' }] })).toBe('Acesso incompleto');
+});
+
+const localCompany = { ...companies[0], regime: 'SIMPLES', regimeTributario: 'SIMPLES' };
+const localResponse = (extra = {}) => ({ ok:true, local:{ portalClientId:'a', competencia:'2026-10', grupo:true, papel:'MATRIZ', revisao:1, formulario:{semMovimento:true,valorInterno:0,valorExterno:0}, pendencias:[{portalClientId:'filial',motivo:'REVISAO_LOCAL_PENDENTE'}], ...extra } });
+it.each([
+  ['matriz zero restrita', 'MATRIZ', {semMovimento:true,valorInterno:0,valorExterno:0}, 'R$ 0,00', true],
+  ['matriz com movimento', 'MATRIZ', {semMovimento:false,valorInterno:100,valorExterno:20}, 'R$ 120,00', true],
+  ['filial zero', 'FILIAL', {semMovimento:true,valorInterno:0,valorExterno:0}, 'R$ 0,00', false],
+  ['valores ausentes', 'MATRIZ', {semMovimento:true}, '—', true],
+  ['zero contraditório', 'MATRIZ', {semMovimento:true,valorInterno:10,valorExterno:0}, '—', true],
+  ['mercado ausente', 'FILIAL', {semMovimento:false,valorInterno:10}, '—', false],
+])('Calculado separa receita individual e consolidação: %s', async (_name, papel, formulario, receita, aviso) => {
+  const api = {getRevisaoLocalSn:jest.fn(async () => localResponse({papel, formulario, pendencias:[{motivo:'CONSOLIDACAO_ACESSO_INCOMPLETO'}]}))};
+  render(<OperationsPage api={api} companies={[localCompany]} competencia="2026-10" />);
+  fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
+  expect(await screen.findByText(receita === '—' ? 'Sem dados locais comprovados' : formulario.semMovimento ? 'Sem movimento confirmado' : 'Revisão local com movimento')).toBeInTheDocument();
+  expect(screen.getByLabelText('Receita individual')).toHaveTextContent(receita);
+  expect(Boolean(screen.queryByText('Consolidação: acesso incompleto'))).toBe(aviso);
+  expect(screen.queryByText('Acesso incompleto',{exact:true})).not.toBeInTheDocument();
+});
+it.each([
+  ['revisão zero', 0, null, 'Revisão local pendente'],
+  ['ausência de valores', 1, {semMovimento:true}, 'Sem dados locais comprovados'],
+  ['contradição', 1, {semMovimento:true,valorInterno:10,valorExterno:0}, 'Sem dados locais comprovados'],
+  ['valor inválido', 1, {semMovimento:false,valorInterno:-1,valorExterno:0}, 'Sem dados locais comprovados'],
+])('Calculado com acesso incompleto e %s mantém estado e receita coerentes', async (_name, revisao, formulario, estado) => {
+  const api = {getRevisaoLocalSn:jest.fn(async () => localResponse({revisao, formulario, pendencias:[{motivo:'CONSOLIDACAO_ACESSO_INCOMPLETO'}]}))};
+  render(<OperationsPage api={api} companies={[localCompany]} competencia="2026-10" />);
+  fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
+  expect(await screen.findByText(estado)).toBeInTheDocument();
+  expect(screen.getByLabelText('Receita individual')).toHaveTextContent('—');
+  expect(screen.getAllByText('Consolidação: acesso incompleto')).toHaveLength(1);
+  expect(screen.queryByText('Acesso incompleto',{exact:true})).not.toBeInTheDocument();
+  expect(screen.queryByText('Sem movimento confirmado')).not.toBeInTheDocument();
+  expect(screen.queryByText('Revisão local com movimento')).not.toBeInTheDocument();
+});
+it('Calculado consulta revisão real e preserva zero da matriz com filial pendente', async () => {
+  const api = { getRevisaoLocalSn: jest.fn(async () => localResponse()) };
+  render(<OperationsPage api={api} companies={[localCompany]} competencia="2026-10" />);
+  fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
+  expect(await screen.findByText('Sem movimento confirmado')).toBeInTheDocument();
+  expect(api.getRevisaoLocalSn).toHaveBeenCalledWith('a','2026-10');
+  expect(screen.queryByText('Revisão local pendente')).not.toBeInTheDocument();
+});
+it.each([
+  ['ausência', () => Promise.resolve({ok:true,local:null}), null],
+  ['acesso', () => Promise.reject({status:403}), 'Sem acesso à revisão local'],
+  ['falha', () => Promise.reject(new Error('offline')), 'Falha ao consultar revisão local'],
+  ['pendente própria', () => Promise.resolve(localResponse({revisao:0,formulario:null})), 'Revisão local pendente'],
+])('Calculado distingue %s sem mudar eixos', async (_name, response, expected) => {
+  const api={getRevisaoLocalSn:jest.fn(response)};
+  render(<OperationsPage api={api} companies={[localCompany]} competencia="2026-10"/>);
+  fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
+  await waitFor(()=>expect(api.getRevisaoLocalSn).toHaveBeenCalled());
+  if(expected) expect(await screen.findByText(expected)).toBeInTheDocument();
+  else expect(screen.queryByText('Sem dados locais comprovados')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Ver evidências de Alfa'}));
+  expect(screen.getByRole('link',{name:'Abrir apuração'})).toHaveAttribute('href','/companies/a/cadastro-fiscal?competencia=2026-10');
+});
+it('resposta local tardia não contamina outra competência', async () => {
+  let resolve;
+  const api={getRevisaoLocalSn:jest.fn(()=>new Promise(r=>{resolve=r;}))};
+  const list=[localCompany];
+  const view=render(<OperationsPage api={api} companies={list} competencia="2026-10"/>);
+  fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
+  await waitFor(()=>expect(api.getRevisaoLocalSn).toHaveBeenCalled());
+  view.rerender(<OperationsPage api={api} companies={list} competencia="2026-09"/>);
+  resolve(localResponse());
+  await waitFor(()=>expect(screen.queryByText('Sem movimento confirmado')).not.toBeInTheDocument());
+});
+
+it('Calculado real usa revisão própria, distingue restrição e preserva empresa única', async () => {
+  const list = ['matriz','filial','ausente','solo'].map(id => ({...localCompany, companyId:id, razao:id}));
+  const items = list.map(c => ({companyId:c.companyId, competencia:'2026-10', revision:'r1', regime:'SIMPLES', status:'PENDING', pending:[], calculation:{receita:900, dasValor:10}}));
+  const api = {
+    getCompanyOperation:jest.fn(async id => items.find(item => item.companyId === id)),
+    getOperationEvidence:jest.fn(async()=>({competencia:'2026-10',total:items.length,items})),
+    getRevisaoLocalSn:jest.fn(async id => id === 'solo' ? {ok:true,local:null} : localResponse({
+      portalClientId:id, papel:id === 'filial' ? 'FILIAL' : 'MATRIZ',
+      revisao:id === 'ausente' ? 0 : 1,
+      formulario:id === 'ausente' ? null : {semMovimento:id !== 'filial',valorInterno:id === 'filial' ? 100 : 0,valorExterno:id === 'filial' ? 20 : 0},
+      pendencias:id === 'matriz' ? [{motivo:'CONSOLIDACAO_ACESSO_INCOMPLETO'}] : [],
+    })),
+  };
+  render(<OperationsPage api={api} companies={list} competencia="2026-10"/>);
+  await waitFor(()=>expect(api.getOperationEvidence).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole('button',{name:/^Calculado /}));
+  await screen.findByText('Consolidação: acesso incompleto');
+  const row = name => screen.getByRole('rowheader',{name:new RegExp(name)}).closest('tr');
+  expect(row('matriz')).toHaveTextContent('R$ 0,00');
+  expect(row('matriz')).toHaveTextContent('Sem movimento confirmado');
+  await waitFor(()=>expect(row('filial')).toHaveTextContent('R$ 120,00'));
+  await waitFor(()=>expect(row('ausente')).toHaveTextContent('Revisão local pendente'));
+  expect(row('ausente').querySelector('[data-label="Receita"]')).toHaveTextContent('—');
+  await waitFor(()=>expect(api.getRevisaoLocalSn).toHaveBeenCalledTimes(4));
+  expect(row('solo')).not.toHaveTextContent('Sem dados locais comprovados');
+  expect(api.getRevisaoLocalSn.mock.calls.map(c=>c[0]).sort()).toEqual(['ausente','filial','matriz','solo']);
+  expect(api.getRevisaoLocalSn.mock.calls.every(([, competencia]) => competencia === '2026-10')).toBe(true);
+  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  expect(screen.getByRole('checkbox', { name: 'Selecionar matriz' })).toBeInTheDocument();
+});

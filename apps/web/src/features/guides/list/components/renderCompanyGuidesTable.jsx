@@ -19,6 +19,7 @@ import { GuiaDeParcelamentoModal } from "./GuiaDeParcelamentoModal";
 import { ehGuiaDeParcelamento, rotuloTipoGuia, tituloTipoGuia } from "../../lib/rotuloGuia";
 import { estadoVazioDasGuias } from "../lib/estadoVazioGuias";
 import { BotaoCopiar } from "../../../../components/ui/BotaoCopiar";
+import { rotuloEnvioDas, pendenciaEnvioDas, conferirDasSalvo } from "../../lib/disponibilidadeDas";
 import { lerEnvioDaGuia, rotuloDoCanal } from "../../lib/envioNaTela";
 import { usePollingEntrega } from "../../lib/usePollingEntrega";
 import { linhaDigitavelDaGuia } from "../../lib/linhaDigitavelTela";
@@ -48,6 +49,7 @@ const expectedGuidesApi = createApiClient();
 const competenciaIdentificada = guia => /^\d{4}-(0[1-9]|1[0-2])$/.test(guia.competencia);
 
 function motivoForaDoEnvio(guia) {
+  if (pendenciaEnvioDas(guia)) return pendenciaEnvioDas(guia);
   if (guia.status === "VAZIO") return "marcada como vazia, sem documento para enviar";
   if (guia.status === "ERROR") return "revise o documento antes de enviar";
   if (guia.status !== "PROCESSED") return "aguardando processamento do documento";
@@ -647,6 +649,16 @@ export function CompanyGuidesTable({
   const [enviandoSelecao, setEnviandoSelecao] = useState(false);
   const envioEmCurso = enviandoSelecao || !!liberarGuiasBusy || !!resendingGuideId;
   const envioSelecaoRef = useRef(false);
+  const capturaEmCurso = useRef(false);
+  const [conferindoDas, setConferindoDas] = useState(false);
+  const contextoCaptura = useMemo(() => ({ companyId, competenciaFiscal }), [companyId, competenciaFiscal]);
+  const capturaAtual = useRef(contextoCaptura);
+  capturaAtual.current = contextoCaptura;
+  useEffect(() => {
+    setUploadFile(null); setUploadTipo(null); setCompletingGuide(null);
+    capturaEmCurso.current = false; setConferindoDas(false); setCompletingSaving(false);
+    return () => { if (capturaAtual.current === contextoCaptura) capturaAtual.current = null; };
+  }, [contextoCaptura]);
 
   // ⚠⚠ A TELA REOLHA ENQUANTO A RESPOSTA PODE MUDAR (05/09/2026).
   //
@@ -845,7 +857,7 @@ export function CompanyGuidesTable({
   }
 
   function handleLiberarClick() {
-    if (!selectedGuide) return;
+    if (!selectedGuide || motivoForaDoEnvio(selectedGuide)) return;
     if (alreadySent) setResendConfirm(selectedGuide);           // já enviada → pergunta antes de reenviar
     else onLiberarGuia?.(selectedGuideId);                      // não enviada → libera + envia SÓ esta guia
   }
@@ -940,7 +952,23 @@ export function CompanyGuidesTable({
 
   async function handleCaptureSave(metadata) {
     if (!uploadFile || !onUploadGuide) return { ok: false };
-    const result = await onUploadGuide(uploadFile, { ...metadata, tipo: uploadTipo || metadata.tipo });
+    if (capturaEmCurso.current) return { ok: false };
+    capturaEmCurso.current = true; setConferindoDas(true);
+    const { confirmarDas, ...dados } = metadata;
+    let result;
+    try {
+      result = await onUploadGuide(uploadFile, { ...dados, tipo: uploadTipo || dados.tipo });
+      if (capturaAtual.current !== contextoCaptura) return { ok: false };
+      if (result?.ok === false || !result || result.needsMetadata) return { ok: false, message: result?.message || "Falha ao salvar guia." };
+      if (confirmarDas === true && dados.tipo === "SIMPLES") {
+        try {
+          const guia = result.guide || result;
+          await conferirDasSalvo(expectedGuidesApi, companyId, guia);
+          if (capturaAtual.current === contextoCaptura) await onRefresh?.();
+        } catch (err) { if (capturaAtual.current === contextoCaptura) window.alert(`A guia está salva. ${err.message}`); }
+      }
+    } finally { if (capturaAtual.current === contextoCaptura) { capturaEmCurso.current = false; setConferindoDas(false); } }
+    if (capturaAtual.current !== contextoCaptura) return { ok: false };
     if (result?.ok || (result && !result.needsMetadata)) {
       setUploadFile(null);
       setUploadTipo(null);
@@ -994,11 +1022,27 @@ export function CompanyGuidesTable({
 
   // Fluxo de completar guia já existente (modal split com fetch do PDF)
   async function handleCompleteSave(metadata) {
-    if (!completingGuide || !onIdentifyGuide) return { ok: false };
+    if (!completingGuide || !onIdentifyGuide || capturaEmCurso.current) return { ok: false };
+    capturaEmCurso.current = true;
     const gid = completingGuide.guideId || completingGuide.id;
     setCompletingSaving(true);
     try {
-      const result = await onIdentifyGuide(gid, metadata);
+      const { confirmarDas, ...dados } = metadata;
+      const inalterada = dados.tipo === completingGuide.tipo && dados.competencia === completingGuide.competencia
+        && Number(dados.valor) === Number(completingGuide.valor)
+        && (dados.vencimento || '') === String(completingGuide.vencimento || '').slice(0, 10);
+      const result = confirmarDas && inalterada && completingGuide.status === 'PROCESSED'
+        ? { ok: true, guide: completingGuide } : await onIdentifyGuide(gid, dados);
+      if (capturaAtual.current !== contextoCaptura) return { ok: false };
+      if (result && result.ok !== false && confirmarDas === true && dados.tipo === "SIMPLES" && !ehGuiaDeParcelamento(completingGuide)) {
+        try {
+          if (completingGuide.hash && result.guide?.hash !== completingGuide.hash) throw new Error('O PDF foi alterado. Reabra a guia para conferir a versão atual.');
+          await conferirDasSalvo(expectedGuidesApi, companyId, result.guide);
+          if (capturaAtual.current === contextoCaptura) await onRefresh?.();
+        }
+        catch (err) { return { ok: false, message: `A guia está salva. ${err.message}` }; }
+      }
+      if (capturaAtual.current !== contextoCaptura) return { ok: false };
       if (result?.ok !== false) {
         // ⚠ A HEURÍSTICA DE FALLBACK POR TIPO SAIU (R1). Ela abria o modal de vínculo de
         // parcelamento em TODA guia `SIMPLES|INSS|DARF|PIS|COFINS|IRPJ|CSLL|ISS` — ou seja, em
@@ -1010,7 +1054,7 @@ export function CompanyGuidesTable({
       }
       return { ok: false, message: result?.message || result?.error || "Falha ao identificar guia." };
     } finally {
-      setCompletingSaving(false);
+      if (capturaAtual.current === contextoCaptura) { capturaEmCurso.current = false; setCompletingSaving(false); }
     }
   }
 
@@ -1055,11 +1099,12 @@ export function CompanyGuidesTable({
       {uploadTipo && uploadFile && (
         <GuideCaptureModal
           mode="upload"
+          conferirDas={true}
           initialTipo={uploadTipo}
           pdfFile={uploadFile}
           onSave={handleCaptureSave}
           onClose={handleCaptureCancel}
-          saving={uploadingGuide}
+          saving={uploadingGuide || conferindoDas}
         />
       )}
 
@@ -1067,6 +1112,7 @@ export function CompanyGuidesTable({
       {completingGuide && (
         <GuideCaptureModal
           mode="complete"
+          conferirDas={!ehGuiaDeParcelamento(completingGuide) && completingGuide.envioDas?.origem === "MANUAL"}
           initialMetadata={completingGuide}
           loadPdfBlob={onFetchGuidePdf ? () => onFetchGuidePdf(completingGuide.guideId || completingGuide.id) : null}
           onSave={handleCompleteSave}
@@ -1327,22 +1373,22 @@ export function CompanyGuidesTable({
                   {onLiberarGuia && (
                     <Button
                       variant="secondary" size="sm"
-                      disabled={selectedGuide?.status !== "PROCESSED" || envioEmCurso}
+                      disabled={Boolean(motivoForaDoEnvio(selectedGuide)) || envioEmCurso}
                       onClick={handleLiberarClick}
                       title="Libera esta guia ao cliente e envia só ela — por e-mail e por WhatsApp, conforme os destinatários cadastrados em Configuração de envio."
                     >
-                      {liberarGuiasBusy ? "Liberando..." : "Liberar ao cliente"}
+                      {liberarGuiasBusy ? "Liberando..." : rotuloEnvioDas(selectedGuide.envioDas) || "Liberar ao cliente"}
                     </Button>
                   )}
                   {/* Completar: aparece quando a guia selecionada está em ERROR ou faltando tipo/competência.
                       Abre o modal split com o PDF lado-a-lado pra editar metadados. */}
                   {companyId && selectedGuide.tipo === "OUTRA" && selectedGuide.status === "PROCESSED" && selectedGuide.linhaDigitavelSituacao === "DIVERGENTE" && Number(selectedGuide.linhaDigitavelValorLidoCentavos) > 0 ? <Button variant="secondary" size="sm" disabled={actionsBusy} onClick={() => setCorrigindoValor(selectedGuide)}>Conferir valor do PDF</Button> : null}
-                  {onIdentifyGuide && (selectedGuide.status === "ERROR" || !selectedGuide.tipo || !selectedGuide.competencia) && (
+                  {onIdentifyGuide && (selectedGuide.status === "ERROR" || !selectedGuide.tipo || !selectedGuide.competencia || (selectedGuide.envioDas?.origem === "MANUAL" && selectedGuide.envioDas?.estado === "ATUALIZAR_DAS")) && (
                     <Button
                       variant="secondary" size="sm"
                       onClick={() => setCompletingGuide(selectedGuide)}
                     >
-                      ✎ Completar
+                      {selectedGuide.envioDas?.origem === "MANUAL" && selectedGuide.envioDas?.estado === "ATUALIZAR_DAS" ? "Conferir DAS" : "✎ Completar"}
                     </Button>
                   )}
                   {companyId && (
@@ -1538,7 +1584,7 @@ export function CompanyGuidesTable({
                       className="guides-grid__cell guides-grid__cell--email"
                       role="cell"
                       data-label="Envio"
-                      title={envio.titulo}
+                      title={[guide.envioDas?.origem === "MANUAL" ? "Guia manual" : guide.envioDas?.origem === "AUTOMATICA" ? "Guia recuperada automaticamente" : null, pendenciaEnvioDas(guide), envio.titulo].filter(Boolean).join(" · ")}
                       onClick={detalheDoEnvio ? (event) => {
                         event.stopPropagation();
                         // eslint-disable-next-line no-alert
@@ -1549,7 +1595,7 @@ export function CompanyGuidesTable({
                       {/* ⚠ Ícone + rótulo: a cor é reforço, não a informação. Um screenshot
                           dessaturado precisa continuar legível (✓✓ ≠ ✓ ≠ ✖ ≠ ✈). */}
                       <span style={{ color: envio.tom, fontWeight: 600 }}>{envio.icone}</span>
-                      <span style={{ marginLeft: 6, color: envio.tom }}>{envio.resumo}</span>
+                      <span style={{ marginLeft: 6, color: envio.tom }}>{pendenciaEnvioDas(guide) || envio.resumo}</span>
                       {detalheDoEnvio ? <span style={{ marginLeft: 4 }}>ⓘ</span> : null}
                       {/* Portal Cliente (#3.1): selo de guia liberada ao app do cliente. */}
                       {guide.liberadaCliente && (

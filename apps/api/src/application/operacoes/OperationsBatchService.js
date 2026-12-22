@@ -10,6 +10,8 @@ import { aplicarRegimeRotinas } from '../fiscal/serpro/CompanyRoutineApplicabili
 import { comAutomacaoCicloFiscal, comAutomacaoEmpresa } from '../fiscal/automacaoCicloFiscalContext.js';
 import { contextoOrigemCalculo } from '../notas/apuracao/v2/RecuperacaoCalculo.js';
 import { prepararSimplesConsistente } from '../notas/apuracao/v2/PreparacaoAutomaticaSimples.js';
+import { autorizarLeituraGrupo, exigirGrupoEstabelecimentos, montarEstabelecimentosGrupo } from '../../composition/grupoEstabelecimentosPgdas.js';
+import { validarCalculoConfirmado } from '../notas/apuracao/v2/CalculoConfirmado.js';
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' && !(value instanceof Date)
@@ -70,23 +72,33 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
   async function visibleItems(database, batch, userId) {
     const items = [];
     for (const item of batch.items) {
-      try { await conferirAtorOperacoes(database, userId, item.companyId); items.push(item); }
+      try { await conferirAtorOperacoes(database, userId, item.companyId); await autorizarLeituraGrupo({portalClientId:item.companyId,competencia:batch.competencia,autorId:userId},database); items.push(item); }
       catch (error) { if (error.status !== 403) throw error; }
     }
     return items;
   }
   async function eligible(database, companyId, competencia, userId, status = 'CONFIRMED') {
     const actor = await conferirAtorOperacoes(database, userId, companyId);
+    await autorizarLeituraGrupo({portalClientId:companyId,competencia,autorId:userId},database);
     await conferirAutomacaoCicloFiscal({ db: database });
     await conferirPoliticaAutomacao(database, companyId);
     const selectionHash = await selection(database, companyId, competencia);
-    const current = await operation(database, companyId, competencia, { rootDb: db });
-    if (current.status !== status || current.blocked || current.execution) throw fail(current.blocked || 'Apuração ainda não confirmada, alterada ou já tentada.');
-    const context = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, database);
-    await conferirExecucao(database, { companyId, competencia, userId, isAdmin: actor.role === 'admin', contextHash: context.hash }, (await credentials()).certificate.document);
     const snapshot = await database.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId: companyId, competencia } } });
+    const calculationProof = snapshot?.simulacaoSerpro?._portalCalculo;
+    if (!calculationProof) throw fail('Cálculo alterado ou sem prova persistida. Confira novamente.');
+    try {
+      validarCalculoConfirmado(snapshot, { portalClientId: companyId, competencia, calculoId: snapshot.idempotencyKey });
+      if (calculationProof.formulario.grupoEstabelecimentos) montarEstabelecimentosGrupo({ ...calculationProof.formulario, competencia });
+    } catch (error) { throw fail(error.message); }
+    await exigirGrupoEstabelecimentos({portalClientId:companyId,competencia,autorId:userId,grupoEstabelecimentos:calculationProof.formulario.grupoEstabelecimentos},database);
+    const current = await operation(database, companyId, competencia, { rootDb: db, fiscalDb: database, autorId: userId });
+    if (current.status !== status || current.blocked || current.execution) throw fail(current.blocked || 'Apuração ainda não confirmada, alterada ou já tentada.');
+    if (snapshot.idempotencyKey !== current.calculation?.calculoId) throw fail('Cálculo alterado ou sem prova persistida. Confira novamente.');
+    const context = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, database);
+    await conferirExecucao(database, { companyId, competencia, userId, isAdmin: actor.role === 'admin', contextHash: context.hash,
+      calculoId: snapshot.idempotencyKey, calculationProof }, (await credentials()).certificate.document);
     return { companyId, revision: current.revision, calculoId: current.calculation.calculoId, selectionHash,
-      contextHash: context.hash, calculationProof: snapshot.simulacaoSerpro._portalCalculo };
+      contextHash: context.hash, calculationProof };
   }
   async function preview({ userId, competencia, batchId = null }) {
     validarCompetencia(competencia);
@@ -141,7 +153,10 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
     if (!reciboAtual) {
       const previa = await read(db, `operations_batch_preview:${previewId}`);
       if (!previa || previa.userId !== String(userId) || previa.competencia !== confirmCompetencia || now().getTime() - Date.parse(previa.createdAt) > PREVIEW_MS) throw fail('Prévia ausente, expirada ou de outra competência. Atualize antes de liberar.');
-      for (const item of previa.items) await conferirAtorOperacoes(db, userId, item.companyId);
+      for (const item of previa.items) {
+        await conferirAtorOperacoes(db, userId, item.companyId);
+        await autorizarLeituraGrupo({portalClientId:item.companyId,competencia:confirmCompetencia,autorId:userId},db);
+      }
       prepararIds = previa.items.map(item => item.companyId);
     }
     const accepted = await comDocumentosAutomaticosRbt12(db, prepararIds, confirmCompetencia, () => transact(async tx => {
@@ -183,7 +198,7 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
       await put(tx, key(id), batch);
       await tx.appSetting.create({ data: { key: receipt, value: { hash: payload, batchId: id } } });
       return { batch, fresh: true };
-    }));
+    }), { autorId: userId });
     if (accepted.fresh) await schedule(accepted.batch);
     return get({ userId, batchId: accepted.batch.id });
   }
@@ -209,6 +224,7 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
   }
   async function dispatchGuard(database, batch, item, { despachoDocumental = false } = {}) {
     await conferirAtorOperacoes(database, batch.userId, item.companyId);
+    await exigirGrupoEstabelecimentos({portalClientId:item.companyId,competencia:batch.competencia,autorId:batch.userId,grupoEstabelecimentos:item.calculationProof?.formulario?.grupoEstabelecimentos},database);
     const current = await read(database, key(batch.id));
     if (current?.generation !== batch.generation || now().getTime() > Date.parse(batch.expiresAt)) throw fail('Liberação expirada ou substituída. Confira os itens não iniciados.');
     if (await selection(database, item.companyId, batch.competencia) !== item.selectionHash) throw fail('Seleção ou regime alterado após o aceite.');
@@ -222,7 +238,8 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
       const proof = item.calculationProof.preparacaoAutomatica;
       const attempt = await read(database, `ciclo_simples:${item.companyId}:${batch.competencia}`);
       if (attempt?.token !== proof.attemptId || attempt.revision !== proof.revision || attempt.calculo?.calculoId !== item.calculoId) throw fail('Tentativa automática alterada.');
-      const prepared = await prepararSimplesConsistente({ portalClientId: item.companyId, competencia: batch.competencia }, { db });
+      const prepared = await prepararSimplesConsistente({ portalClientId: item.companyId, competencia: batch.competencia, autorId: batch.userId,
+        grupoEstabelecimentos: item.calculationProof.formulario?.grupoEstabelecimentos }, { db });
       const actual = copy(prepared.prova), expected = copy(proof.prova);
       if (despachoDocumental && documentaryEvidence?.contextoDocumental) {
         const bridge = documentaryEvidence.contextoDocumental;

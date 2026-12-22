@@ -1,0 +1,26 @@
+{
+  "summary": "Unicidade do DAS mensal por pessoa jurídica e competência entre origens manual e automática, com exclusão explícita antes da substituição.",
+  "risk": "high",
+  "domains": [
+    "api",
+    "fiscal",
+    "guides",
+    "operations",
+    "accounting",
+    "communication"
+  ],
+  "operationalImpact": "Decisão posterior43.8: existênciaATUALdeDASmensalnãoexcluídoPJ/PA impedeSERPRO; ausência inclusiveapósexclusão permite rotinaexistenteválida, semcontroleprimeirarecuperação/contagemhistórica/bloqueiopermanente. Referênciaexcluídaterminal,nova recuperaçãoefetiva creanovareferência semherdarenviostentativas; replay/retomadalocalnão são nova consulta. Retificaçãopendente impedeautoantiga atéconfirmaçãofiscal. PreservarACL/vínculosfiscais/concorrência/reservasincertas/auditoria eparcelas. Adaptação mínima de autoria SISTEMA aprovada e implementada sob custodia-sistema-45, sem extensão estrutural ampla. Consulta autorizada de guia manual histórica preservada sem exigir vínculo de nova inclusão.",
+  "rollback": "Conter novas inclusões e consumidores antes de reversão. Não apagar guias, documentos, auditorias ou reservas; não reativar referências ou agendas canceladas. Não executar migração produtiva neste incremento.",
+  "tests": [
+    "Unicidade, exclusao terminal, nova referencia, concorrencia e recuperacao automatica preservadas nas provas backend40/backend42 e152casosPG conciliados QA45; nao somar seletores sobrepostos.",
+    "Custodia SISTEMA delimitada e leitura historica manual receberam revisao independente focal43/44. Gates completos afetados, CI autenticada,24unidades oficiais e homologacao final continuam pendentes neste registro."
+  ],
+  "humanDecisions": [
+    "Anexo b8356dff-d3d5-42b0-b717-e16aa3346468: regra mensal e duas chamadas próprias adicionais, teto41; remotas34/62 preservadas. Merge/deploy/atosreais bloqueados.",
+    "Respostas expressas do proprietário autorizaram vínculo comprovado e adaptação/transição da proposta-autocaptura41.md (SHA4f6a530bd9fc3c72ce79bbe7569d37a187cb55e2655cd4848c9911edb80635bb). Sem aumento de orçamento ou autorização produtiva.",
+    "Comando SIMPLIFICAÇÃO DA REGRA DE RECUPERAÇÃO DO DAS MENSAL, posterior às propostas de primeira autocaptura, prevalece nos conflitos conforme43.8. Preservar autorização/configuraçãoautomática existenteválida, avaliar menoradaptaçãocustódiaSISTEMA. Semampliarorçamentoouprodução."
+  ],
+  "checkpoint": "00e13c071e4653534a4cc69937479c509f66d109",
+  "evidence": "output/governanca2-335/lote33/010-correcoes/RETOMADA.md no workspace ALTAN",
+  "status": "implemented_focal_reviews_passed_full_gates_pending"
+}

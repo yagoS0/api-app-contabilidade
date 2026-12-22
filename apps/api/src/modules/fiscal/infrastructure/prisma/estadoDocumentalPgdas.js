@@ -1,23 +1,19 @@
 import { createHash } from 'node:crypto';
 import { prisma } from '../../../../infrastructure/db/prisma.js';
-import { whereDasSalvo } from '../../../../application/fiscal/serpro/pgdasDocumentos.js';
+import { whereDasSalvo } from './selecaoDocumentalPgdas.js';
 
 export function criarLeituraEstadoDocumentalPgdas(db) {
   return async ({ portalClientId, competencia }) => {
-    const [company, circular, snapshot, guide, entregaExterna] = await Promise.all([
+    const [company, circular, snapshot, guides, entregaExterna] = await Promise.all([
       db.portalClient.findUnique({ where: { id: portalClientId }, select: { id: true, cnpj: true } }),
       db.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } }),
       db.apuracaoSnapshot.findUnique({ where: { portalClientId_competencia: { portalClientId, competencia } } }),
-      db.guide.findFirst({ where: whereDasSalvo(portalClientId, competencia), orderBy: { updatedAt: 'desc' } }),
+      db.guide.findMany({ where: whereDasSalvo(portalClientId, competencia), orderBy: { updatedAt: 'desc' } }),
       db.entregaObrigacaoArquivo.findFirst({ where: { portalClientId, competencia, tipo: 'PGDAS_D' } }),
     ]);
     if (!company) throw Object.assign(new Error('Empresa não encontrada.'), { code: 'PORTAL_COMPANY_NOT_FOUND', status: 404 });
-    const registros = await db.appSetting.findMany({ where: { key: { startsWith: prefixoIndice(portalClientId, competencia) } }, orderBy: [{ createdAt: 'desc' }, { key: 'desc' }], select: { value: true } });
-    const prova = registros.map(r => r.value).find(v => v?.versao === 1 && v.portalClientId === portalClientId && v.competencia === competencia && v.cnpj === digits(company.cnpj) && v.servico === 'CONSDECLARACAO13' && v.numeroDeclaracao && v.atorId);
-    // Uma leitura documental mais nova não deve ser substituída por índice antigo.
-    const supersedida = prova && circular?.serproSyncStatus === 'SUCCESS' && circular?.pgdasDeclaracaoFileId && circular?.pgdasReciboFileId && circular?.pgdasNumeroDeclaracao && circular.pgdasNumeroDeclaracao !== prova.numeroDeclaracao && new Date(circular.serproLastSyncAt).getTime() > new Date(prova.consultadoEm).getTime();
-    const consulta = prova && !supersedida ? { ...prova, confirmada: true } : null;
-    return { company, circular, snapshot, guide, entregaExterna, consulta };
+    const consulta = await lerConsultaIndicePgdas(db, { portalClientId, competencia }, company, circular, snapshot);
+    return { company, circular, snapshot, guides, guide: null, entregaExterna, consulta };
   };
 }
 
@@ -44,3 +40,12 @@ export function criarRegistroIndiceDocumentalPgdas(db) {
   };
 }
 export const registrarIndiceDocumentalPgdas = criarRegistroIndiceDocumentalPgdas(prisma);
+
+export async function lerConsultaIndicePgdas(db, { portalClientId, competencia }, company, circular, snapshot) {
+    const registros = await db.appSetting.findMany({ where: { key: { startsWith: prefixoIndice(portalClientId, competencia) } }, orderBy: [{ createdAt: 'desc' }, { key: 'desc' }], select: { value: true } });
+    const prova = registros.map(r => r.value).find(v => v?.versao === 1 && v.portalClientId === portalClientId && v.competencia === competencia && v.cnpj === digits(company.cnpj) && v.servico === 'CONSDECLARACAO13' && v.numeroDeclaracao && v.atorId);
+    // Uma leitura documental mais nova não deve ser substituída por índice antigo.
+    const confirmadaEm = circular?.metadata?.declaracaoConfirmadaEm || (circular?.serproSyncStatus === 'SUCCESS' ? circular.serproLastSyncAt : null);
+    const supersedida = prova && confirmadaEm && circular?.pgdasDeclaracaoFileId && circular?.pgdasReciboFileId && circular?.pgdasNumeroDeclaracao && circular.pgdasNumeroDeclaracao !== prova.numeroDeclaracao && new Date(confirmadaEm).getTime() > new Date(prova.consultadoEm).getTime();
+    return prova && !supersedida && !(snapshot?.estado === 'transmitida' && snapshot.numeroDeclaracao && snapshot.numeroDeclaracao !== prova?.numeroDeclaracao && new Date(snapshot.transmitidoEm).getTime() > new Date(prova?.consultadoEm).getTime()) ? { ...prova, confirmada: true } : null;
+}

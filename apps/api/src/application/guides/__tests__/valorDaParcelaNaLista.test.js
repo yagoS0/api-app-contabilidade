@@ -16,7 +16,7 @@
 // (`parcelamento/__tests__/atosParcelamento.test.js`). O Jest proíbe a fábrica de referenciar
 // variável de fora, e `unstable_mockModule` + top-level await não parseia nesta configuração.
 jest.mock("../../../infrastructure/db/prisma.js", () => {
-  const db = {
+  const db = { apuracaoSnapshot:{findMany:jest.fn(async()=>[])},portalClient:{findUnique:jest.fn(async()=>({id:'empresa',cnpj:'11222333000181'}))},appSetting:{findMany:jest.fn(async()=>[])},
     guide: { findMany: jest.fn(async () => []), count: jest.fn(async () => 0) },
     companyMonthlyCircular: { findMany: jest.fn(async () => []) },
     // ⚠ A listagem passou a carregar o estado de ENVIO (05/09/2026) — uma query para a página

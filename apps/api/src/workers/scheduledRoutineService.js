@@ -3,6 +3,7 @@ import { conferirAutomacaoCicloFiscal, lerAutomacaoCicloFiscal } from '../applic
 import { comAutomacaoCicloFiscal, conferirContextoCicloFiscal } from '../application/fiscal/automacaoCicloFiscalContext.js';
 import { prisma } from "../infrastructure/db/prisma.js";
 import { describeSchedule, previousCompetencia, localCalendar } from "./routineSchedule.js";
+import { resolverAutorizacaoRotinaDas } from '../application/fiscal/serpro/SerproRuntimeSettings.js';
 
 const PREFIX = "fiscal_schedule:";
 const LEASE_MS = 5 * 60000;
@@ -21,12 +22,16 @@ export async function claimScheduledRun({ routine, config, now = new Date(), db 
   // A reserved slot may already have incurred provider costs, even after a crash.
   // Do not automatically repeat failed, partial or expired executions.
   if (existing) return null;
+  const runtimeDas = routine === 'das' ? await db.appSetting.findUnique({ where: { key: 'serpro_runtime_settings' } }) : null;
   const value = {
     routine, scheduledAt: dueAt, status: "RUNNING", owner: crypto.randomUUID(),
     attempts: 1, startedAt: now.toISOString(),
     leaseUntil: new Date(now.getTime() + LEASE_MS).toISOString(),
     competencia: previousCompetencia(new Date(dueAt)),
     cicloFiscalVersion: policy.version,
+    ...(routine === 'das' ? { configuracaoDas: { enabled: runtimeDas?.value?.enabled ?? null,
+      agenda: runtimeDas?.value?.rotinas?.das ?? null },
+      agendaResolvidaDas: resolverAutorizacaoRotinaDas(runtimeDas?.value || {}) } : {}),
   };
   try { await db.appSetting.create({ data: { key, value } }); }
   catch (err) { if (err?.code === "P2002") return null; throw err; }
@@ -74,7 +79,10 @@ export async function runScheduledRoutine(routine, config, run, { db = prisma, n
   }, 60000);
   timer.unref?.();
   try {
-    const result = await comAutomacaoCicloFiscal({ version: claim.value.cicloFiscalVersion, scheduledAt: claim.value.scheduledAt }, async () => {
+    const result = await comAutomacaoCicloFiscal({ version: claim.value.cicloFiscalVersion, scheduledAt: claim.value.scheduledAt,
+      ...(routine === 'das' ? { execucaoDas: { key: claim.key, owner: claim.value.owner,
+        competencia: claim.value.competencia, configuracaoDas: claim.value.configuracaoDas,
+        agendaResolvidaDas: claim.value.agendaResolvidaDas } } : {}) }, async () => {
       await conferirContextoCicloFiscal();
       return run({ routines: [routine], competencia: claim.value.competencia,
         scheduledAt: claim.value.scheduledAt, assertActive });

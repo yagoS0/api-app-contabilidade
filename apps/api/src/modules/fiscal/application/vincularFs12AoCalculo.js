@@ -16,6 +16,7 @@ async function lerProvaAtual(entrada, p) {
   const escopo = { portalClientId: entrada.portalClientId, companyId: contexto.empresaId, competencia: entrada.competencia };
   const revisao = await p.lerUltima(escopo);
   if (!revisao) throw erroFs12('FS12_CONFIRMACAO_AUSENTE', 'Confirme a folha mensal desta apuração antes de continuar.', 409);
+  if (p.validarFontes) await p.validarFontes(revisao);
   const { politica, serie } = validarSerieManualFs12(contexto, revisao.serie);
   if (p.hash(contexto) !== revisao.contextoRevisao || p.hash(serie) !== revisao.serieHash || politica.versao !== revisao.politicaVersao) throw conflito();
   return { ...escopo, revisaoFs12Id: revisao.id, revisaoFs12: revisao.revisao,

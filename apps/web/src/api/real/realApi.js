@@ -610,6 +610,12 @@ export function createRealApi() {
         body: JSON.stringify(metadata || {}),
       });
     },
+    async conferirDas(guideId, dados) {
+      return request(`/firm/guides/${guideId}/conferir-das`, { method: "POST", body: JSON.stringify(dados) });
+    },
+    async cancelarRetificacao(companyId, competencia, dados) {
+      return request(`/firm/companies/${companyId}/fechamento/${competencia}/cancelar-retificacao`, { method: "POST", body: JSON.stringify(dados) });
+    },
     async deleteGuide(guideId) {
       return request(`/firm/guides/${guideId}`, { method: "DELETE" });
     },
@@ -2918,6 +2924,11 @@ export function createRealApi() {
     async getComposicaoRbt12(companyId, competencia) {
       return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/rbt12/composicao`);
     },
+    async salvarComposicaoRbt12(companyId, competencia, payload) {
+      return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/rbt12/composicao`, {
+        method: 'POST', body: JSON.stringify(payload),
+      });
+    },
     async confirmarDecisaoRbt12(companyId, competencia, payload) {
       return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/rbt12/decisoes`, {
         method: 'POST', body: JSON.stringify(payload),
@@ -2926,9 +2937,25 @@ export function createRealApi() {
     async getFechamento(companyId, competencia) {
       return request(`/firm/companies/${companyId}/fechamento/${competencia}`);
     },
-    async recuperarDocumentosPgdas(companyId, competencia) {
+    async getGrupoEstabelecimentosFechamento(companyId, competencia) {
+      return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/estabelecimentos`);
+    },
+    async getRevisaoLocalSn(companyId, competencia) {
+      return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/estabelecimento-local`);
+    },
+    async confirmarRevisaoLocalSn(companyId, competencia, dados) {
+      return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/estabelecimento-local`, {
+        method: 'POST', body: JSON.stringify({ formulario: dados.formulario, revisaoEsperada: dados.revisaoEsperada }),
+      });
+    },
+    async confirmarGrupoEstabelecimentosFechamento(companyId, competencia, dados) {
+      return request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/estabelecimentos`, {
+        method: 'POST', body: JSON.stringify(dados),
+      });
+    },
+    async recuperarDocumentosPgdas(companyId, competencia, { reconciliarVersao = false } = {}) {
       return background.request(`/firm/companies/${encodeURIComponent(companyId)}/fechamento/${encodeURIComponent(competencia)}/documentos`, {
-        method: 'POST', body: JSON.stringify({ confirmCompetencia: competencia }),
+        method: 'POST', body: JSON.stringify({ confirmCompetencia: competencia, ...(reconciliarVersao === true ? { reconciliarVersao: true } : {}) }),
       });
     },
     async getFs12Confirmacoes(companyId, competencia) {
@@ -2967,8 +2994,13 @@ export function createRealApi() {
       });
     },
     // Q55 — retificação: reabrir uma apuração transmitida + retransmitir como retificadora.
-    async reabrirFechamento(companyId, competencia, motivo) {
-      return request(`/firm/companies/${companyId}/fechamento/${competencia}/reabrir`, { method: "POST", body: JSON.stringify({ motivo }) });
+    async cancelarEnvioDas(companyId, competencia, { guideId, revisaoDocumento, confirmCompetencia, requestId }) {
+      return request(`/firm/companies/${companyId}/fechamento/${competencia}/cancelar-envio`, {
+        method: "POST", body: JSON.stringify({ guideId, revisaoDocumento, confirmCompetencia, requestId }),
+      });
+    },
+    async reabrirFechamento(companyId, competencia, motivo, opcoes = {}) {
+      return request(`/firm/companies/${companyId}/fechamento/${competencia}/reabrir`, { method: "POST", body: JSON.stringify({ motivo, ...(opcoes.externa === true ? { externa:true, numeroDeclaracaoEsperado:opcoes.numeroDeclaracaoEsperado } : {}) }) });
     },
     async retificarFechamento(companyId, competencia, confirmCompetencia, calculoId) {
       return background.request(`/firm/companies/${companyId}/fechamento/${competencia}/retificar`, {

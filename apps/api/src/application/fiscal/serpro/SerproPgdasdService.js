@@ -18,7 +18,7 @@ export class SerproPgdasdService {
     this.client = options.client || new SerproHttpClient();
   }
 
-  async emitirDas({ contratanteCnpj, contribuinteCnpj, periodoApuracao, dataConsolidacao, idServico }) {
+  async emitirDas({ contratanteCnpj, contribuinteCnpj, periodoApuracao, dataConsolidacao, idServico, validarDocumento }) {
     const competencia = normalizeCompetencia(periodoApuracao);
     if (!competencia) {
       const err = new Error("periodo_apuracao_invalido");
@@ -54,7 +54,7 @@ export class SerproPgdasdService {
       },
     };
 
-    return this.client.post("/Emitir", payload);
+    return this.client.post("/Emitir", payload, { validarDocumento });
   }
 
   async emitirDasNormal(params) {

@@ -1,12 +1,16 @@
+import { cancelarEnvioDas } from '../../composition/envioDas.js';
+import { opcoesTratamentosPgdas } from '../../modules/fiscal/publicPgdas.js';
+import { consultarRevisaoLocalSn, confirmarRevisaoLocalSn } from '../../composition/revisaoLocalSn.js';
+import { autorizarLeituraGrupo, consultarGrupoEstabelecimentos, confirmarGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { avaliarAptidaoFiscalOperacoes, registrarIntervencaoFiscalFs12 } from '../../composition/execucaoFs12.js';
 // Q14.2.d — Endpoints do sistema de apuração v2.
 // Mount: /firm/companies/:companyId/{cadastro-fiscal,produtos-servicos,pendencias,classificar-v2}
 
 import { Router } from "express";
-import { consultarComposicaoRbt12, confirmarDecisaoComposicaoRbt12 } from '../../composition/composicaoRbt12.js';
+import { consultarComposicaoRbt12, salvarComposicaoManualRbt12, confirmarDecisaoComposicaoRbt12 } from '../../composition/composicaoRbt12.js';
 import { consultarOpcaoDaCompetencia, confirmarOpcaoDaCompetencia } from '../../composition/opcaoApuracaoCompetencia.js';
 import { recuperarDocumentosDaApuracao, consultarDocumentosDaApuracao } from '../../composition/fluxoPgdas.js';
-import { consultarSerieFs12DaApuracao, confirmarSerieFs12DaApuracao } from '../../composition/fs12DaApuracao.js';
+import { consultarSerieFs12DaApuracao, confirmarSerieFs12DaApuracao, preverSerieFs12PorFontes } from '../../composition/fs12DaApuracao.js';
 import { consultarVinculoFs12DoCalculo } from '../../composition/fs12DoCalculo.js';
 import { consultarFs12DoFechamento } from '../../composition/consultaFs12.js';
 import { backgroundRoute } from "../../application/tasks/ManualTaskService.js";
@@ -25,7 +29,7 @@ import {
   calcularFechamento,
   salvarFechamento,
   transmitirFechamento,
-  reabrirFechamento, conferirTransmissaoFechamento,
+  reabrirFechamento, conferirTransmissaoFechamento, cancelarRetificacaoFechamento,
   registrarEntregaExternaPgdas,
   FechamentoError,
 } from "../../application/notas/apuracao/v2/FechamentoService.js";
@@ -84,6 +88,44 @@ function mapRegime(company) {
 export function createApuracaoV2Router({ log } = {}) {
   const router = Router({ mergeParams: true });
 
+  for (const method of ['get', 'post']) router[method]('/fechamento/:competencia/estabelecimento-local', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      if (!req.auth?.user?.id) return res.status(401).json({ ok: false, error: 'SN_AUTENTICACAO_NECESSARIA' });
+      const entrada = { portalClientId: String(req.params.companyId), competencia: req.params.competencia, autorId: req.auth.user.id };
+      if (method === 'post') {
+        entrada.formulario = req.body?.formulario;
+        entrada.revisaoEsperada = req.body?.revisaoEsperada;
+      }
+      const local = await (method === 'get' ? consultarRevisaoLocalSn : confirmarRevisaoLocalSn)(entrada);
+      return res.json({ ok: true, local });
+    } catch (e) {
+      const conflito = ['P2034', 'P2002'].includes(e.code)
+        || (method === 'post' && e.code === 'P2010' && e.meta?.code === '40001');
+      const status = conflito ? 409 : [400, 403, 404, 409].includes(e.status) ? e.status : 503;
+      let motivo;
+      if (method === 'post' && status === 409) {
+        if (conflito) motivo = 'CONCORRENCIA';
+        else if (e.code === 'SN_REVISAO_CONFLITO') motivo = 'REVISAO_DESATUALIZADA';
+        else if (e.code === 'SN_REVISAO_LOCAL_INDISPONIVEL') motivo = 'CADASTRO';
+      }
+      let message = 'Não foi possível acessar a revisão local. Confira o contexto e a autorização.';
+      if (status === 503) message = 'Revisão local temporariamente indisponível. Tente novamente em instantes.';
+      if (status === 409) message = 'Recarregue e confira a revisão local.';
+      if (motivo === 'CONCORRENCIA') message = 'Houve outra gravação simultânea. Recarregue e confira os dados antes de confirmar.';
+      if (motivo === 'CADASTRO') message = 'Confira o vínculo e a vigência no cadastro fiscal.';
+      return res.status(status).json({ ok: false, error: `SN_LOCAL_${status}`, message, ...(motivo ? { motivo } : {}) });
+    }
+  });
+
+  for (const method of ['get','post']) router[method]('/fechamento/:competencia/estabelecimentos', requireFirmCompanyAccess({minRole:'ACCOUNTANT'}), async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    try {
+      const entrada={...req.body,portalClientId:String(req.params.companyId),competencia:req.params.competencia,autorId:req.auth?.user?.id};
+      const grupo=method==='get'?await consultarGrupoEstabelecimentos(entrada):await confirmarGrupoEstabelecimentos(entrada);
+      return res.json({ok:true,grupo});
+    } catch(e){const publico=[400,403,404,409].includes(e.status);return res.status(publico?e.status:503).json({ok:false,error:publico?e.code:'GRUPO_INDISPONIVEL',message:publico?e.message:'Não foi possível conferir a composição.'});}
+  });
   router.post('/fechamento/:competencia/rbt12/decisoes', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
@@ -104,10 +146,23 @@ export function createApuracaoV2Router({ log } = {}) {
       const composicao = await consultarComposicaoRbt12({ portalClientId: String(req.params.companyId), competencia: req.params.competencia });
       return res.json({ ok: true, composicao });
     } catch (error) {
-      const conhecido = [400, 404].includes(error?.status);
+      const conhecido = [400, 404, 409, 422].includes(error?.status);
       return res.status(conhecido ? error.status : 503).json({ ok: false,
         error: conhecido ? error.code : 'COMPOSICAO_RBT12_INDISPONIVEL',
         message: conhecido ? error.message : 'Não foi possível ler as fontes históricas. Nenhum dado foi alterado.' });
+    }
+  });
+
+  router.post('/fechamento/:competencia/rbt12/composicao', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const { serie, revisaoEsperada, manifestoEsperado, chaveIdempotencia } = req.body || {};
+      return res.json(await salvarComposicaoManualRbt12({ portalClientId: String(req.params.companyId), competencia: req.params.competencia,
+        autorId: req.auth?.user?.id, serie, revisaoEsperada, manifestoEsperado, chaveIdempotencia }));
+    } catch (error) {
+      const conhecido = Number.isInteger(error?.status) && error.status >= 400 && error.status < 500;
+      return res.status(conhecido ? error.status : 503).json({ ok: false, error: conhecido ? error.code : 'RBT12_GRAVACAO_INDISPONIVEL',
+        message: conhecido ? error.message : 'Não foi possível confirmar a gravação. Consulte a composição antes de repetir.' });
     }
   });
 
@@ -172,9 +227,10 @@ export function createApuracaoV2Router({ log } = {}) {
         const identidade = { portalClientId: String(req.params.companyId), competencia: req.params.competencia,
           autorId: req.auth?.user?.id };
         if (method === 'get') return res.json({ ok: true, fs12: await consultarSerieFs12DaApuracao(identidade) });
-        const { serie, revisaoEsperada, contextoRevisao, chaveIdempotencia, motivo } = req.body || {};
+        const { serie, revisaoEsperada, contextoRevisao, chaveIdempotencia, motivo, fontes } = req.body || {};
+        if (req.body?.preverFontes === true) return res.json({ ok: true, preparacao: await preverSerieFs12PorFontes({ ...identidade, fontes }) });
         const resultado = await confirmarSerieFs12DaApuracao({ ...identidade,
-          serie, revisaoEsperada, contextoRevisao, chaveIdempotencia, motivo });
+          serie, revisaoEsperada, contextoRevisao, chaveIdempotencia, motivo, fontes });
         return res.json({ ok: true, ...resultado });
       } catch (err) {
         const conhecido = Number.isInteger(err?.status) && err.status >= 400 && err.status < 500;
@@ -744,11 +800,12 @@ export function createApuracaoV2Router({ log } = {}) {
           if (!porId.has(a.idAtividade)) {
             porId.set(a.idAtividade, {
               idAtividade: a.idAtividade,
-              descricao: a.descricao,
+              descricao: a.idAtividade >= 19 && a.idAtividade <= 24 ? a.descricao.replace('/16.1', '') : a.descricao,
               anexoImplicito: a.anexoImplicito,
               mercado: a.mercado,
               sujeitoFatorR: a.sujeitoFatorR,
               tipoReceita: a.tipoReceita,
+              tratamentos: opcoesTratamentosPgdas(a.idAtividade, (Number.isNaN(dataReferencia.getTime()) ? new Date() : dataReferencia).toISOString().slice(0, 7)),
             });
           }
         }
@@ -769,7 +826,7 @@ export function createApuracaoV2Router({ log } = {}) {
       const portalClientId = String(req.params.companyId);
       const competencia = String(req.params.competencia);
       try {
-        const dados = await getDadosFechamento({ portalClientId, competencia });
+        const dados = await getDadosFechamento({ portalClientId, competencia, autorId:req.auth?.user?.id });
         const fluxoPgdas = await consultarDocumentosDaApuracao({ portalClientId, competencia }, { auth: req.auth });
         res.set('Cache-Control', 'no-store');
         return res.json({ ok: true, dados: { ...dados, fluxoPgdas } });
@@ -789,7 +846,7 @@ export function createApuracaoV2Router({ log } = {}) {
         const result = await comContextoSerpro({ origem: 'fechamento:documentos', userId: req.auth?.user?.id, forcar: podeForcarSerpro(req) },
           () => recuperarDocumentosDaApuracao({ portalClientId: String(req.params.companyId),
             competencia: String(req.params.competencia), userId: req.auth?.user?.id,
-            confirmCompetencia: req.body?.confirmCompetencia }, { auth: req.auth }));
+            confirmCompetencia: req.body?.confirmCompetencia, reconciliarVersao: req.body?.reconciliarVersao === true }, { auth: req.auth }));
         return res.json({ ok: true, result });
       } catch (err) {
         const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 500
@@ -824,18 +881,27 @@ export function createApuracaoV2Router({ log } = {}) {
     backgroundRoute("apuracao-calculo", async (req, res) => {
       const portalClientId = String(req.params.companyId);
       const competencia = String(req.params.competencia);
-      const { atividades, folhaMensal12, regimeApuracao, semMovimento, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia } = req.body || {};
+      const { atividades, folhaMensal12, regimeApuracao, semMovimento, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, rbt12ManifestoEsperado, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados } = req.body || {};
       try {
         // As chamadas ao SERPRO daqui pra baixo são PAGAS. O contexto leva quem disparou (para o
         // registro) e o `forcar`, que só um ADMIN consegue pedir — é o escape do teto diário
         // quando o fechamento está em cima do prazo. Fica gravado quem forçou.
+        const { revisaoLocalEsperada, tokenRevisaoLocalEsperado, valorInterno, valorExterno } = req.body || {};
         const result = await comContextoSerpro(
           { origem: "fechamento:calcular", userId: req.auth?.user?.id, forcar: podeForcarSerpro(req) },
-          () => calcularFechamento({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento: Boolean(semMovimento), autorId:req.auth?.user?.id, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia }),
+          () => calcularFechamento({ portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, semMovimento: Boolean(semMovimento), autorId:req.auth?.user?.id, fs12RevisaoEsperada, fs12ContextoRevisao, chaveIdempotencia, rbt12ManifestoEsperado, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados },
+            { revisaoLocalEsperada, tokenRevisaoLocalEsperado, valorInterno, valorExterno, semMovimento }),
         );
         return res.json({ ok: true, result });
       } catch (err) {
         log?.warn?.({ err: err?.message, portalClientId, competencia }, "Falha calcularFechamento");
+        if (['SN_ACESSO_NEGADO', 'GRUPO_ACESSO_NEGADO'].includes(err?.code)) {
+          return bad(res, 403, 'SN_ACESSO_NEGADO', 'Acesso não autorizado.');
+        }
+        if (['SN_REVISAO_LOCAL_PENDENTE', 'SN_REVISAO_CONFLITO', 'SN_CONSOLIDACAO_DESATUALIZADA',
+          'SN_MATRIZ_OBRIGATORIA', 'GRUPO_REVISAO_CONFLITO'].includes(err?.code)) {
+          return bad(res, 409, err.code, err.message);
+        }
         return bad(res, statusForFechamentoErr(err), err?.code || "calcular_failed", err?.message || "Erro", detalheFechamento(err));
       }
     }, "Simular apuração")
@@ -847,10 +913,10 @@ export function createApuracaoV2Router({ log } = {}) {
     async (req, res) => {
       const portalClientId = String(req.params.companyId);
       const competencia = String(req.params.competencia);
-      const { atividades, folhaMensal12, regimeApuracao, calculoId } = req.body || {};
+      const { atividades, folhaMensal12, regimeApuracao, calculoId, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados } = req.body || {};
       try {
         const result = await salvarFechamento({
-          portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, calculoId,
+          portalClientId, competencia, atividades, folhaMensal12, regimeApuracao, calculoId, grupoEstabelecimentos, totaisEstabelecimentos, totaisConsolidados,
           userId: req.auth?.user?.id,
         });
         return res.json({ ok: true, result });
@@ -875,7 +941,7 @@ export function createApuracaoV2Router({ log } = {}) {
       try {
         const result = await comContextoSerpro(
           { origem: "fechamento:transmitir", userId: req.auth?.user?.id, forcar: podeForcarSerpro(req) },
-          () => transmitirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, calculoId, chaveIdempotencia }),
+          () => transmitirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, calculoId, chaveIdempotencia, transmissaoInterativa: true }),
         );
         return res.json({ ok: true, result });
       } catch (err) {
@@ -948,14 +1014,29 @@ export function createApuracaoV2Router({ log } = {}) {
       const portalClientId = String(req.params.companyId);
       const competencia = String(req.params.competencia);
       try {
-        const result = await reabrirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, motivo: req.body?.motivo });
+        const result = await reabrirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, motivo: req.body?.motivo, externa: req.body?.externa === true, numeroDeclaracaoEsperado: req.body?.numeroDeclaracaoEsperado });
         return res.json({ ok: true, result });
       } catch (err) {
         log?.warn?.({ err: err?.message, portalClientId, competencia }, "Falha reabrirFechamento");
-        return bad(res, err?.code === "ESTADO_INVALIDO" ? 409 : statusForFechamentoErr(err), err?.code || "reabrir_failed", err?.message || "Erro");
+        return bad(res, err?.status || (err?.code === "ESTADO_INVALIDO" ? 409 : statusForFechamentoErr(err)), err?.code || "reabrir_failed", err?.message || "Erro", err?.details ? {details:err.details} : {});
       }
     }
   );
+
+  router.post('/fechamento/:competencia/cancelar-envio', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req,res) => {
+    const competencia=String(req.params.competencia);
+    if (req.body?.confirmCompetencia!==competencia) return bad(res,400,'confirm_competencia_mismatch','Confirme a competência.');
+    try { return res.json(await cancelarEnvioDas({portalClientId:String(req.params.companyId),competencia,userId:req.auth?.user?.id,requestId:req.body?.requestId,guideId:String(req.body?.guideId || ''),revisaoDocumento:req.body?.revisaoDocumento},prisma)); }
+    catch(err) { return bad(res,err.status || 409,err.code || 'envio_cancelamento_failed',err.message,err.details?{details:err.details}:{}); }
+  });
+
+  router.post('/fechamento/:competencia/cancelar-retificacao', requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), async (req, res) => {
+    const competencia = String(req.params.competencia);
+    if (req.body?.confirmCompetencia !== competencia) return bad(res, 400, 'confirm_competencia_mismatch', 'Confirme a competência.');
+    try { return res.json(await cancelarRetificacaoFechamento({ ...req.body, competencia,
+      portalClientId: String(req.params.companyId), userId: req.auth?.user?.id })); }
+    catch (err) { return bad(res, 409, err.code || 'retificacao_cancelamento_failed', err.message); }
+  });
 
   // Q55 — Retransmitir como RETIFICADORA (tipoDeclaracao:2). Dupla confirmação obrigatória.
   router.post(
@@ -976,7 +1057,7 @@ export function createApuracaoV2Router({ log } = {}) {
       try {
         const result = await comContextoSerpro(
           { origem: "fechamento:retificar", userId: req.auth?.user?.id, forcar: podeForcarSerpro(req) },
-          () => transmitirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, retificar: true, calculoId, chaveIdempotencia }),
+          () => transmitirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, retificar: true, calculoId, chaveIdempotencia, transmissaoInterativa: true }),
         );
         return res.json({ ok: true, result });
       } catch (err) {
@@ -1016,12 +1097,13 @@ export function createApuracaoV2Router({ log } = {}) {
       const portalClientId = String(req.params.companyId);
       const competencia = String(req.params.competencia);
       try {
+        await autorizarLeituraGrupo({portalClientId,competencia,autorId:req.auth?.user?.id});
         const snap = await prisma.apuracaoSnapshot.findUnique({
           where: { portalClientId_competencia: { portalClientId, competencia } },
         });
         return res.json({ ok: true, snapshot: snap });
       } catch (err) {
-        return bad(res, 500, "get_snapshot_failed", err?.message || "Erro");
+        return bad(res, err?.status===403?403:500, err?.status===403?'GRUPO_ACESSO_NEGADO':"get_snapshot_failed", err?.status===403?'Composição não autorizada.':"Não foi possível ler a apuração.");
       }
     }
   );

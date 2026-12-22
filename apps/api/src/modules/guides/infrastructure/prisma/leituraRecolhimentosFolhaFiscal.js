@@ -13,13 +13,22 @@ export async function lerRecolhimentosFolhaFiscal(db, { portalClientId, meses })
     if (guia.portalClientId !== portalClientId) throw new Error('Identidade da guia incompatível.');
     const comprovante = guia.extracted?.comprovante;
     const data = dataDoComprovante(comprovante), mes = data?.toISOString().slice(0,7);
-    if (!mes || !meses.includes(mes)) continue;
+    if (!mes) {
+      // A competência da guia localiza a lacuna; nunca substitui a data efetiva.
+      if (meses.includes(guia.competencia)) pendencias.push({ guiaId: guia.id, competenciaGuia: guia.competencia,
+        tipo: guia.tipo, mes: null, dataPagamento: null, motivo: 'DATA_EFETIVA_RECOLHIMENTO_NAO_COMPROVADA' });
+      continue;
+    }
+    if (!meses.includes(mes)) continue;
     const prova = comprovante?.confiavel === true && guia.comprovantePdfFileId
       && guia.paymentStatusSource === 'SERPRO' && guia.serproLastCheckResult === 'COMPROVANTE_FOUND';
     const principal = comprovante?.principal == null ? null : Math.round(Number(comprovante.principal)*100);
     const valorGuia = guia.valorOriginal ?? guia.valor;
     const integral = valorGuia != null && Number.isSafeInteger(principal) && principal >= 0 && principal === Math.round(Number(valorGuia)*100);
-    const referencia = { mes, guiaId: guia.id, competenciaGuia: guia.competencia, tipo: guia.tipo };
+    const referencia = { mes, guiaId: guia.id, competenciaGuia: guia.competencia, tipo: guia.tipo,
+      dataPagamento: data.toISOString().slice(0,10), origem: guia.paymentStatusSource,
+      versao: guia.updatedAt.toISOString(), comprovanteId: guia.comprovantePdfFileId,
+      principalInformadoCentavos: principal, cppPagaCentavos: null };
     if (!prova || !integral || guia.parcelamentoId) {
       pendencias.push({ ...referencia, motivo: 'RECOLHIMENTO_OU_COMPOSICAO_NAO_COMPROVADO' }); continue;
     }

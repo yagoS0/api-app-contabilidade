@@ -10,6 +10,9 @@ import { executarComAjusteDePeriodos } from "../FechamentoService.js";
 
 const MSG_FOLHA = "SN-Entregar: Foi enviada folha de um período desnecessário: 07/2025. Remova este período e tente novamente.";
 const MSG_RECEITA = "SN-Entregar: Foi enviada receita bruta de um período desnecessário: 06/2025. Remova este período e tente novamente.";
+const recusaComprovada = mensagem => Object.assign(new Error(mensagem), {
+  desfecho: { estado: 'ERRO_VALIDACAO', recusaComprovada: true },
+});
 
 const receitas = ["2025-06", "2025-07", "2025-08"].map((pa) => ({ pa, valorInterno: 100, valorExterno: 0 }));
 const folhas = ["2025-07", "2025-08"].map((pa) => ({ pa, valor: 5000 }));
@@ -18,7 +21,7 @@ describe("executarComAjusteDePeriodos", () => {
   test("interrompe em três chamadas mesmo se ainda houver meses para remover", async () => {
     const executar = jest.fn(async p => {
       const [ano, mes] = p.receitasBrutasAnteriores[0].pa.split("-");
-      throw new Error(`SN-Entregar: Foi enviada receita bruta de um período desnecessário: ${mes}/${ano}. Remova este período e tente novamente.`);
+      throw recusaComprovada(`SN-Entregar: Foi enviada receita bruta de um período desnecessário: ${mes}/${ano}. Remova este período e tente novamente.`);
     });
     await expect(executarComAjusteDePeriodos(executar, { receitasBrutasAnteriores: [...receitas, { pa: "2025-09", valorInterno: 100 }] })).rejects.toThrow("limite de ajustes");
     expect(executar).toHaveBeenCalledTimes(3);
@@ -27,7 +30,7 @@ describe("executarComAjusteDePeriodos", () => {
     let chamadas = 0;
     const executar = jest.fn(async (p) => {
       chamadas += 1;
-      if (chamadas === 1) throw new Error(MSG_FOLHA);
+      if (chamadas === 1) throw recusaComprovada(MSG_FOLHA);
       return { dasValor: 123 };
     });
 
@@ -47,7 +50,7 @@ describe("executarComAjusteDePeriodos", () => {
     let chamadas = 0;
     const executar = jest.fn(async () => {
       chamadas += 1;
-      if (chamadas === 1) throw new Error(MSG_RECEITA);
+      if (chamadas === 1) throw recusaComprovada(MSG_RECEITA);
       return { dasValor: 123 };
     });
 
@@ -84,7 +87,7 @@ describe("executarComAjusteDePeriodos", () => {
     const pedidos = [MSG_FOLHA, MSG_RECEITA];
     let i = 0;
     const executar = jest.fn(async () => {
-      if (i < pedidos.length) { const m = pedidos[i]; i += 1; throw new Error(m); }
+      if (i < pedidos.length) { const m = pedidos[i]; i += 1; throw recusaComprovada(m); }
       return { dasValor: 1 };
     });
     const out = await executarComAjusteDePeriodos(executar, {

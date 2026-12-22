@@ -1,3 +1,4 @@
+jest.mock('../../../composition/grupoEstabelecimentosPgdas.js', () => ({ contextoInclusaoDasMensal: jest.fn(async ({ portalClientId }) => ({ portalClientIds: [portalClientId] })) }));
 jest.mock("../../../infrastructure/db/prisma.js", () => ({ prisma: {
   portalClient: { findUnique: jest.fn(async () => ({ id: "empresa", cnpj: "12345678000199", razao: "Empresa teste" })) },
   guide: {
@@ -16,10 +17,11 @@ jest.mock("../../accounting/parcelamento/GuiaAvulsaParcelamentoService.js", () =
 
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import { GuideParserClient } from "../GuideParserClient.js";
-import { uploadGuideForPortalClient } from "../GuideUploadService.js";
-import { createOrUpdateGuideFromProcessing, getFriendlyGuideMessage } from "../GuideService.js";
+import { uploadGuideForPortalClient, processUploadedGuides } from "../GuideUploadService.js";
+import { createOrUpdateGuideFromProcessing, getFriendlyGuideMessage, MENSAGEM_DAS_EXISTENTE } from "../GuideService.js";
 import { isMonthClosed } from "../../accounting/fechamentoContabil.js";
 import { generateProvisionsFromGuide } from "../../accounting/GuideToProvisionService.js";
+import { contextoInclusaoDasMensal } from '../../../composition/grupoEstabelecimentosPgdas.js';
 
 const pdf = Buffer.from("%PDF-documento-de-teste");
 const parsed = { cnpj: "12345678000199", tipo: "DARF", competencia: "2026-09", valor: 217.58, vencimento: "2026-10-23", fields: { composicao: [{ codigo: "2172", total: 217.58 }] } };
@@ -64,6 +66,63 @@ test("CNPJ divergente continua recusado antes de salvar", async () => {
   expect(prisma.guide.create).not.toHaveBeenCalled();
 });
 
+test('primeiro DAS mensal existente impede nova criação mesmo sem cancelamento anterior', async () => {
+  prisma.$transaction = jest.fn(async fn => fn(prisma));
+  prisma.guide.findFirst.mockImplementation(async ({ where }) =>
+    where.status?.notIn && prisma.$transaction.mock.calls.length ? { id: 'das-existente', status: 'PROCESSED' } : null);
+  await expect(createOrUpdateGuideFromProcessing({ portalClientId: 'empresa',
+    parsed: { ...parsed, tipo: 'SIMPLES' }, source: 'UPLOAD', pdfBytes: pdf,
+    status: 'PROCESSED', extracted: {} })).rejects.toMatchObject({
+    code: 'GUIDE_DUPLICATE_OPERATION', status: 409, message: MENSAGEM_DAS_EXISTENTE,
+  });
+  expect(prisma.guide.create).not.toHaveBeenCalled();
+  expect(prisma.guide.updateMany).not.toHaveBeenCalled();
+  expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'Serializable' });
+});
+
+test.each([true, false])('upload mensal preserva outras guias e não cria pendente por duplicidade: existente=%s', async existente => {
+  prisma.$transaction = jest.fn(async fn => fn(prisma));
+  prisma.portalClient.findFirst = jest.fn(async () => ({ id: 'empresa', cnpj: parsed.cnpj }));
+  prisma.taxDocument = { create: jest.fn(async () => ({ id: 'auditoria' })), update: jest.fn() };
+  prisma.taxDocumentProcessingLog = { create: jest.fn() };
+  prisma.guide.deleteMany = jest.fn();
+  prisma.guide.findFirst.mockImplementation(async ({ where }) =>
+    existente && where.status?.notIn ? { id: 'anterior', status: 'PROCESSED' } : null);
+  GuideParserClient.create.mockReturnValue({ parsePdf: async () => ({ ...parsed, tipo: 'SIMPLES' }), getParserSource: () => 'SINTETICO' });
+  const resultado = await processUploadedGuides({ files: [{ buffer: pdf, originalname: 'mensal.pdf' }], autorId: 'contador' });
+  expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
+  expect(prisma.guide.updateMany).not.toHaveBeenCalled();
+  if (existente) {
+    expect(prisma.guide.create).not.toHaveBeenCalled();
+    expect(JSON.stringify(resultado)).toContain('GUIDE_DUPLICATE_OPERATION');
+    expect(JSON.stringify(resultado)).toContain(JSON.stringify(MENSAGEM_DAS_EXISTENTE).slice(1, -1));
+  } else expect(prisma.guide.create).toHaveBeenCalledTimes(1);
+});
+
+test('nova importação do mesmo PDF mensal informa exclusão prévia sem processar ou alterar a guia', async () => {
+  prisma.guide.findFirst.mockImplementation(async ({ where }) => where.status === 'PROCESSED'
+    ? { id: 'existente', tipo: 'SIMPLES', parcelamentoId: null, numeroParcela: null, parcela: null } : null);
+  const parsePdf = jest.fn();
+  GuideParserClient.create.mockReturnValue({ parsePdf });
+  const resultado = await processUploadedGuides({ files: [{ buffer: pdf, originalname: 'mensal.pdf' }] });
+  expect(JSON.stringify(resultado)).toContain(JSON.stringify(MENSAGEM_DAS_EXISTENTE).slice(1, -1));
+  expect(parsePdf).not.toHaveBeenCalled();
+  expect(prisma.guide.create).not.toHaveBeenCalled();
+  expect(prisma.guide.updateMany).not.toHaveBeenCalled();
+});
+
+test('vínculo fiscal recusado não cria guia pendente nem sobrescreve referência no catch do upload', async () => {
+  prisma.portalClient.findFirst = jest.fn(async () => ({ id: 'empresa', cnpj: parsed.cnpj }));
+  prisma.taxDocument = { create: jest.fn(async () => ({ id: 'auditoria' })), update: jest.fn() };
+  prisma.taxDocumentProcessingLog = { create: jest.fn() };
+  GuideParserClient.create.mockReturnValue({ parsePdf: async () => ({ ...parsed, tipo: 'SIMPLES' }), getParserSource: () => 'SINTETICO' });
+  contextoInclusaoDasMensal.mockRejectedValueOnce(Object.assign(new Error('Regularize o vínculo fiscal.'), { code: 'DAS_VINCULO_FISCAL_NECESSARIO', status: 409 }));
+  const resultado = await processUploadedGuides({ files: [{ buffer: pdf, originalname: 'mensal.pdf' }], autorId: 'contador' });
+  expect(JSON.stringify(resultado)).toContain('DAS_VINCULO_FISCAL_NECESSARIO');
+  expect(prisma.guide.create).not.toHaveBeenCalled();
+  expect(prisma.guide.updateMany).not.toHaveBeenCalled();
+});
+
 test("reupload após reabrir conserva pendência para contabilização explícita", async () => {
   isMonthClosed.mockResolvedValue(false);
   const anterior = { id: "guia", portalClientId: "empresa", status: "PROCESSED", updatedAt: new Date(), extracted: { contabilizacaoPendente: { motivo: "MES_FECHADO" } } };
@@ -96,4 +155,23 @@ test("mensagens não atribuem falha contábil ou técnica à identificação do 
   expect(getFriendlyGuideMessage({ code: "GUIDE_CNPJ_MISMATCH" })).toMatch(/CNPJ/);
   expect(getFriendlyGuideMessage({ code: "P2002" })).toMatch(/salvar/);
   expect(getFriendlyGuideMessage({ code: "P2002" })).not.toMatch(/identificar/);
+});
+
+test('016 reupload não reclassifica OUTRA processada mesmo com antiga prova pendente',async()=>{
+  const anterior={id:'guia',portalClientId:'empresa',tipo:'OUTRA',status:'PROCESSED',updatedAt:new Date(),extracted:{identificacaoTipoPendente:true}};
+  prisma.guide.findFirst.mockResolvedValue(anterior);prisma.guide.findUnique.mockResolvedValue(anterior);
+  await expect(upload()).rejects.toMatchObject({code:'GUIA_IDENTIDADE_IMUTAVEL'});
+  expect(prisma.guide.updateMany).not.toHaveBeenCalled();
+});
+
+test('010 upload sem empresa preserva arquivo pendente e erro de parser sem autoria ficticia',async()=>{
+ prisma.taxDocument={create:jest.fn(async()=>({id:'audit'})),update:jest.fn(async()=>({}))};
+ prisma.taxDocumentProcessingLog={create:jest.fn(async()=>({}))};
+ GuideParserClient.create.mockReturnValue({parsePdf:async()=>{throw Object.assign(Error('parser sintético indisponível'),{code:'PARSER_SIMULADO'});},getParserSource:()=> 'SINTETICO'});
+ const result=await processUploadedGuides({files:[{buffer:pdf,originalname:'pendente.pdf'}],autorId:'authenticated-accountant'});
+ expect(result).toMatchObject({total:1,processed:0,errors:1});
+ expect(prisma.guide.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({portalClientId:null,status:'ERROR',pdfBytes:pdf,errors:[expect.objectContaining({code:'PARSER_SIMULADO'})]})}));
+ const data=prisma.guide.create.mock.calls[0][0].data;
+ expect(data.extracted.novaReferenciaGuia).toBeUndefined();expect(data.extracted.cancelamentoGuia).toBeUndefined();
+ expect(prisma.taxDocument.update).toHaveBeenCalledWith({where:{id:'audit'},data:{guideId:'guia'}});
 });

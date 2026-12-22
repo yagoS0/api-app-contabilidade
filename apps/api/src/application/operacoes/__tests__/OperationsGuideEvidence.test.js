@@ -1,3 +1,7 @@
+jest.mock('../../../infrastructure/db/prisma.js',()=>({prisma:{}}));
+import {prisma} from '../../../infrastructure/db/prisma.js';
+import {createHash} from 'node:crypto';
+import {revisaoConferenciaDas} from '../../../modules/fiscal/publicPgdas.js';
 import { createOperationsGuideEvidence, operationGuideComposition } from '../OperationsGuideEvidence.js';
 test('partial known composition cannot exceed its own or confirmed total',()=>{
  expect(operationGuideComposition({principal:200,juros:null,multa:null,total:100},100)).toEqual([]);
@@ -20,18 +24,21 @@ const mockPrepareSmtp=jest.fn(),mockSmtp=jest.fn();
 
 function fixture() {
   const records = new Map();
-  const guide = { id: 'g', portalClientId: 'c', competencia: '2026-10', tipo: 'SIMPLES', status: 'PROCESSED', paymentStatus: 'OPEN', valor: 100, hash: 'original', pdfBytes: Buffer.from('%PDF-fixture'), vencimento: new Date('2026-11-20'), updatedAt:new Date('2026-11-03T12:00:00Z'),emailAttempts:0,extracted: { rawPayload: 'SECRET' } };
+  const guide = { id: 'g', portalClientId: 'c', source: 'LOCAL', competencia: '2026-10', tipo: 'SIMPLES', status: 'PROCESSED', paymentStatus: 'OPEN', valor: 100, hash: 'original', pdfBytes: Buffer.from('%PDF-fixture'), vencimento: new Date('2026-11-20'), updatedAt:new Date('2026-11-03T12:00:00Z'),emailAttempts:0,extracted: { rawPayload: 'SECRET' } };
+  guide.hash=createHash('sha256').update(guide.pdfBytes).digest('hex'); guide.extracted.conferenciaManualDas={autorId:'u',conferidaEm:'2026-11-03T12:00:00Z',numeroDeclaracao:'',revisao:revisaoConferenciaDas(guide)};
   const user = { id: 'u', status: 'active', role: 'contador', accountType: 'FIRM' }, link = { status: 'ACTIVE' };
   const destinations = { emails: ['allowed@example.test'], telefones: [{ id: 'contact', telefoneE164: '+5531999991111', vinculoNumeroId: 'v1' }] };
-  const db = { user: { findUnique: jest.fn(async()=>user) }, companyFirmAccess: { findUnique: jest.fn(async()=>link) },
+  const db = { companyMonthlyCircular:{findUnique:async()=>null},apuracaoSnapshot:{findUnique:async()=>null},portalClient:{findUnique:async()=>({id:'c',cnpj:'11222333000181'})}, user: { findUnique: jest.fn(async()=>user) }, companyFirmAccess: { findUnique: jest.fn(async()=>link) },
     guide: { findFirst: jest.fn(async({where})=>where.id===guide.id && where.portalClientId===guide.portalClientId && where.competencia===guide.competencia ? {...guide} : null), findMany: jest.fn(async()=>[guide]) },
     envioGuia: { findFirst: jest.fn(async()=>null), findMany: jest.fn(async()=>[]) }, envioGuiaTentativa: { findMany: jest.fn(async()=>[]) },
     appSetting: { findUnique: jest.fn(async({where})=>records.has(where.key)?{value:structuredClone(records.get(where.key))}:null), findMany: jest.fn(async({where})=>[...records].filter(([k,v])=>k.startsWith(where.key.startsWith)&&(where.AND||[]).every(c=>c.value.path.reduce((value,part)=>value?.[part],v)===c.value.equals)).map(([key,value])=>({key,value:structuredClone(value)}))),
       create: jest.fn(async({data})=>{if(records.has(data.key))throw Error('duplicate');records.set(data.key,structuredClone(data.value));return data;}),
       update: jest.fn(async({where,data})=>{records.set(where.key,structuredClone(data.value));return data;}) } };
-  db.$transaction=async fn=>fn(db);
+  db.$queryRaw = jest.fn(async()=>[{value:{v:1,revision:1}}]);
+ db.$transaction=async fn=>fn(db);
   db.guide.findUnique=jest.fn(async()=>({...guide}));db.guide.updateMany=jest.fn(async()=>({count:1}));
   db.guide.update=jest.fn(async({data})=>{Object.assign(guide,data,{updatedAt:new Date(guide.updatedAt.getTime()+1)});return {...guide};});
+  Object.assign(prisma,db);
   const service=createOperationsGuideEvidence({db,recipients:async()=>destinations,now:()=>new Date('2026-11-03T12:00:00Z')});
   const input={userId:'u',companyId:'c',competencia:'2026-10',items:[{guideId:'g',reenviarConfirmado:true}],whatsappRequested:true};
   const reserveEmail=guard=>guard.reserveEmail({guide:{...guide},canal:'EMAIL',destino:destinations.emails.join(', ')},tx=>tx.guide.update({where:{id:guide.id},data:{emailStatus:'SENDING',emailAttempts:guide.emailAttempts+1}}));

@@ -1,0 +1,65 @@
+{
+  "id": "autorizacao-vazio-52",
+  "base": "effb3579ebd750fda272bfd07ba20d42b07335a8",
+  "risk": "high",
+  "status": "independently_approved_focal_pending_ci_and_official_coverage",
+  "scope": "POST/DELETE /firm/guides/vazio para tributos diferentes de SIMPLES: autorização empresarial vigente antes da escrita",
+  "operationalRule": "43.9; AEV01-AEV06; autorização expressa52/35/63 de22/12/2026",
+  "operationalImpact": "Recusa alterações fiscais sem vínculo vigente e papel adequado; nenhuma permissão nova. Cálculos, interfaces, cadastros e DAS mensal43.8 preservados.",
+  "domains": [
+    "api",
+    "guides",
+    "data",
+    "fiscal",
+    "documentation"
+  ],
+  "owner": "Rotas firm; contrato CompanyFirmAccess por PortalClient.id/userId e avaliador existente",
+  "consumers": [
+    "realApi.markGuideVazio",
+    "realApi.unmarkGuideVazio",
+    "renderCompaniesHomePage",
+    "renderCompanyGuidesTable",
+    "projeções compliance/expected preservadas"
+  ],
+  "changes": [
+    "Leitura atual de usuário e vínculo, sem bypass global no avaliador local",
+    "Permissão ACCOUNTANT/FIRM_ADMIN e vínculoACTIVE antes de marcar/remover",
+    "Revalidação antes da escrita e nas tentativas CAS"
+  ],
+  "preserved": [
+    "SIMPLES e helper mensal",
+    "papéis globais admin/contador com autorização empresarial adequada",
+    "cálculos e tratamento tributário",
+    "auditoria e resposta das operações autorizadas",
+    "demais funcionalidades e Portal337"
+  ],
+  "tests": {
+    "baseline": "10falhas funcionais/12passes antes da correção",
+    "focal": "27/27passes após correção",
+    "kind": "Jest com provedores/dados simulados",
+    "evidence": "output/governanca2-335/lote33/015-correcoes"
+  },
+  "limitations": [
+    "Nenhuma transação ou migração nova; testes não demonstram atomicidade entre a última leitura ACL e escrita no PostgreSQL",
+    "Isolamento usa o par usuário/PortalClient do contrato existente; CompanyFirmAccess não possui organizationId",
+    "Não constitui aprovação cumulativa das72obrigações"
+  ],
+  "governance": "Runtime7017f53a preservado em piloto. Guard exige correção de todas findings rejeitadas e bloqueia retomada da falta de exame cumulativo015; não falsificar correção evidencial nem reformular governança neste incremento.",
+  "rollback": "Preservar checkpointeff e provas; não reintroduzir acesso sem vínculo em produção. Publicação/rollback produtivos dependem autorização específica.",
+  "budget": {
+    "ownMaximum": 52,
+    "ownAllocated": 52,
+    "remotePhaseMaximum": 35,
+    "remotePhaseConsumed": 15,
+    "remoteAccumulatedMaximum": 63,
+    "remoteAccumulatedConsumed": 43
+  },
+  "prohibited": [
+    "merge",
+    "deploy",
+    "migração produtiva",
+    "consulta paga",
+    "mensagens",
+    "atos fiscais reais"
+  ]
+}

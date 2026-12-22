@@ -1,8 +1,8 @@
 // Fronteira documental simulada; leitura de conteúdo/identidade tem testes do adaptador real.
 jest.mock('../../composition/documentosPgdas.js', () => ({ consultarDisponibilidadePgdas: async (c, g) =>
-  jest.requireActual('../../modules/fiscal/publicPgdas.js').documentosPgdas(c, g, { declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId } }) }));
+  jest.requireActual('../../modules/fiscal/publicPgdas.js').documentosPgdas(c, g, { declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId }, dasManual: g?.source === 'UPLOAD' && g?.mockProvaManual ? { guiaId: g.id, hash: g.hash, numeroDeclaracao: String(c?.pgdasNumeroDeclaracao || '') } : undefined }) }));
 jest.mock("../../config.js", () => ({ log: {}, INTEGRACAO_SERPRO_PARCELAMENTO: true }));
-jest.mock("../../infrastructure/db/prisma.js", () => ({ prisma: { portalClient: { findMany: jest.fn() }, company: { findMany: jest.fn() }, guide: { findFirst: jest.fn() }, parcelamento: { findMany: jest.fn() }, companyMonthlyCircular: { findUnique: jest.fn() } } }));
+jest.mock("../../infrastructure/db/prisma.js", () => ({ prisma: { serproChamada: { findFirst: jest.fn() }, portalClient: { findMany: jest.fn() }, company: { findMany: jest.fn() }, guide: { findFirst: jest.fn() }, parcelamento: { findMany: jest.fn() }, companyMonthlyCircular: { findUnique: jest.fn() } } }));
 jest.mock("../../application/guides/GuideLockService.js", () => ({ acquireGuideLease: jest.fn(async () => ({ assertActive() {}, release: jest.fn() })) }));
 jest.mock("../../application/guides/GuideScheduledEmailService.js", () => ({ resolveCompanyNotificationEmail: jest.fn(async () => null) }));
 jest.mock("../../application/fiscal/serpro/SerproRuntimeSettings.js", () => ({ getSerproRuntimeSettings: jest.fn(async () => ({ enabled: true, rotinas: { das: { enabled: true }, extrato: { enabled: true }, parcelamento: { enabled: true } } })) }));
@@ -16,6 +16,8 @@ jest.mock("../../application/fiscal/serpro/SerproExecutionLogService.js", () => 
 jest.mock("../../application/fiscal/serpro/CompanyRotinasService.js", () => ({ idsComRotinaAtiva: jest.fn(async () => new Set(["empresa"])) }));
 jest.mock("../runRoutineLoop.js", () => ({ runRoutineLoop: jest.fn() }));
 
+import { acquireGuideLease } from "../../application/guides/GuideLockService.js";
+import { createHash } from 'node:crypto';
 import { prisma } from "../../infrastructure/db/prisma.js";
 import { capturePgdasGuideForCompany } from "../../application/fiscal/serpro/CaptureSerproGuidesService.js";
 import { syncPgdasByCompetencia } from "../../application/fiscal/serpro/SerproPgdasDeclaracaoService.js";
@@ -23,8 +25,48 @@ import { prepararAcompanhamentoParcelamentosEmpresa } from "../../application/fi
 import { capturarParcelaGuideForCompany } from "../../application/fiscal/serpro/CaptureSerproParcelaService.js";
 import { runSerproPgdasdWorkerOnce } from "../serproPgdasdWorker.js";
 
+// Borda documental simulada explicitamente; os testes PG/PDF do lote17 exercitam a prova real.
+function documentoCustodiado(competencia = '2026-08', source = 'SERPRO') {
+  const pdfBytes = Buffer.from('DAS sintético identificado');
+  const hash = createHash('sha256').update(pdfBytes).digest('hex');
+  return { id: 'das', portalClientId: 'empresa', competencia, source, tipo: 'SIMPLES', status: 'PROCESSED', parcelamentoId: null, numeroParcela: null, parcela: null, sourceFileId: null, storageKey: null, storageUrl: null, pdfBytes, hash,
+    ...(source === 'UPLOAD' ? { mockProvaManual: true } : { extracted: { custodiaDas: { numeroDeclaracao: '123', portalClientId: 'empresa', competencia, hash } } }) };
+}
+function correspondeWhere(row, where) {
+  const valueMatches = (value, filter) => {
+    if (Buffer.isBuffer(filter)) return Buffer.isBuffer(value) && value.equals(filter);
+    if (filter === null) return value == null;
+    if (typeof filter !== 'object') return value === filter;
+    if (Array.isArray(filter.path)) {
+      const { path, ...conditions } = filter;
+      return valueMatches(path.reduce((current, field) => current?.[field], value), conditions);
+    }
+    return Object.entries(filter).every(([op, expected]) => {
+      if (op === 'in') return expected.includes(value);
+      if (op === 'notIn') return !expected.includes(value);
+      if (op === 'not') return !valueMatches(value, expected);
+      if (op === 'startsWith') return typeof value === 'string' && value.startsWith(expected);
+      if (op === 'equals') return valueMatches(value, expected);
+      throw Error('Unsupported fixture filter: ' + op);
+    });
+  };
+  return Object.entries(where).every(([field, filter]) => {
+    if (field === 'AND') return (Array.isArray(filter) ? filter : [filter]).every(f => correspondeWhere(row, f));
+    if (field === 'OR') return filter.some(f => correspondeWhere(row, f));
+    if (field === 'NOT') return !(Array.isArray(filter) ? filter : [filter]).some(f => correspondeWhere(row, f));
+    return valueMatches(row[field], filter);
+  });
+}
+function selecionarDocumento(guia) {
+  // Apply where before select: a PROCESSED query must never return a PENDING preparation.
+  return async ({ where = {}, select }) => !correspondeWhere(guia, where) ? null
+    : select ? Object.fromEntries(Object.keys(select).filter(k => select[k]).map(k => [k, guia[k]])) : guia;
+}
+
+const circularCompleta = { portalClientId: 'empresa', competencia: '2026-08', pgdasNumeroDeclaracao: '123', pgdasDeclaracaoFileId: 'declaracao', pgdasReciboFileId: 'recibo', dasTotal: 100 };
 beforeEach(() => {
   jest.clearAllMocks();
+  prisma.serproChamada.findFirst.mockResolvedValue(null);
   prisma.portalClient.findMany.mockResolvedValue([{ id: "empresa", cnpj: "12345678000100", companyId: "legacy" }]);
   prisma.company.findMany.mockResolvedValue([{ id: "legacy", regimeTributario: "SIMPLES" }]);
   prisma.guide.findFirst.mockResolvedValue(null);
@@ -40,6 +82,45 @@ test("horário DAS não executa outras rotinas e não exige e-mail", async () =>
   expect(syncPgdasByCompetencia).not.toHaveBeenCalled();
   expect(prepararAcompanhamentoParcelamentosEmpresa).not.toHaveBeenCalled();
   expect(prisma.guide.findFirst.mock.calls[0][0].where).toMatchObject({ parcelamentoId: null, OR: [{ sourceFileId: null }, { NOT: { sourceFileId: { startsWith: "PARC-" } } }] });
+});
+
+test('DAS mensal local em conferência impede consultas automáticas sem afirmar disponibilidade ou exigir ator novo', async () => {
+  prisma.guide.findFirst.mockImplementation(async ({ where, select }) =>
+    select?.id && where.status?.notIn ? { id: 'existente-em-conferencia' } : null);
+  const result = await runSerproPgdasdWorkerOnce({ routines: ['das'], competencia: '2026-08' });
+  expect(result.results[0].status).toBe('aguardando_conferencia');
+  expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
+  expect(syncPgdasByCompetencia).not.toHaveBeenCalled();
+  expect(SerproProcurationService.mock.results.at(-1).value.checkCompanyProcuration).not.toHaveBeenCalled();
+});
+
+test('011 P1 preparação PENDING vinculada à reserva conclui custódia somente local', async () => {
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue(circularCompleta);
+  const guia = documentoCustodiado();
+  guia.status = 'PENDING';
+  guia.extracted = { pgdasNumeroDeclaracao: '123', preparacaoCustodiaDas: true, rawPayload: { sintetico: true }, operacaoDas: { reservaId: 'reserva-local' } };
+  prisma.guide.findFirst.mockImplementation(selecionarDocumento(guia));
+  const reserva = { id: 'reserva-local', cnpj: '12345678000100', competencia: '2026-08', idSistema: 'PGDASD', idServico: 'GERARDAS12', status: 'incerta' };
+  prisma.serproChamada.findFirst.mockImplementation(async ({ where }) => correspondeWhere(reserva, where) ? reserva : null);
+  await runSerproPgdasdWorkerOnce({ routines: ['das'], competencia: '2026-08' });
+  expect(capturePgdasGuideForCompany).toHaveBeenCalledWith({ portalClientId: 'empresa', competencia: '2026-08',
+    existingGuideId: 'das', somenteDocumentos: true, somenteRecuperacaoLocal: true });
+  expect(SerproProcurationService.mock.results.at(-1).value.checkCompanyProcuration).not.toHaveBeenCalled();
+});
+
+test.each(['cancelled', 'other-pa', 'other-reservation'])('011 P1 never resumes an ineligible preparation: %s', async mode => {
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue(circularCompleta);
+  const guia = { ...documentoCustodiado(), status: mode === 'cancelled' ? 'CANCELLED' : 'PENDING',
+    competencia: mode === 'other-pa' ? '2026-07' : '2026-08',
+    extracted: { preparacaoCustodiaDas: true, rawPayload: { sintetico: true }, operacaoDas: { reservaId: 'reserva-local' } } };
+  prisma.guide.findFirst.mockImplementation(selecionarDocumento(guia));
+  const reserva = { id: mode === 'other-reservation' ? 'outra-reserva' : 'reserva-local', cnpj: '12345678000100',
+    competencia: guia.competencia, idSistema: 'PGDASD', idServico: 'GERARDAS12', status: 'incerta' };
+  prisma.serproChamada.findFirst.mockImplementation(async ({ where }) => correspondeWhere(reserva, where) ? reserva : null);
+  await runSerproPgdasdWorkerOnce({ routines: ['das'], competencia: '2026-08' });
+  expect(capturePgdasGuideForCompany.mock.calls.some(([args]) => args.existingGuideId === guia.id || args.somenteRecuperacaoLocal)).toBe(false);
+  if (mode === 'other-reservation') expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
+  // Cancellation or another PA does not prohibit a distinct new inclusion authorized by43.8.
 });
 
 test("contrato antigo acompanha sem abertura contábil e mesmo fora do Simples", async () => {
@@ -67,8 +148,8 @@ test("captura indisponível não equivale a nenhuma parcela devida", async () =>
 
 
 test("documentos do fechamento completos dispensam inclusive consulta de procuração", async () => {
-  prisma.guide.findFirst.mockResolvedValue({ id: "das", pdfBytes: Buffer.from("pdf") });
-  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ pgdasNumeroDeclaracao: "123", pgdasDeclaracaoFileId: "declaracao", pgdasReciboFileId: "recibo", dasTotal: 100 });
+  prisma.guide.findFirst.mockImplementation(selecionarDocumento(documentoCustodiado()));
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ ...circularCompleta });
   const result = await runSerproPgdasdWorkerOnce({ routines: ["das", "extrato"], competencia: "2026-08" });
   expect(result.results[0].status).toBe("documentos_ja_recuperados");
   expect(result.extratoJaSincronizado).toBe(1);
@@ -103,8 +184,8 @@ test("consulta negativa aguarda conferência sem repetir chamadas", async () => 
   expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
   expect(syncPgdasByCompetencia).not.toHaveBeenCalled();
 });
-test("DAS pronto não impede recuperar extrato ausente", async () => {
-  prisma.guide.findFirst.mockResolvedValue({ id: "das", pdfBytes: Buffer.from("pdf") });
+test("DAS histórico sem declaração vigente não impede recuperar extrato ausente", async () => {
+  prisma.guide.findFirst.mockImplementation(selecionarDocumento(documentoCustodiado()));
   await runSerproPgdasdWorkerOnce({ routines: ["das", "extrato"], competencia: "2026-08" });
   expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
   expect(syncPgdasByCompetencia).toHaveBeenCalledTimes(1);
@@ -112,7 +193,8 @@ test("DAS pronto não impede recuperar extrato ausente", async () => {
 
 
 test("DAS por upload encerra rotina sem procuração ou captura", async () => {
-  prisma.guide.findFirst.mockImplementation(async ({ where }) => where.source ? null : { id: "upload", source: "UPLOAD", pdfBytes: Buffer.from("pdf") });
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ ...circularCompleta, competencia: '2026-09' });
+  prisma.guide.findFirst.mockImplementation(selecionarDocumento(documentoCustodiado('2026-09', 'UPLOAD')));
   const result = await runSerproPgdasdWorkerOnce({ routines: ["das"], competencia: "2026-09" });
   expect(result.results[0].status).toBe("documentos_ja_recuperados");
   expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
@@ -136,7 +218,8 @@ test('procuração ausente bloqueia DAS e extrato na competência seguinte', asy
 // Caracterização 4.4: worker real com capacidades fiscais simuladas.
 test('44: reinício relê PDF persistido e não solicita nova captura', async () => {
   capturePgdasGuideForCompany.mockImplementationOnce(async () => {
-    prisma.guide.findFirst.mockResolvedValue({ id: 'das', pdfBytes: Buffer.from('pdf') });
+    prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ ...circularCompleta, competencia: '2026-10' });
+    prisma.guide.findFirst.mockImplementation(selecionarDocumento(documentoCustodiado('2026-10')));
     return { guide: { guideId: 'das' } };
   });
   const first = await runSerproPgdasdWorkerOnce({ routines: ['das'], competencia: '2026-10' });
@@ -147,10 +230,10 @@ test('44: reinício relê PDF persistido e não solicita nova captura', async ()
 });
 
 test('44: revogação posterior à seleção não é relida pelo worker antes da captura', async () => {
-  let active = true;
-  const check = jest.fn(async () => ({ status: active ? 'ATIVA' : 'REVOGADA', systems: ['00146'] }));
+  let active = true, checked = false;
+  const check = jest.fn(async () => { checked = true; return { status: active ? 'ATIVA' : 'REVOGADA', systems: ['00146'] }; });
   SerproProcurationService.mockImplementationOnce(() => ({ checkCompanyProcuration: check }));
-  prisma.guide.findFirst.mockImplementationOnce(async () => null).mockImplementationOnce(async () => { active = false; return null; });
+  acquireGuideLease.mockImplementationOnce(async () => ({ assertActive() { if (checked) active = false; }, release: jest.fn() }));
   await runSerproPgdasdWorkerOnce({ routines: ['das'], competencia: '2026-10' });
   expect(active).toBe(false);
   expect(check).toHaveBeenCalledTimes(1);
@@ -165,4 +248,21 @@ test('44: timeout é erro técnico, não ausência documental confirmada', async
   expect(result.results[0]).toMatchObject({ status: 'error', error: 'SERPRO_REQUEST_FAILED', retryable: true });
   expect(result.captured).toBe(0);
   expect(capturePgdasGuideForCompany).toHaveBeenCalledTimes(1);
+});
+
+test.each([false, true])('DAS com bytes, pendência de custódia/reserva (%s), aguarda contador sem consulta automática', async reservaIncerta => {
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue(circularCompleta);
+  const guia = documentoCustodiado();
+  if (!reservaIncerta) guia.extracted = {};
+  prisma.guide.findFirst.mockImplementation(selecionarDocumento(guia));
+  prisma.serproChamada.findFirst.mockResolvedValue(reservaIncerta ? { id: 'reserva', status: 'incerta' } : null);
+  const result = await runSerproPgdasdWorkerOnce({ routines: ['das'], competencia: '2026-08' });
+  expect(result.results.some(item => item.status === 'documentos_ja_recuperados')).toBe(false);
+  expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
+  expect(result.results[0].status).toBe('aguardando_conferencia');
+  expect(prisma.serproChamada.findFirst).toHaveBeenCalledWith({ where: {
+    cnpj: '12345678000100', competencia: '2026-08', idSistema: 'PGDASD',
+    idServico: { in: ['GERARDAS12', 'GERARDASCOBRANCA17'] }, status: { in: ['reservada', 'incerta'] },
+  } });
+  expect(syncPgdasByCompetencia).not.toHaveBeenCalled();
 });

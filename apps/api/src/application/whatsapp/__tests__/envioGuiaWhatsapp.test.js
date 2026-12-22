@@ -1,3 +1,6 @@
+import { envioDasCancelado, exigirEnvioDasNaoCancelado } from '../../../composition/envioDas.js';
+import { createHash } from 'node:crypto';
+import { revisaoConferenciaDas } from '../../../modules/fiscal/publicPgdas.js';
 jest.mock("../ConsentimentoWhatsappService.js", () => ({ conferirEnvioConsentido: jest.fn(async () => {}), lerConsentimentoWhatsapp: jest.fn(async () => null), processarConsentimentoWhatsapp: jest.fn(async () => null) }));
 // O ENVIO DA GUIA POR WHATSAPP — o caminho inteiro, sem UMA chamada de rede.
 //
@@ -25,7 +28,15 @@ jest.mock("../../guides/GuideStorageService.js", () => ({ GuideStorageService: j
 
 jest.mock("../../../infrastructure/db/prisma.js", () => ({
   prisma: {
+    // O conflito real entre conexões é coberto em lote33EnvioDas.postgres; aqui só o adapter SQL.
+    $queryRaw: jest.fn(async (sql, key) => {
+      if (!sql.join('').includes('INSERT INTO "AppSetting"') || !key?.startsWith('fs12_coord_v1:')) throw Error('SQL não suportado pela fixture');
+      return [{value:{v:1,revision:1}}];
+    }),
     portalClient: { findUnique: jest.fn() },
+    appSetting: { findMany: jest.fn(async()=>[]) },
+    companyMonthlyCircular: { findUnique: jest.fn() },
+    apuracaoSnapshot: { findUnique: jest.fn() },
     templateWhatsapp: { findUnique: jest.fn() },
     guide: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
     envioGuia: { findMany: jest.fn(), findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), upsert: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
@@ -60,8 +71,16 @@ const CONTATO = {
   id: "c1", portalClientId: "emp1", nome: "Maria Silva", telefoneE164: "5521999998888",
   optInEm: new Date("2026-01-10"), ativo: true,
 };
+const conferirFixtureDas = guia => {
+  if (guia.tipo !== 'SIMPLES' || guia.parcelamentoId || guia.parcelaId) return guia;
+  const data = new Date('2026-07-01T10:00:00.001Z');
+  Object.assign(guia, { updatedAt: data, reviewedAt: data, reviewedByUserId: 'contador-sintetico' });
+  guia.extracted = { ...(guia.extracted || {}), conferenciaManualDas: { autorId: 'contador-sintetico',
+    conferidaEm: data.toISOString(), revisao: revisaoConferenciaDas(guia), numeroDeclaracao: '' } };
+  return guia;
+};
 const GUIA = {
-  id: "g1", portalClientId: "emp1", tipo: "SIMPLES", competencia: "2026-07",
+  id: "g1", portalClientId: "emp1", source: "LOCAL", tipo: "SIMPLES", competencia: "2026-07",
   valor: 1243.8, vencimento: new Date("2026-08-20T00:00:00.000Z"), status: "PROCESSED",
   emailStatus: "PENDING", emailSentAt: null, emailAttempts: 0,
   portalClient: { id: "emp1", razao: "LENTE LTDA", cnpj: "11222333000181" },
@@ -94,6 +113,8 @@ describe("lote por vencimento", () => {
 
 let fetchNativo;
 const pdf = () => Buffer.from("%PDF-1.4 guia");
+Object.assign(GUIA, { pdfBytes: pdf(), hash: createHash('sha256').update(pdf()).digest('hex') });
+conferirFixtureDas(GUIA);
 
 function clienteFalso(resultado = { wamid: "wamid.OK" }) {
   return {
@@ -106,6 +127,9 @@ function clienteFalso(resultado = { wamid: "wamid.OK" }) {
 
 /** O estado de partida: nenhum envio registrado, contato com opt-in, template aprovado. */
 function cenarioLimpo({ guias = [GUIA], contatos = [CONTATO], template = TEMPLATE_APROVADO, envios = [] } = {}) {
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue(null);
+  prisma.apuracaoSnapshot.findUnique.mockResolvedValue(null);
+  for (const g of guias) conferirFixtureDas(g);
   prisma.guide.findFirst.mockImplementation(async ({ where }) => guias.find(g => g.id === where.id) || null);
   prisma.guide.updateMany.mockResolvedValue({ count: 1 });
   prisma.templateWhatsapp.findUnique.mockResolvedValue(template);
@@ -115,7 +139,7 @@ function cenarioLimpo({ guias = [GUIA], contatos = [CONTATO], template = TEMPLAT
   ));
   prisma.envioGuia.findMany.mockResolvedValue(envios);
   // ⚠ O PDF é buscado POR ID no instante do envio — ver `carregarPdfDaGuia`.
-  prisma.guide.findUnique.mockResolvedValue({ pdfBytes: pdf(), storageKey: null });
+  prisma.guide.findUnique.mockImplementation(async ({where}) => { const g=guias.find(item=>item.id===where.id); return g ? { ...g, pdfBytes: pdf(), storageKey: null } : null; });
   prisma.contatoWhatsapp.findMany.mockResolvedValue(contatos);
   prisma.contatoWhatsapp.updateMany.mockResolvedValue({ count: 1 });
   prisma.envioGuia.findUnique.mockResolvedValue(null);
@@ -600,12 +624,13 @@ describe("⚠⚠ o PDF é buscado por id — o `select` do envio não o traz", (
   });
 
   it("`carregarPdfDaGuia` acha os bytes que o `select` deixou de fora", async () => {
-    const client = { guide: { findUnique: jest.fn(async () => ({ pdfBytes: pdf(), storageKey: null })) } };
+    const client = { guide: { findUnique: jest.fn(async () => ({ ...GUIA, pdfBytes: pdf(), storageKey: null })) } };
     const buffer = await carregarPdfDaGuia({ id: "g1" }, client);
     expect(buffer?.length).toBeGreaterThan(0);
-    expect(client.guide.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "g1" }, select: { pdfBytes: true, storageKey: true } }),
-    );
+    // Complete reread is required for identity guards; the batch select still excludes bytes.
+    expect(client.guide.findUnique).toHaveBeenCalledTimes(1);
+    expect(client.guide.findUnique).toHaveBeenCalledWith({ where: { id: "g1" } });
+    expect(await client.guide.findUnique.mock.results[0].value).toMatchObject({id:'g1',portalClientId:'emp1',source:'LOCAL',tipo:'SIMPLES',competencia:'2026-07'});
   });
 
   it("⚠ o envio SEM `carregarPdf` injetado manda a guia — é o caminho de produção", async () => {
@@ -620,7 +645,7 @@ describe("⚠⚠ o PDF é buscado por id — o `select` do envio não o traz", (
 
   it("PDF ausente DE VERDADE continua recusando nomeado — a guarda não foi removida", async () => {
     cenarioLimpo();
-    prisma.guide.findUnique.mockResolvedValue({ pdfBytes: null, storageKey: null });
+    prisma.guide.findUnique.mockResolvedValue({ ...GUIA, pdfBytes: null, storageKey: null });
     const cliente = clienteFalso();
     const r = await enviarGuiaPorWhatsapp({ guide: GUIA, contato: CONTATO, canal: TEMPLATE_APROVADO, cliente });
     expect(r).toMatchObject({ ok: false, motivo: MOTIVOS_SERVICO.GUIA_SEM_PDF, podeTentarDeNovo: false });
@@ -812,4 +837,34 @@ describe('guarda do envio automático no consumidor WhatsApp',()=>{
   expect(uploaded).toBe(true);expect(templates).toBe(0);expect(result.enviada).not.toBe(true);
   expect(beforeDispatch.mock.calls.length).toBeGreaterThan(2);
  });
+});
+
+ test('cancelamento: legado sem marcador não calcula revisão inválida; marcador presente mantém falha fechada',async()=>{
+ const guide={tipo:'SIMPLES',vencimento:new Date('invalid'),portalClientId:'emp1',competencia:'2026-08'};
+ expect(envioDasCancelado(guide)).toBe(false);
+ const cancelada={...guide,extracted:{cancelamentoEnvioDas:{revisaoDocumento:'revisao-anterior'}}};
+ // 43.6: a solicitação cancelada independe da revisão e da data atuais.
+ expect(envioDasCancelado(cancelada)).toBe(true);
+ await expect(exigirEnvioDasNaoCancelado(cancelada,prisma)).rejects.toMatchObject({code:'SN_DAS_ENVIO_CANCELADO'});
+ });
+
+ test('009 consumidor WhatsApp usa reserva da capability antes de transportar',async()=>{
+   cenarioLimpo();const cliente=clienteFalso();let owned=false;
+   const guard={beforeDispatch:jest.fn(async()=>{}),reserveWhatsapp:jest.fn(async(args,reserve)=>{expect(args).toMatchObject({guide:GUIA,canal:'WHATSAPP',destino:CONTATO.telefoneE164});const result=await reserve(prisma);owned=result.reservado;return result;})};
+   const original=cliente.enviarGuia.getMockImplementation();cliente.enviarGuia.mockImplementation(async(...args)=>{expect(owned).toBe(true);return original(...args);});
+   const result=await enviarGuiaPorWhatsapp({guide:GUIA,contato:CONTATO,canal:TEMPLATE_APROVADO,cliente,carregarPdf:pdf,operationsGuard:guard});
+   expect(result.enviada).toBe(true);expect(guard.reserveWhatsapp).toHaveBeenCalledTimes(1);expect(cliente.enviarGuia).toHaveBeenCalledTimes(1);
+ });
+
+test('cancelamento: WhatsApp bloqueia marca persistida com data invalida antes de reserva e transporte',async()=>{
+ const guide={...GUIA,extracted:{...GUIA.extracted,cancelamentoEnvioDas:{revisaoDocumento:'revisao-anterior'}}};
+ cenarioLimpo({guias:[guide]});
+ // A conferência existente precede o dado inválido, que não pode apagar o cancelamento.
+ guide.vencimento=new Date('invalid');
+ const cliente=clienteFalso();
+ const result=await enviarGuiaPorWhatsapp({guide,contato:CONTATO,canal:TEMPLATE_APROVADO,cliente,carregarPdf:pdf});
+ expect(result).toMatchObject({ok:false,estado:'bloqueado',enviada:false,motivo:'SN_DAS_ENVIO_CANCELADO'});
+ expect(prisma.envioGuia.upsert).not.toHaveBeenCalled();
+ expect(prisma.envioGuiaTentativa.create).not.toHaveBeenCalled();
+ expect(cliente.enviarGuia).not.toHaveBeenCalled();
 });

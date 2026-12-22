@@ -1,3 +1,6 @@
+import { exigirAceiteIntegralEmail } from '../modules/communication/public.js';
+import { conferirEnvioDasAntesEfeito } from '../composition/envioDas.js';
+import { exigirCustodiaDasVigente } from '../composition/custodiaSn.js';
 import { conferirParcelasParaEnvio, bloqueioEnvioParcela, SELECT_PARCELA_ENVIO } from "../application/guides/GuiaParcelaEnvioGuard.js";
 import { log } from "../config.js";
 import { conferirAutomacaoCicloFiscal } from '../application/fiscal/AutomacaoCicloFiscalService.js';
@@ -157,6 +160,7 @@ async function processOneGuide({ guide, emailService, operationsGuard = null }) 
     try {
       await validarDestinatariosAtuais(source.portalClientId, to);
       await conferirParcelasParaEnvio([source]);
+      await conferirEnvioDasAntesEfeito(source, prisma);
       await conferirContextoCicloFiscal(prisma, { requireCompany: true, portalClientId: source.portalClientId });
       if (operationsGuard) await operationsGuard.beforeDispatch({ guide: source, canal: 'EMAIL', destino: to, pdfBytes: fileBuffer });
       const receipt = await emailService.send({
@@ -164,14 +168,16 @@ async function processOneGuide({ guide, emailService, operationsGuard = null }) 
         subject,
         html,
         attachments: [{ path: tmpPath, filename: fileName }],
-        ...(operationsGuard ? { beforeDispatch: async () => {
+        beforeDispatch: async () => {
           await validarDestinatariosAtuais(source.portalClientId, to);
           await conferirParcelasParaEnvio([source]);
+      await conferirEnvioDasAntesEfeito(source, prisma);
           await conferirContextoCicloFiscal(prisma, { requireCompany: true, portalClientId: source.portalClientId });
-          await operationsGuard.beginDispatch({ guide: source, canal: 'EMAIL', destino: to, pdfBytes: fileBuffer });
+          if (operationsGuard) await operationsGuard.beginDispatch({ guide: source, canal: 'EMAIL', destino: to, pdfBytes: fileBuffer });
           operationsStarted = true;
-        } } : {}),
+        },
       });
+      exigirAceiteIntegralEmail(receipt,to);
       if (operationsGuard) {
         if (!operationsStarted) throw Object.assign(new Error('O transporte não confirmou a guarda da prévia.'), { code: 'OPERATIONS_EMAIL_INDETERMINADO' });
         operationsReceipt = receipt;
@@ -197,13 +203,13 @@ async function processOneGuide({ guide, emailService, operationsGuard = null }) 
     if (operationsGuard) await operationsGuard.completeDispatch({ guideId: source.id, receipt: operationsReceipt });
     return { guideId: source.id, status: "SENT", to };
   } catch (err) {
-    const uncertain = operationsGuard && operationsStarted;
-    const message = uncertain ? 'O envio pode ter sido aceito. Concilie o histórico antes de qualquer nova tentativa.' : err?.message || 'unknown_error';
-    const canRetry = !operationsGuard && !err?.code?.startsWith('CICLO_FISCAL_') && !err?.code?.startsWith('AUTOMACAO_EMPRESA_') && attempts < MAX_ATTEMPTS;
+    const uncertain = operationsStarted;
+    const message = uncertain ? 'ENVIO_RESULTADO_INCERTO: O envio pode ter sido aceito. Concilie o histórico antes de qualquer nova tentativa.' : err?.message || 'unknown_error';
+    const canRetry = !uncertain && !operationsGuard && !err?.code?.startsWith('CICLO_FISCAL_') && !err?.code?.startsWith('AUTOMACAO_EMPRESA_') && attempts < MAX_ATTEMPTS;
     await prisma.guide.update({
       where: { id: source.id },
       data: {
-        emailStatus: "ERROR",
+        emailStatus: uncertain ? "SENDING" : "ERROR",
         emailLastError: message,
         emailNextRetryAt: canRetry ? calcNextRetryAt(attempts) : null,
       },

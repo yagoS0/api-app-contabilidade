@@ -113,13 +113,43 @@ async function executarPgdasd(options = {}) {
       try {
         await comAutomacaoEmpresa(company.id, async () => {
         let documentos = null;
+        let dasMensalExistente = false;
         let consultaNegativa = false;
         if (company.regimeTributario === "SIMPLES") {
-          const [circular, guide] = await Promise.all([
+          const [circular, guide, mensal] = await Promise.all([
             prisma.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: company.id, competencia } } }),
-            prisma.guide.findFirst({ where: whereDasSalvo(company.id, competencia), orderBy: { updatedAt: "desc" }, select: { id: true, pdfBytes: true } }),
+            prisma.guide.findFirst({ where: whereDasSalvo(company.id, competencia), orderBy: { updatedAt: "desc" } }),
+            // A presença local basta para impedir custo; ausência não comprova PJ completa.
+            prisma.guide.findFirst({ where: { portalClientId: company.id, competencia, tipo: 'SIMPLES',
+              parcelamentoId: null, numeroParcela: null, parcela: null, status: { notIn: ['CANCELLED'] },
+              OR: [{ status: { not: 'VAZIO' } }, { pdfBytes: { not: null } }, { storageKey: { not: null } }, { storageUrl: { not: null } }] }, select: { id: true } }),
           ]);
+          dasMensalExistente = Boolean(mensal);
           documentos = await consultarDisponibilidadePgdas(circular, guide, company, competencia);
+          const reservaPendente = await prisma.serproChamada.findFirst({where:{cnpj:String(company.cnpj || '').replace(/\D/g,''),competencia,
+            idSistema:'PGDASD',idServico:{in:['GERARDAS12','GERARDASCOBRANCA17']},status:{in:['reservada','incerta']}}});
+          if (reservaPendente) documentos = {...documentos,das:false};
+          // Preparation is not availability: keep the PROCESSED selector unchanged.
+          const preparacao = dasMensalExistente && !documentos.das ? await prisma.guide.findFirst({
+            where: { portalClientId: company.id, competencia, tipo: 'SIMPLES', source: 'SERPRO', status: 'PENDING',
+              parcelamentoId: null, numeroParcela: null, parcela: null,
+              extracted: { path: ['preparacaoCustodiaDas'], equals: true } }, orderBy: { updatedAt: 'desc' },
+          }) : null;
+          const recuperavel = preparacao || guide;
+          const reservaPreparacao = recuperavel?.extracted?.operacaoDas?.reservaId ? await prisma.serproChamada.findFirst({
+            where: { id: recuperavel.extracted.operacaoDas.reservaId, cnpj: String(company.cnpj || '').replace(/\D/g,''),
+              competencia, idSistema: 'PGDASD', idServico: { in: ['GERARDAS12','GERARDASCOBRANCA17'] },
+              status: { in: ['reservada','incerta','ok'] } },
+          }) : null;
+          // Concluir a resposta já custodiada não é consultar novamente o provedor.
+          // A captura recebe proibição explícita de transporte e confere a reserva exata.
+          if (dasMensalExistente && recuperavel?.source === 'SERPRO' && recuperavel.extracted?.rawPayload
+            && recuperavel.extracted?.preparacaoCustodiaDas && reservaPreparacao?.id
+            && (!reservaPendente || reservaPendente.id === reservaPreparacao.id)) {
+            await capturePgdasGuideForCompany({ portalClientId: company.id, competencia,
+              existingGuideId: recuperavel.id, somenteDocumentos: true, somenteRecuperacaoLocal: true });
+            documentos = { ...documentos, das: true };
+          }
           if (circular?.pgdasNumeroDeclaracao && !documentos.extrato) {
             results.push({ companyId: company.id, competencia, status: 'aguardando_conferencia' });
             extratoResults.push({ companyId: company.id, competencia, status: 'documento_local_indisponivel', requerAcao: true });
@@ -131,11 +161,11 @@ async function executarPgdasd(options = {}) {
             consultaNegativa = true;
             extratoResults.push({ companyId: company.id, competencia, status: "declaracao_nao_localizada", requerAcao: true });
           }
-          const faltaDas = !consultaNegativa && janelaAberta("das") && idsDas.has(company.id) && !documentos.das;
+          const faltaDas = !consultaNegativa && janelaAberta("das") && idsDas.has(company.id) && !documentos.das && !dasMensalExistente;
           const faltaExtrato = !consultaNegativa && janelaAberta("extrato") && idsExtrato.has(company.id) && !documentos.extrato;
           const temParcelamento = INTEGRACAO_SERPRO_PARCELAMENTO && janelaAberta("parcelamento") && idsParcelamento.has(company.id);
           if (!faltaDas && !faltaExtrato && !temParcelamento) {
-            results.push({ companyId: company.id, competencia, status: consultaNegativa ? "aguardando_conferencia" : "documentos_ja_recuperados" });
+            results.push({ companyId: company.id, competencia, status: consultaNegativa || (dasMensalExistente && !documentos.das) ? "aguardando_conferencia" : "documentos_ja_recuperados" });
             if (!consultaNegativa && janelaAberta("extrato") && idsExtrato.has(company.id)) extratoResults.push({ companyId: company.id, competencia, status: "extrato_ja_sincronizado" });
             return;
           }
@@ -221,14 +251,9 @@ async function executarPgdasd(options = {}) {
           return;
         }
 
-        // Stage 1: Captura inicial (apenas no/após fetchDay e se ainda não houver guia para a competência)
-        // eslint-disable-next-line no-await-in-loop
-        const existingForCompetencia = await prisma.guide.findFirst({
-          where: whereDasSalvo(company.id, competencia),
-          select: { id: true, pdfBytes: true },
-        });
-
-        if (janelaAberta("das") && idsDas.has(company.id) && !documentos?.das && !existingForCompetencia?.pdfBytes?.length) {
+        // Bytes isolados não encerram a obrigação. A captura existente relê a
+        // identidade/custódia e reconcilia a reserva antes de decidir emitir.
+        if (janelaAberta("das") && idsDas.has(company.id) && !documentos?.das && !dasMensalExistente) {
           try {
             // eslint-disable-next-line no-await-in-loop
             lease.assertActive(); options.assertActive?.();

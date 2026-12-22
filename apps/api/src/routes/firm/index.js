@@ -1,11 +1,19 @@
-import { lerDownloadDocumentoPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas } from '../../composition/documentosPgdas.js';
+import { dasMensal } from '../../modules/fiscal/publicPgdas.js';
+import { randomUUID } from 'node:crypto';
+import { avaliarAcessoEmpresaEscritorio } from '../../modules/identity/public.js';
+import { guiaCancelada, STATUS_GUIA_CANCELADA } from '../../modules/guides/domain/classificacaoDocumento.js';
+import { coordenarEnvioDas, cancelarEnvioDasNaTransacao, revisaoCancelamentoEnvioDas, exigirSemEnvioDasPendente } from '../../composition/envioDas.js';
+import { conferirDasManual } from '../../composition/conferenciaManualDas.js';
+import { lerDownloadDocumentoPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas, restringirEntregaPgdas } from '../../composition/documentosPgdas.js';
+import { autorizarLeituraGrupo } from '../../composition/grupoEstabelecimentosPgdas.js';
+import { lerDocumentoCustodiadoSn, autorizarHistoricoSn } from '../../composition/custodiaSn.js';
 import { prepararAtualizacaoRegimeHistorico, aplicarAtualizacaoRegimeHistorico } from '../../composition/atualizacaoRegimeHistorico.js';
 import { lerAgendaEventosGlobal, salvarAgendaEventosGlobal } from '../../application/fiscal/serpro/AgendaEventosService.js';
 import { createSolicitacoesRouter } from './solicitacoes.js';
 import { travarPessoasDoCadastro, exigirPessoasCompativeis } from '../../application/company/pessoasDoCadastro.js';
 import { createReclassificarDocumentoGuiaRouter } from './reclassificarDocumentoGuia.js';
 import { travarGuiaArrecadatoria } from '../../application/guides/lib/documentoNaoArrecadatorio.js';
-import { atualizarGuiaComEvidencia } from '../../application/guides/atualizarGuiaComEvidencia.js';
+import { tipoGuiaDesconhecido, atualizarGuiaComEvidencia, exigirSnapshotGuia, erroGuiaAlterada, MENSAGEM_GUIA_ALTERADA } from '../../application/guides/atualizarGuiaComEvidencia.js';
 import { createPgdasHistoricoRouter } from "./pgdasHistorico.js";
 import { criarRotasConsultaCnpj } from '../consultaCnpjHttp.js';
 import { anexarAlertasMonitoramento, anexarDocumentosMonitoramento } from "../../application/fiscal/serpro/alertasMonitoramento.js";
@@ -22,7 +30,7 @@ import { dataDoComprovante } from "../../application/guides/lib/comprovantePagam
 import { createLaboratorioRouter } from "./laboratorio.js";
 import { createPendenciasManuaisRouter } from './pendenciasManuais.js';
 import { Router } from "express";
-import { manualTasks, taskSummary, respondWithTask, captureTaskResponse, backgroundRoute, listTaskRecords } from "../../application/tasks/ManualTaskService.js";
+import { contextoPedidoManualEnvio, manualTasks, taskSummary, respondWithTask, captureTaskResponse, backgroundRoute, listTaskRecords } from "../../application/tasks/ManualTaskService.js";
 import { createExportacaoLoteRouter } from "./exportacaoLote.js";
 import { responderFluxoDeCaixa } from "../fluxoDeCaixaHttp.js";
 import { createAtendimentoPushRouter } from "./atendimentoPush.js";
@@ -132,6 +140,7 @@ import {
 } from "../../application/companies/CompanyProvisioningService.js";
 import {
   getFriendlyGuideMessage,
+  exigirAusenciaDasMensal,
   getGuidePdfBuffer,
   hashPdf,
   listPendingGuidesReport,
@@ -156,7 +165,7 @@ import {
   mensagemSemEmailCadastrado,
   mensagemEnvioNaoFeitoPorLock,
 } from "../../application/guides/guideEmailCopy.js";
-import { isMonthClosed } from "../../application/accounting/fechamentoContabil.js";
+import { isMonthClosed, bloquearFechamentoContabil } from "../../application/accounting/fechamentoContabil.js";
 import {
   getGuideRuntimeSettings,
   updateGuideRuntimeSettings,
@@ -591,6 +600,113 @@ function sanitizeFirmRole(role) {
   const value = String(role || "STAFF").toUpperCase();
   if (!["FIRM_ADMIN", "ACCOUNTANT", "STAFF"].includes(value)) return "STAFF";
   return value;
+}
+
+// Seção43.9: ambas as operações exigem o papel efetivo do vínculo, inclusive do admin.
+async function exigirAcessoVazioEmpresa(portalClientId, userId, db = prisma) {
+  if (db !== prisma) {
+    await db.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR SHARE`;
+    await db.$queryRaw`SELECT "companyId" FROM "CompanyFirmAccess" WHERE "companyId" = ${portalClientId} AND "userId" = ${userId} FOR SHARE`;
+  }
+  const [user, link] = await Promise.all([
+    db.user.findUnique({ where: { id: userId } }),
+    db.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId: portalClientId, userId } } }),
+  ]);
+  // O avaliador global admite bypass admin; aqui avaliar só a identidade e o vínculo.
+  const access = avaliarAcessoEmpresaEscritorio({ user: user && { id: user.id }, link, minRole: 'ACCOUNTANT' });
+  if (user?.status !== 'active' || user.accountType !== 'FIRM'
+      || !['admin', 'contador'].includes(String(user.role).toLowerCase()) || access.error)
+    throw Object.assign(new Error('Acesso à empresa não confirmado.'), { code: 'forbidden', status: 403 });
+}
+
+async function autorizarIdentificacaoGuia(db, guide, userId, destino) {
+  await exigirAcessoVazioEmpresa(destino, userId, db);
+  if (guide.portalClientId) {
+    await exigirAcessoVazioEmpresa(guide.portalClientId, userId, db);
+    if (guide.portalClientId !== destino) throw Object.assign(new Error('A guia já está vinculada. Exclua e importe na empresa correta.'), {code:'GUIA_EMPRESA_IMUTAVEL',status:409});
+  } else if (guide.source !== 'UPLOAD' || guide.extracted?.uploadAutorId !== userId) {
+    throw Object.assign(new Error('Autoria do upload não comprovada. Importe novamente na empresa correta.'), {code:'forbidden',status:403});
+  }
+}
+function exigirPrimeiraIdentificacao(guide, tipo, competencia) {
+  const tipoDesconhecido = tipoGuiaDesconhecido(guide);
+  if (guide.status === 'PROCESSED' || (!tipoDesconhecido && guide.tipo !== tipo)
+      || guide.liberadaCliente || guide.emailSentAt || ['SENT','SENDING'].includes(guide.emailStatus) || guide.emailAttempts > 0
+      || (dasMensal(guide) && guide.competencia && guide.competencia !== competencia))
+    throw Object.assign(new Error('A guia já foi identificada. Exclua e insira novamente para corrigir.'), {code:'GUIA_IDENTIDADE_IMUTAVEL',status:409});
+}
+async function confirmarIdentificacaoGuia(guide, userId, destino, tipo, competencia, construirDados) {
+  try {
+    return await prisma.$transaction(async tx => {
+      await autorizarIdentificacaoGuia(tx,guide,userId,destino);
+      if (guide.portalClientId) await exigirSemEnvioDasPendente(tx,{portalClientId:guide.portalClientId,competencia:guide.competencia,guideId:guide.id,cancelarGuia:true});
+      if (tipo==='SIMPLES' && !guide.parcelamentoId && !guide.numeroParcela)
+        await exigirAusenciaDasMensal(tx,{portalClientId:destino,competencia,autorId:userId,existingGuideId:guide.id});
+      return atualizarGuiaComEvidencia(tx, guide.id, atual => {
+      exigirPrimeiraIdentificacao(atual, tipo, competencia);
+      return {...construirDados(atual),extracted:{...(atual.extracted || {}),identificacaoTipoPendente:false}};
+    }, {esperado:guide, autorizar:atual=>autorizarIdentificacaoGuia(tx, atual, userId, destino)});
+    }, {isolationLevel:'Serializable'});
+  } catch (error) { if (error?.code === 'P2034') throw erroGuiaAlterada(); throw error; }
+}
+
+// VAZIO mensal é um marcador sem documento; nunca uma preparação ou guia descaracterizada.
+const RELACOES_MARCADOR_DAS = ['taxDocuments', 'accountingEntries', 'envios', 'tributosParcela', 'composicoesParcelamento'];
+const INCLUDE_MARCADOR_DAS = { parcela: true, _count: { select: Object.fromEntries(RELACOES_MARCADOR_DAS.map(k => [k, true])) } };
+const CAMPOS_DOCUMENTAIS_MARCADOR_DAS = ['pdfBytes', 'hash', 'sourceFileId', 'sourcePath', 'storageKey', 'storageUrl',
+  'storageProvider', 'driveFinalFileId', 'driveInboxFolderId', 'driveFinalFolderId', 'comprovantePdfFileId',
+  'serproService', 'serproLastCheckedAt', 'serproLastSeenAt', 'serproLastCheckResult', 'valor', 'valorOriginal',
+  'vencimento', 'cnpj', 'linhaDigitavel', 'linhaDigitavelLidaEm', 'linhaDigitavelMotivo', 'linhaDigitavelValorLidoCentavos',
+  'emailStatus', 'emailSentAt', 'emailLastError', 'emailNextRetryAt', 'paymentStatusSource', 'paymentConfirmedAt',
+  'paymentConfirmedByUserId', 'clienteConfirmouEm', 'clienteConfirmouPorUserId', 'lancamentoId', 'dataBaixa', 'quantidadeParcelas', 'anoMesParcela', 'parcelaEstado', 'liberadaEm', 'liberadaPor'];
+function marcadorVazioDasPuro(guide) {
+  return dasMensal(guide) && guide.status === 'VAZIO' && guide.source === 'MANUAL' && !guiaCancelada(guide)
+    && CAMPOS_DOCUMENTAIS_MARCADOR_DAS.every(k => guide[k] == null)
+    && (guide.extracted == null || (typeof guide.extracted === 'object' && !Array.isArray(guide.extracted) && Object.keys(guide.extracted).length === 0))
+    && guide.errors == null && !guide.emailAttempts && !guide.liberadaCliente && !guide.baixada
+    && RELACOES_MARCADOR_DAS.every(k => guide._count?.[k] === 0);
+}
+const erroReferenciaMensalPreservada = () => Object.assign(new Error('Já existe uma referência de DAS mensal. Use o cancelamento da guia para excluí-la.'), { code: 'guide_already_present', status: 409 });
+async function alterarMarcadorVazioDas({ portalClientId, competencia, userId, auditoria, remover = false }) {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(73517001)`;
+    await exigirAcessoVazioEmpresa(portalClientId,userId,tx);
+    const [user, link] = await Promise.all([
+      tx.user.findUnique({ where: { id: userId } }),
+      tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId: portalClientId, userId } } }),
+    ]);
+    const access = avaliarAcessoEmpresaEscritorio({ user, link, minRole: 'ACCOUNTANT' });
+    if (user?.status !== 'active' || user.accountType !== 'FIRM' || !['admin', 'contador'].includes(String(user.role).toLowerCase()) || access.error)
+      throw Object.assign(new Error('Acesso à empresa não confirmado.'), { code: 'forbidden', status: 403 });
+    await bloquearFechamentoContabil(tx, portalClientId);
+    if (await isMonthClosed(portalClientId, competencia, tx))
+      throw Object.assign(new Error('Mês fechado — reabra a empresa para alterar guias desta competência.'), { code: 'mes_fechado', status: 409 });
+    const where = { portalClientId, competencia, tipo: 'SIMPLES', parcelamentoId: null, numeroParcela: null, parcela: null,
+      status: remover ? 'VAZIO' : { notIn: ['CANCELLED', 'DOCUMENTO_NAO_ARRECADATORIO'] } };
+    const referencias = await tx.guide.findMany({ where, include: INCLUDE_MARCADOR_DAS });
+    if (referencias.length > 1) throw erroGuiaAlterada();
+    if (referencias.some(g => !marcadorVazioDasPuro(g))) throw erroReferenciaMensalPreservada();
+    if (remover) {
+      let removed = 0;
+      for (const guia of referencias) {
+        const deleted = await tx.guide.deleteMany({ where: { ...where, id: guia.id, updatedAt: guia.updatedAt, source: 'MANUAL',
+          ...Object.fromEntries(CAMPOS_DOCUMENTAIS_MARCADOR_DAS.map(k => [k, null])),
+          ...Object.fromEntries(RELACOES_MARCADOR_DAS.map(k => [k, { none: {} }])),
+        } });
+        if (deleted.count !== 1) throw Object.assign(new Error('Esta guia foi alterada durante a operação. Atualize a página e tente novamente.'), { code: 'GUIA_ALTERADA', status: 409 });
+        await tx.appSetting.create({data:{key:'guia_vazio_removido:'+guia.id,value:{guideId:guia.id,portalClientId,tipo:'SIMPLES',competencia,autorId:userId,removidoEm:new Date().toISOString()}}});
+        removed += deleted.count;
+      }
+      return { ok: true, removed };
+    }
+    const data = { status: 'VAZIO', source: 'MANUAL', reviewedByUserId: userId, reviewedAt: new Date(), ...auditoria };
+    if (!referencias.length) return tx.guide.create({ data: { portalClientId, competencia, tipo: 'SIMPLES', ...data } });
+    return atualizarGuiaComEvidencia(tx, referencias[0].id, atual => {
+      if (atual.portalClientId !== portalClientId || atual.competencia !== competencia || !marcadorVazioDasPuro(atual))
+        throw erroReferenciaMensalPreservada();
+      return data;
+    }, { includeAtual: INCLUDE_MARCADOR_DAS, esperado: referencias[0] });
+  }, { isolationLevel: 'Serializable' });
 }
 
 export function createFirmPortalRouter({ ensureAuthorized, log }) {
@@ -2628,6 +2744,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     try {
       const uploadRequestId = req.get("x-request-id") || req.get("X-Request-Id");
       const uploadResult = await processUploadedGuides({
+        autorId: req.auth.user.id,
         files,
         requestId: uploadRequestId || undefined,
       });
@@ -2801,6 +2918,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       }
       try {
         const result = await uploadGuideForPortalClient({
+          autorId: req.auth.user.id,
           portalClientId: companyId,
           fileBuffer: file.buffer,
           fileName: file.originalname || "guia.pdf",
@@ -2857,15 +2975,24 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     const competencia = normalizeCompetencia(req.body?.competencia || "");
     if (!portalClientId) return res.status(400).json({ ok: false, error: "portal_client_id_required" });
     if (!competencia) return res.status(400).json({ ok: false, error: "competencia_invalida" });
-    if (await isMonthClosed(portalClientId, competencia)) {
-      return res.status(409).json({ ok: false, error: "mes_fechado", message: "Mês fechado — reabra a empresa para alterar guias desta competência." });
-    }
     try {
+      if (tipo !== 'SIMPLES') await exigirAcessoVazioEmpresa(portalClientId, String(req.auth.user.id));
+      if (tipo !== 'SIMPLES' && await isMonthClosed(portalClientId, competencia)) {
+        return res.status(409).json({ ok: false, error: "mes_fechado", message: "Mês fechado — reabra a empresa para alterar guias desta competência." });
+      }
+      if (tipo === 'SIMPLES') {
+        const guide = await alterarMarcadorVazioDas({ portalClientId, competencia, userId: String(req.auth.user.id),
+          auditoria: { vazioEm: new Date(), vazioPor: req.auth.user.id, vazioMotivo: String(req.body?.motivo || '').trim() || null } });
+        return res.json({ ok: true, guideId: guide.id, status: guide.status,
+          vazioEm: guide.vazioEm, vazioPor: guide.vazioPor, vazioMotivo: guide.vazioMotivo });
+      }
+
       // Idempotente: se já existe guia (qualquer status) pra (empresa, tipo, competência),
       // não sobrescreve uma guia real PROCESSED; só cria o marcador VAZIO quando não há guia real.
       const existing = await prisma.guide.findFirst({
-        where: { portalClientId, tipo, competencia, status: { not: 'DOCUMENTO_NAO_ARRECADATORIO' } },
-        select: { id: true, status: true },
+        where: { portalClientId, tipo, competencia, parcelamentoId:null,numeroParcela:null,parcela:null,
+          status: { notIn: ['DOCUMENTO_NAO_ARRECADATORIO','CANCELLED'] } },
+
       });
       if (existing && existing.status === "PROCESSED") {
         return res.status(409).json({ ok: false, error: "guide_already_present" });
@@ -2883,13 +3010,17 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         vazioPor: req.auth?.user?.id || null,
         vazioMotivo: motivoInformado || null,
       };
-      const guide = existing
-        ? await atualizarGuiaComEvidencia(prisma, existing.id, () => ({
+      await exigirAcessoVazioEmpresa(portalClientId, String(req.auth.user.id));
+      // O CAS relê a guia e pode repetir; revalidar antes de cada escrita.
+      const guide = await prisma.$transaction(async tx => {
+        await exigirAcessoVazioEmpresa(portalClientId, String(req.auth.user.id), tx);
+        return existing
+        ? await atualizarGuiaComEvidencia(tx, existing.id, () => ({
               status: "VAZIO", source: "MANUAL",
               reviewedByUserId: req.auth?.user?.id || null, reviewedAt: new Date(),
               ...auditoria,
-          }))
-        : await prisma.guide.create({
+          }), { esperado: existing, autorizar:()=>exigirAcessoVazioEmpresa(portalClientId, String(req.auth.user.id), tx) })
+        : await tx.guide.create({
             data: {
               portalClientId, tipo, competencia,
               status: "VAZIO", source: "MANUAL",
@@ -2897,12 +3028,15 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
               ...auditoria,
             },
           });
+      }, {isolationLevel:'Serializable'});
       return res.json({
         ok: true, guideId: guide.id, status: guide.status,
         vazioEm: guide.vazioEm, vazioPor: guide.vazioPor, vazioMotivo: guide.vazioMotivo,
       });
     } catch (err) {
+      if (err?.status && (tipo === 'SIMPLES' || err.code === 'forbidden' || err.code === 'GUIA_ALTERADA')) return res.status(err.status).json({ ok: false, error: err.code, message: err.message });
       log.error({ err }, "Falha ao marcar guia como Vazio");
+      if (err.code === 'P2034') return res.status(409).json({ok:false,error:'GUIA_ALTERADA',message:MENSAGEM_GUIA_ALTERADA});
       return res.status(500).json({ ok: false, error: "guide_vazio_failed", message: err?.message });
     }
   });
@@ -2921,16 +3055,32 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     }
     // Simétrico ao POST: se o mês está fechado, não se marca NEM se desmarca. A assimetria antiga
     // deixava desfazer uma afirmação fiscal dentro de um mês já fechado, sem reabertura.
-    if (await isMonthClosed(portalClientId, competencia)) {
-      return res.status(409).json({ ok: false, error: "mes_fechado", message: "Mês fechado — reabra a empresa para alterar guias desta competência." });
-    }
     try {
-      const result = await prisma.guide.deleteMany({
-        where: { portalClientId, tipo, competencia, status: "VAZIO" },
-      });
+      if (tipo !== 'SIMPLES') await exigirAcessoVazioEmpresa(portalClientId, String(req.auth.user.id));
+      if (tipo !== 'SIMPLES' && await isMonthClosed(portalClientId, competencia)) {
+        return res.status(409).json({ ok: false, error: "mes_fechado", message: "Mês fechado — reabra a empresa para alterar guias desta competência." });
+      }
+      if (tipo === 'SIMPLES') return res.json(await alterarMarcadorVazioDas({ portalClientId, competencia, userId: String(req.auth.user.id), remover: true }));
+
+      await exigirAcessoVazioEmpresa(portalClientId, String(req.auth.user.id));
+      const result = await prisma.$transaction(async tx => {
+        await exigirAcessoVazioEmpresa(portalClientId, String(req.auth.user.id), tx);
+        const where={portalClientId,tipo,competencia,status:'VAZIO',parcelamentoId:null,numeroParcela:null,parcela:null};
+        const referencias=await tx.guide.findMany({where,include:INCLUDE_MARCADOR_DAS});
+        if (referencias.length > 1) throw erroGuiaAlterada();
+        if (!referencias.length) return {count:0};
+        const guia=referencias[0];
+        if (!marcadorVazioDasPuro({...guia,tipo:'SIMPLES'})) throw erroGuiaAlterada();
+        const changed=await tx.guide.deleteMany({where:{...where,id:guia.id,updatedAt:guia.updatedAt}});
+        if (changed.count!==1) throw erroGuiaAlterada();
+        await tx.appSetting.create({data:{key:'guia_vazio_removido:'+guia.id,value:{guideId:guia.id,portalClientId,tipo,competencia,autorId:String(req.auth.user.id),removidoEm:new Date().toISOString()}}});
+        return changed;
+      },{isolationLevel:'Serializable'});
       return res.json({ ok: true, removed: result.count });
     } catch (err) {
+      if (err?.status && (tipo === 'SIMPLES' || err.code === 'forbidden' || err.code === 'GUIA_ALTERADA')) return res.status(err.status).json({ ok: false, error: err.code, message: err.message });
       log.error({ err }, "Falha ao desfazer Vazio");
+      if (err.code === 'P2034') return res.status(409).json({ok:false,error:'GUIA_ALTERADA',message:MENSAGEM_GUIA_ALTERADA});
       return res.status(500).json({ ok: false, error: "guide_vazio_undo_failed", message: err?.message });
     }
   });
@@ -2941,64 +3091,80 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     if (!["admin", "contador"].includes(appRole)) {
       return res.status(403).json({ error: "forbidden_admin_or_contador_only" });
     }
-    const { guideId } = req.params;
     try {
-      const guide = await prisma.guide.findFirst({
-        where: { id: String(guideId) },
-        select: { id: true, portalClientId: true, competencia: true, extracted: true },
-      });
-      if (!guide) {
-        return res.status(404).json({ ok: false, error: "guide_not_found" });
-      }
-
-      // Q61: excluir a guia deve fazê-la SUMIR da Circular — remove as provisões derivadas + reverte o
-      // split de acréscimos. Só remove o SEGURO (não exportado, não pago, sem baixa); se houver
-      // lançamento pago/baixado/exportado, BLOQUEIA (integridade contábil — desfaça a baixa antes).
-      const derivadas = await prisma.accountingEntry.findMany({
-        where: { sourceGuideId: guide.id, tipo: { in: ["PROVISAO", "BAIXA"] } },
-        select: { id: true, tipo: true, status: true, statusPagamento: true, baixas: { select: { id: true }, take: 1 } },
-      });
-      const bloqueia = derivadas.some(
-        (e) => e.tipo === "BAIXA" || e.status === "EXPORTADO" || e.statusPagamento === "PAGO" || (e.baixas && e.baixas.length),
-      );
-      if (bloqueia) {
-        return res.status(409).json({
-          ok: false, error: "GUIA_COM_LANCAMENTO",
-          message: "Há lançamento pago/baixado/exportado vinculado a esta guia. Desfaça a baixa antes de excluir.",
+      const initial = await prisma.guide.findFirst({ where: { id: String(req.params.guideId) }, include: { parcela: true } });
+      if (!initial) return res.status(404).json({ ok: false, error: "guide_not_found" });
+      await exigirAcessoVazioEmpresa(initial.portalClientId, String(req.auth.user.id));
+      const result = await prisma.$transaction(async tx => {
+        // Mesma coordenação da reserva/reabertura, antes das travas documentais.
+        await coordenarEnvioDas(tx, [initial]);
+        const userId = String(req.auth.user.id);
+        const user = await tx.user.findUnique({ where: { id: userId } });
+        const link = initial.portalClientId ? await tx.companyFirmAccess.findUnique({
+          where: { companyId_userId: { companyId: initial.portalClientId, userId } },
+        }) : null;
+        await exigirAcessoVazioEmpresa(initial.portalClientId, userId, tx);
+        const access = avaliarAcessoEmpresaEscritorio({ user: user && {id:user.id}, link, minRole: 'ACCOUNTANT' });
+        if (!initial.portalClientId || user?.status !== 'active' || user.accountType !== 'FIRM'
+          || !['admin', 'contador'].includes(String(user.role).toLowerCase()) || access.error)
+          throw Object.assign(new Error('Acesso à empresa não confirmado.'), { code: 'forbidden', status: 403 });
+        let guide = await tx.guide.findUnique({ where: { id: initial.id }, include: { parcela: true } });
+        if (!guide || guide.portalClientId !== initial.portalClientId || guide.competencia !== initial.competencia)
+          throw Object.assign(new Error('Esta guia foi alterada durante a operação. Atualize a página e tente novamente.'), { code: 'GUIA_ALTERADA', status: 409 });
+        if (guiaCancelada(guide)) return { ok: true, guideId: guide.id, cancelamentoConfirmado: true, provisoesRemovidas: 0 };
+        if (Number(new Date(guide.updatedAt)) !== Number(new Date(initial.updatedAt)))
+          throw Object.assign(new Error('Esta guia foi alterada durante a operação. Atualize a página e tente novamente.'), { code: 'GUIA_ALTERADA', status: 409 });
+        await bloquearFechamentoContabil(tx, guide.portalClientId);
+        guide = await travarGuiaArrecadatoria(tx, guide.id, guide.portalClientId);
+        if (await isMonthClosed(guide.portalClientId, guide.competencia, tx))
+          throw Object.assign(new Error('Mês fechado — reabra a empresa para alterar guias desta competência.'), { code: 'mes_fechado', status: 409 });
+        // Releitura contábil dentro da mesma transação: um pagamento concorrente
+        // não pode ser apagado por uma decisão tomada antes da trava.
+        const derivadas = await tx.accountingEntry.findMany({
+          where: { sourceGuideId: guide.id, tipo: { in: ['PROVISAO', 'BAIXA'] } },
+          select: { id: true, tipo: true, status: true, statusPagamento: true, baixas: { select: { id: true }, take: 1 } },
         });
-      }
-
-      // Tributos desta guia (composição LP) pra limpar do split de acréscimos da circular.
-      const CODIGO_TRIBUTO = { "8109": "PIS", "2172": "COFINS", "2089": "IRPJ", "2372": "CSLL" };
-      const composicao = Array.isArray(guide.extracted?.composicao) ? guide.extracted.composicao : [];
-      const tributos = new Set();
-      for (const c of composicao) {
-        const t = c?.tributo || CODIGO_TRIBUTO[String(c?.codigo || "")];
-        if (t) tributos.add(t);
-      }
-
-      await prisma.$transaction(async (tx) => {
-        await travarGuiaArrecadatoria(tx, guide.id, guide.portalClientId);
+        if (derivadas.some(e => e.tipo === 'BAIXA' || e.status === 'EXPORTADO' || e.statusPagamento === 'PAGO' || e.baixas?.length))
+          throw Object.assign(new Error('Há lançamento pago/baixado/exportado vinculado a esta guia. Desfaça a baixa antes de excluir.'), { code: 'GUIA_COM_LANCAMENTO', status: 409 });
+        const canceladaEm = new Date().toISOString();
+        await cancelarEnvioDasNaTransacao({ portalClientId: guide.portalClientId, competencia: guide.competencia,
+          guideId: guide.id, userId, requestId: randomUUID(), revisaoDocumento: revisaoCancelamentoEnvioDas(guide), cancelarGuia: true }, tx);
+        guide = await tx.guide.findUnique({ where: { id: guide.id } });
+        const codigoTributo = { '8109': 'PIS', '2172': 'COFINS', '2089': 'IRPJ', '2372': 'CSLL' };
+        const composicao = Array.isArray(guide.extracted?.composicao) ? guide.extracted.composicao : [];
+        const tributos = new Set(composicao.map(c => c?.tributo || codigoTributo[String(c?.codigo || '')]).filter(Boolean));
+        const provisoesHistoricas = derivadas.length ? await tx.accountingEntry.findMany({where:{id:{in:derivadas.map(e=>e.id)},sourceGuideId:guide.id},include:{lines:true}}) : [];
         for (const e of derivadas) {
           await tx.accountingEntryLine.deleteMany({ where: { entryId: e.id } });
           await tx.accountingEntry.delete({ where: { id: e.id } });
         }
         if (tributos.size && guide.competencia) {
           const where = { portalClientId_competencia: { portalClientId: guide.portalClientId, competencia: guide.competencia } };
-          const circ = await tx.companyMonthlyCircular.findUnique({ where, select: { acrescimos: true } }).catch(() => null);
-          if (circ?.acrescimos && typeof circ.acrescimos === "object") {
+          const circ = await tx.companyMonthlyCircular.findUnique({ where, select: { acrescimos: true } });
+          if (circ?.acrescimos && typeof circ.acrescimos === 'object') {
             const next = { ...circ.acrescimos };
             for (const t of tributos) delete next[t];
             await tx.companyMonthlyCircular.update({ where, data: { acrescimos: next } });
           }
         }
-        await tx.guide.delete({ where: { id: guide.id } });
-      });
-
-      return res.json({ ok: true, guideId: guide.id, provisoesRemovidas: derivadas.length });
+        const prova = { autorId: userId, canceladaEm, motivo: 'CANCELAMENTO_OPERACIONAL',
+          hashOriginal: guide.hash, sourceFileIdOriginal: guide.sourceFileId, statusOriginal: guide.status };
+        const changed = await tx.guide.updateMany({ where: { id: guide.id, portalClientId: guide.portalClientId, updatedAt: guide.updatedAt },
+          data: { status: STATUS_GUIA_CANCELADA, hash: null, sourceFileId: null, extracted: { ...(guide.extracted || {}), cancelamentoGuia: prova } } });
+        if (changed.count !== 1) throw Object.assign(new Error('Esta guia foi alterada durante a operação. Atualize a página e tente novamente.'), { code: 'GUIA_ALTERADA', status: 409 });
+        await tx.appSetting.create({ data: { key: 'guia_cancelamento_operacional:' + guide.id,
+          value: { evento: 'GUIA_CANCELADA', guideId: guide.id, portalClientId: guide.portalClientId,
+            competencia: guide.competencia, hash: guide.hash, ...prova, provisoesRemovidas: derivadas.map(e => e.id),
+            provisoesHistoricas: JSON.parse(JSON.stringify(provisoesHistoricas)) } } });
+        return { ok: true, guideId: guide.id, cancelamentoConfirmado: true, provisoesRemovidas: derivadas.length };
+      }, { isolationLevel: 'Serializable' });
+      return res.json(result);
     } catch (err) {
-      log.error({ err }, "Falha ao excluir guia");
-      return res.status(500).json({ ok: false, error: "guide_delete_failed", message: err?.message });
+      log.error({ err }, "Falha ao cancelar guia");
+      const conflict = ['P2034', 'P2025', 'P2002'].includes(err?.code);
+      const status = conflict ? 409 : [400, 403, 404, 409].includes(err?.status) ? err.status : 500;
+      return res.status(status).json({ ok: false, error: conflict ? 'GUIA_ALTERADA' : err?.code || 'guide_delete_failed',
+        message: conflict ? 'Esta guia foi alterada durante a operação. Atualize a página e tente novamente.' : err?.message });
     }
   });
 
@@ -3724,7 +3890,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
   // POST /guides/batch-send
   // Recebe { items: [{ portalClientId, competencia }] } e dispara 1 e-mail por empresa
   // com todas as guias da competência anexadas (via sendCompanyGuidesEmail).
-  router.post("/guides/batch-send", requireAccountType("FIRM"), async (req, res) => {
+  router.post("/guides/batch-send", requireAccountType("FIRM"), contextoPedidoManualEnvio, async (req, res) => {
     const appRole = String(req.auth?.user?.role || "").toLowerCase();
     if (!["admin", "contador"].includes(appRole)) {
       return res.status(403).json({ error: "forbidden_admin_or_contador_only" });
@@ -3767,7 +3933,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
   // Portal Cliente (#3.1): POST /guides/liberar-cliente
   // Libera as guias da competência para o app do cliente (+ dispara o e-mail). Molde do batch-send.
   // Body: { items: [{ portalClientId, competencia }] }
-  router.post("/guides/liberar-cliente", requireAccountType("FIRM"), async (req, res, next) => {
+  router.post("/guides/liberar-cliente", requireAccountType("FIRM"), contextoPedidoManualEnvio, async (req, res, next) => {
     const appRole = String(req.auth?.user?.role || "").toLowerCase();
     if (!["admin", "contador"].includes(appRole)) {
       return res.status(403).json({ error: "forbidden_admin_or_contador_only" });
@@ -3839,22 +4005,28 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
   router.get(
     "/companies/:companyId/guides/:guideId/file",
     requireFirmCompanyAccess(),
-    async (req, res) => {
-      const { companyId, guideId } = req.params || {};
-      const guide = await prisma.guide.findFirst({
-        where: { id: String(guideId), portalClientId: String(companyId) },
-      });
-      if (!guide) return res.status(404).json({ error: "not_found" });
-      const buf = await getGuidePdfBuffer(guide);
-      if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
-      res.setHeader("Content-Type", "application/pdf");
-      // Q8.A.6: sanitiza filename pra evitar header injection (CRLF, aspas).
-      res.setHeader(
-        "Content-Disposition",
-        `inline; filename="${sanitizeFilename(guide.sourcePath || `guia-${guideId}.pdf`)}"`
-      );
-      res.setHeader("Cache-Control", "private, max-age=300");
-      return res.send(buf);
+    async (req, res, next) => {
+      try {
+        const { companyId, guideId } = req.params || {};
+        const guide = await prisma.guide.findFirst({
+          where: { id: String(guideId), portalClientId: String(companyId) },
+        });
+        if (!guide) return res.status(404).json({ error: "not_found" });
+        const buf = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id, historico: true });
+        if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
+        res.setHeader("Content-Type", "application/pdf");
+        // Q8.A.6: sanitiza filename pra evitar header injection (CRLF, aspas).
+        res.setHeader(
+          "Content-Disposition",
+          `inline; filename="${sanitizeFilename(guide.sourcePath || `guia-${guideId}.pdf`)}"`
+        );
+        res.setHeader("Cache-Control", "private, max-age=300");
+        return res.send(buf);
+      } catch (error) {
+        if (['GUIA_CONTEXTO_INCOMPLETO', 'SN_DAS_CUSTODIA_PENDENTE'].includes(error?.code))
+          return res.status(409).json({ error: error.code });
+        return next(error);
+      }
     },
   );
 
@@ -3885,8 +4057,12 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         return res.status(400).json({ ok: false, error: "tipo_e_competencia_required" });
       }
 
+      let updated;
+      try {
+      await autorizarIdentificacaoGuia(prisma, guide, String(req.auth.user.id), String(companyId));
+      exigirPrimeiraIdentificacao(guide, tipo, competencia);
       // Promove para PROCESSED quando os obrigatórios estão preenchidos.
-      const updated = await atualizarGuiaComEvidencia(prisma, guide.id, () => ({
+      updated = await confirmarIdentificacaoGuia(guide, String(req.auth.user.id), String(companyId), tipo, competencia, () => ({
           tipo,
           competencia,
           ...(Number.isFinite(valor) ? { valor } : {}),
@@ -3896,6 +4072,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           // Marca como pendente de envio para o worker pegar (caso já tenha sido enviado errado, o user reabilita).
           emailStatus: guide.emailStatus === "SENT" ? guide.emailStatus : "PENDING",
       }));
+      } catch (error) { return res.status(error.status || 500).json({ok:false,error:error.code,message:error.message}); }
 
       // Q5: gera provisão (DARF/IRPJ/CSLL/PIS/COFINS/ISS) a partir da guia identificada.
       // Best-effort: se falhar, só loga e segue.
@@ -3914,107 +4091,110 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
   router.get(
     "/companies/:companyId/guides/:guideId/download",
     requireFirmCompanyAccess(),
-    async (req, res) => {
-      const { companyId, guideId } = req.params || {};
-      const guide = await prisma.guide.findFirst({
-        where: { id: String(guideId), portalClientId: String(companyId) },
-      });
-      if (!guide) return res.status(404).json({ error: "not_found" });
-      const buf = await getGuidePdfBuffer(guide);
-      if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
-      const fileName = guide.sourcePath || `guia-${guide.competencia || "sem-competencia"}.pdf`;
-      return res.json({
-        url: null,
-        contentBase64: buf.toString("base64"),
-        fileName,
-        mimeType: "application/pdf",
-        expiresIn: null,
-      });
+    async (req, res, next) => {
+      try {
+        const { companyId, guideId } = req.params || {};
+        const guide = await prisma.guide.findFirst({
+          where: { id: String(guideId), portalClientId: String(companyId) },
+        });
+        if (!guide) return res.status(404).json({ error: "not_found" });
+        const buf = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id, historico: true });
+        if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
+        const fileName = guide.sourcePath || `guia-${guide.competencia || "sem-competencia"}.pdf`;
+        return res.json({
+          url: null,
+          contentBase64: buf.toString("base64"),
+          fileName,
+          mimeType: "application/pdf",
+          expiresIn: null,
+        });
+      } catch (error) {
+        if (['GUIA_CONTEXTO_INCOMPLETO', 'SN_DAS_CUSTODIA_PENDENTE'].includes(error?.code))
+          return res.status(409).json({ error: error.code });
+        return next(error);
+      }
     }
   );
+
+  router.post('/guides/:guideId/conferir-das', requireAccountType('FIRM'), async (req, res) => {
+    if (!['admin', 'contador'].includes(String(req.auth?.user?.role || '').toLowerCase())) return res.status(403).json({ error: 'forbidden_admin_or_contador_only' });
+    const scoped = await getGuideWithFirmAccess({ guideId: req.params.guideId, user: req.auth.user });
+    if (!scoped.guide) return res.status(scoped.status).json({ error: scoped.error });
+    req.params.companyId = scoped.guide.portalClientId;
+    return requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' })(req, res, async () => {
+    try { return res.json(await conferirDasManual({ ...req.body, user: req.auth.user, guideId: scoped.guide.id,
+      portalClientId: scoped.guide.portalClientId, autorId: req.auth.user.id })); }
+    catch (err) { return res.status(err.status || 500).json({ error: err.code || 'das_conferencia_failed', message: err.message }); }
+    });
+  });
 
   router.post(
     "/guides/:guideId/manual-assign",
     requireAccountType("FIRM"),
-    async (req, res) => {
-      const { guideId } = req.params || {};
-      const body = req.body || {};
-      const portalCompanyId = String(body.companyId || body.portalId || "").trim();
-      const competencia = normalizeCompetencia(body.competencia);
-      const tipo = normalizeGuideType(body.tipo);
-      if (!portalCompanyId) return res.status(400).json({ error: "company_id_required" });
-      if (!competencia) return res.status(400).json({ error: "competencia_invalid" });
-
-      const guide = await prisma.guide.findUnique({ where: { id: String(guideId) } });
-      if (!guide) return res.status(404).json({ error: "not_found" });
-      const portal = await prisma.portalClient.findUnique({
-        where: { id: portalCompanyId },
-        select: { id: true, razao: true, cnpj: true, companyId: true },
-      });
-      if (!portal?.id) return res.status(404).json({ error: "portal_company_not_found" });
-
-      const access = await prisma.companyFirmAccess.findUnique({
-        where: {
-          companyId_userId: {
-            companyId: portalCompanyId,
-            userId: String(req.auth.user.id),
-          },
-        },
-      });
-      const appRole = String(req.auth.user.role || "").toLowerCase();
-      if (!access && !["admin", "contador"].includes(appRole)) {
-        return res.status(403).json({ error: "forbidden" });
-      }
-
-      const fileBuffer = await getGuidePdfBuffer(guide);
-      if (!fileBuffer?.length) {
-        return res.status(400).json({ error: "guide_pdf_not_available" });
-      }
-
-      const updated = await atualizarGuiaComEvidencia(prisma, guide.id, () => ({
-          portalClientId: portal.id,
-          legacyCompanyId: portal.companyId || null,
-          competencia,
-          tipo,
-          driveInboxFolderId: null,
-          driveFinalFolderId: null,
-          driveFinalFileId: null,
-          storageProvider: "DATABASE",
-          storageKey: null,
-          storageUrl: null,
-          pdfBytes: fileBuffer,
-          hash: hashPdf(fileBuffer),
-          status: "PROCESSED",
-          emailStatus: "PENDING",
-          emailAttempts: 0,
-          emailLastError: null,
-          emailSentAt: null,
-          emailNextRetryAt: null,
-          reviewedByUserId: String(req.auth.user.id),
-          reviewedAt: new Date(),
-          errors: [],
-      }));
-
-      // Regra de negócio: para empresa + competência + tipo, manter apenas a última PROCESSED.
-      await prisma.guide.deleteMany({
-        where: {
-          portalClientId: portal.id,
-          competencia,
-          tipo,
-          status: "PROCESSED",
-          NOT: { id: updated.id },
-        },
-      });
-
-      // Q5: gera provisão a partir da guia recém-atribuída.
+    async (req, res, next) => {
       try {
-        const { generateProvisionsFromGuide } = await import("../../application/accounting/GuideToProvisionService.js");
-        await generateProvisionsFromGuide({ guideId: updated.id });
-      } catch (provErr) {
-        log.warn({ err: provErr?.message || provErr, guideId: updated.id }, "Falha ao gerar provisão pós-manual-assign");
-      }
+        const { guideId } = req.params || {};
+        const body = req.body || {};
+        const portalCompanyId = String(body.companyId || body.portalId || "").trim();
+        const competencia = normalizeCompetencia(body.competencia);
+        const tipo = normalizeGuideType(body.tipo);
+        if (!portalCompanyId) return res.status(400).json({ error: "company_id_required" });
+        if (!competencia) return res.status(400).json({ error: "competencia_invalid" });
 
-      return res.json({ ok: true, guide: toGuideResponse(updated, { publico: PUBLICO.ESCRITORIO }) });
+        const guide = await prisma.guide.findUnique({ where: { id: String(guideId) } });
+        if (!guide) return res.status(404).json({ error: "not_found" });
+        await autorizarIdentificacaoGuia(prisma, guide, String(req.auth.user.id), portalCompanyId);
+        exigirPrimeiraIdentificacao(guide, tipo, competencia);
+        const portal = await prisma.portalClient.findUnique({
+          where: { id: portalCompanyId },
+          select: { id: true, razao: true, cnpj: true, companyId: true },
+        });
+        if (!portal?.id) return res.status(404).json({ error: "portal_company_not_found" });
+
+        const fileBuffer = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id });
+        if (!fileBuffer?.length) {
+          return res.status(400).json({ error: "guide_pdf_not_available" });
+        }
+
+        const updated = await confirmarIdentificacaoGuia(guide, String(req.auth.user.id), portalCompanyId, tipo, competencia, () => ({
+            portalClientId: portal.id,
+            legacyCompanyId: portal.companyId || null,
+            competencia,
+            tipo,
+            driveInboxFolderId: null,
+            driveFinalFolderId: null,
+            driveFinalFileId: null,
+            storageProvider: "DATABASE",
+            storageKey: null,
+            storageUrl: null,
+            pdfBytes: fileBuffer,
+            hash: hashPdf(fileBuffer),
+            status: "PROCESSED",
+            emailStatus: "PENDING",
+            emailAttempts: 0,
+            emailLastError: null,
+            emailSentAt: null,
+            emailNextRetryAt: null,
+            reviewedByUserId: String(req.auth.user.id),
+            reviewedAt: new Date(),
+            errors: [],
+        }));
+
+        // Q5: gera provisão a partir da guia recém-atribuída.
+        try {
+          const { generateProvisionsFromGuide } = await import("../../application/accounting/GuideToProvisionService.js");
+          await generateProvisionsFromGuide({ guideId: updated.id });
+        } catch (provErr) {
+          log.warn({ err: provErr?.message || provErr, guideId: updated.id }, "Falha ao gerar provisão pós-manual-assign");
+        }
+
+        return res.json({ ok: true, guide: toGuideResponse(updated, { publico: PUBLICO.ESCRITORIO }) });
+      } catch (error) {
+        if (['GUIA_CONTEXTO_INCOMPLETO', 'SN_DAS_CUSTODIA_PENDENTE'].includes(error?.code))
+          return res.status(409).json({ error: error.code });
+        if (error?.status) return res.status(error.status).json({error:error.code,message:error.message});
+        return next(error);
+      }
     }
   );
 
@@ -4364,7 +4544,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         });
       }
     };
-  router.post("/guides/:guideId/resend-email", requireAccountType("FIRM"), resendGuideHandler);
+  router.post("/guides/:guideId/resend-email", requireAccountType("FIRM"), contextoPedidoManualEnvio, resendGuideHandler);
 
   // Portal Cliente: POST /guides/:guideId/liberar-cliente — libera SÓ esta guia e envia SÓ ela
   // por e-mail (worker por-guia). O empacotamento DAS+INSS fica exclusivo do envio em lote da
@@ -4449,9 +4629,9 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         });
       }
     };
-  router.post("/guides/:guideId/liberar-cliente", requireAccountType("FIRM"), releaseGuideHandler);
+  router.post("/guides/:guideId/liberar-cliente", requireAccountType("FIRM"), contextoPedidoManualEnvio, releaseGuideHandler);
 
-  router.post("/companies/:companyId/guides/send-task", requireFirmCompanyAccess(), async (req, res) => {
+  router.post("/companies/:companyId/guides/send-task", requireFirmCompanyAccess(), contextoPedidoManualEnvio, async (req, res) => {
     if (!somenteAdminOuContador(req, res)) return;
     const companyId = String(req.params.companyId), raw = req.body?.items;
     if (!Array.isArray(raw) || !raw.length || raw.length > 500 || new Set(raw.map(i => i?.guideId)).size !== raw.length) {
@@ -4502,7 +4682,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
 
   router.post(
     "/companies/:companyId/guides/send-email-latest",
-    requireAccountType("FIRM"),
+    requireAccountType("FIRM"), contextoPedidoManualEnvio,
     async (req, res) => {
       const portalCompanyId = String(req.params?.companyId || "").trim();
       if (!portalCompanyId) return res.status(400).json({ error: "company_id_required" });
@@ -4979,13 +5159,16 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           prisma.companyMonthlyCircular.findUnique({ where: { portalClientId_competencia: { portalClientId: portalCompanyId, competencia } } }),
           prisma.portalClient.findUnique({ where: { id: portalCompanyId }, select: { id: true, cnpj: true } }),
         ]);
-        const documento = await lerDownloadDocumentoPgdas(fonteDocumentoPgdas(circular, company, competencia, tipo), { tipo });
+        const documento = await lerDocumentoCustodiadoSn({ portalClientId: portalCompanyId, competencia,
+          numeroDeclaracao: circular?.pgdasNumeroDeclaracao, autorId: req.auth?.user?.id },
+        fonteDocumentoPgdas(circular, company, competencia, tipo), tipo);
         if (documento.erro) return res.status(documento.erro === 'PDF_AUSENTE' ? 404 : 409).json({ error: documento.erro });
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `inline; filename="pgdas-${tipo}-${competencia}.pdf"`);
         res.setHeader('Cache-Control', 'private, no-store');
         return res.send(documento.buffer);
-      } catch {
+      } catch (error) {
+        if (error.status === 403) return res.status(403).json({ error: 'GRUPO_ACESSO_NEGADO' });
         return res.status(503).json({ error: 'PGDAS_LEITURA_INDISPONIVEL' });
       }    }
   );
@@ -5358,7 +5541,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     }
   );
 
-  router.post("/guides/emails/send-selected", requireAccountType("FIRM"), async (req, res) => {
+  router.post("/guides/emails/send-selected", requireAccountType("FIRM"), contextoPedidoManualEnvio, async (req, res) => {
     const body = req.body || {};
     const requestedIds = Array.isArray(body.guideIds) ? body.guideIds : [];
     const guideIds = [...new Set(requestedIds.map((id) => String(id || "").trim()).filter(Boolean))];
@@ -5694,7 +5877,16 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     const byPc = new Map(circulars.map((c) => [c.portalClientId, c]));
 
     const disponibilidadePorEmpresa = new Map();
-    for (const company of companies) disponibilidadePorEmpresa.set(company.id, await conferirDisponibilidadePgdas(byPc.get(company.id), company, competencia));
+    const entregasIndisponiveis = new Set();
+    for (const company of companies) {
+      try {
+        await autorizarLeituraGrupo({ portalClientId: company.id, competencia, autorId: req.auth?.user?.id });
+        disponibilidadePorEmpresa.set(company.id, await conferirDisponibilidadePgdas(
+          byPc.get(company.id), company, competencia, undefined, { autorId: req.auth?.user?.id }));
+      } catch {
+        entregasIndisponiveis.add(company.id);
+      }
+    }
 
     // Range do mês pra contar notas/somar receita
     const [yy, mm] = competencia.split("-").map(Number);
@@ -5778,7 +5970,18 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
 
     const documentados = await anexarDocumentosMonitoramento(items, prisma, competencia);
     const monitorados = await anexarAlertasMonitoramento(documentados, attachSerproStatusToCompaniesList, competencia);
-    return res.json({ ok: true, competencia, items: monitorados });
+    for (const company of companies) {
+      try {
+        await autorizarLeituraGrupo({ portalClientId: company.id, competencia, autorId: req.auth?.user?.id });
+        const numeros = new Set([byPc.get(company.id)?.pgdasNumeroDeclaracao, snapByPc.get(company.id)?.numeroDeclaracao].filter(Boolean));
+        for (const numeroDeclaracao of numeros) await autorizarHistoricoSn({ portalClientId: company.id,
+          competencia, numeroDeclaracao, autorId: req.auth?.user?.id });
+      } catch {
+        entregasIndisponiveis.add(company.id);
+      }
+    }
+    return res.json({ ok: true, competencia, items: monitorados.map(item => entregasIndisponiveis.has(item.portalClientId)
+      ? restringirEntregaPgdas(items.find(local => local.portalClientId === item.portalClientId)) : item) });
   });
 
   // Q15.6: fila de transmissão em lote ao SERPRO

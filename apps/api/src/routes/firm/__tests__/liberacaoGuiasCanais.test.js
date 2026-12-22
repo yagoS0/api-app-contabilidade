@@ -1,6 +1,6 @@
 import express from "express";
 import request from "supertest";
-jest.mock("../../../infrastructure/db/prisma.js", () => ({ prisma: { guide: { findFirst: jest.fn() } } }));
+jest.mock("../../../infrastructure/db/prisma.js", () => ({ prisma: { guide: { findFirst: jest.fn(), findMany: jest.fn(async()=>[]) } } }));
 jest.mock("../../../middlewares/requireFirmCompanyAccess.js", () => ({ requireFirmCompanyAccess: () => (_req, _res, next) => next() }));
 jest.mock("../empresasVisiveis.js", () => ({ empresasVisiveis: jest.fn(async () => ["c1"]) }));
 jest.mock("../../../application/guides/GuideReleaseBatchService.js", () => ({ createGuideReleaseBatchService: jest.fn() }));

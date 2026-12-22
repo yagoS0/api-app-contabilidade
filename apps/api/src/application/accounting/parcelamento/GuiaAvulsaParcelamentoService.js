@@ -47,10 +47,11 @@ export async function vincularGuiaParcelamentoTx(tx, { portalClientId, guideId, 
   if (origem?.tipo && origem.tipo !== destino.tipo) throw erro("MODALIDADE_DIVERGENTE", "Os parcelamentos têm modalidades diferentes.");
   if (guia.baixada || guia.lancamentoId || guia.parcela?.origemBaixa || guia.parcela?.baixadaEm) throw erro("GUIA_CONTABILIZADA", "A guia já possui baixa. Confira os lançamentos antes de alterar o vínculo.");
   const candidato = numero == null ? null : await tx.parcela.findFirst({ where: { parcelamentoId: destino.id, numeroParcela: numero, id: { not: guia.parcela?.id || "" } } });
-  const evidencia = p => p?.guiaId || p?.origemBaixa || p?.baixadaEm || p?.pagamentoStatus || p?.pagamentoEvidencia || p?.pagamentoConsultadoEm || p?.pagamentoEm || p?.valorPago != null || p?.pagamentoErro;
+  const anteriorCancelada = candidato?.guiaId ? await tx.guide.findFirst({where:{id:candidato.guiaId,portalClientId,status:'CANCELLED',parcelamentoId:destino.id,numeroParcela:numero}}) : null;
+  const evidencia = p => (p?.guiaId && !anteriorCancelada) || p?.origemBaixa || p?.baixadaEm || p?.pagamentoStatus || p?.pagamentoEvidencia || p?.pagamentoConsultadoEm || p?.pagamentoEm || p?.valorPago != null || p?.pagamentoErro;
   if (candidato && (evidencia(candidato) || (guia.parcela && candidato.origem !== "CONTRATO"))) throw erro("PARCELA_JA_VINCULADA", "Esta prestação já possui guia ou evidência fiscal. Confira-a antes de vincular.");
   const candidatoLivre = candidato && { id: candidato.id, portalClientId, parcelamentoId: destino.id, updatedAt: candidato.updatedAt,
-    guiaId: null, origemBaixa: null, baixadaEm: null, pagamentoStatus: null, pagamentoConsultadoEm: null,
+    guiaId: anteriorCancelada?.id || null, origemBaixa: null, baixadaEm: null, pagamentoStatus: null, pagamentoConsultadoEm: null,
     pagamentoEm: null, valorPago: null, pagamentoErro: null };
   const atualizado = await tx.guide.updateMany({ where: { id: guia.id, portalClientId, updatedAt: guia.updatedAt }, data: { parcelamentoId: destino.id, numeroParcela: numero,
     extracted: { ...(guia.extracted || {}), isParcelamento: true, parcelamentoAvulso: destino.origem === GUIA_AVULSA } } });

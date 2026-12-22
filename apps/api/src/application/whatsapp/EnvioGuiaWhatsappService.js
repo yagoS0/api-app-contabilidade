@@ -1,3 +1,5 @@
+import { conferirEnvioDasAntesEfeito } from '../../composition/envioDas.js';
+import { exigirCustodiaDasVigente } from '../../composition/custodiaSn.js';
 import { conferirParcelasParaEnvio, SELECT_PARCELA_ENVIO } from "../guides/GuiaParcelaEnvioGuard.js";
 import { reservarSemEntregaExterna } from '../guides/EntregaExternaGuiaService.js';
 import { prepararGuiaPagamentoWhatsapp, TEMPLATE_GUIA_PAGAMENTO as WHATSAPP_TEMPLATE_GUIA } from './PrepararGuiaPagamentoWhatsapp.js';
@@ -154,7 +156,7 @@ export async function carregarPdfDaGuia(guide, client = prisma) {
   if (!guide?.id) return null;
   const completo = await client.guide.findUnique({
     where: { id: String(guide.id) },
-    select: { pdfBytes: true, storageKey: true },
+    // Full fiscal identity and custody evidence accompany the bytes.
   });
   return getGuidePdfBuffer(completo);
 }
@@ -366,7 +368,7 @@ export async function enviarGuiaPorWhatsapp({
 }) {
   if (operationsGuard) await operationsGuard.beforeDispatch({ guide, canal: 'WHATSAPP', destino: contato.telefoneE164 });
   if (automacao) await automacao.beforeDispatch({ stage: "prepare", guide, contato });
-  try { await conferirParcelasParaEnvio([guide]); } catch (err) {
+  try { await conferirParcelasParaEnvio([guide]); await conferirEnvioDasAntesEfeito(guide, prisma); } catch (err) {
     return { ok: false, estado: "bloqueado", enviada: false, guideId: guide.id, motivo: err.code, mensagem: err.message, podeTentarDeNovo: false };
   }
   const { materializou } = await materializarEnvioDeEmailLegado(guide);
@@ -390,7 +392,9 @@ export async function enviarGuiaPorWhatsapp({
     mensagem: "Existe uma tentativa sem desfecho confirmado. Confira o histórico antes de qualquer novo envio.", podeTentarDeNovo: false,
   };
 
-  const { reservado, tentativaId } = automacao?.reservation || await reservarSemEntregaExterna(prisma, [guide], tx => marcarEnviando(envio.id, tx), reenviar === true);
+  const { reservado, tentativaId } = automacao?.reservation || (operationsGuard
+    ? await operationsGuard.reserveWhatsapp({ guide, canal: 'WHATSAPP', destino: contato.telefoneE164 }, tx => marcarEnviando(envio.id, tx))
+    : await reservarSemEntregaExterna(prisma, [guide], tx => marcarEnviando(envio.id, tx), reenviar === true));
   if (!reservado) {
     // Outra requisição já está mandando ESTA guia. Recusar aqui é o que impede a segunda cópia de
     // chegar ao cliente — e é recusa nomeada, não erro genérico.
@@ -415,7 +419,7 @@ export async function enviarGuiaPorWhatsapp({
   const conferirDestinatario = async () => {
     if (operationsGuard) await operationsGuard.beforeDispatch({ guide, canal: 'WHATSAPP', destino: contato.telefoneE164, pdfBytes: operationsPdf });
     if (automacao) await automacao.beforeDispatch({ stage: "dispatch", guide, contato });
-    await conferirParcelasParaEnvio([guide]);
+    await conferirParcelasParaEnvio([guide]); await conferirEnvioDasAntesEfeito(guide, prisma);
     if (!identidadeWhatsappV2Ativa()) return;
     const atual = await prisma.contatoWhatsapp.findFirst({ where: { id: contato.id, ativo: true, portalClientId: guide.portalClientId, telefoneE164: contato.telefoneE164 } });
     if (!atual?.vinculoNumeroId || !atual.optInEm || (vinculoReservado && atual.vinculoNumeroId !== vinculoReservado)) throw Object.assign(new Error("Confira a identificação e a autorização do destinatário."), { codigo: "DESTINATARIO_ALTERADO" });

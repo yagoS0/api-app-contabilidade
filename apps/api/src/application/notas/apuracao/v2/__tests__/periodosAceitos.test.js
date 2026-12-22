@@ -22,6 +22,9 @@ import { executarComAjusteDePeriodos } from "../FechamentoService.js";
 const MESES = ["2025-06", "2025-07", "2025-08"];
 const receitas = MESES.map((pa) => ({ pa, valorInterno: 1000, valorExterno: 0 }));
 const folhas = MESES.map((pa) => ({ pa, valor: 500 }));
+const recusaComprovada = mensagem => Object.assign(new Error(mensagem), {
+  desfecho: { estado: 'ERRO_VALIDACAO', recusaComprovada: true },
+});
 
 /** Simulador falso: rejeita, um por vez, os PAs que a "RFB" considera desnecessários. */
 function rfbQueRecusa({ receitasRuins = [], folhasRuins = [] }) {
@@ -36,12 +39,12 @@ function rfbQueRecusa({ receitasRuins = [], folhasRuins = [] }) {
     const receitaRuim = receitasRuins.find((pa) => rPa.includes(pa));
     if (receitaRuim) {
       const [ano, mes] = receitaRuim.split("-");
-      throw new Error(`SN-Entregar: Foi enviada receita bruta de um período desnecessário: ${mes}/${ano}`);
+      throw recusaComprovada(`SN-Entregar: Foi enviada receita bruta de um período desnecessário: ${mes}/${ano}`);
     }
     const folhaRuim = folhasRuins.find((pa) => fPa.includes(pa));
     if (folhaRuim) {
       const [ano, mes] = folhaRuim.split("-");
-      throw new Error(`SN-Entregar: Foi enviada folha de um período desnecessário: ${mes}/${ano}`);
+      throw recusaComprovada(`SN-Entregar: Foi enviada folha de um período desnecessário: ${mes}/${ano}`);
     }
     return { dasValor: 1234.56 };
   };

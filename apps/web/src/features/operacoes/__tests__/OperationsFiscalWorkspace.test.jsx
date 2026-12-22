@@ -183,3 +183,30 @@ test('orienta recuperação por coleta sem confundir conferência ou ativar roti
  expect(await screen.findByText(/não importa notas faltantes/)).toHaveTextContent('Buscar em Notas da empresa');
  expect(api.conferirTransmissaoFechamento).not.toHaveBeenCalled();
 });
+
+test.each([true,false])('retificação em Operações respeita envio pendente e cancelamento disponível=%s',async cancelavel=>{
+ const payload={error:cancelavel?'SN_DAS_ENVIO_PENDENTE':'SN_DAS_ENVIO_EM_ANDAMENTO',details:{cancelavel,envios:[{guideId:'g-A',revisaoDocumento:'r-A',cancelavel}]}};
+ const {api}=setup({
+  getAptidaoFiscalFechamento:jest.fn(async()=>aptitude('a',{fiscal:{estado:'CONFIRMADA'},capacidades:{retificar:true}})),
+  reabrirFechamento:jest.fn().mockRejectedValue(Object.assign(Error('bloqueio'),{payload})),
+  cancelarEnvioDas:jest.fn(async()=>({ok:true,cancelamentoConfirmado:true,guideId:'g-A'})),
+ });
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Reabrir para retificar'})).toBeEnabled());
+ fireEvent.click(screen.getByRole('button',{name:'Reabrir para retificar'}));
+ fireEvent.change(screen.getByLabelText('Motivo da reabertura'),{target:{value:'Revisar receita'}});
+ fireEvent.click(screen.getByRole('button',{name:'Confirmar reabertura'}));
+ expect(await screen.findByRole('dialog')).toHaveTextContent(cancelavel?'Esta guia possui um envio pendente. Cancele o envio ou aguarde sua conclusão para retificar.':'Envio em andamento. Aguarde a conclusão para retificar.');
+ if(cancelavel){
+  fireEvent.click(screen.getByRole('button',{name:'Cancelar envio'}));
+  await waitFor(()=>expect(api.cancelarEnvioDas).toHaveBeenCalledWith('a',pa,{guideId:'g-A',revisaoDocumento:'r-A',confirmCompetencia:pa,requestId:expect.stringMatching(/^[0-9a-f-]{36}$/i)}));
+  await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(api.getFechamento).toHaveBeenCalledTimes(2);
+  expect(screen.getByLabelText('Motivo da reabertura')).toHaveValue('Revisar receita');
+ }else{
+  expect(screen.queryByRole('button',{name:'Cancelar envio'})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Voltar'}));
+  expect(api.cancelarEnvioDas).not.toHaveBeenCalled();
+ }
+ expect(api.reabrirFechamento).toHaveBeenCalledTimes(1);
+ expect(screen.queryByRole('region',{name:'Formulário compartilhado'})).not.toBeInTheDocument();
+});

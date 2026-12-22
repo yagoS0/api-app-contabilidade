@@ -23,14 +23,19 @@ export function competenciaDoDocumentoPgdas(raw) {
   return periodos.length && new Set(periodos).size === 1 ? periodos[0] : null;
 }
 
+export function numeroDeclaracaoDocumentoPgdas(raw) {
+  const numeros = [...new Set([...normalizar(raw).matchAll(/(?:Numero|N[º°o.]\s*)\s*(?:da\s+)?Declaracao\s*:?\s*([\d.-]+)/gi)].map(m => digits(m[1])))];
+  return numeros.length === 1 ? numeros[0] : null;
+}
+
 export function identidadeDocumentoPgdasConfere(raw, fonte) {
   const text = normalizar(raw);
   const unicos = re => [...new Set([...text.matchAll(re)].map(m => digits(m[1])))];
   const cnpjs = unicos(/CNPJ(?:\s+(?:da\s+)?Matriz)?\s*:?\s*([\d./-]{14,18})(?!\d)/gi);
-  const numeros = unicos(/(?:Numero|N[º°o.]\s*)\s*(?:da\s+)?Declaracao\s*:?\s*([\d.-]+)/gi);
+  const numeroRecebido = numeroDeclaracaoDocumentoPgdas(raw);
   const numero = digits(fonte?.numeroDeclaracao);
   return /^\d{14}$/.test(digits(fonte?.cnpj)) && numero.length > 0
     && cnpjs.length === 1 && cnpjs[0] === digits(fonte.cnpj)
-    && numeros.length === 1 && numeros[0] === numero
+    && numeroRecebido === numero
     && competenciaDoDocumentoPgdas(text) === fonte.competencia;
 }

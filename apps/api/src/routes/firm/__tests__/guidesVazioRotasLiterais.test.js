@@ -27,7 +27,7 @@ jest.mock("../../../infrastructure/db/prisma.js", () => {
   const proxy = new Proxy(raiz, {
     get(alvo, prop) {
       if (typeof prop === "symbol") return alvo[prop];
-      if (prop === "$transaction") return alvo.$transaction;
+      if (["$transaction", "$queryRaw", "$executeRaw"].includes(prop)) return alvo[prop];
       if (prop === "$connect" || prop === "$disconnect") {
         if (!alvo[prop]) alvo[prop] = jest.fn(async () => {});
         return alvo[prop];
@@ -45,6 +45,8 @@ jest.mock("../../../infrastructure/db/prisma.js", () => {
       return models[prop];
     },
   });
+  raiz.$queryRaw = jest.fn();
+  raiz.$executeRaw = jest.fn();
   raiz.$transaction = jest.fn(async (arg) => {
     if (typeof arg === "function") return arg(proxy);
     return Promise.all(arg);
@@ -71,11 +73,39 @@ import { isMonthClosed } from "../../../application/accounting/fechamentoContabi
 
 const CONTADOR = { id: "user-contador", role: "contador", accountType: "FIRM", email: "contador@escritorio.com" };
 
-function montarApp() {
+// This literal-route double supplies the real guard's precise human/marker preconditions.
+// It does not prove PostgreSQL isolation; independent PostgreSQL014 tests cover that boundary.
+const documentaryFields = ['pdfBytes','hash','sourceFileId','sourcePath','storageKey','storageUrl','storageProvider',
+  'driveFinalFileId','driveInboxFolderId','driveFinalFolderId','comprovantePdfFileId','serproService','serproLastCheckedAt',
+  'serproLastSeenAt','serproLastCheckResult','valor','valorOriginal','vencimento','cnpj','linhaDigitavel','linhaDigitavelLidaEm',
+  'linhaDigitavelMotivo','linhaDigitavelValorLidoCentavos','emailStatus','emailSentAt','emailLastError','emailNextRetryAt',
+  'paymentStatusSource','paymentConfirmedAt','paymentConfirmedByUserId','clienteConfirmouEm','clienteConfirmouPorUserId',
+  'lancamentoId','dataBaixa','quantidadeParcelas','anoMesParcela','parcelaEstado','liberadaEm','liberadaPor'];
+const markerRelations = ['taxDocuments','accountingEntries','envios','tributosParcela','composicoesParcelamento'];
+const emptyDocument = Object.fromEntries(documentaryFields.map(key=>[key,null]));
+beforeEach(()=>{
+  prisma.$queryRaw.mockImplementation(async(strings)=>{
+    expect(strings.join(' ')).toContain('pg_advisory_xact_lock(73517001)');return [{locked:1}];
+  });
+  prisma.$executeRaw.mockImplementation(async(strings,companyId)=>{
+    expect(strings.join(' ')).toContain('UPDATE "PortalClient" SET "razao" = "razao"');
+    expect(companyId).toBe('portal-1');return 1;
+  });
+  prisma.user.findUnique.mockImplementation(async query=>{
+    expect(query).toEqual({where:{id:CONTADOR.id}});return {...CONTADOR,status:'active'};
+  });
+  prisma.companyFirmAccess.findUnique.mockImplementation(async query=>{
+    expect(query).toEqual({where:{companyId_userId:{companyId:'portal-1',userId:CONTADOR.id}}});
+    return {role:'ACCOUNTANT',status:'ACTIVE',scopes:[]};
+  });
+  prisma.guide.findMany.mockResolvedValue([]);
+});
+
+function montarApp(user = CONTADOR) {
   const app = express();
   app.use(express.json());
   app.locals.ensureAuthorized = async (req) => {
-    req.auth = { user: { ...CONTADOR } };
+    req.auth = { user: { ...user } };
     return true;
   };
   const log = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
@@ -94,6 +124,11 @@ describe("DELETE /firm/guides/vazio — a literal não é engolida pelo curinga 
 
   test("desmarcar o VAZIO chega ao handler literal e remove o marcador", async () => {
     prisma.guide.deleteMany.mockResolvedValue({ count: 1 });
+    const marker = {id:'pure-marker',updatedAt:new Date('2026-07-01T00:00:00Z'),portalClientId:'portal-1',
+      tipo:'SIMPLES',competencia:'2026-07',status:'VAZIO',source:'MANUAL',parcela:null,parcelamentoId:null,numeroParcela:null,
+      ...emptyDocument,extracted:null,errors:null,emailAttempts:0,liberadaCliente:false,baixada:false,
+      _count:Object.fromEntries(markerRelations.map(key=>[key,0]))};
+    prisma.guide.findMany.mockResolvedValue([marker]);
 
     const res = await request(app)
       .delete("/firm/guides/vazio")
@@ -101,9 +136,11 @@ describe("DELETE /firm/guides/vazio — a literal não é engolida pelo curinga 
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ ok: true, removed: 1 });
-    // A literal apaga por (empresa, tipo, competência, status VAZIO) — nunca por id de guia.
+    //014 supersedes the broad delete: the literal now deletes only its inventoried pure marker/version.
     expect(prisma.guide.deleteMany).toHaveBeenCalledWith({
-      where: { portalClientId: "portal-1", tipo: "SIMPLES", competencia: "2026-07", status: "VAZIO" },
+      where: { portalClientId: "portal-1", tipo: "SIMPLES", competencia: "2026-07", status: "VAZIO",
+        parcelamentoId:null,numeroParcela:null,parcela:null,id:marker.id,updatedAt:marker.updatedAt,source:'MANUAL',
+        ...emptyDocument,...Object.fromEntries(markerRelations.map(key=>[key,{none:{}}])) },
     });
     // ⚠ A prova de ordem: o curinga começa por aqui, e ele não chegou a rodar.
     expect(prisma.guide.findFirst).not.toHaveBeenCalled();
@@ -188,6 +225,93 @@ describe("POST /firm/guides/vazio com faturamento", () => {
       .send({ portalClientId: "portal-1", tipo: "SIMPLES", competencia: "2026-08" });
     expect(res.status).toBe(409);
     expect(res.body.error).toBe("mes_fechado");
+    expect(prisma.guide.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('AEV01–AEV06 autorização empresarial VAZIO não-SIMPLES', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    isMonthClosed.mockResolvedValue(false);
+    prisma.guide.findFirst.mockResolvedValue(null);
+    prisma.guide.create.mockImplementation(async ({data}) => ({id:'marker',...data}));
+    prisma.guide.deleteMany.mockResolvedValue({count:1});
+  });
+  const call = (method, company = 'portal-1') => request(montarApp())[method]('/firm/guides/vazio')
+    .send({portalClientId:company,tipo:'INSS',competencia:'2026-08'});
+  const noWrites = () => {
+    for (const method of ['create','update','updateMany','delete','deleteMany'])
+      expect(prisma.guide[method]).not.toHaveBeenCalled();
+  };
+  test.each(['post','delete'])('%s recusa vínculo ausente antes de ler dados fiscais', async method => {
+    prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
+    expect((await call(method)).status).toBe(403);
+    noWrites();
+    expect(isMonthClosed).not.toHaveBeenCalled();
+    expect(prisma.guide.findFirst).not.toHaveBeenCalled();
+  });
+  test.each(['post','delete'])('%s recusa vínculo revogado e papel insuficiente', async method => {
+    for (const link of [{role:'ACCOUNTANT',status:'REMOVED'}, {role:'STAFF',status:'ACTIVE'}]) {
+      prisma.companyFirmAccess.findUnique.mockResolvedValue(link);
+      expect((await call(method)).status).toBe(403);
+      noWrites();
+    }
+  });
+  test.each(['post','delete'])('%s não transfere vínculo entre empresas/organizações', async method => {
+    prisma.companyFirmAccess.findUnique.mockImplementation(async ({where}) =>
+      where.companyId_userId.companyId === 'portal-1' && where.companyId_userId.userId === CONTADOR.id
+        ? {role:'ACCOUNTANT',status:'ACTIVE'} : null);
+    for (const company of ['outra-empresa','empresa-outro-escritorio']) {
+      expect((await call(method,company)).status).toBe(403);
+      noWrites();
+    }
+    expect((await call(method)).status).toBe(200);
+  });
+  test.each(['post','delete'])('%s revalida revogação durante preparação', async method => {
+    isMonthClosed.mockImplementation(async () => {
+      prisma.companyFirmAccess.findUnique.mockResolvedValue(null); return false;
+    });
+    expect((await call(method)).status).toBe(403);
+    noWrites();
+  });
+  test.each(['post','delete'])('%s administrador global também exige papel no vínculo', async method => {
+    prisma.user.findUnique.mockResolvedValue({...CONTADOR,role:'admin',status:'active'});
+    prisma.companyFirmAccess.findUnique.mockResolvedValue({role:'STAFF',status:'ACTIVE'});
+    expect((await call(method)).status).toBe(403);
+    noWrites();
+    prisma.companyFirmAccess.findUnique.mockResolvedValue({role:'FIRM_ADMIN',status:'ACTIVE'});
+    expect((await call(method)).status).toBe(200);
+  });
+});
+
+
+describe('VAZIO revalidação no CAS e sessão administrativa', () => {
+  beforeEach(() => { jest.clearAllMocks(); isMonthClosed.mockResolvedValue(false); });
+  test('sessão admin sem vínculo é recusada', async () => {
+    prisma.user.findUnique.mockResolvedValue({...CONTADOR,role:'admin',status:'active'});
+    prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
+    const res = await request(montarApp({...CONTADOR,role:'admin'})).post('/firm/guides/vazio')
+      .send({portalClientId:'portal-1',tipo:'INSS',competencia:'2026-08'});
+    expect(res.status).toBe(403); expect(prisma.guide.create).not.toHaveBeenCalled();
+  });
+  test.each(['active-client','inactive'])('identidade revogada %s é recusada', async state => {
+    prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:state === 'inactive' ? 'inactive' : 'active',accountType:state === 'active-client' ? 'CLIENT' : 'FIRM'});
+    const res = await request(montarApp()).delete('/firm/guides/vazio')
+      .send({portalClientId:'portal-1',tipo:'INSS',competencia:'2026-08'});
+    expect(res.status).toBe(403); expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
+  });
+  test.each([false,true])('atualização existente revalida no CAS, revogado=%s', async revoked => {
+    const marker={id:'marker',portalClientId:'portal-1',tipo:'INSS',competencia:'2026-08',status:'VAZIO',updatedAt:new Date()};
+    prisma.guide.findFirst.mockResolvedValue(marker);
+    prisma.guide.findUnique.mockImplementation(async () => {
+      if (revoked) prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
+      return marker;
+    });
+    prisma.guide.updateMany.mockResolvedValue({count:1});
+    const res=await request(montarApp()).post('/firm/guides/vazio')
+      .send({portalClientId:'portal-1',tipo:'INSS',competencia:'2026-08'});
+    expect(res.status).toBe(revoked ? 403 : 200);
+    expect(prisma.guide.updateMany).toHaveBeenCalledTimes(revoked ? 0 : 1);
     expect(prisma.guide.create).not.toHaveBeenCalled();
   });
 });

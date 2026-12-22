@@ -1,0 +1,42 @@
+{
+  "summary": "Corrigir quatro achados008 com precedência fiscal confirmada, exclusão mútua envio/retificação e cancelamento localizado, elegibilidade pré-reserva/pré-efeito e paridade documental",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "data",
+    "documentation",
+    "fiscal",
+    "governance",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "rollback": "Preservar4efc4514 e governança924e9ce0, documentos/histórico/reservas/journals; não reemitir para contornar pendência nem remover estados incertos. Plano de publicação e rollback final após candidata validada.",
+  "id": "apuracao-335-lote33-20261217",
+  "risk": "critical",
+  "humanDecisions": [
+    "Comando mestre lote corretivo008,17/12/2026, arquivo pedido.txt preservado no lote33; tetos33/34/62",
+    "Seção43.5/GMR11-GMR33 na referência canônica; merge/deploy/migração produtiva/envio real/atos fiscais continuam bloqueados"
+  ],
+  "baseline": "4efc4514c3d7a457f65fab46e396c701acc91d01",
+  "owners": {
+    "backend": "/root/lote33_backend30",
+    "review": "/root/lote33_reviewer32",
+    "frontend": "/root/lote33_frontend31",
+    "coordination": "/root",
+    "security": "/root/lote33_security33",
+    "rootProductScope": "Identidade idempotente no cliente/modal de cancelamento e testes QA delimitados"
+  },
+  "productionAuthorization": false,
+  "operationalImpact": "Decisão43.5 expressamente aprovada: envio e retificação mutuamente exclusivos, cancelamento individual confirmado sem atos fiscais, referência fiscal única. Preserva manuais e todos canais; não altera cálculo tributário ou arquitetura de autorização.",
+  "tests": [
+    "Baseline vigência reproduzido em encerramento28/repro008-vigencia.json",
+    "Baseline ciclo e paridade em lote33/baseline-3.json; falha inicial fixtureemail não é prova",
+    "Baseline e-mail corrigido em lote33/baseline-email2.json: transporte indevido após reabertura",
+    "Root QA: HTTP8/8 com identidade idempotente; sync INCOMPLETE/NOT_FOUND e Ciclo53/53; seis condicionais afetadosPG6/6; UI+contrato54/54 compostos. Evidências em output/governanca2-335/lote33; sem skip convertido em passe.",
+    "23cenários: associação nominal final e pareceres consolidados em andamento"
+  ]
+}

@@ -315,3 +315,18 @@ describe("coluna Vencimento", () => {
     expect(screen.getByText("20/03/2026")).toBeInTheDocument();
   });
 });
+
+
+test.each(['RETIFICACAO_PENDENTE','ATUALIZAR_DAS'])('disponibilidade DAS %s impede envio individual e lote sem atingir INSS', async estado => {
+  const das = guiaDoDas({envioDas:{estado,origem:'MANUAL'}});
+  const inss = guiaDoDas({guideId:'inss',tipo:'INSS'});
+  const onLiberarGuias = jest.fn(async () => []);
+  const props = renderTabela([das,inss], {onLiberarGuias});
+  const caixas = screen.getAllByRole('checkbox',{name:/^Selecionar guia/});
+  fireEvent.click(caixas[0]);
+  expect(screen.getByRole('button',{name:estado === 'RETIFICACAO_PENDENTE' ? 'Retificação pendente' : 'Atualizar DAS'})).toBeDisabled();
+  fireEvent.click(caixas[1]);
+  fireEvent.click(screen.getByRole('button',{name:'Enviar disponíveis (1)'}));
+  await waitFor(() => expect(onLiberarGuias).toHaveBeenCalledWith([expect.objectContaining({guideId:'inss'})]));
+  expect(props.onLiberarGuia).not.toHaveBeenCalled();
+});

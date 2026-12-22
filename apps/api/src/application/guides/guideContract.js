@@ -156,3 +156,10 @@ export function fileNameForGuide({ tipo, competencia }) {
   return `${safeType} ${mm}-${yyyy}.pdf`;
 }
 
+
+export function getGuideNumeroDocumento(guide) {
+  const extracted = guide?.extracted && typeof guide.extracted === "object" ? guide.extracted : {};
+  const raw = extracted.numeroDocumento ?? extracted.numeroDoc ?? extracted.numeroDas ?? null;
+  const doc = String(raw || "").trim();
+  return doc || null;
+}

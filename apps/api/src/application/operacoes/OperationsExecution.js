@@ -1,4 +1,5 @@
 import { janelaRbt12 } from '../../modules/fiscal/domain/composicaoHistoricaRbt12.js';
+import { exigirGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { comDocumentosAutomaticosRbt12, conferirTextoDocumentoRbt12 } from '../../composition/composicaoRbt12.js';
 import { conferirCalculoManualOperacoes } from './OperationsCalculationService.js';
 import { contextoOrigemCalculo } from '../notas/apuracao/v2/RecuperacaoCalculo.js';
@@ -8,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { comContextoSerpro } from '../fiscal/serpro/serproCallContext.js';
 import { completarDocumentosOperacao, motivosBloqueioDocumental } from './OperationsDocuments.js';
 import { comVerificacaoTentativaAutomatica } from '../fiscal/automacaoCicloFiscalContext.js';
+import { transmissaoAguardandoConfirmacao } from '../notas/apuracao/v2/CalculoConfirmado.js';
 
 const fail = message => Object.assign(new Error(message), { status: 409 });
 const digits = value => String(value || '').replace(/\D/g, '');
@@ -31,7 +33,7 @@ async function conferirSerieDocumental(snapshot, circular, portal, competencia) 
   const base = snapshot?.simulacaoSerpro?._rbt12Base || snapshot?.simulacaoSerpro?._portalCalculo?.rbt12Base || snapshot?.simulacaoSerpro?._portalCalculo?.preparacaoAutomatica?.prova?.rbt;
   const periodos = janelaRbt12(competencia, base?.evidencia?.contextoTributario?.inicioAtividade);
   const corrente = base?.origem === 'RECEITA_CORRENTE_COMPROVADA';
-  if ((!corrente && base?.origem !== 'EXTRATO_PGDAS') || base.elegivelCalculo !== true || !base.manifesto || !Array.isArray(base.detalhePorMes)) throw documentalFail();
+  if ((!corrente && !['EXTRATO_PGDAS', 'COMPOSICAO_MANUAL'].includes(base?.origem)) || base.elegivelCalculo !== true || !base.manifesto || !Array.isArray(base.detalhePorMes)) throw documentalFail();
   const serie = rows => periodos.map(pa => {
     const values = rows.filter(row => row.pa === pa).map(row => [row.valorInterno, row.valorExterno]);
     if (!values.length || values.some(v => v.some(n => typeof n !== 'number' || !Number.isFinite(n) || n < 0))
@@ -89,6 +91,7 @@ export async function conferirEvolucaoDocumental(db, { companyId, competencia, r
   return evidence;
 }
 export async function conferirExecucao(db, { companyId, competencia, userId, isAdmin, contextHash, releaseId, calculoId, calculationProof, despachoDocumental = false }, procurador) {
+  await exigirGrupoEstabelecimentos({portalClientId:companyId,competencia,autorId:userId,grupoEstabelecimentos:calculationProof?.formulario?.grupoEstabelecimentos},db);
   await conferirCalculoManualOperacoes(db, companyId, competencia, { autorId: userId });
   if (!isAdmin) {
     const access = await db.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: String(userId) } } });
@@ -109,7 +112,7 @@ export async function conferirExecucao(db, { companyId, competencia, userId, isA
 
 // Apenas a ação explícita aceita executa. Tentativa registrada jamais é repetida em polling/startup.
 export async function executarOperacao(db, args, deps = {}) {
-  return comDocumentosAutomaticosRbt12(db, [args.companyId], args.competencia, () => executarOperacaoPreparada(db, args, deps));
+  return comDocumentosAutomaticosRbt12(db, [args.companyId], args.competencia, () => executarOperacaoPreparada(db, args, deps), { autorId: args.userId });
 }
 async function executarOperacaoPreparada(db, args, deps) {
   const { companyId, competencia, userId, revision } = args;
@@ -196,13 +199,15 @@ async function executarOperacaoPreparada(db, args, deps) {
         await deps.beforeDispatch(tx, { despachoDocumental });
       } }, run)
       : await run();
+    if (transmissaoAguardandoConfirmacao(result)) throw Object.assign(fail('Transmissão aguardando confirmação. Confira a situação da transmissão.'), { code: 'TRANSMISSAO_RESULTADO_INCERTO' });
     if (result?.ok !== true) throw fail('A execução não confirmou o resultado. Confira a apuração antes de uma nova ação.');
     const missing = Object.values(result.posTransmissao || {}).some(r => r?.skipped || r?.ok === false);
     const blockingReason = Object.values(result.posTransmissao || {}).map(r => motivosBloqueioDocumental[r?.code]).find(Boolean);
     await finish({ status: 'DONE', documentos: result.posTransmissao || null, message: blockingReason || (missing ? 'Apuração processada, mas há documentos faltantes. Confira Tarefas e Guias; não será feita nova consulta automaticamente.' : null) });
     return result;
   } catch (error) {
-    await finish({ status: 'ATTENTION', message: motivosBloqueioDocumental[error?.code] || 'Confira o resultado e os documentos antes de nova ação. A tentativa não será repetida automaticamente.' }).catch(() => {});
+    const pendente = ['TRANSMISSAO_RESULTADO_INCERTO', 'TRANSMISSAO_PENDENTE_CONFERENCIA', 'FS12_TENTATIVA_PENDENTE'].includes(error?.code);
+    await finish({ status: 'ATTENTION', message: pendente ? 'Transmissão aguardando confirmação. Confira a situação da transmissão.' : motivosBloqueioDocumental[error?.code] || 'Confira o resultado e os documentos antes de nova ação. A tentativa não será repetida automaticamente.' }).catch(() => {});
     throw error;
   }
 }

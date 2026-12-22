@@ -1,6 +1,25 @@
 import { consultarFolhaDocumentalPgdas } from '../consultarFolhaDocumentalPgdas.js';
 const entrada = { portalClientId: 'sintetica', competencia: '2026-11', meses: ['2026-09'] };
 const texto = '2.3) Folha de Salários Anteriores (R$) 09/2026 321,00 2.4)';
+test('candidatos contábeis não se somam ao agregado nem preenchem folha ausente', async () => {
+ const contabilidade = { candidatos: [{ lancamentoId: 'c1', brutoCentavos: null }], componentes: [], cobertura: [], pendencias: [] };
+ const lerFatosContabeis = jest.fn(async () => contabilidade);
+ const portas = { lerFontes: async () => ({ fontes: [] }), lerFatosContabeis };
+ const ausente = await consultarFolhaDocumentalPgdas(entrada, portas);
+ expect(lerFatosContabeis).toHaveBeenCalledWith(entrada);
+ expect(ausente.contabilidade).toEqual(contabilidade);
+ expect(ausente.composicao[0]).toMatchObject({ situacao: 'PENDENTE', valorCentavos: null, confirmada: false });
+ const agregado = await consultarFolhaDocumentalPgdas(entrada, { ...portas,
+  lerFontes: async () => ({ fontes: [{ situacao: 'VIGENTE', competencia: '2026-10' }] }), lerDocumento: async () => ({ rawText: texto }) });
+ expect(agregado.composicao[0]).toMatchObject({ valorCentavos: 32100, confirmada: false });
+});
+test('falha contábil preserva documento e informa leitura indisponível', async () => {
+ const r = await consultarFolhaDocumentalPgdas(entrada, {
+  lerFontes: async () => ({ fontes: [{ situacao: 'VIGENTE', competencia: '2026-10' }] }), lerDocumento: async () => ({ rawText: texto }),
+  lerFatosContabeis: async () => { throw Error('db'); } });
+ expect(r.meses[0]).toMatchObject({ valorCentavos: 32100 });
+ expect(r.contabilidade).toMatchObject({ limitado: true, pendencias: [{ motivo: 'LEITURA_CONTABIL_INDISPONIVEL' }] });
+});
 test('consulta só versões vigentes, limita extração e mantém erro sem confirmação', async () => {
   const fontes = [...Array.from({ length: 13 }, (_, i) => ({ situacao: 'VIGENTE', competencia: '2026-10', numeroDeclaracao: String(i) })),
     { situacao: 'SUBSTITUIDA', numeroDeclaracao: 'antiga' }, { situacao: 'INCONCLUSIVA', numeroDeclaracao: 'incerta' }];

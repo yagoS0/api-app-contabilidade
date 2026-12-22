@@ -1,4 +1,5 @@
 import { comporConferenciaRegimeCompetencia } from '../../composition/conferenciaRegimeCompetencia.js';
+import { persistenciaSnAtiva } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { comDocumentosAutomaticosRbt12 } from '../../composition/composicaoRbt12.js';
 import { lerRegimeDaCompetencia } from '../../application/operacoes/OperationsEligibility.js';
 import { criarHandlerPendenciasDas446 } from './pendenciasDas446Http.js';
@@ -32,7 +33,7 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
   router.get('/operacoes/consultas', run(async req => listarErrosConsultas(prisma, await empresasVisiveis(req), req.query.competencia)));
   router.get('/operacoes/evidencias', run(async req => {
     const ids = await empresasVisiveis(req);
-    return comDocumentosAutomaticosRbt12(prisma, ids, req.query.competencia, () => prisma.$transaction(tx => listarEvidenciasOperacoes(tx, ids, req.query.competencia, { rootDb: prisma, autorId: req.auth.user.id }), { isolationLevel: 'RepeatableRead', timeout: 20000 }));
+    return comDocumentosAutomaticosRbt12(prisma, ids, req.query.competencia, () => prisma.$transaction(tx => listarEvidenciasOperacoes(tx, ids, req.query.competencia, { rootDb: prisma, autorId: req.auth.user.id }), { isolationLevel: persistenciaSnAtiva() ? 'Serializable' : 'RepeatableRead', timeout: 20000 }), { autorId: req.auth.user.id, consulta: true });
   }));
   router.get('/operacoes/lotes', run(req => batches().list({ userId: req.auth.user.id, competencia: req.query.competencia })));
   router.post('/operacoes/lotes/previa', run(async req => ({ preview: await batches().preview({ userId: req.auth.user.id, competencia: req.body?.competencia, batchId: req.body?.batchId || null }) })));
@@ -64,11 +65,11 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
   const guideEvidence = createOperationsGuideEvidence({ db: prisma });
   router.get(`${base}/guide-evidence`, requireFirmCompanyAccess(), run(req => guideEvidence.read({ userId: req.auth.user.id, ...req.params, offset: Number(req.query.offset || 0) })));
   router.post(`${base}/guide-evidence/preview`, requireFirmCompanyAccess(), run(async req => ({ preview: await guideEvidence.preview({ userId: req.auth.user.id, ...req.params, items: req.body?.items, whatsappRequested: req.body?.whatsappRequested === true }) })));
-  router.get(`${base}/transmission-documents`, requireFirmCompanyAccess(), run(req => readTransmissionDocuments(prisma, req.params.companyId, req.params.competencia)));
+  router.get(`${base}/transmission-documents`, requireFirmCompanyAccess(), run(req => readTransmissionDocuments(prisma, req.params.companyId, req.params.competencia, { autorId: req.auth.user.id })));
   router.get([`${base}/transmission-documents/:releaseId/:versionId/:tipo`, `${base}/transmission-history/:versionId/:tipo`], requireFirmCompanyAccess(), async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     try {
-      const { buffer, tipo } = await downloadTransmissionDocument(prisma, transmissionStorage(), { ...req.params, ...(req.params.releaseId ? {} : { origem: 'HISTORICO' }) });
+      const { buffer, tipo } = await downloadTransmissionDocument(prisma, transmissionStorage(), { ...req.params, ...(req.params.releaseId ? {} : { origem: 'HISTORICO' }) }, { autorId: req.auth.user.id });
       const allowed = await new Promise((resolve, reject) => {
         const response = { status() { return this; }, json() { resolve(false); } };
         Promise.resolve(requireFirmCompanyAccess()(req, response, () => resolve(true))).catch(reject);
@@ -89,7 +90,7 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
       Promise.resolve(requireFirmCompanyAccess()({ ...req, params: { ...req.params, companyId } }, response, () => resolve(true))).catch(reject);
     });
     try {
-      const { files, manifest } = await prepareTransmissionArchive(prisma, transmissionStorage(), req.body?.items, authorize);
+      const { files, manifest } = await prepareTransmissionArchive(prisma, transmissionStorage(), req.body?.items, authorize, { autorId: req.auth.user.id });
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', 'attachment; filename="extratos-operacoes.zip"');
       const zip = archiver('zip', { zlib: { level: 6 } });
@@ -120,7 +121,7 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
     ]);
     return { items, total, offset };
   }));
-  router.get(base, requireFirmCompanyAccess(), run(req => prisma.$transaction(tx => lerOperacao(tx, req.params.companyId, req.params.competencia, { rootDb: prisma, autorId: req.auth.user.id }), { isolationLevel: 'RepeatableRead', timeout: 20000 })));
+  router.get(base, requireFirmCompanyAccess(), run(req => prisma.$transaction(tx => lerOperacao(tx, req.params.companyId, req.params.competencia, { rootDb: prisma, autorId: req.auth.user.id }), { isolationLevel: persistenciaSnAtiva() ? 'Serializable' : 'RepeatableRead', timeout: 20000 })));
   router.put(base, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), run(req => salvarOperacao(prisma, req.params.companyId, req.params.competencia, req.auth.user.id, req.body, { isAdmin: String(req.auth.user.role).toLowerCase() === 'admin' })));
   router.post(`${base}/executar`, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), backgroundRoute('operacoes-execucao', run(async req => {
     if (req.body?.confirmCompetencia !== req.params.competencia) throw Object.assign(new Error('Confirme a competência antes de executar a liberação.'), { status: 422 });

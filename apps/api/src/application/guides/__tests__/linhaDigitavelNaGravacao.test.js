@@ -8,11 +8,14 @@
 // quatro colunas saem no `data` do Prisma → `toGuideResponse` as traduz em situação para o front.
 
 const mockCriados = [];
+jest.mock('../../../composition/grupoEstabelecimentosPgdas.js', () => ({ contextoInclusaoDasMensal: async ({ portalClientId }) => ({ portalClientIds: [portalClientId] }) }));
 const mockAtualizados = [];
 
 jest.mock("../../../infrastructure/db/prisma.js", () => ({
   prisma: {
+    $transaction: async fn => fn(require('../../../infrastructure/db/prisma.js').prisma),
     guide: {
+      findFirst: jest.fn(async () => null),
       updateMany: jest.fn(async ({ data }) => { mockAtualizados.push(data); return { count: 1 }; }),
       create: jest.fn(async ({ data }) => {
         mockCriados.push(data);
@@ -176,7 +179,8 @@ describe("o contrato que chega aos dois portais", () => {
 it('recaptura preserva aviso do recálculo sem conservar dados fiscais substituídos', async () => {
   const { prisma } = require('../../../infrastructure/db/prisma.js');
   const recalculoGuia = { guiaId: 'g1', recalculadoEm: '2026-09-18T12:00:00.000Z', valorAnterior: 1000, valorAtual: 1100 };
-  prisma.guide.findUnique.mockResolvedValueOnce({ extracted: { recalculoGuia, numeroDocumento: 'antigo' } });
+  prisma.guide.findUnique.mockResolvedValueOnce({ extracted: { recalculoGuia, numeroDocumento: 'antigo' } })
+    .mockResolvedValueOnce({ extracted: { recalculoGuia, numeroDocumento: 'antigo' } });
   await chamar({ existingGuideId: 'g1', extracted: { numeroDocumento: 'novo' } });
   expect(mockAtualizados[0].extracted).toEqual({ recalculoGuia, numeroDocumento: 'novo' });
 });

@@ -1,5 +1,6 @@
 jest.mock("../../infrastructure/db/prisma.js", () => ({ prisma: {} }));
 import { claimScheduledRun, finishScheduledRun, runScheduledRoutine } from "../scheduledRoutineService.js";
+import { comAutomacaoEmpresa, conferirAutorizacaoDasAutomatica, execucaoDasAutomaticaAtual } from '../../application/fiscal/automacaoCicloFiscalContext.js';
 
 function memoryDb() {
   const rows = new Map();
@@ -18,6 +19,38 @@ function memoryDb() {
 }
 const config = { enabled: true, day: 9, hour: 7 };
 const now = new Date("2026-09-09T10:00:05Z");
+
+test.each(['rotina', 'agenda', 'owner', 'lease', 'empresa', 'competencia', 'suspensao', 'global', 'agenda_desligada'])('DAS revalida autorização existente depois de alterar %s', async alteracao => {
+  jest.useFakeTimers().setSystemTime(now);
+  const db = memoryDb();
+  const runtime = { enabled: true, rotinas: { das: config }, consumerSecret: 'SYNTHETIC_NOT_COPIED' };
+  db.rows.set('serpro_runtime_settings', { key: 'serpro_runtime_settings', value: runtime });
+  let enabled = true;
+  let status = 'ATIVA';
+  db.companyRotina = { findUnique: jest.fn(async () => ({ enabled })) };
+  db.portalClient = { findUnique: jest.fn(async ({ where }) => ({ id: where.id, companyId: 'legacy', status })) };
+  db.company = { findUnique: jest.fn(async () => ({ regimeTributario: 'SIMPLES' })) };
+  try {
+    await runScheduledRoutine('das', config, async () => comAutomacaoEmpresa('portal', async () => {
+      const entrada = { portalClientId: 'portal', competencia: '2026-08' };
+      const execucao = await conferirAutorizacaoDasAutomatica(db, entrada);
+      expect(execucaoDasAutomaticaAtual().portalClientId).toBe('portal');
+      expect(execucao.configuracaoDas).toEqual({ enabled: true, agenda: config });
+      expect(JSON.stringify(db.rows.get(execucao.key))).not.toContain('SYNTHETIC_NOT_COPIED');
+      if (alteracao === 'rotina') enabled = false;
+      if (alteracao === 'agenda') runtime.rotinas.das = { ...config, day: 10 };
+      if (alteracao === 'owner') db.rows.get(execucao.key).value.owner = 'outro';
+      if (alteracao === 'lease') db.rows.get(execucao.key).value.leaseUntil = now.toISOString();
+      if (alteracao === 'empresa') entrada.portalClientId = 'outra';
+      if (alteracao === 'competencia') entrada.competencia = '2026-07';
+      if (alteracao === 'suspensao') status = 'SUSPENSA';
+      if (alteracao === 'global') runtime.enabled = false;
+      if (alteracao === 'agenda_desligada') runtime.rotinas.das = { ...config, enabled: false };
+      await expect(conferirAutorizacaoDasAutomatica(db, entrada)).rejects.toMatchObject({ code: 'AUTOMACAO_DAS_CONTEXTO_INVALIDO' });
+      return {};
+    }, db), { now, db });
+  } finally { jest.useRealTimers(); }
+});
 
 test('ADN diário: disputa, alteração de horário e reinício não repetem o dia reservado', async () => {
   const db = memoryDb(), daily = { enabled: true, frequency: 'DAILY', day: 1, hour: 7 };

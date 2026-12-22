@@ -1,16 +1,27 @@
+import { revisaoConferenciaDas } from '../../../modules/fiscal/publicPgdas.js';
+function conferirManualFixture(guia, numeroDeclaracao = '123') {
+ guia.extracted = {...(guia.extracted || {}), conferenciaManualDas:{autorId:'contador-sintetico',
+ conferidaEm:'2026-12-16T00:00:00.001Z',numeroDeclaracao,revisao:revisaoConferenciaDas(guia)}};
+ return guia;
+}
+import PDFDocument from 'pdfkit';
+import {createHash} from 'node:crypto';
+let pdfManual007;
+beforeAll(async()=>{pdfManual007=await new Promise(resolve=>{const d=new PDFDocument({compress:false}),p=[];d.on('data',b=>p.push(b));d.on('end',()=>resolve(Buffer.concat(p)));d.text('CNPJ: 11222333000181\nPeriodo de Apuracao: 10/2026\nNumero Declaracao: 123');d.end();});});
 jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: {} }));
 import { criarEntregaExternaGuia, revisaoEntrega, entregaExternaVigente, reservarSemEntregaExterna } from '../EntregaExternaGuiaService.js';
 import { foiEnviadaComLegado, STATUS_TERMINAL } from '../EnvioGuiaService.js';
 
 function setup() {
-  const g = { id: 'g', portalClientId: 'c', status: 'PROCESSED', hash: 'pdf', pdfBytes: Buffer.from('%PDF-1.4\nTeste'), tipo: 'SIMPLES', competencia: '2026-10', updatedAt: new Date(), paymentStatus: 'OPEN' };
+  const g = { id: 'g', portalClientId: 'c', source: 'LOCAL', status: 'PROCESSED', hash: createHash('sha256').update(pdfManual007).digest('hex'), pdfBytes: pdfManual007, tipo: 'SIMPLES', competencia: '2026-10', updatedAt: new Date(), paymentStatus: 'OPEN' };
+  conferirManualFixture(g);
   const envios = [], tentativas = [], auditoria = new Map();
-  const db = { companyFirmAccess: { findUnique: jest.fn(async () => ({ status: 'ACTIVE', role: 'ACCOUNTANT' })) },
+  const db = { $queryRaw:jest.fn(async()=>[{value:{v:1,revision:1}}]), apuracaoSnapshot:{findUnique:async()=>null}, portalClient:{findUnique:async()=>({id:'c',cnpj:'11222333000181'})}, companyMonthlyCircular:{findUnique:async()=>({portalClientId:'c',competencia:'2026-10',pgdasNumeroDeclaracao:'123',updatedAt:g.updatedAt})}, companyFirmAccess: { findUnique: jest.fn(async () => ({ status: 'ACTIVE', role: 'ACCOUNTANT' })) },
     guide: { findFirst: jest.fn(async ({ where }) => where.id === g.id && where.portalClientId === g.portalClientId ? { ...g } : null), findUnique: jest.fn(async () => ({ ...g })), updateMany: jest.fn(async () => ({ count: 1 })) },
     envioGuia: { findFirst: jest.fn(async ({ where }) => envios.find(e => e.guideId === where.guideId && (typeof where.canal === 'object' ? e.canal !== where.canal.not && e.status === where.status : e.canal === where.canal)) || null),
       create: jest.fn(async ({ data }) => { const e = { ...data, id: 'envio', historicoTentativas: tentativas }; envios.push(e); return e; }), update: jest.fn(async ({ data }) => Object.assign(envios[0], data)) },
     envioGuiaTentativa: { create: jest.fn(async ({ data }) => { const t = { ...data, id: `t${tentativas.length}` }; tentativas.push(t); return t; }) },
-    appSetting: { findUnique: jest.fn(async ({ where }) => auditoria.has(where.key) ? { value: auditoria.get(where.key) } : null), create: jest.fn(async ({ data }) => auditoria.set(data.key, data.value)) } };
+    appSetting: { findMany:async()=>[], findUnique: jest.fn(async ({ where }) => auditoria.has(where.key) ? { value: auditoria.get(where.key) } : null), create: jest.fn(async ({ data }) => auditoria.set(data.key, data.value)) } };
   db.$transaction = fn => fn(db);
   const user = { id: 'contador', accountType: 'FIRM' }, s = criarEntregaExternaGuia({ db, agora: () => new Date('2026-10-22T01:00:00Z') });
   const body = { revisaoDocumento: revisaoEntrega(g), idempotencyKey: 'chave-teste', dataEntrega: '2026-10-21', meio: 'PESSOAL', confirmado: true };

@@ -65,6 +65,10 @@ export async function acquireGuideLease(lockId, ttlMs = 30 * 60000) {
   }, Math.min(60000, Math.floor(ttlMs / 3)));
   timer.unref?.();
   return {
+    possuiReserva(idLido, lockedUntil) {
+      return active && expiry > new Date() && idLido === id
+        && lockedUntil instanceof Date && +lockedUntil === +expiry;
+    },
     assertActive() {
       if (!active || expiry <= new Date()) throw Object.assign(new Error("Reserva da execução perdida."), { code: "GUIDE_LEASE_LOST" });
     },
