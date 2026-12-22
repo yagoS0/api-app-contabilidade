@@ -18,13 +18,13 @@ export async function listarPendenciasParcelamento({ portalClientIds, mesOperaci
   }
   const [contratos, indicacoes] = await Promise.all([
     prisma.parcelamento.findMany({ where: { portalClientId: { in: ids }, status: { not: "EXCLUIDO" } }, include: {
-      parcelasContratadas: { include: { guia: { select: GUIA } } }, guides: { where: { parcela: null }, select: GUIA },
+      parcelasContratadas: { include: { guia: { select: GUIA } } }, guides: { where: { parcela: null, status:{not:'CANCELLED'} }, select: GUIA },
       parcelas: { where: { tipo: { in: ["BAIXA", "ESTORNO"] } }, include: { lines: true } },
     } }),
     prisma.parcelamentoIndicacao.findMany({ where: { portalClientId: { in: ids }, status: "PENDENTE" } }),
   ]);
   const normalizados = contratos.map(c => ({ ...c, parcelas: [
-    ...(c.parcelasContratadas || []),
+    ...(c.parcelasContratadas || []).map(p=>p.guia?.status==='CANCELLED'?{...p,guia:null,guiaId:null}:p),
     ...(c.guides || []).map(g => ({ id: `guia:${g.id}`, numeroParcela: g.numeroParcela,
       competencia: g.competencia, anoMesParcela: g.anoMesParcela, guiaId: g.id, guia: g })),
   ].map(p => ({ ...p, valorEfetivoPago: p.guia

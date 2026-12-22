@@ -157,6 +157,13 @@ test("mensagens não atribuem falha contábil ou técnica à identificação do 
   expect(getFriendlyGuideMessage({ code: "P2002" })).not.toMatch(/identificar/);
 });
 
+test('016 reupload não reclassifica OUTRA processada mesmo com antiga prova pendente',async()=>{
+  const anterior={id:'guia',portalClientId:'empresa',tipo:'OUTRA',status:'PROCESSED',updatedAt:new Date(),extracted:{identificacaoTipoPendente:true}};
+  prisma.guide.findFirst.mockResolvedValue(anterior);prisma.guide.findUnique.mockResolvedValue(anterior);
+  await expect(upload()).rejects.toMatchObject({code:'GUIA_IDENTIDADE_IMUTAVEL'});
+  expect(prisma.guide.updateMany).not.toHaveBeenCalled();
+});
+
 test('010 upload sem empresa preserva arquivo pendente e erro de parser sem autoria ficticia',async()=>{
  prisma.taxDocument={create:jest.fn(async()=>({id:'audit'})),update:jest.fn(async()=>({}))};
  prisma.taxDocumentProcessingLog={create:jest.fn(async()=>({}))};

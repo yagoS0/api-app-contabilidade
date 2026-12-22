@@ -1000,11 +1000,12 @@ async function gerarPagamentoParcela({
     // o primeiro é o total contra o qual a soma dos tributos é conferida; o segundo carrega a
     // composição que o `pdf-reader` extraiu do DAS.
     select: {
-      id: true, parcelamentoId: true, numeroParcela: true, lancamentoId: true,
+      id: true, status: true, updatedAt: true, parcelamentoId: true, numeroParcela: true, lancamentoId: true,
       competencia: true, vencimento: true, valor: true, extracted: true,
     },
   });
   if (!guide) return { skipped: true, reason: "guide_not_found" };
+  if (guide.status === 'CANCELLED' || guide.extracted?.cancelamentoGuia) throw Object.assign(new Error('Guia cancelada definitivamente.'),{code:'GUIA_CANCELADA',status:409});
   if (!guide.parcelamentoId) return { skipped: true, reason: "nao_e_parcela" }; // guia normal — nada a fazer
   if (guide.lancamentoId) return { skipped: true, reason: "ja_baixada" };
 
@@ -1144,7 +1145,7 @@ async function gerarPagamentoParcela({
     // nada. As verificações de cima continuam onde estão — elas dão o motivo legível no caminho
     // normal; esta é a que vale quando há corrida.
     const reserva = await tx.guide.updateMany({
-      where: { id: guide.id, portalClientId, lancamentoId: null, updatedAt: guide.updatedAt, status: { not: "DOCUMENTO_NAO_ARRECADATORIO" } },
+      where: { id: guide.id, portalClientId, lancamentoId: null, updatedAt: guide.updatedAt, status: { notIn: ["DOCUMENTO_NAO_ARRECADATORIO",'CANCELLED'] } },
       data: { baixada: true, dataBaixa: data },
     });
     if (reserva.count !== 1) return { skipped: true, reason: "ja_baixada" };

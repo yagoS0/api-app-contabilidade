@@ -1,5 +1,6 @@
 import { exigirGuiaArrecadatoria } from './lib/documentoNaoArrecadatorio.js';
 import { randomUUID } from "node:crypto";
+import { avaliarAcessoEmpresaEscritorio } from '../../modules/identity/public.js';
 import { prepararParcelamentoDaGuia, vincularGuiaParcelamento } from "../accounting/parcelamento/GuiaAvulsaParcelamentoService.js";
 import { prisma } from "../../infrastructure/db/prisma.js";
 import { GuideParserClient } from "./GuideParserClient.js";
@@ -17,6 +18,20 @@ import {
 
 function hasRequiredParsedData(parsed) {
   return Boolean(parsed?.cnpj && parsed?.competencia && Number.isFinite(Number(parsed?.valor)));
+}
+async function autorizarReupload(db, guia, autorId, destino) {
+  if (!guia.portalClientId && (guia.source !== 'UPLOAD' || !autorId || guia.extracted?.uploadAutorId !== autorId))
+    throw Object.assign(new Error('Autoria do upload não comprovada.'),{code:'forbidden',status:403});
+  await db.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${autorId} FOR SHARE`;
+  const user=await db.user.findUnique({where:{id:autorId}});
+  if(user?.status!=='active'||user.accountType!=='FIRM'||!['admin','contador'].includes(user.role))
+    throw Object.assign(new Error('Acesso não confirmado.'),{code:'forbidden',status:403});
+  for (const companyId of [...new Set([guia.portalClientId,destino].filter(Boolean))]) {
+    await db.$queryRaw`SELECT "companyId" FROM "CompanyFirmAccess" WHERE "companyId" = ${companyId} AND "userId" = ${autorId} FOR SHARE`;
+    const link=await db.companyFirmAccess.findUnique({where:{companyId_userId:{companyId,userId:autorId}}});
+    if(avaliarAcessoEmpresaEscritorio({user:{id:user.id},link,minRole:'ACCOUNTANT'}).error)
+      throw Object.assign(new Error('Acesso à empresa não confirmado.'),{code:'forbidden',status:403});
+  }
 }
 
 function normalizeUploadFiles(files) {
@@ -145,14 +160,22 @@ async function finalizeTaxDocumentLinks(documentId, { guideId, portalClientId })
 }
 
 async function savePendingGuide({
+  autorId,
   existingGuideId,
   fileName,
   parsed,
   hash,
   errorEntry,
 }) {
+  const anterior = existingGuideId ? await prisma.guide.findUnique({where:{id:existingGuideId}}) : null;
+  // Legado sem prova não ganha autoria por reupload; outro ator não assume o documento.
+  const uploadAutorId = anterior ? anterior.extracted?.uploadAutorId : autorId;
+  if (anterior && uploadAutorId !== autorId) throw Object.assign(new Error('Autoria do upload não comprovada.'), {code:'forbidden',status:403});
+  if (anterior?.portalClientId) throw Object.assign(new Error('A guia já está vinculada. Exclua e importe novamente.'), {code:'GUIA_EMPRESA_IMUTAVEL',status:409});
   const guide = await createOrUpdateGuideFromProcessing({
     existingGuideId,
+    snapshotEsperado: anterior,
+    autorizarEscrita: anterior ? (db,atual)=>autorizarReupload(db,atual,autorId,null) : undefined,
     portalClientId: null,
     legacyCompanyId: null,
     parsed: parsed.data,
@@ -166,11 +189,11 @@ async function savePendingGuide({
     hash: null,
     status: "ERROR",
     errors: [errorEntry],
-    extracted: buildExtractedPayload({
+    extracted: { ...buildExtractedPayload({
       parsed: parsed.data,
       hash,
       fileName,
-    }),
+    }), identificacaoTipoPendente: !parsed.data?.tipo, ...(uploadAutorId ? {uploadAutorId} : {}) },
   });
   return guide;
 }
@@ -230,7 +253,7 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
           select: { id: true },
         })
       : null;
-    const pendingGuide = await savePendingGuide({
+    const pendingGuide = await savePendingGuide({ autorId,
       existingGuideId: existingGuideErr?.id || null,
       fileName,
       parsed: { data: {}, buffer: fileBuffer },
@@ -271,7 +294,6 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
   const existingGuide = sourceFileId
     ? await prisma.guide.findFirst({
         where: { sourceFileId },
-        select: { id: true },
       })
     : null;
 
@@ -283,7 +305,7 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
     const reason = reasons.join(",");
     const code = "GUIDE_NOT_PROCESSED";
     const errorEntry = buildErrorEntry({ code, reason });
-    const pendingGuide = await savePendingGuide({
+    const pendingGuide = await savePendingGuide({ autorId,
       existingGuideId: existingGuide?.id || null,
       fileName,
       parsed,
@@ -308,6 +330,8 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
   const guide = await createOrUpdateGuideFromProcessing({
     autorIdRecuperacao: autorId,
     existingGuideId: existingGuide?.id || null,
+    snapshotEsperado: existingGuide,
+    autorizarEscrita: existingGuide ? (db,atual)=>autorizarReupload(db,atual,autorId,portalClient.id) : undefined,
     portalClientId: portalClient.id,
     legacyCompanyId: portalClient.companyId || null,
     parsed: parsedData,
@@ -324,16 +348,7 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
     extracted: buildExtractedPayload({ parsed: parsedData, hash, fileName }),
   });
 
-  // DAS mensal exige exclusão explícita; nunca substituir silenciosamente.
-  if (!(parsedData.tipo === 'SIMPLES' && !parsedData.numeroParcela && !guide.parcelamentoId)) await prisma.guide.deleteMany({
-    where: {
-      portalClientId: portalClient.id,
-      competencia: parsedData.competencia,
-      tipo: parsedData.tipo,
-      status: "PROCESSED",
-      NOT: { id: guide.id },
-    },
-  });
+  // A importação não exclui outras referências da empresa/competência.
 
   await finalizeTaxDocumentLinks(taxDoc.id, {
     guideId: guide.id,
@@ -376,7 +391,7 @@ export async function processUploadedGuides({ files, requestId: uploadRequestId,
       );
     } catch (err) {
       const fileName = String(file.originalname || file.name || "guia.pdf");
-      if (['GUIDE_DUPLICATE_OPERATION', 'DAS_VINCULO_FISCAL_NECESSARIO', 'GRUPO_ACESSO_NEGADO'].includes(err?.code) || err?.dasMensalConflito) {
+      if (['forbidden','GUIA_IDENTIDADE_IMUTAVEL','GUIA_EMPRESA_IMUTAVEL','GUIA_ALTERADA','GUIDE_DUPLICATE_OPERATION', 'DAS_VINCULO_FISCAL_NECESSARIO', 'GRUPO_ACESSO_NEGADO'].includes(err?.code) || err?.dasMensalConflito) {
         results.push({ status: 'ERROR', code: err.code, reason: err.message, message: err.message, fileName });
         continue;
       }
@@ -388,7 +403,7 @@ export async function processUploadedGuides({ files, requestId: uploadRequestId,
         where: { sourceFileId: buildUploadSourceFileId(hash) },
         select: { id: true },
       });
-      const pendingGuide = await savePendingGuide({
+      const pendingGuide = await savePendingGuide({ autorId,
         existingGuideId: existingGuide?.id || null,
         fileName,
         parsed: {

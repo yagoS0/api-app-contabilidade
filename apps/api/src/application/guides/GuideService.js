@@ -6,7 +6,7 @@ import { buildPgdasGuidePayload } from '../../modules/fiscal/domain/interpretaca
 import { STATUS_DOCUMENTO, exigirGuiaArrecadatoria } from './lib/documentoNaoArrecadatorio.js';
 import { reconfirmacaoPagamentoTx, listarConfirmacoesPagamento, resumoConfirmacaoPagamento, versaoPagamentoGuia } from './ConfirmacaoPagamentoClienteService.js';
 import crypto from "node:crypto";
-import { atualizarGuiaComEvidencia, preservarProvasGuia } from "./atualizarGuiaComEvidencia.js";
+import { tipoGuiaDesconhecido, atualizarGuiaComEvidencia, preservarProvasGuia } from "./atualizarGuiaComEvidencia.js";
 import { prisma } from "../../infrastructure/db/prisma.js";
 import {
   enviosPorGuia,
@@ -154,8 +154,7 @@ export async function listGuidesByCompany({
   const skip = (pageNum - 1) * take;
   const where = {
     portalClientId: String(portalClientId),
-    AND: [{ status: { not: STATUS_DOCUMENTO } },
-      { NOT: { AND: [{ status: 'CANCELLED' }, { tipo: 'SIMPLES' }, { parcelamentoId: null }, { numeroParcela: null }, { parcela: null }] } }],
+    AND: [{ status: { notIn: [STATUS_DOCUMENTO, 'CANCELLED'] } }],
     ...(guideId ? { id: String(guideId) } : {}),
     ...(competencia ? { competencia: normalizeCompetencia(competencia) } : {}),
     ...(status ? { status: String(status).toUpperCase() } : {}),
@@ -643,6 +642,8 @@ async function conferirVersaoDaPreparacaoDas(db, data) {
 
 export async function createOrUpdateGuideFromProcessing({
   existingGuideId = null,
+  snapshotEsperado,
+  autorizarEscrita,
   autorIdRecuperacao,
   atualizacaoDaReferencia = false,
   parcelamentoId,
@@ -838,6 +839,9 @@ export async function createOrUpdateGuideFromProcessing({
     for (const campo of ["paymentStatus", "paymentStatusSource", "paymentConfirmedAt", "paymentConfirmedByUserId"]) delete data[campo];
     // Cada tentativa relê a evidência; confirmação concorrente não é perdida.
     return atualizarGuiaComEvidencia(db, existingGuideId, anterior => {
+      if ((anterior.portalClientId && anterior.portalClientId !== data.portalClientId)
+          || (anterior.tipo !== data.tipo && !tipoGuiaDesconhecido(anterior)))
+        throw Object.assign(new Error('A identidade da guia não pode ser alterada. Exclua e importe novamente.'),{code:'GUIA_IDENTIDADE_IMUTAVEL',status:409});
       // Judge the current source on every CAS attempt, even when the requested
       // destination is DARF/another type and does not enter the monthly branch.
       exigirIdentidadeDaReferenciaDas(anterior, { ...data, numeroParcela: parsed?.numeroParcela });
@@ -851,9 +855,9 @@ export async function createOrUpdateGuideFromProcessing({
         ...(anterior.extracted?.comprovante ? { comprovante: anterior.extracted.comprovante } : {}),
       },
       };
-    }, { includeAtual: { parcela: true } });
+    }, { includeAtual: { parcela: true }, esperado: snapshotEsperado, autorizar: atual => autorizarEscrita?.(db,atual) });
     };
-    savedGuide = data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela
+    savedGuide = autorizarEscrita || (data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela)
       ? await prisma.$transaction(atualizar, { isolationLevel: 'Serializable' }) : await atualizar(prisma);
   } else {
     // Na criação, valorOriginal = valor (mesmo número da 1ª captura, imutável depois).

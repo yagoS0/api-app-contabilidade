@@ -90,7 +90,7 @@ export async function sincronizarParcelas(client, { portalClientId, parcelamento
       select: { id: true, numeroParcela: true, guiaId: true },
     }),
     client.guide.findMany({
-      where: { parcelamentoId: parc.id },
+      where: { parcelamentoId: parc.id, status: {not:'CANCELLED'} },
       select: { id: true, numeroParcela: true, competencia: true, anoMesParcela: true, vencimento: true, valor: true },
     }),
   ]);
