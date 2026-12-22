@@ -78,6 +78,7 @@ const real = new Set([
   'modules/identity/domain/acessoEmpresaEscritorio.js',
   'application/guides/CorrigirValorGuiaService.js',
   'application/guides/GuideService.js',
+  'application/guides/atualizarGuiaComEvidencia.js',
   'application/guides/lib/documentoNaoArrecadatorio.js',
   'application/guides/lerLinhaDigitavelDoPdf.js',
   'application/guides/linhaDigitavelArrecadacao.js',
@@ -125,7 +126,6 @@ const doubles = new Map([
 // Os demais imports de GuideService não fazem parte da leitura documental.
 for (const [id, names] of Object.entries({
   'application/guides/ConfirmacaoPagamentoClienteService.js': ['reconfirmacaoPagamentoTx','listarConfirmacoesPagamento','resumoConfirmacaoPagamento','versaoPagamentoGuia'],
-  'application/guides/atualizarGuiaComEvidencia.js': ['atualizarGuiaComEvidencia','preservarProvasGuia'],
   'application/guides/EnvioGuiaService.js': ['enviosPorGuia','foiEnviadaComLegado','STATUS_TERMINAL'],
   'application/whatsapp/errosMeta.js': ['podeTentarDeNovoPeloCodigo'],
   'application/guides/guideContract.js': ['fileNameForGuide','normalizeCompetencia','normalizeGuideType','SELECT_PARCELAMENTO_DA_GUIA','whereGuiaPendenteDeEnvio'],

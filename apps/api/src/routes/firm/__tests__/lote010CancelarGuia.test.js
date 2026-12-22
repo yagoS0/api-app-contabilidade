@@ -132,14 +132,29 @@ test('010 mudança da empresa da guia entre leitura e transação recusa comando
   expect(cancelarEnvioDasNaTransacao).not.toHaveBeenCalled(); expect(prisma.accountingEntry.delete).not.toHaveBeenCalled();
 });
 
-// Delimitação aprovada: a nova terminalidade não muda os demais contratos.
-test.each([{tipo:'INSS'}, {tipo:'SIMPLES',parcelamentoId:'acordo-010',numeroParcela:1}, {tipo:'SIMPLES',numeroParcela:2}, {tipo:'SIMPLES',parcela:{id:'parcela-avulsa'}}])('010 preserva exclusao anterior fora do DAS mensal: %j',async fields=>{
+// 43.10 amplia a exclusão individual com histórico também às demais guias.
+test.each([{tipo:'INSS'}, {tipo:'SIMPLES',parcelamentoId:'acordo-010',numeroParcela:1}, {tipo:'SIMPLES',numeroParcela:2}, {tipo:'SIMPLES',parcela:{id:'parcela-avulsa'}}])('016 exclusão individual conserva referência e histórico fora do DAS mensal: %j',async fields=>{
  guide={...guide,...fields};
- prisma.guide.delete.mockResolvedValue(guide);
+ const original={...guide},historicoProvisoes=entries.map(e=>({...e}));
+ const vizinha={id:'provisao-vizinha',sourceGuideId:'guia-vizinha',tipo:'PROVISAO',status:'RASCUNHO'};
+ entries=[...entries,vizinha];
+ prisma.accountingEntry.findMany.mockImplementation(async({where})=>entries.filter(e=>
+   (e.sourceGuideId || original.id)===where.sourceGuideId && (!where.id?.in || where.id.in.includes(e.id))).map(e=>({...e})));
  const r=await cancel();
  expect(r.status).toBe(200);
- expect(prisma.guide.delete).toHaveBeenCalledWith({where:{id:'guia-010'}});
- expect(cancelarEnvioDasNaTransacao).not.toHaveBeenCalled();
- expect(prisma.appSetting.create).not.toHaveBeenCalled();
- expect(guide.hash).toBe('hash-original');
+ expect(r.body).toMatchObject({ok:true,guideId:original.id,cancelamentoConfirmado:true,provisoesRemovidas:1});
+ expect(prisma.guide.delete).not.toHaveBeenCalled();expect(prisma.guide.deleteMany).not.toHaveBeenCalled();
+ for(const [args] of prisma.guide.updateMany.mock.calls) expect(args.where.id).toBe(original.id);
+ expect(cancelarEnvioDasNaTransacao).toHaveBeenCalledTimes(1);
+ expect(cancelarEnvioDasNaTransacao).toHaveBeenCalledWith(expect.objectContaining({guideId:original.id,portalClientId:original.portalClientId,userId:user.id,cancelarGuia:true}),prisma);
+ expect(guide).toMatchObject({...fields,id:original.id,portalClientId:original.portalClientId,competencia:original.competencia,
+   status:'CANCELLED',hash:null,sourceFileId:null,pdfBytes:original.pdfBytes,storageKey:original.storageKey,
+   extracted:{conferenciaManualDas:original.extracted.conferenciaManualDas,cancelamentoGuia:{autorId:user.id,
+     hashOriginal:original.hash,sourceFileIdOriginal:original.sourceFileId,statusOriginal:'PROCESSED'}}});
+ expect(audits).toHaveLength(1);
+ expect(audits[0].value).toMatchObject({evento:'GUIA_CANCELADA',guideId:original.id,hashOriginal:original.hash,
+   provisoesRemovidas:['provisao-010'],provisoesHistoricas:historicoProvisoes});
+ expect(prisma.accountingEntry.delete).toHaveBeenCalledTimes(1);
+ expect(prisma.accountingEntry.delete).toHaveBeenCalledWith({where:{id:'provisao-010'}});
+ expect(entries).toEqual([vizinha]);
 });
