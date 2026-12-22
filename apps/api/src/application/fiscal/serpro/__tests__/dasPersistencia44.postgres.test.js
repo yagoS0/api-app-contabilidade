@@ -1353,12 +1353,18 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
     const contract=await db.parcelamento.create({data:{portalClientId:portal.id,label:'SYNTHETIC legacy relation',kind:'SIMPLES'}});
     const installment=await db.parcela.create({data:{portalClientId:portal.id,parcelamentoId:contract.id,guiaId:guide.id,numeroParcela:1,competencia}});
     expect(guide.parcelamentoId).toBeNull();expect(guide.numeroParcela).toBeNull();
-    const result=await createOrUpdateGuideFromProcessing({existingGuideId:guide.id,portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,
-      parsed:{tipo:'SIMPLES',competencia,cnpj:portal.cnpj,valor:100},source:'UPLOAD',sourceFileId:guide.sourceFileId,
-      hash:guide.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}});
-    expect(result).toMatchObject({id:guide.id,tipo:'SIMPLES',hash:guide.hash,sourceFileId:guide.sourceFileId,pdfBytes:bytes});
+    // The legacy relation proves an installment, but a payload without its number
+    // describes a monthly DAS. Keep that malformed request rejected and unchanged.
     await expect(createOrUpdateGuideFromProcessing({existingGuideId:guide.id,portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,
-      parsed:{tipo:'DARF',competencia,cnpj:portal.cnpj,valor:100},source:'UPLOAD',sourceFileId:guide.sourceFileId,
+      parsed:{tipo:'SIMPLES',competencia,cnpj:portal.cnpj,valor:100},source:'UPLOAD',sourceFileId:guide.sourceFileId,
+      hash:guide.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}})).rejects.toMatchObject({code:'GUIDE_DUPLICATE_OPERATION',status:409});
+    expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(guide);
+    const result=await createOrUpdateGuideFromProcessing({existingGuideId:guide.id,portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,
+      parsed:{tipo:'SIMPLES',competencia,cnpj:portal.cnpj,valor:100,numeroParcela:installment.numeroParcela},source:'UPLOAD',sourceFileId:guide.sourceFileId,
+      hash:guide.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}});
+    expect(result).toMatchObject({id:guide.id,tipo:'SIMPLES',hash:guide.hash,sourceFileId:guide.sourceFileId,pdfBytes:bytes,parcelamentoId:null,numeroParcela:null});
+    await expect(createOrUpdateGuideFromProcessing({existingGuideId:guide.id,portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,
+      parsed:{tipo:'DARF',competencia,cnpj:portal.cnpj,valor:100,numeroParcela:installment.numeroParcela},source:'UPLOAD',sourceFileId:guide.sourceFileId,
       hash:guide.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}})).rejects.toMatchObject({code:'GUIA_IDENTIDADE_IMUTAVEL',status:409});
     expect(await db.guide.findUnique({where:{id:guide.id}})).toEqual(result);
     expect(await db.parcela.findUnique({where:{id:installment.id}})).toEqual(installment);
