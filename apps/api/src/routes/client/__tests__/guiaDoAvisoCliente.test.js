@@ -28,9 +28,8 @@ beforeEach(() => { jest.clearAllMocks(); prisma.companyClientUser.findUnique.moc
 test('leitura direta mantém empresa e liberação, ignora paginação e competência do aviso', async () => {
   const test = setup(); await test.run({ guideId: 'guia-antiga', competencia: '2026-09', page: '8', limit: '25' });
   expect(prisma.guide.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { portalClientId: 'c1', id: 'guia-antiga', liberadaCliente: true, AND: [
-    { status: { not: 'DOCUMENTO_NAO_ARRECADATORIO' } },
-    // 43.8 excludes only cancelled monthly DAS; installment identifiers keep their existing scope.
-    { NOT: { AND: [{ status: 'CANCELLED' }, { tipo: 'SIMPLES' }, { parcelamentoId: null }, { numeroParcela: null }, { parcela: null }] } },
+    // 43.10: a lista ativa exclui guias canceladas de qualquer tributo, inclusive parcelas.
+    { status: { notIn: ['DOCUMENTO_NAO_ARRECADATORIO', 'CANCELLED'] } },
   ] }, skip: 0, take: 1 }));
   expect(test.res.json).toHaveBeenCalledWith({ data: [], page: 1, limit: 1, total: 0 });
 });
