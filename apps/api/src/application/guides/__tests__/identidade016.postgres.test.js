@@ -8,6 +8,8 @@ import { createFirmPortalRouter } from '../../../routes/firm/index.js';
 import { atualizarGuiaComEvidencia, MENSAGEM_GUIA_ALTERADA } from '../atualizarGuiaComEvidencia.js';
 import { vincularGuiaParcelamentoTx } from '../../accounting/parcelamento/GuiaAvulsaParcelamentoService.js';
 const suite=process.env.ALTAN_TESTE_POSTGRES==='1'?describe:describe.skip;
+// Same synthetic identity pattern used by the existing guide-cycle PostgreSQL fixtures.
+const cnpjSintetico=()=> (BigInt(`0x${randomUUID().replace(/-/g,'')}`)%100000000000000n).toString().padStart(14,'0');
 suite('016 snapshot original PostgreSQL duas conexões',()=>{
   let a,b;
   beforeAll(async()=>{
@@ -38,7 +40,7 @@ suite('016 snapshot original PostgreSQL duas conexões',()=>{
     expect((await a.guide.findUnique({where:{id:guia.id}})).tipo).toBe('INSS');
   });
   test('GI07 índice ativo permite nova referência e religa prestação preservando PDF antigo',async()=>{
-    const portal=await a.portalClient.create({data:{razao:'016 SYNTHETIC'}});
+    const portal=await a.portalClient.create({data:{razao:'016 SYNTHETIC',cnpj:cnpjSintetico()}});
     const contrato=await a.parcelamento.create({data:{portalClientId:portal.id,label:'016 SYNTHETIC',kind:'SIMPLES',tipo:'PARCSN'}});
     const antiga=await a.guide.create({data:{portalClientId:portal.id,parcelamentoId:contrato.id,numeroParcela:1,tipo:'SIMPLES',status:'CANCELLED',source:'UPLOAD',pdfBytes:Buffer.from('%PDF-OLD')}});
     const parcela=await a.parcela.create({data:{portalClientId:portal.id,parcelamentoId:contrato.id,numeroParcela:1,guiaId:antiga.id,origem:'GUIA'}});
@@ -58,12 +60,14 @@ suite('016 snapshot original PostgreSQL duas conexões',()=>{
   });
   test.each([false,true])('GI02/GI10 HTTP real identifica ou recusa vínculo revogado concorrentemente=%s',async revogar=>{
     const user=await a.user.create({data:{email:randomUUID()+'@example.test',passwordHash:'SYNTHETIC',role:'contador',accountType:'FIRM',status:'active'}});
-    const portal=await a.portalClient.create({data:{razao:'016 HTTP SYNTHETIC'}});
+    const portal=await a.portalClient.create({data:{razao:'016 HTTP SYNTHETIC',cnpj:cnpjSintetico()}});
     const link=await a.companyFirmAccess.create({data:{companyId:portal.id,userId:user.id,role:'ACCOUNTANT',status:'ACTIVE'}});
     const guia=await a.guide.create({data:{portalClientId:portal.id,tipo:'OUTRA',status:'ERROR',source:'UPLOAD',extracted:{identificacaoTipoPendente:true}}});
     const app=express();app.use(express.json());
     const log={info:()=>{},warn:()=>{},error:()=>{},debug:()=>{}};
-    app.use('/firm',createFirmPortalRouter({log,ensureAuthorized:async req=>{req.auth={user};return true;}}));
+    const ensureAuthorized=async req=>{req.auth={user};return true;};
+    app.locals.ensureAuthorized=ensureAuthorized;
+    app.use('/firm',createFirmPortalRouter({log,ensureAuthorized}));
     const original=shared.guide.findFirst.bind(shared.guide);
     const spy=jest.spyOn(shared.guide,'findFirst').mockImplementation(async args=>{
       const result=await original(args);
@@ -78,12 +82,15 @@ suite('016 snapshot original PostgreSQL duas conexões',()=>{
   });
   test('GI08 HTTP exclui somente referência selecionada e mantém bytes históricos',async()=>{
     const user=await a.user.create({data:{email:randomUUID()+'@example.test',passwordHash:'SYNTHETIC',role:'contador',accountType:'FIRM',status:'active'}});
-    const portal=await a.portalClient.create({data:{razao:'016 DELETE SYNTHETIC'}});
+    const portal=await a.portalClient.create({data:{razao:'016 DELETE SYNTHETIC',cnpj:cnpjSintetico()}});
     await a.companyFirmAccess.create({data:{companyId:portal.id,userId:user.id,role:'ACCOUNTANT',status:'ACTIVE'}});
     const bytes=Buffer.from('%PDF-016-DELETE');
     const guia=await a.guide.create({data:{portalClientId:portal.id,tipo:'INSS',competencia:'2026-08',status:'PROCESSED',source:'UPLOAD',pdfBytes:bytes}});
     const outra=await a.guide.create({data:{portalClientId:portal.id,tipo:'DARF',competencia:'2026-08',status:'PROCESSED',source:'UPLOAD',pdfBytes:bytes}});
-    const app=express();app.use(express.json());app.use('/firm',createFirmPortalRouter({log:{info:()=>{},warn:()=>{},error:()=>{},debug:()=>{}},ensureAuthorized:async req=>{req.auth={user};return true;}}));
+    const app=express();app.use(express.json());
+    const ensureAuthorized=async req=>{req.auth={user};return true;};
+    app.locals.ensureAuthorized=ensureAuthorized;
+    app.use('/firm',createFirmPortalRouter({log:{info:()=>{},warn:()=>{},error:()=>{},debug:()=>{}},ensureAuthorized}));
     const res=await request(app).delete(`/firm/guides/${guia.id}`);
     expect(res.status).toBe(200);
     expect(await b.guide.findUnique({where:{id:guia.id}})).toMatchObject({status:'CANCELLED',pdfBytes:bytes});
