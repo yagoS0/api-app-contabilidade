@@ -82,3 +82,7 @@ desfazer-classificacao-*.json
 
 # Private orchestration state, prompts and local review logs
 .altan-governance/
+
+# Preferências locais do cofre Obsidian
+/.obsidian/
+/.trash/

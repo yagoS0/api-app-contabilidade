@@ -1,0 +1,9 @@
+# Regras universais
+
+1. Leia os AGENTS.md aplicáveis. Preserve trabalhos concorrentes, escopo e limites de autorização. O principal coordena. Delegados não relançam o controlador. Mudanças funcionais seguem o fluxo oficial, inclusive revisão independente.
+2. Defina o escopo pelo pedido, arquivos, consumidores e efeitos. Leia as regras da tarefa pelos IDs da fonte oficial e expanda referências, complementos e dependências. Se faltar contexto, a seleção falhar ou houver conflito, leia a fonte integral, reconcilie a divergência e suspenda só o que depender dela. Uma tarefa puramente documental usa estas regras e as seções afetadas.
+3. Na mesma sessão reutilize apenas leituras da mesma versão. Confira o diff antes de concluir. Registre brevemente os IDs consultados e o impacto no registro existente. Não copie prompts, logs ou históricos.
+4. Decisões materiais de negócio, produto, fiscal, contabilidade e design são do proprietário. Diferencie proposta, aprovação, implementação, validação e publicação. Apresente alternativas simples antes de ampliar o escopo.
+5. Confira empresa, usuário, ação e recurso no servidor. Proteja dados, segredos e documentos. Não use dados reais, chamadas pagas, mensagens, atos fiscais, push, merge ou deploy sem autorização concreta.
+6. A seção 39 rege toda frente. Reutilize ambiente e provas válidas. Confira espaço e pico antes de carga pesada. Estado crítico exige exceção humana, limpeza exige autorização por lote. Respeite orçamento, renovação, seleção de gates e revisão independente. Consulte 39 ao planejar ou alterar execução, recursos, governança ou publicação. Nenhum resumo substitui os requisitos aplicáveis.
+7. Para escrever memória, siga a [matriz de autoria](coordenacao/manutencao.md). Dúvidas de autorização não se resolvem por inferência.

@@ -82,5 +82,12 @@
     "recálculo FIRM, CLIENT e WhatsApp",
     "leitura histórica autorizada"
   ],
-  "publication": "PR337pausado; merge/deploy/migrações produtivas/consultas pagas/mensagens/atos reais bloqueados."
+  "publication": "PR337pausado; merge/deploy/migrações produtivas/consultas pagas/mensagens/atos reais bloqueados.",
+  "integration": {
+    "previous": "3ca736d7a40bf0eb051eb5efd93d0434b5943c71",
+    "main": "1dddb06f86adb47f6d0c370f172e516066f3fd47",
+    "rules": "2, 5, 7, 39, 42, 43.4 a 43.12, 44 e 44.2",
+    "reference": "PR339. Consulta seletiva e snapshot canônico bd845e17b468232d13ee154f741fb60d55043f948dd925b065c86787ced49de1. Resumos anteriores de 43.4 a 43.12 em 3ca736d7:docs/governance/operational-reference.json. Texto normativo preservado na fonte.",
+    "impact": "Integração documental sem alteração funcional ou de regra de negócio. Provas focais por equivalência de árvore apps. Nova CI e julgamento oficial necessários."
+  }
 }
