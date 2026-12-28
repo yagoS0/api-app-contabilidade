@@ -1,11 +1,5 @@
 # Contabilidade e Circular
 
-**Ponto de partida** — `apps/api/src/application/accounting` na candidata. Consulte a [referência operacional](../../../../REGRAS_OPERACIONAIS.md), especialmente os itens 2, 21, 40–42 e 43.11–43.12. Localize pelo número da seção.
+[Contexto](CONTEXTO.md) · [Regras](REGRAS.md) · [Decisões](DECISOES.md) · [Estado](STATUS.md) · [Testes](TESTES.md)
 
-Separar a prova da obrigação, a disponibilidade do PDF e o pagamento. Respeitar o fechamento contábil e o aviso aprovado.
-
-## Cenário para conferir
-
-Verificar competência aberta e fechada, ausência de duplicidade e preservação das baixas existentes. Este exemplo orienta a revisão e não comprova execução.
-
-[Retomada](../../RETOMADA.md) · [Índice](../../README.md)
+Abra o contexto e selecione o assunto em Regras. As outras páginas são de consulta dirigida. [Índice](../../README.md)

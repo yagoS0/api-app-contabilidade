@@ -2,11 +2,15 @@
 
 Versão 0.4 — 16/10/2026. Base inspecionada inicial: `eee63f21` (`origin/main` local). Decisões posteriores nas seções 21 e 22.
 
-## Consulta obrigatória em qualquer alteração
+## Consulta obrigatória por impacto — decisão de 28/12/2026
 
-**Regra aprovada pelo usuário em 16/10/2026:** este documento deve ser consultado antes de qualquer alteração no Altan, incluindo código, interface, testes, configurações, scripts, documentação, dados e migrações. Registrar as regras afetadas ou declarar ausência de impacto operacional. Atualizar regras e cenários junto da implementação quando necessário. Não implementar comportamento dependente de uma decisão pendente sem validação do usuário. A consulta não exige pedir autorização para toda alteração: diagnóstico e trabalho independente continuam autorizados.
+A consulta continua obrigatória antes de qualquer tarefa. Esta decisão substitui a exigência geral de leitura integral por leitura dirigida no projeto atualizado. Abra AGENTS.md, docs/memoria/README.md, UNIVERSAIS.md e RETOMADA.md. Selecione CONTEXTO.md e REGRAS.md dos módulos atingidos, guias técnicos e trechos desta fonte aplicáveis ao pedido, diff, dependências e consumidores. IDs são exatos. Confira referências cruzadas e decisões posteriores. Reavalie quando o escopo ou a revisão mudar. Se a seleção não for confiável, leia a fonte inteira e resolva divergências antes de alterar comportamento conflitante. Reutilize somente leituras ainda válidas.
 
-A instrução consta no `AGENTS.md` deste repositório e no `AGENTS.md` da raiz do workspace ALTAN, que aponta para esta referência. Worktrees fora desse workspace precisam receber a instrução em seu próprio repositório. Os arquivos ainda são locais; a abrangência para clones futuros depende de integrar esta documentação à branch compartilhada.
+A seção 39 permanece aplicável a todos. A integridade da fonte completa continua verificada pelo controlador. Autoria conforme docs/memoria/coordenacao/manutencao.md. Atualize só o contexto impactado, preserve o histórico canônico e não duplique regras ou autorizações. O proprietário decide alterações materiais. Registre o impacto ou sua ausência. Alteração de regra exige decisão, histórico e cenários no mesmo incremento. Não implemente decisão pendente.
+
+Impacto de governança restrito ao modo de consulta e manutenção. Permanecem revisão independente, política de riscos, gates, orçamento, papéis e autorizações. Nenhuma mudança fiscal, contábil ou funcional.
+
+Cenários de aceite: tarefa visual lê contexto do módulo e frontend sem carregar regras alheias. Alteração de recuperação inclui unicidade, retificação e mandato. Troca de escopo exige ampliar a seleção. Fonte divergente ou ID desconhecido impede confiar no recorte. Revisores não escrevem. Alteração local de guia não deve reescrever módulos alheios.
 
 Este documento é a referência para desenvolvimento e testes da operação. Não certifica conformidade tributária nem afirma que todas as regras abaixo já estejam implementadas. As regras fiscais específicas precisam de fonte e vigência antes de virarem automação.
 

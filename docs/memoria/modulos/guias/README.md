@@ -1,11 +1,5 @@
 # Guias e comunicação
 
-**Ponto de partida** — `apps/api/src/application/guides` na candidata. Consulte a [referência operacional](../../../../REGRAS_OPERACIONAIS.md), especialmente os itens 5–8, 26–28, 42 e 43.4–43.11. Localize pelo número da seção.
+[Contexto](CONTEXTO.md) · [Regras](REGRAS.md) · [Decisões](DECISOES.md) · [Estado](STATUS.md) · [Testes](TESTES.md)
 
-Distinguir cancelar envio de excluir guia. A exclusão não reativa o documento anterior. Verificar a existência atual do DAS mensal antes de consultar.
-
-## Cenário para conferir
-
-Repetir a recuperação após exclusão, preservar a parcela e comprovar que a fila antiga não envia a guia nova. Este exemplo orienta a revisão e não comprova execução.
-
-[Retomada](../../RETOMADA.md) · [Índice](../../README.md)
+Abra o contexto e selecione o assunto em Regras. As outras páginas são de consulta dirigida. [Índice](../../README.md)

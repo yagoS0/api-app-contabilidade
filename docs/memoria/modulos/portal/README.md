@@ -1,11 +1,5 @@
 # Portal do cliente
 
-**Ponto de partida** — `apps/portal-cliente-web` na candidata. Consulte a [referência operacional](../../../../REGRAS_OPERACIONAIS.md), especialmente os itens 31 e 44–44.2. Localize pelo número da seção.
+[Contexto](CONTEXTO.md) · [Regras](REGRAS.md) · [Decisões](DECISOES.md) · [Estado](STATUS.md) · [Testes](TESTES.md)
 
-O acesso depende da empresa e da ação. Conferir o contexto do cliente e o do escritório separadamente. Consultar o [guia de login](../../seguranca/login.md).
-
-## Cenário para conferir
-
-Trocar a empresa com sessão aberta e revogar um dos vínculos. Conferir documentos, histórico e acesso restante. Este exemplo orienta a revisão e não comprova execução.
-
-[Retomada](../../RETOMADA.md) · [Índice](../../README.md)
+Abra o contexto e selecione o assunto em Regras. As outras páginas são de consulta dirigida. [Índice](../../README.md)

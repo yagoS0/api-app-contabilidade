@@ -2,9 +2,7 @@
 
 ## Antes de iniciar qualquer tarefa
 
-Todos os agentes, inclusive revisores e delegados, devem abrir o [índice da memória](docs/memoria/README.md), a [retomada](docs/memoria/RETOMADA.md) e os guias do módulo e da atividade antes de atuar. Confiram os AGENTS.md aplicáveis. Na delegação, indiquem os caminhos pertinentes. Registrem no resumo de trabalho existente as referências consultadas e eventuais divergências, sem copiar os documentos.
-
-Antes de qualquer alteração, inclusive documental, leiam integralmente [REGRAS_OPERACIONAIS.md](REGRAS_OPERACIONAIS.md). No workspace ALTAN confiram também a fonte canônica em altan-regras-operacionais e conciliem diferenças antes de implementar comportamento conflitante. Em clone independente usem a cópia versionada desta revisão. Não presumam autorizações a partir de exemplos ou históricos. Se faltar uma referência, sinalizem a lacuna e prossigam no que independe dela.
+Antes de qualquer tarefa, inclusive revisão e delegação, abra [índice](docs/memoria/README.md), [universais](docs/memoria/UNIVERSAIS.md) e [retomada](docs/memoria/RETOMADA.md). Consulte CONTEXTO e REGRAS dos módulos tocados, guias técnicos pertinentes e os trechos da [referência](REGRAS_OPERACIONAIS.md) selecionados por impacto, incluindo dependências e efeitos indiretos. Use IDs exatos com `node docs/memoria/consultar.mjs`. Confira instruções locais e registre referências no resumo existente. Reavalie o escopo ao mudar o diff. Se houver lacuna ou conflito, confira a fonte integral e reconcilie divergências com a referência canônica. Consulte a [matriz de autoria](docs/memoria/coordenacao/manutencao.md) antes de escrever. Mude somente contextos afetados e autorizados. Revisores seguem em leitura.
 
 Antes de implementar ou revisar uma funcionalidade, aplique [Arquitetura da Altan](docs/governance/ARQUITETURA.md) e as instruções locais. Registre no fluxo de governança os contextos donos, os consumidores afetados e a evidência de compatibilidade ou alteração de cada contrato.
 
@@ -20,7 +18,7 @@ Para escolher ou criar uma worktree e conferir a fonte operacional efetiva, siga
 ## Governança multiagente do repositório
 
 Antes de editar, leia `docs/governance/README.md`, `docs/governance/POLICY.md`
-e a referência operacional indicada em `docs/governance/operational-reference.json`.
+e, por impacto, a referência operacional indicada em `docs/governance/operational-reference.json`.
 Leia também os AGENTS.md e as decisões CLAUDE.md aplicáveis aos arquivos-alvo,
 mesmo quando a sessão começou na raiz. Não presuma que arquivos descendentes
 foram carregados automaticamente. Instruções explícitas atuais do usuário prevalecem.
@@ -50,7 +48,7 @@ Nenhuma regra operacional do produto é modificada pela adoção desta governan�
 
 ## Direção da revisão do produto — 16/10/2026
 
-Antes de alterar o produto, leia LEIA_ME_PRIMEIRO.md, PLANO_MESTRE_CODEX.md, DESIGN_SYSTEM.md, UX_RULES.md e REGRAS_OPERACIONAIS.md. Os quatro primeiros foram fornecidos pelo usuário; docs/revisao-produto-2026-10 complementa o plano com tokens reais, testes e referências. A fonte operacional viva do workspace continua ../altan-regras-operacionais/REGRAS_OPERACIONAIS.md; reconciliar atualizações com a cópia desta árvore.
+Antes de alterar o produto, leia LEIA_ME_PRIMEIRO.md, PLANO_MESTRE_CODEX.md, DESIGN_SYSTEM.md, UX_RULES.md e os trechos aplicáveis de REGRAS_OPERACIONAIS.md. Os quatro primeiros foram fornecidos pelo usuário; docs/revisao-produto-2026-10 complementa o plano com tokens reais, testes e referências. A fonte operacional viva do workspace continua ../altan-regras-operacionais/REGRAS_OPERACIONAIS.md; reconciliar atualizações com a cópia desta árvore.
 
 O usuário autorizou neste chat a implementação em desenvolvimento até a conclusão, com validação visual e funcional contínua, começando por Empresas e Operações. Essa autorização dispensa repetir o gate genérico de aprovação de cada wireframe dos documentos; diagnóstico, proposta e evidências continuam obrigatórios. Não equivale à aprovação de alíquotas, matriz fiscal nova ou decisões de negócio explicitamente pendentes. Registrar divergências e preservar funcionalidades e trabalhos concorrentes. Não publicar em produção neste escopo de desenvolvimento.
 
