@@ -1083,16 +1083,16 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
       const result = await api.uploadCompanyGuide(companyId, file, metadata);
       if (!vigente()) return result;
       if (result?.needsMetadata) return result;
-      if (result?.ok === false) {
+      if (result?.ok !== false) {
+        await loadGuides(companyId);
+        if (!vigente()) return result;
+        const emailMsg = result?.emailStatus === "SENT"
+          ? "E-mail enviado ao cliente com sucesso."
+          : "Guia salva. E-mail pendente de envio.";
+        feedback.setMessage(mensagemDaGuia(result, `Guia salva com sucesso. ${emailMsg}`, companyId));
+      } else {
         feedback.setError(result.message || "A guia não pôde ser validada. Confira o documento.");
-        return result;
       }
-      await loadGuides(companyId);
-      if (!vigente()) return result;
-      const emailMsg = result?.emailStatus === "SENT"
-        ? "E-mail enviado ao cliente com sucesso."
-        : "Guia salva. E-mail pendente de envio.";
-      feedback.setMessage(mensagemDaGuia(result, `Guia salva com sucesso. ${emailMsg}`, companyId));
       return result;
     } catch (err) {
       if (vigente()) feedback.setError(err?.message || "Falha ao enviar guia.");
