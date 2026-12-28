@@ -1,0 +1,18 @@
+{
+  "summary": "Memória modular e leitura prévia pelos agentes. Sincronização integral da referência do workspace.",
+  "risk": "high",
+  "domains": [
+    "documentation",
+    "governance"
+  ],
+  "baseCommit": "181ce1e95f0c362cc19f3a95ddb95b5694a980fb",
+  "operationalImpact": "Instrução de leitura e distribuição dos guias. Sem alteração de código, gates, autorização do produto ou implantação. A referência incorpora decisões anteriores sem aprovar propostas pendentes.",
+  "tests": [
+    "Verificar links e presença dos guias na árvore Git",
+    "Conferir hash SHA-256 da referência e estrutura da governança"
+  ],
+  "humanDecisions": [
+    "Proprietário solicitou publicar a memória no GitHub, integrar em main e orientar consulta antes de toda tarefa."
+  ],
+  "rollback": "Reverter a mudança documental e o par referência/hash juntos, preservando decisões posteriores e os registros locais."
+}
