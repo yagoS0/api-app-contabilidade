@@ -1,0 +1,18 @@
+{
+  "summary": "Consulta seletiva local e remota. Matriz de autoria e mapas dos seis módulos.",
+  "risk": "high",
+  "domains": [
+    "documentation",
+    "governance"
+  ],
+  "baseCommit": "fcc7bbf176e13d9593549cd9dd70a0ae3e1c263b",
+  "operationalImpact": "Muda o contexto inicial dos agentes e manutenção de memória. Sem mudança de produto, permissões ou gates. Fonte integral mantida para integridade e contingência.",
+  "tests": [
+    "node docs/memoria/consultar.mjs --validar",
+    "node --test scripts/governance/memoria.test.mjs scripts/governance/orchestrate.test.mjs"
+  ],
+  "humanDecisions": [
+    "Proprietário solicitou em 28/12/2026 leitura e escrita por escopo, com preservação dos controles."
+  ],
+  "rollback": "Reverter o incremento documental e de instruções em conjunto com o manifesto de hash e a montagem de prompts, conciliando decisões posteriores."
+}

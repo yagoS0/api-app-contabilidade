@@ -1,11 +1,5 @@
 # Operações
 
-**Ponto de partida** — `apps/web` na candidata. Consulte a [referência operacional](../../../../REGRAS_OPERACIONAIS.md), especialmente os itens 1–10, 19, 33–35 e 41. Localize pelo número da seção.
+[Contexto](CONTEXTO.md) · [Regras](REGRAS.md) · [Decisões](DECISOES.md) · [Estado](STATUS.md) · [Testes](TESTES.md)
 
-Separar ausência de informação, zero confirmado e pendência. Conferir a origem do estado exibido na tabela.
-
-## Cenário para conferir
-
-Comparar a competência, os documentos e as ações da mesma empresa em Operações e Apuração. Este exemplo orienta a revisão e não comprova execução.
-
-[Retomada](../../RETOMADA.md) · [Índice](../../README.md)
+Abra o contexto e selecione o assunto em Regras. As outras páginas são de consulta dirigida. [Índice](../../README.md)

@@ -1,34 +1,20 @@
-# ALTAN · Memória do projeto
+# ALTAN · índice de leitura seletiva
 
-Comece pela [retomada](RETOMADA.md). Para uma alteração, leia integralmente a [referência operacional](../../REGRAS_OPERACIONAIS.md) e os AGENTS.md aplicáveis. Os guias abaixo orientam a navegação. A decisão aprovada e o código da candidata têm precedência sobre exemplos históricos.
+Comece por [regras universais](UNIVERSAIS.md) e [retomada](RETOMADA.md). Abra CONTEXTO e REGRAS só dos módulos tocados. Se o pedido ou o diff mudar, ajuste o escopo.
 
-## Engenharia
+| Módulo | Entrada |
+|---|---|
+| [Apuração do Simples](modulos/apuracao/README.md) | [Contexto](modulos/apuracao/CONTEXTO.md) · [Regras](modulos/apuracao/REGRAS.md) |
+| [Guias e comunicação](modulos/guias/README.md) | [Contexto](modulos/guias/CONTEXTO.md) · [Regras](modulos/guias/REGRAS.md) |
+| [Operações](modulos/operacoes/README.md) | [Contexto](modulos/operacoes/CONTEXTO.md) · [Regras](modulos/operacoes/REGRAS.md) |
+| [Contabilidade e Circular](modulos/contabilidade/README.md) | [Contexto](modulos/contabilidade/CONTEXTO.md) · [Regras](modulos/contabilidade/REGRAS.md) |
+| [Portal do cliente](modulos/portal/README.md) | [Contexto](modulos/portal/CONTEXTO.md) · [Regras](modulos/portal/REGRAS.md) |
+| [Emissor fiscal](modulos/emissor/README.md) | [Contexto](modulos/emissor/CONTEXTO.md) · [Regras](modulos/emissor/REGRAS.md) |
 
-- [Arquitetura e padrões](engenharia/arquitetura.md)
-- [Criar, localizar e testar rotas](engenharia/rotas.md)
-- [Login, sessão e autorização empresarial](seguranca/login.md)
-- [Execução local e validação](engenharia/execucao.md)
-- [Banco de dados e concorrência](engenharia/banco-de-dados.md)
-- [Migrations e compatibilidade](engenharia/migrations.md)
-- [Integrações, reservas e retomada](engenharia/integracoes.md)
-- [Tratamento de erros](engenharia/erros.md)
-- [Frontend do escritório e do Portal](frontend/README.md)
-- [Publicação e reversão](publicacao/README.md)
-- [Manutenção da memória e Obsidian](coordenacao/manutencao.md)
+## Guias por atividade
 
-## Módulos
+[Arquitetura](engenharia/arquitetura.md) · [Rotas](engenharia/rotas.md) · [Execução](engenharia/execucao.md) · [Login](seguranca/login.md) · [Banco](engenharia/banco-de-dados.md) · [Migrations](engenharia/migrations.md) · [Integrações](engenharia/integracoes.md) · [Erros](engenharia/erros.md) · [Frontend](frontend/README.md) · [Publicação](publicacao/README.md)
 
-- [Apuração do Simples](modulos/apuracao/README.md)
-- [Guias e comunicação](modulos/guias/README.md)
-- [Operações](modulos/operacoes/README.md)
-- [Contabilidade e Circular](modulos/contabilidade/README.md)
-- [Portal do cliente](modulos/portal/README.md)
-- [Emissor fiscal](modulos/emissor/README.md)
+[Escrita e manutenção](coordenacao/manutencao.md) · [Coordenação](../coordination/README.md) · [Fonte oficial](../../REGRAS_OPERACIONAIS.md)
 
-## Fontes permanentes
-
-[Coordenação e retomada em outros clones](../coordination/README.md) · [Arquitetura do repositório](../governance/ARQUITETURA.md) · [Política](../governance/POLICY.md)
-
-Para outro agente, use a revisão que contém este índice e a referência operacional na raiz. Confira a atualidade dos registros de coordenação antes de retomar. Um checkout antigo pode não conter decisões recentes. Os guias técnicos descrevem a base local e exemplos de trabalho. Confirme caminhos e scripts na candidata.
-
-Impacto operacional deste conjunto documental em 28/12/2026 — nenhum. A consulta prévia passa a ser obrigatória para os agentes. Produto, permissões, gates, testes obrigatórios e autorizações permanecem inalterados.
+Na raiz use `node docs/memoria/consultar.mjs --lista` para temas fora do mapa. Os IDs são exatos. Para subitens, informe cada ID. Confira referências cruzadas e complemente manualmente a seleção. O arquivo completo continua disponível. Os guias não alteram o produto ou os gates.

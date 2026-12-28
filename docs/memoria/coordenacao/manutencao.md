@@ -1,18 +1,24 @@
-# Uma memória para Git e Obsidian
+# Escrita seletiva da memória
 
-Abra a pasta altan-regras-operacionais como cofre existente no Obsidian para resolver também os links externos a docs/memoria. Abra docs/memoria/README.md. Use links Markdown relativos e UTF-8. Mantenha .obsidian local. Revise o diff antes de versionar e não sincronize o mesmo diretório por dois mecanismos automáticos.
+Edite somente o arquivo cujo conteúdo ficou desatualizado pela tarefa. Releia sua versão atual, confirme atribuição e evite escritores simultâneos. Não gere alterações cosméticas para marcar leitura.
 
-| Informação | Onde atualizar |
+| Arquivo | Responsável e limite |
 |---|---|
-| Regra aprovada e cenários | REGRAS_OPERACIONAIS.md na raiz, com histórico da decisão e testes no mesmo incremento |
-| Proposta ou decisão pendente | docs/coordination/QUEUE.md e referência da discussão |
-| Decisão e fundamento | docs/coordination/DECISIONS.md |
-| Checkpoint, orçamento e autorizações delimitadas | docs/coordination/STATUS.md e evidências referenciadas |
-| Convenção estável de código | Guia temático em docs/memoria, com caminho real e exemplo verificado |
-| Novo módulo | Pasta em modulos, README próprio e link no índice |
+| CONTEXTO.md | Implementador responsável pelo módulo. Atualiza caminhos, responsabilidades e dependências verificadas. |
+| STATUS.md do módulo | Responsável ou coordenador. Mantenha um ponteiro curto para o marco atual e pendências. |
+| TESTES.md | QA no escopo atribuído ou responsável autorizado. Registre cenário, expectativa e referência à prova. |
+| REGRAS.md e DECISOES.md | Coordenador após decisão do proprietário. Referencie o ID do texto oficial, a data e o motivo. |
+| REGRAS_OPERACIONAIS.md | Coordenador. Uma única fonte de regras. Atualize decisão, histórico, hash e cenários no mesmo incremento. |
+| Padrões técnicos | Coordenador com revisão técnica. Indique caminho e exemplo verificável. |
+| Instruções universais e governança | Decisão do proprietário e fluxo separado de revisão independente. |
+| docs/coordination | Coordenador. Histórico, autorizações e checkpoint da frente. |
 
-O coordenador escreve a memória canônica. Especialistas devolvem evidências a ele. Antes de criar outro guia, procure a informação existente. Ao mudar um padrão, atualize o link ou exemplo afetado. Não registre tokens, segredos, certificados, dados de clientes ou PDFs reais. Use exemplos sintéticos. Versione apenas o escopo revisado.
+Revisores somente leem. Se o papel não permitir editar, entregue o apontamento ao coordenador. Nenhuma pasta cria permissão extra. Não copie dados de clientes, credenciais, conversas ou relatórios extensos.
 
-Para outro clone, confira a branch que contém a memória, a referência canônica e os registros de coordenação. Um commit local não distribui conteúdo para outras máquinas.
+## Tamanho e validação
+
+Procure manter contexto e estado em cerca de 500 tokens cada, testes em 800, decisões em 1.000 e mapa de regras em 1.500. São metas. Divida por assunto quando crescer, sem perder condições ou decisões históricas. Use links relativos Markdown, UTF-8 e Git. No Obsidian abra a raiz do projeto como cofre e mantenha preferências locais fora do Git.
+
+Da raiz execute `node docs/memoria/consultar.mjs --validar`. Corrija links, IDs e arquivos ausentes. Para novo módulo, adicione a pasta com os cinco documentos e índice local, registre o módulo no índice geral e confira dependências nos dois sentidos. A validação estrutural não certifica decisões ou testes.
 
 [Índice](../README.md)
