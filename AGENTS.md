@@ -1,5 +1,11 @@
 # Interface ALTAN
 
+## Antes de iniciar qualquer tarefa
+
+Todos os agentes, inclusive revisores e delegados, devem abrir o [índice da memória](docs/memoria/README.md), a [retomada](docs/memoria/RETOMADA.md) e os guias do módulo e da atividade antes de atuar. Confiram os AGENTS.md aplicáveis. Na delegação, indiquem os caminhos pertinentes. Registrem no resumo de trabalho existente as referências consultadas e eventuais divergências, sem copiar os documentos.
+
+Antes de qualquer alteração, inclusive documental, leiam integralmente [REGRAS_OPERACIONAIS.md](REGRAS_OPERACIONAIS.md). No workspace ALTAN confiram também a fonte canônica em altan-regras-operacionais e conciliem diferenças antes de implementar comportamento conflitante. Em clone independente usem a cópia versionada desta revisão. Não presumam autorizações a partir de exemplos ou históricos. Se faltar uma referência, sinalizem a lacuna e prossigam no que independe dela.
+
 Antes de implementar ou revisar uma funcionalidade, aplique [Arquitetura da Altan](docs/governance/ARQUITETURA.md) e as instruções locais. Registre no fluxo de governança os contextos donos, os consumidores afetados e a evidência de compatibilidade ou alteração de cada contrato.
 
 Ao modificar a interface, siga os tokens e componentes existentes e os critérios de `docs/design-review.md`. Leia as decisões específicas em CLAUDE.md do módulo; decisões posteriores do usuário prevalecem sobre planos antigos.
