@@ -1,3 +1,5 @@
+import PDFDocument from 'pdfkit';
+const pdfIntegro = texto => new Promise(resolve=>{const doc=new PDFDocument();const chunks=[];doc.on('data',c=>chunks.push(c));doc.on('end',()=>resolve(Buffer.concat(chunks)));doc.text(texto);doc.end();});
 import { criarEmpresaFiscalDas } from '../../test-support/dasFiscalFixture.js';
 import { cancelarEnvioDasNaTransacao, exigirEnvioDasNaoCancelado } from '../envioDas.js';
 import { atualizarGuiaComEvidencia } from '../../application/guides/atualizarGuiaComEvidencia.js';
@@ -24,7 +26,7 @@ suite('Lote33: mutex e cancelamento com duas conexões PostgreSQL',()=>{
  await db.companyFirmAccess.create({data:{companyId:id,userId:user.id,role:'ACCOUNTANT',status:'ACTIVE'}});
  await db.apuracaoSnapshot.create({data:{portalClientId:id,competencia,rbt12:1200,receitaPorTipo:{servico:100},receitaInterna:100,receitaExterna:0,estado:'transmitida',numeroDeclaracao:'A',transmitidoEm:new Date('2026-12-01'),dasRetornadoSerpro:100,idempotencyKey:'confirmada:'+id}});
  await db.companyMonthlyCircular.create({data:{portalClientId:id,competencia,pgdasNumeroDeclaracao:'A',receitaBruta:100,dasTotal:100,serproSyncStatus:'SUCCESS',serproLastSyncAt:new Date('2026-12-01')}});
- const bytes=Buffer.from('%PDF-SINTETICO '+id);const raw=await db.guide.create({data:{portalClientId:id,competencia,tipo:'SIMPLES',source:'UPLOAD',status:'PROCESSED',valor:100,pdfBytes:bytes,hash:createHash('sha256').update(bytes).digest('hex'),emailStatus:'PENDING'}});
+ const bytes=await pdfIntegro('SINTETICO '+id);const raw=await db.guide.create({data:{portalClientId:id,competencia,tipo:'SIMPLES',source:'UPLOAD',status:'PROCESSED',valor:100,pdfBytes:bytes,hash:createHash('sha256').update(bytes).digest('hex'),emailStatus:'PENDING'}});
  const guia=await db.guide.update({where:{id:raw.id},data:{extracted:{conferenciaManualDas:{autorId:user.id,conferidaEm:new Date().toISOString(),numeroDeclaracao:'A',revisao:revisaoConferenciaDas(raw)}}}});
  return {id,user,guia,entrada:{portalClientId:id,competencia,userId:user.id},cancel:{requestId:randomUUID(),portalClientId:id,competencia,userId:user.id,guideId:guia.id,revisaoDocumento:revisaoCancelamentoEnvioDas(guia)}};}
  const reserve=(f,client=db,inside=async()=>{})=>reservarSemEntregaExterna(client,[f.guia],async tx=>{await inside();return tx.guide.update({where:{id:f.guia.id},data:{emailStatus:'SENDING'}});});
@@ -226,7 +228,7 @@ suite('Lote33: mutex e cancelamento com duas conexões PostgreSQL',()=>{
    expect((await db.guide.findUnique({where:{id:f.guia.id}})).status).toBe('CANCELLED');
  });
  test('010 novas importacoes concorrentes de bytes diferentes nao duplicam operacao ativa',async()=>{
-   const f=await seed();await prepararInclusaoFiscal(f);await terminal(f);const results=await Promise.allSettled([importar(f),importar(f,Buffer.from('%PDF-outro '+f.id))]);
+   const f=await seed();await prepararInclusaoFiscal(f);await terminal(f);const results=await Promise.allSettled([importar(f),importar(f,await pdfIntegro('SINTETICO outro '+f.id))]);
    expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
    expect(await db.guide.count({where:{portalClientId:f.id,status:'PROCESSED'}})).toBe(1);
  });

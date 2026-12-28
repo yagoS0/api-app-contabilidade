@@ -1,5 +1,8 @@
 jest.mock('../../../composition/grupoEstabelecimentosPgdas.js', () => ({ contextoInclusaoDasMensal: jest.fn(async ({ portalClientId }) => ({ portalClientIds: [portalClientId] })) }));
 jest.mock("../../../infrastructure/db/prisma.js", () => ({ prisma: {
+  $queryRaw: jest.fn(async()=>[]), $executeRaw: jest.fn(async()=>1),
+  user:{findUnique:jest.fn(async()=>({id:'contador',role:'contador',status:'active',accountType:'FIRM'}))},
+  companyFirmAccess:{findUnique:jest.fn(async()=>({role:'ACCOUNTANT',status:'ACTIVE'}))},
   portalClient: { findUnique: jest.fn(async () => ({ id: "empresa", cnpj: "12345678000199", razao: "Empresa teste" })) },
   guide: {
     findFirst: jest.fn(async () => null),
@@ -10,7 +13,7 @@ jest.mock("../../../infrastructure/db/prisma.js", () => ({ prisma: {
 } }));
 jest.mock("../GuideRuntimeSettings.js", () => ({ getGuideRuntimeSettings: async () => ({ pdfReaderUrl: "mock" }) }));
 jest.mock("../GuideParserClient.js", () => ({ GuideParserClient: { create: jest.fn() } }));
-jest.mock("../../accounting/fechamentoContabil.js", () => ({ isMonthClosed: jest.fn() }));
+jest.mock("../../accounting/fechamentoContabil.js", () => ({ ...jest.requireActual("../../accounting/fechamentoContabil.js"), isMonthClosed: jest.fn() }));
 jest.mock("../../accounting/GuideToProvisionService.js", () => ({ generateProvisionsFromGuide: jest.fn(async () => ({})) }));
 jest.mock("../lerLinhaDigitavelDoPdf.js", () => ({ lerLinhaDigitavelDoPdf: jest.fn(async () => ({})), situacaoDaLinhaDigitavel: jest.fn(() => ({})), NAO_TENTADA: {} }));
 jest.mock("../../accounting/parcelamento/GuiaAvulsaParcelamentoService.js", () => ({ prepararParcelamentoDaGuia: async () => null }));
@@ -25,10 +28,12 @@ import { contextoInclusaoDasMensal } from '../../../composition/grupoEstabelecim
 
 const pdf = Buffer.from("%PDF-documento-de-teste");
 const parsed = { cnpj: "12345678000199", tipo: "DARF", competencia: "2026-09", valor: 217.58, vencimento: "2026-10-23", fields: { composicao: [{ codigo: "2172", total: 217.58 }] } };
-const upload = () => uploadGuideForPortalClient({ portalClientId: "empresa", fileBuffer: pdf, fileName: "guia.pdf", metadata: { tipo: "DARF", competencia: "2026-09" } });
+const upload = () => uploadGuideForPortalClient({ autorId:"contador", portalClientId: "empresa", fileBuffer: pdf, fileName: "guia.pdf", metadata: { tipo: "DARF", competencia: "2026-09" } });
 
 beforeEach(() => {
   jest.clearAllMocks();
+  prisma.$transaction=jest.fn(async fn=>fn(prisma));
+  prisma.companyFirmAccess.findUnique.mockResolvedValue({role:'ACCOUNTANT',status:'ACTIVE'});
   isMonthClosed.mockResolvedValue(true);
   prisma.guide.findFirst.mockResolvedValue(null);
   GuideParserClient.create.mockReturnValue({ parsePdf: async () => parsed });
@@ -44,7 +49,7 @@ test("upload na empresa salva PDF e composição no mês fechado sem escrever pr
 test("mês aberto continua gerando as provisões da guia", async () => {
   isMonthClosed.mockResolvedValue(false);
   const result = await upload();
-  expect(generateProvisionsFromGuide).toHaveBeenCalledWith({ guideId: "guia" });
+  expect(generateProvisionsFromGuide).toHaveBeenCalledWith(expect.objectContaining({ guideId: "guia", tx:prisma }));
   expect(result.guide.extracted).not.toHaveProperty("contabilizacaoPendente");
 });
 
@@ -174,4 +179,32 @@ test('010 upload sem empresa preserva arquivo pendente e erro de parser sem auto
  const data=prisma.guide.create.mock.calls[0][0].data;
  expect(data.extracted.novaReferenciaGuia).toBeUndefined();expect(data.extracted.cancelamentoGuia).toBeUndefined();
  expect(prisma.taxDocument.update).toHaveBeenCalledWith({where:{id:'audit'},data:{guideId:'guia'}});
+});
+
+test('UGI02 primeiro upload geral sem vínculo não salva guia empresarial', async()=>{
+ isMonthClosed.mockResolvedValue(false);
+ prisma.portalClient.findFirst=jest.fn(async()=>({id:'empresa',cnpj:parsed.cnpj}));
+ prisma.user={findUnique:jest.fn(async()=>({id:'contador',role:'contador',status:'active',accountType:'FIRM'}))};
+ prisma.companyFirmAccess={findUnique:jest.fn(async()=>null)};
+ prisma.taxDocument={create:jest.fn(async()=>({id:'audit'})),update:jest.fn()};prisma.taxDocumentProcessingLog={create:jest.fn()};
+ GuideParserClient.create.mockReturnValue({parsePdf:async()=>parsed,getParserSource:()=> 'SINTETICO'});
+ const result=await processUploadedGuides({files:[{buffer:pdf,originalname:'guia.pdf'}],autorId:'contador'});
+ expect(result.results[0]).toMatchObject({status:'ERROR',code:'forbidden'});expect(prisma.guide.create).not.toHaveBeenCalled();expect(generateProvisionsFromGuide).not.toHaveBeenCalled();
+});
+
+test('UGI05 reupload com parser sem CNPJ não apaga divergência persistida',async()=>{
+ const anterior={id:'guia',portalClientId:null,source:'UPLOAD',tipo:'DARF',status:'ERROR',cnpj:'99999999000199',updatedAt:new Date(),extracted:{uploadAutorId:'contador',cnpj:'99999999000199'}};
+ prisma.guide.findFirst.mockResolvedValue(anterior);prisma.guide.findUnique.mockResolvedValue(anterior);
+ GuideParserClient.create.mockReturnValue({parsePdf:async()=>({...parsed,cnpj:null})});
+ await expect(upload()).rejects.toMatchObject({code:'GUIDE_CNPJ_MISMATCH'});expect(prisma.guide.updateMany).not.toHaveBeenCalled();
+});
+test('UGI09 PDF ilegível novo é pendente sem disponibilidade nem provisão',async()=>{
+ require('../lerLinhaDigitavelDoPdf.js').lerLinhaDigitavelDoPdf.mockResolvedValueOnce({linhaDigitavelMotivo:'pdf_ilegivel'});
+ const r=await upload();expect(r.guide).toMatchObject({status:'ERROR',hash:null,emailStatus:null});expect(r.warnings).toEqual([]);expect(generateProvisionsFromGuide).not.toHaveBeenCalled();
+});
+test('UGI09 recaptura inválida preserva documento anterior',async()=>{
+ const anterior={id:'guia',portalClientId:'empresa',source:'UPLOAD',tipo:'DARF',status:'PROCESSED',updatedAt:new Date(),pdfBytes:pdf,extracted:{}};
+ prisma.guide.findFirst.mockResolvedValue(anterior);prisma.guide.findUnique.mockResolvedValue(anterior);
+ require('../lerLinhaDigitavelDoPdf.js').lerLinhaDigitavelDoPdf.mockResolvedValueOnce({linhaDigitavelMotivo:'pdf_ilegivel'});
+ await expect(upload()).rejects.toMatchObject({code:'GUIA_DOCUMENTO_INVALIDO'});expect(prisma.guide.updateMany).not.toHaveBeenCalled();
 });

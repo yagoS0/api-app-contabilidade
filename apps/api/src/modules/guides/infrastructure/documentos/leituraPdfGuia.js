@@ -7,6 +7,7 @@ import { GuideStorageService } from '../../../../application/guides/GuideStorage
 
 export async function getGuidePdfBuffer(guide, { autorId, historico = false } = {}) {
   if (!guide) return null;
+
   let hashHistorico = null;
   if (guiaCancelada(guide)) {
     if (!historico || !autorId) exigirGuiaArrecadatoria(guide);
@@ -17,6 +18,7 @@ export async function getGuidePdfBuffer(guide, { autorId, historico = false } = 
     guide = guiaParaLeituraHistorica(atual);
     hashHistorico = guide.hash;
   }
+  if (String(guide.sourceFileId || '').startsWith('serpro:dctfweb:lp:') && guide.status !== 'PROCESSED') throw Object.assign(new Error('DARF ainda indisponível.'),{code:'GUIA_DOCUMENTO_INVALIDO',status:409});
   if(!guide.source || (!guide.tipo && !['UPLOAD','LOCAL'].includes(guide.source)))throw Object.assign(new Error('Identidade do documento não comprovada.'),{code:'GUIA_CONTEXTO_INCOMPLETO'});
   exigirGuiaArrecadatoria(guide);
   try { exigirCustodiaDas(guide); }

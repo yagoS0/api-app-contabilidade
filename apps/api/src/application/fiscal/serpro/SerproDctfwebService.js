@@ -1,3 +1,10 @@
+import { evidenciaDeclaracaoLp, conferirDeclaracaoLp } from '../lp/provaDeclaracaoLp.js';
+import { validarDocumentoIdentificacao } from '../../guides/validarDocumentoIdentificacao.js';
+import { bloquearCicloFiscal } from '../AutomacaoCicloFiscalService.js';
+import { bloquearPoliticaEmpresa } from './CompanySerproPolicy.js';
+import { autorizarEscritaUpload } from '../../guides/autorizarEscritaUpload.js';
+import { conferirContextoCicloFiscal } from '../automacaoCicloFiscalContext.js';
+import { bloquearFechamentoContabil, isMonthClosed, avisosCompetenciaEncerrada } from '../../accounting/fechamentoContabil.js';
 import { reutilizarGuia } from "./reutilizarGuia.js";
 import { comContextoSerpro, contextoSerproAtual } from "./serproCallContext.js";
 import { Buffer } from "node:buffer";
@@ -286,10 +293,9 @@ export async function consultarDeclaracaoCompletaLp({ contribuinteCnpj, competen
     err.mensagens = envelope && typeof envelope === "object" ? envelope.mensagens : null;
     throw err;
   }
-  const pdfParse = (await import("pdf-parse")).default;
-  const texto = String((await pdfParse(Buffer.from(String(pdf), "base64")))?.text || "");
-  const parsed = parseDctfwebDeclaracao(texto);
-  return { ...parsed, competencia: normalized, cnpj };
+  const evidencia = evidenciaDeclaracaoLp(Buffer.from(String(pdf), 'base64'));
+  const parsed = await conferirDeclaracaoLp(evidencia, {cnpj,competencia:normalized});
+  return { ...parsed, competencia: normalized, cnpj, evidencia };
 }
 
 /**
@@ -322,6 +328,8 @@ export async function emitirDarfDctfweb({ contribuinteCnpj, competencia, categor
     numeroDocumento: mapped.numeroDocumento ?? null,
     composicao: mapped.composicao || { itens: [], totais: null },
     pdfBuffer: mapped.pdfBuffer,
+    cnpj: onlyDigits(String(mapped.rawText || '').match(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/)?.[0]),
+    competencia: String(mapped.rawText || '').match(/Per[ií]odo\s+(?:de\s+)?Apura[cç][aã]o\s*[:\n]?\s*(\d{2})\/(\d{4})/i)?.slice(1).reverse().join('-') || null,
   };
 }
 
@@ -447,6 +455,23 @@ async function parsePdfResponse(response) {
   };
 }
 
+
+export async function autorizarCustodiaInss(db, portalClientId, nomeRotina = 'inss') {
+  if (!['inss','presumido'].includes(nomeRotina)) throw new Error('Rotina inválida');
+  const contexto = contextoSerproAtual();
+  if (contexto.userId) return autorizarEscritaUpload(db, null, contexto.userId, portalClientId);
+  await bloquearCicloFiscal(db);
+  await bloquearPoliticaEmpresa(db, portalClientId);
+  const politica = await conferirContextoCicloFiscal(db, {requireCompany:true,portalClientId});
+  if (!politica) throw Object.assign(new Error('Autorização da recuperação não comprovada.'),{code:'forbidden',status:403});
+  await db.$queryRaw`SELECT "key" FROM "AppSetting" WHERE "key" = 'serpro_runtime_settings' FOR SHARE`;
+  await db.$queryRaw`SELECT "id" FROM "company_rotinas" WHERE "portalClientId" = ${portalClientId} AND "rotina" = ${nomeRotina} FOR SHARE`;
+  const runtime = await db.appSetting.findUnique({where:{key:'serpro_runtime_settings'}});
+  const rotina = await db.companyRotina.findUnique({where:{portalClientId_rotina:{portalClientId,rotina:nomeRotina}}});
+  if (runtime?.value?.enabled !== true || runtime.value.rotinas?.[nomeRotina]?.enabled !== true || rotina?.enabled !== true)
+    throw Object.assign(new Error('A rotina INSS não está autorizada atualmente.'),{code:'forbidden',status:403});
+}
+
 export async function syncSerproInssForCompany({ portalClientId, competencia, contratanteCnpj, emailStatusOverride, atualizar = false }) {
   if (atualizar && !contextoSerproAtual().atualizar) return comContextoSerpro({ ...contextoSerproAtual(), atualizar: true }, () => syncSerproInssForCompany({ portalClientId, competencia, contratanteCnpj, emailStatusOverride, atualizar }));
   const normalizedCompanyId = String(portalClientId || "").trim();
@@ -472,6 +497,7 @@ export async function syncSerproInssForCompany({ portalClientId, competencia, co
     throw err;
   }
 
+  await autorizarCustodiaInss(prisma, normalizedCompanyId);
   if (!contextoSerproAtual().atualizar) {
     const salva = await reutilizarGuia({ portalClientId: normalizedCompanyId, competencia: normalizedCompetencia, tipo: "INSS" });
     if (salva) return { ...salva, company: portalClient, inss: { status: "REUSED", competencia: normalizedCompetencia } };
@@ -492,13 +518,13 @@ export async function syncSerproInssForCompany({ portalClientId, competencia, co
     ...buildDctfwebPayload({ competencia: normalizedCompetencia, idServico: SERPRO_DCTFWEB_SERVICE_RECEIPT }),
   });
 
-  const circularAnterior = await prisma.companyMonthlyCircular.findUnique({
-    where: { portalClientId_competencia: { portalClientId: portalClient.id, competencia: normalizedCompetencia } },
-  });
-  const circularFechada = Boolean(circularAnterior?.fechadoContabilEm);
 
   if (isDefinitelyNotTransmitted(receiptResponse)) {
-    const circular = circularFechada ? circularAnterior : await prisma.companyMonthlyCircular.upsert({
+    return prisma.$transaction(async tx => {
+    await autorizarCustodiaInss(tx, normalizedCompanyId);
+    await bloquearFechamentoContabil(tx, normalizedCompanyId);
+    const fechada = await isMonthClosed(normalizedCompanyId, normalizedCompetencia, tx);
+    const circular = fechada ? await tx.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:normalizedCompanyId,competencia:normalizedCompetencia}}}) : await tx.companyMonthlyCircular.upsert({
       where: {
         portalClientId_competencia: {
           portalClientId: portalClient.id,
@@ -543,6 +569,7 @@ export async function syncSerproInssForCompany({ portalClientId, competencia, co
       inss: { status: "NOT_TRANSMITTED", competencia: normalizedCompetencia },
       receiptResponse,
     };
+    },{isolationLevel:'ReadCommitted'});
   }
 
   const guideResponse = await client.post("/Emitir", {
@@ -591,12 +618,17 @@ export async function syncSerproInssForCompany({ portalClientId, competencia, co
     };
   }
 
+  return prisma.$transaction(async tx => {
+  await autorizarCustodiaInss(tx, normalizedCompanyId);
+  await bloquearFechamentoContabil(tx, normalizedCompanyId);
+  const circularFechada = await isMonthClosed(normalizedCompanyId, normalizedCompetencia, tx);
+  await validarDocumentoIdentificacao({valor:mapped.parsed.inssTotal,vencimento:mapped.parsed.inssVencimento}, mapped.pdfBuffer);
   const storage = GuideStorageService.create();
   const storageKey = `serpro/inss/${portalClient.id}/${normalizedCompetencia}/${Date.now()}.pdf`;
   const uploaded = await storage.upload({ key: storageKey, buffer: mapped.pdfBuffer, contentType: "application/pdf" });
   const now = new Date();
 
-  const circular = circularFechada ? circularAnterior : await prisma.companyMonthlyCircular.upsert({
+  const circular = circularFechada ? await tx.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:normalizedCompanyId,competencia:normalizedCompetencia}}}) : await tx.companyMonthlyCircular.upsert({
     where: {
       portalClientId_competencia: {
         portalClientId: portalClient.id,
@@ -651,7 +683,7 @@ export async function syncSerproInssForCompany({ portalClientId, competencia, co
   const inssTot = mapped?.composicao?.totais;
   if (!circularFechada && inssTot && Math.abs((Number(inssTot.total) || 0) - (Number(mapped.parsed.inssTotal) || 0)) < 0.02) {
     await gravarAcrescimoCircular({
-      client: prisma,
+      client: tx,
       portalClientId: portalClient.id,
       competencia: normalizedCompetencia,
       // A composição existente pode ter sido conferida pelo contador. Recaptura atualiza
@@ -661,7 +693,7 @@ export async function syncSerproInssForCompany({ portalClientId, competencia, co
   }
 
   const inssSourceFileId = `serpro:dctfweb:${onlyDigits(portalClient.cnpj)}:${normalizedCompetencia}`;
-  const existingInssGuide = await prisma.guide.findFirst({
+  const existingInssGuide = await tx.guide.findFirst({
     where: { sourceFileId: inssSourceFileId },
     select: { id: true, paymentStatus: true, paymentStatusSource: true, paymentConfirmedAt: true },
   });
@@ -676,6 +708,8 @@ export async function syncSerproInssForCompany({ portalClientId, competencia, co
     : { paymentStatus: "OPEN" };
 
   const guide = await createOrUpdateGuideFromProcessing({
+    transactionClient:tx,
+    autorizarEscrita: db=>autorizarCustodiaInss(db, normalizedCompanyId),
     existingGuideId: existingInssGuide?.id || null,
     portalClientId: portalClient.id,
     legacyCompanyId: portalClient.companyId || null,
@@ -716,21 +750,13 @@ export async function syncSerproInssForCompany({ portalClientId, competencia, co
     },
   });
 
-  await prisma.guide.deleteMany({
-    where: {
-      portalClientId: portalClient.id,
-      competencia: normalizedCompetencia,
-      tipo: "INSS",
-      source: "SERPRO",
-      status: "PROCESSED",
-      NOT: { id: guide.id },
-    },
-  });
 
+  if (guide.status !== 'PROCESSED') throw Object.assign(new Error('O PDF da guia não pôde ser validado.'), {code:'GUIA_DOCUMENTO_INVALIDO',status:409});
   return {
     company: { id: portalClient.id, razao: portalClient.razao, cnpj: portalClient.cnpj },
     // ⚠ Resposta do ESCRITÓRIO — o aviso de recálculo dele nomeia o custo da chamada.
     guide: toGuideResponse(guide, { publico: PUBLICO.ESCRITORIO }),
+    warnings: avisosCompetenciaEncerrada(guide),
     circular,
     accounting: { ok: true, generatedEntries: [] },
     inss: {
@@ -744,4 +770,5 @@ export async function syncSerproInssForCompany({ portalClientId, competencia, co
     receiptResponse,
     guideResponse,
   };
+  }, {isolationLevel:'ReadCommitted',timeout:30000});
 }

@@ -37,7 +37,7 @@ jest.mock("../../../infrastructure/db/prisma.js", () => ({
   },
 }));
 
-jest.mock("../../accounting/fechamentoContabil.js", () => ({ isMonthClosed: jest.fn(async () => false) }));
+jest.mock("../../accounting/fechamentoContabil.js", () => ({ isMonthClosed: jest.fn(async () => false), bloquearFechamentoContabil:jest.fn(async()=>{}) }));
 jest.mock("../../accounting/GuideToProvisionService.js", () => ({
   generateProvisionsFromGuide: jest.fn(async () => null),
 }));
@@ -143,6 +143,7 @@ describe("o funil grava a linha digitável", () => {
     });
     await expect(chamar()).resolves.toBeTruthy();
     expect(mockCriados[0].linhaDigitavelMotivo).toBe("pdf_ilegivel");
+    expect(mockCriados[0]).toMatchObject({status:"ERROR",emailStatus:null,hash:null});
   });
 });
 

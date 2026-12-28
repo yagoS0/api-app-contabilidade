@@ -1,7 +1,8 @@
 import { exigirGuiaArrecadatoria } from './lib/documentoNaoArrecadatorio.js';
 import { randomUUID } from "node:crypto";
-import { avaliarAcessoEmpresaEscritorio } from '../../modules/identity/public.js';
-import { prepararParcelamentoDaGuia, vincularGuiaParcelamento } from "../accounting/parcelamento/GuiaAvulsaParcelamentoService.js";
+import { autorizarEscritaUpload } from './autorizarEscritaUpload.js';
+import { avisosCompetenciaEncerrada } from '../accounting/fechamentoContabil.js';
+import { prepararParcelamentoDaGuia, vincularGuiaParcelamentoTx } from "../accounting/parcelamento/GuiaAvulsaParcelamentoService.js";
 import { prisma } from "../../infrastructure/db/prisma.js";
 import { GuideParserClient } from "./GuideParserClient.js";
 import { getGuideRuntimeSettings } from "./GuideRuntimeSettings.js";
@@ -18,20 +19,6 @@ import {
 
 function hasRequiredParsedData(parsed) {
   return Boolean(parsed?.cnpj && parsed?.competencia && Number.isFinite(Number(parsed?.valor)));
-}
-async function autorizarReupload(db, guia, autorId, destino) {
-  if (!guia.portalClientId && (guia.source !== 'UPLOAD' || !autorId || guia.extracted?.uploadAutorId !== autorId))
-    throw Object.assign(new Error('Autoria do upload não comprovada.'),{code:'forbidden',status:403});
-  await db.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${autorId} FOR SHARE`;
-  const user=await db.user.findUnique({where:{id:autorId}});
-  if(user?.status!=='active'||user.accountType!=='FIRM'||!['admin','contador'].includes(user.role))
-    throw Object.assign(new Error('Acesso não confirmado.'),{code:'forbidden',status:403});
-  for (const companyId of [...new Set([guia.portalClientId,destino].filter(Boolean))]) {
-    await db.$queryRaw`SELECT "companyId" FROM "CompanyFirmAccess" WHERE "companyId" = ${companyId} AND "userId" = ${autorId} FOR SHARE`;
-    const link=await db.companyFirmAccess.findUnique({where:{companyId_userId:{companyId,userId:autorId}}});
-    if(avaliarAcessoEmpresaEscritorio({user:{id:user.id},link,minRole:'ACCOUNTANT'}).error)
-      throw Object.assign(new Error('Acesso à empresa não confirmado.'),{code:'forbidden',status:403});
-  }
 }
 
 function normalizeUploadFiles(files) {
@@ -136,17 +123,17 @@ async function createTaxDocumentAudit({
   });
 }
 
-async function finalizeTaxDocumentLinks(documentId, { guideId, portalClientId }) {
+async function finalizeTaxDocumentLinks(documentId, { guideId, portalClientId }, client = prisma) {
   const data = {};
   if (guideId != null) data.guideId = guideId;
   if (portalClientId != null) data.portalClientId = portalClientId;
   if (Object.keys(data).length > 0) {
-    await prisma.taxDocument.update({
+    await client.taxDocument.update({
       where: { id: documentId },
       data,
     });
   }
-  await prisma.taxDocumentProcessingLog.create({
+  await client.taxDocumentProcessingLog.create({
     data: {
       documentId,
       step: "GUIDE",
@@ -175,7 +162,7 @@ async function savePendingGuide({
   const guide = await createOrUpdateGuideFromProcessing({
     existingGuideId,
     snapshotEsperado: anterior,
-    autorizarEscrita: anterior ? (db,atual)=>autorizarReupload(db,atual,autorId,null) : undefined,
+    autorizarEscrita: anterior ? (db,atual)=>autorizarEscritaUpload(db,atual,autorId,null) : undefined,
     portalClientId: null,
     legacyCompanyId: null,
     parsed: parsed.data,
@@ -327,11 +314,14 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
     };
   }
 
-  const guide = await createOrUpdateGuideFromProcessing({
+  const guide = await prisma.$transaction(async tx => {
+    await autorizarEscritaUpload(tx, existingGuide, autorId, portalClient.id);
+    const guide = await createOrUpdateGuideFromProcessing({
+    transactionClient: tx,
     autorIdRecuperacao: autorId,
     existingGuideId: existingGuide?.id || null,
     snapshotEsperado: existingGuide,
-    autorizarEscrita: existingGuide ? (db,atual)=>autorizarReupload(db,atual,autorId,portalClient.id) : undefined,
+    autorizarEscrita: (db,atual)=>autorizarEscritaUpload(db,atual,autorId,portalClient.id,parsedData.cnpj),
     portalClientId: portalClient.id,
     legacyCompanyId: portalClient.companyId || null,
     parsed: parsedData,
@@ -345,7 +335,7 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
     hash,
     status: "PROCESSED",
     errors: [],
-    extracted: buildExtractedPayload({ parsed: parsedData, hash, fileName }),
+    extracted: {...buildExtractedPayload({ parsed: parsedData, hash, fileName }), uploadAutorId:autorId},
   });
 
   // A importação não exclui outras referências da empresa/competência.
@@ -353,14 +343,19 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
   await finalizeTaxDocumentLinks(taxDoc.id, {
     guideId: guide.id,
     portalClientId: portalClient.id,
-  });
+  }, tx);
+    return guide;
+  }, { isolationLevel: 'Serializable' });
 
   return {
-    status: "PROCESSED",
+    status: guide.status,
+    ...(guide.status !== "PROCESSED" ? {code:"GUIA_DOCUMENTO_INVALIDO"} : {}),
     guideId: guide.id,
     companyId: portalClient.id,
+    competencia: guide.competencia,
+    warnings: avisosCompetenciaEncerrada(guide),
     fileName,
-    message: "Guia processada e salva com sucesso.",
+    message: guide.status === "PROCESSED" ? "Guia processada e salva com sucesso." : "A guia foi guardada para revisão, mas o PDF não pôde ser validado.",
     extracted: buildExtractedPayload({ parsed: parsedData, hash, fileName }),
   };
 }
@@ -391,7 +386,7 @@ export async function processUploadedGuides({ files, requestId: uploadRequestId,
       );
     } catch (err) {
       const fileName = String(file.originalname || file.name || "guia.pdf");
-      if (['forbidden','GUIA_IDENTIDADE_IMUTAVEL','GUIA_EMPRESA_IMUTAVEL','GUIA_ALTERADA','GUIDE_DUPLICATE_OPERATION', 'DAS_VINCULO_FISCAL_NECESSARIO', 'GRUPO_ACESSO_NEGADO'].includes(err?.code) || err?.dasMensalConflito) {
+      if (['GUIDE_CNPJ_MISMATCH','forbidden','GUIA_IDENTIDADE_IMUTAVEL','GUIA_EMPRESA_IMUTAVEL','GUIA_ALTERADA','GUIDE_DUPLICATE_OPERATION', 'DAS_VINCULO_FISCAL_NECESSARIO', 'GRUPO_ACESSO_NEGADO'].includes(err?.code) || err?.dasMensalConflito) {
         results.push({ status: 'ERROR', code: err.code, reason: err.message, message: err.message, fileName });
         continue;
       }
@@ -437,6 +432,7 @@ export async function processUploadedGuides({ files, requestId: uploadRequestId,
     errors: results.filter((item) => item.status === "ERROR").length,
     skipped: results.filter((item) => item.status === "SKIPPED").length,
     processedGuideIds,
+    warnings: results.flatMap(item => item.warnings || []),
     results,
   };
 }
@@ -456,6 +452,7 @@ export async function uploadGuideForPortalClient({ portalClientId, fileBuffer, f
     throw err;
   }
 
+  await autorizarEscritaUpload(prisma, null, autorId, portalClient.id);
   const runtime = await getGuideRuntimeSettings();
   let parsedData = {};
   // ⚠ ESTE `catch` ERA MUDO, E FOI ELE QUE FEZ A COMPOSIÇÃO DO DAS SUMIR (medido em 20/08/2026).
@@ -529,8 +526,7 @@ export async function uploadGuideForPortalClient({ portalClientId, fileBuffer, f
   exigirGuiaArrecadatoria(await prisma.guide.findFirst({ where: { hash } }));
   const existingGuide = await prisma.guide.findFirst({
     where: { sourceFileId },
-    select: { id: true, portalClientId: true, parcelamentoId: true, parcela: true,
-      numeroParcela: true, tipo: true, competencia: true, source: true },
+    include: { parcela: true },
   });
 
   if (existingGuide?.portalClientId && existingGuide.portalClientId !== portalClient.id) throw Object.assign(new Error("Este documento pertence a outra empresa."), { code: "GUIDE_CNPJ_MISMATCH" });
@@ -539,16 +535,22 @@ export async function uploadGuideForPortalClient({ portalClientId, fileBuffer, f
   exigirIdentidadeDaReferenciaDas(existingGuide, { tipo: merged.tipo, competencia: merged.competencia,
     portalClientId: portalClient.id, source: 'UPLOAD', numeroParcela: metadata?.numeroParcela,
     parcelamentoId: metadata?.parcelamentoId, parcela: metadata?.isParcelamento === true });
-  const contratoGuia = await prepararParcelamentoDaGuia({ portalClientId: portalClient.id, metadata, guiaExistente: existingGuide });
+  return prisma.$transaction(async tx => {
+  await autorizarEscritaUpload(tx, existingGuide, autorId, portalClient.id, parsedData.cnpj);
+  const contratoGuia = await prepararParcelamentoDaGuia({ portalClientId: portalClient.id, metadata, guiaExistente: existingGuide, client: tx });
 
   const guide = await createOrUpdateGuideFromProcessing({
+    transactionClient: tx,
+    conferenciaManual: true,
+    snapshotEsperado: existingGuide,
+    autorizarEscrita: (db, atual) => autorizarEscritaUpload(db, atual, autorId, portalClient.id, parsedData.cnpj),
     autorIdRecuperacao: autorId,
     existingGuideId: existingGuide?.id || null,
     ...(contratoGuia ? { parcelamentoId: contratoGuia.id } : {}),
     portalClientId: portalClient.id,
     legacyCompanyId: portalClient.companyId || null,
     parsed: {
-      cnpj: portalClient.cnpj,
+      cnpj: parsedData?.cnpj || null,
       razaoSocial: parsedData?.razaoSocial || portalClient.razao,
       competencia: merged.competencia,
       tipo: merged.tipo,
@@ -566,18 +568,19 @@ export async function uploadGuideForPortalClient({ portalClientId, fileBuffer, f
     status: "PROCESSED",
     errors: [],
     extracted: buildExtractedPayload({
-      parsed: { ...parsedData, ...merged, ...(contratoGuia ? { isParcelamento: true, parcelamentoAvulso: contratoGuia.origem === "GUIA_AVULSA", indicacaoParcelamentoId: metadata.indicacaoId || null } : {}) }, hash, fileName: fileName || "guia.pdf", parserError,
+      parsed: { ...parsedData, ...merged, uploadAutorId:autorId, ...(contratoGuia ? { isParcelamento: true, parcelamentoAvulso: contratoGuia.origem === "GUIA_AVULSA", indicacaoParcelamentoId: metadata.indicacaoId || null } : {}) }, hash, fileName: fileName || "guia.pdf", parserError,
     }),
   });
 
   if (contratoGuia) {
-    await vincularGuiaParcelamento({ portalClientId: portalClient.id, guideId: guide.id, parcelamentoId: contratoGuia.id, numeroParcela: metadata.numeroParcela });
+    await vincularGuiaParcelamentoTx(tx, { portalClientId: portalClient.id, guideId: guide.id, parcelamentoId: contratoGuia.id, numeroParcela: metadata.numeroParcela });
     guide.parcelamentoId = contratoGuia.id;
     guide.parcelamento = contratoGuia;
     guide.numeroParcela = metadata.numeroParcela == null ? guide.numeroParcela : Number(metadata.numeroParcela);
   }
 
-  return { needsMetadata: false, guide, guideId: guide.id };
+  return { needsMetadata: false, guide, guideId: guide.id, warnings: avisosCompetenciaEncerrada(guide) };
+  }, { isolationLevel: 'Serializable' });
 }
 
 export async function listUnidentifiedGuides({ page = 1, limit = 25 }) {

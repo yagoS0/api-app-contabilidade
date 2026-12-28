@@ -20,7 +20,7 @@ export async function recalcularGuiaNoServico(guia, contato, client) {
   await comContextoSerpro({ origem: 'whatsapp:recalcular', userId: contato.userId || null, forcar: false }, async () => {
     if (especie === ESPECIE_RECALCULO.DARF_PRESUMIDO) {
       const { reemitirDarfLp } = await import('../fiscal/lp/LucroPresumidoProvisaoService.js');
-      await reemitirDarfLp({ portalClientId: guia.portalClientId, competencia: guia.competencia, guideId: guia.id });
+      await reemitirDarfLp({ portalClientId: guia.portalClientId, competencia: guia.competencia, guideId: guia.id, contatoId: contato.id });
     } else {
       const { capturePgdasGuideForCompany } = await import('../fiscal/serpro/CaptureSerproGuidesService.js');
       const { SERPRO_PGDASD_SERVICE_COBRANCA } = await import('../fiscal/serpro/SerproPgdasdService.js');

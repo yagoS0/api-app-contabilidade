@@ -964,7 +964,7 @@ export function CompanyGuidesTable({
         try {
           const guia = result.guide || result;
           await conferirDasSalvo(expectedGuidesApi, companyId, guia);
-          if (capturaAtual.current === contextoCaptura) await onRefresh?.();
+          if (capturaAtual.current === contextoCaptura) await onRefresh?.({ background: true });
         } catch (err) { if (capturaAtual.current === contextoCaptura) window.alert(`A guia está salva. ${err.message}`); }
       }
     } finally { if (capturaAtual.current === contextoCaptura) { capturaEmCurso.current = false; setConferindoDas(false); } }
@@ -1013,7 +1013,7 @@ export function CompanyGuidesTable({
       setAnexoParcelamentoOpen(false);
       setAnexoArquivo(null); setAnexoGuia(null); setAnexoIndicacao(null); setAnexoParcelamentoId("");
       setVazioRefreshKey(k => k + 1);
-      if (onRefresh) await onRefresh();
+      if (onRefresh) await onRefresh({ background: true });
       return { ok: true };
     } catch (err) {
       return { ok: false, message: guide ? "A guia está salva. Não foi possível vinculá-la: " + (err?.message || "tente novamente.") : err?.message || "Falha ao subir a parcela." };
@@ -1038,7 +1038,7 @@ export function CompanyGuidesTable({
         try {
           if (completingGuide.hash && result.guide?.hash !== completingGuide.hash) throw new Error('O PDF foi alterado. Reabra a guia para conferir a versão atual.');
           await conferirDasSalvo(expectedGuidesApi, companyId, result.guide);
-          if (capturaAtual.current === contextoCaptura) await onRefresh?.();
+          if (capturaAtual.current === contextoCaptura) await onRefresh?.({ background: true });
         }
         catch (err) { return { ok: false, message: `A guia está salva. ${err.message}` }; }
       }

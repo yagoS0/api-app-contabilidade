@@ -1324,10 +1324,11 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
   test('013 P2 CAS rereads concurrent monthly source before reclassification',async()=>{
     const portal=await company(),bytes=response().bytes,peer=new PrismaClient({datasources:{db:{url:process.env.DATABASE_URL}}});
     const before=await manual(portal,bytes,{parsed:{tipo:'DARF',competencia,cnpj:portal.cnpj,valor:100}});
-    const update=db.guide.updateMany.bind(db.guide),read=db.guide.findUnique.bind(db.guide);
+    await db.$transaction(async tx=>{
+    const update=tx.guide.updateMany.bind(tx.guide),read=tx.guide.findUnique.bind(tx.guide);
     let winner,conflictCount;
-    const reads=jest.spyOn(db.guide,'findUnique').mockImplementation(args=>read(args));
-    const writes=jest.spyOn(db.guide,'updateMany').mockImplementation(async args=>{
+    const reads=jest.spyOn(tx.guide,'findUnique').mockImplementation(args=>read(args));
+    const writes=jest.spyOn(tx.guide,'updateMany').mockImplementation(async args=>{
       if(args.where.id===before.id && !winner){
         const [localPid]=await db.$queryRaw`SELECT pg_backend_pid() AS pid`;
         const [peerPid]=await peer.$queryRaw`SELECT pg_backend_pid() AS pid`;
@@ -1338,14 +1339,15 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
       return update(args);
     });
     try{
-      await expect(createOrUpdateGuideFromProcessing({existingGuideId:before.id,portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,
+      await expect(createOrUpdateGuideFromProcessing({transactionClient:tx,existingGuideId:before.id,portalClientId:portal.id,autorIdRecuperacao:portal.fixtureActor,
         parsed:{tipo:'DARF',competencia,cnpj:portal.cnpj,valor:100},source:'UPLOAD',sourceFileId:before.sourceFileId,
         hash:before.hash,pdfBytes:bytes,status:'PROCESSED',extracted:{}})).rejects.toMatchObject({code:'GUIA_IDENTIDADE_IMUTAVEL',status:409});
       expect(conflictCount).toBe(0);expect(writes).toHaveBeenCalledTimes(1);
       expect(reads.mock.calls.filter(([args])=>args.where.id===before.id && args.include?.parcela===true)).toHaveLength(2);
       expect(await peer.guide.findUnique({where:{id:before.id}})).toEqual(winner);
       expect(mockPost).not.toHaveBeenCalled();expect(axios.request).not.toHaveBeenCalled();
-    }finally{writes.mockRestore();reads.mockRestore();await peer.$disconnect();}
+    }finally{writes.mockRestore();reads.mockRestore();}
+    },{isolationLevel:'ReadCommitted'}).finally(()=>peer.$disconnect());
   });
 
   test('016 legacy installment preserves same-type update and rejects reclassification',async()=>{

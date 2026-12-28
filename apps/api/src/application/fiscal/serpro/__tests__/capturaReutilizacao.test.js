@@ -1,3 +1,5 @@
+jest.mock('../../../guides/autorizarEscritaUpload.js',()=>({autorizarEscritaUpload:jest.fn(async()=>{})}));
+jest.mock('../serproCallContext.js',()=>({...jest.requireActual('../serproCallContext.js'),contextoSerproAtual:()=>({userId:'contador-sintetico',...jest.requireActual('../serproCallContext.js').contextoSerproAtual()})}));
 import {revisaoConferenciaDas} from '../../../../modules/fiscal/publicPgdas.js';
 const conferida=guide=>({...guide,extracted:{conferenciaManualDas:{autorId:'contador-sintetico',conferidaEm:'2026-08-01T00:00:00Z',numeroDeclaracao:'123',revisao:revisaoConferenciaDas(guide)}}});
 import {adaptarGuias} from './fixtureCandidatosDas.js';

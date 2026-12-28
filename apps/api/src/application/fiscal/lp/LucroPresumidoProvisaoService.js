@@ -1,3 +1,14 @@
+import { conferirDeclaracaoLp, composicaoDeclaracaoLp, erroDeclaracaoLp, TRIBUTOS_PROVISAO_LP } from './provaDeclaracaoLp.js';
+import { autorizarEscritaLp } from './autorizarEscritaLp.js';
+import { bloquearFechamentoContabil, isMonthClosed, AVISO_GUIA_MES_FECHADO } from '../../accounting/fechamentoContabil.js';
+import { atualizarGuiaComEvidencia, exigirSnapshotGuia } from '../../guides/atualizarGuiaComEvidencia.js';
+import { validarDocumentoIdentificacao } from '../../guides/validarDocumentoIdentificacao.js';
+const avisosLp = guia => guia?.extracted?.contabilizacaoPendente?.motivo === 'MES_FECHADO'
+  ? (guia.extracted.contabilizacaoPendente.competencias || [guia.competencia]).map(competencia=>({code:'MES_FECHADO',message:AVISO_GUIA_MES_FECHADO,companyId:guia.portalClientId,competencia,guideId:guia.id})) : [];
+function conferirIdentidadeLp(g, portalClientId, competencia, cnpj) {
+  if (!g || g.portalClientId!==portalClientId || g.competencia!==competencia || g.tipo!=='OUTRA' || g.source!=='SERPRO'
+      || g.cnpj!==onlyDigits(cnpj) || !['PENDING','PROCESSED'].includes(g.status)) throw erroDeclaracaoLp();
+}
 // Módulo Fiscal M2 — provisão do Lucro Presumido POR TRIBUTO, a partir da declaração DCTFWeb.
 //
 // Decisão do contador: a provisão usa o VALOR ORIGINAL (principal) extraído da declaração
@@ -36,106 +47,47 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
  * @param {number|null} [opts.darfTotal]  total do DARF (com juros/multa), se já emitido — só p/ guide.valor
  * @param {string|null} [opts.numeroRecibo]
  */
-export async function provisionarLpDaDeclaracao({
-  portalClientId,
-  competencia,
-  cnpj,
-  debitos,
-  vencimento = null,
-  darfTotal = null,
-  numeroRecibo = null,
-}) {
-  if (!portalClientId) throw new Error("portalClientId obrigatório");
-  if (!/^\d{4}-\d{2}$/.test(String(competencia || ""))) throw new Error("competência YYYY-MM obrigatória");
-  await exigirRegimeLp(prisma, portalClientId);
-
-  const composicao = (Array.isArray(debitos) ? debitos : [])
-    .filter((d) => Number(d?.debitoApurado) > 0)
-    .map((d) => ({
-      codigo: onlyDigits(d.codigoReceita).slice(0, 4),
-      tributo: d.tributo || null, // PIS | COFINS | IRPJ | CSLL — identifica o lançamento por tributo
-      total: round2(d.debitoApurado), // PRINCIPAL — a provisão usa o valor original
-      denominacao: d.descricao || d.tributo || null,
-    }));
-
-  if (!composicao.length) return { ok: true, skipped: "sem_debitos", provisao: null };
-
-  // A declaração completa também contém INSS, mesmo em empresa de Lucro Presumido.
-  // Nesse caso a captura previdenciária é responsável pela guia: gravar OUTRA aqui
-  // duplicaria o documento como "CP-Segurados" e ainda geraria uma provisão indevida.
-  // Documentos mistos/tributos desconhecidos continuam inteiros, sem descartar linhas.
-  if (composicaoSomentePrevidenciaria(composicao)) {
-    return { ok: true, skipped: "somente_previdenciario", provisao: null };
-  }
-
-  const principalTotal = round2(composicao.reduce((s, c) => s + c.total, 0));
-  const sourceFileId = `serpro:dctfweb:lp:${onlyDigits(cnpj)}:${competencia}`;
-  const anterior = await prisma.guide.findUnique({ where: { sourceFileId }, select: { extracted: true } });
-  const extracted = {
-    ...(anterior?.extracted?.recalculoGuia ? { recalculoGuia: anterior.extracted.recalculoGuia } : {}),
-    integrationSource: "SERPRO_DCTFWEB_LP",
-    sistema: "DCTFWEB",
-    servico: "CONSDECCOMPLETA33",
-    numeroRecibo: numeroRecibo || null,
-    principalTotal,
-    composicao,
-  };
-
-  const guide = await prisma.guide.upsert({
-    where: { sourceFileId },
-    create: {
-      portalClientId,
-      competencia,
-      tipo: "OUTRA", // DARF consolidado LP; a composição direciona o tributo de cada provisão
-      valor: round2(darfTotal ?? principalTotal),
-      valorOriginal: principalTotal, // imutável em recálculos
-      vencimento: vencimento ? new Date(vencimento) : null,
-      cnpj: onlyDigits(cnpj) || null,
-      source: "SERPRO",
-      sourceFileId,
-      status: "PROCESSED",
-      paymentStatus: "OPEN",
-      // ⚠ SÓ NO `create`. A coluna é `String?` sem `@default`, e esta era a única guia do sistema
-      // que nascia NULL — toda outra passa por `GuideService`, que grava "PENDING". O NULL fazia o
-      // envio em lote pular a guia em silêncio (`IN` do SQL não casa com NULL).
-      //
-      // ⚠ E NUNCA no `update`: a recaptura do LP roda de novo sobre a mesma guia, e reescrever o
-      // `emailStatus` aqui devolveria para "PENDING" uma guia já enviada — o contador reenviaria
-      // o que o cliente já recebeu.
-      emailStatus: "PENDING",
-      extracted,
-    },
-    update: {
-      // valorOriginal NÃO é reescrito (preserva o principal da 1ª captura).
-      valor: round2(darfTotal ?? principalTotal),
-      ...(vencimento ? { vencimento: new Date(vencimento) } : {}),
-      status: "PROCESSED",
-      extracted,
-    },
-  });
-
-  const provisao = await generateProvisionsFromGuide({ guideId: guide.id });
-
-  // Frente B: grava o split por tributo na circular (principal; juros/multa=0 na apuração —
-  // o acréscimo entra depois, quando o DARF é emitido após o vencimento).
-  const valores = {};
-  for (const c of composicao) {
-    const t = c.tributo || CODIGO_TRIBUTO[c.codigo]; // nome do extrato tem prioridade sobre o código
-    if (t) valores[t] = { principal: c.total, juros: 0, multa: 0 };
-  }
-  if (Object.keys(valores).length) {
-    // garante a circular da competência (LP pode não ter uma ainda) pra segurar os acréscimos.
-    await prisma.companyMonthlyCircular.upsert({
-      where: { portalClientId_competencia: { portalClientId, competencia } },
-      create: { portalClientId, competencia },
-      update: {},
-    }).catch(() => {});
-    await gravarAcrescimoCircular({ client: prisma, portalClientId, competencia, valores }).catch(() => {});
-  }
-
-  return { ok: true, guideId: guide.id, principalTotal, composicao, provisao };
+export async function provisionarLpDaDeclaracao({portalClientId, competencia, cnpj, evidencia}) {
+  const pc=await exigirRegimeLp(prisma,portalClientId);
+  if (onlyDigits(pc.cnpj)!==onlyDigits(cnpj)) throw erroDeclaracaoLp();
+  const decl=await conferirDeclaracaoLp(evidencia,{cnpj,competencia});
+  const composicao=composicaoDeclaracaoLp(decl.debitos);
+  return prisma.$transaction(async tx=>{
+    await autorizarEscritaLp(tx,portalClientId);
+    await bloquearFechamentoContabil(tx,portalClientId);
+    const atualPc=await exigirRegimeLp(tx,portalClientId);
+    if (onlyDigits(atualPc.cnpj)!==onlyDigits(cnpj)) throw erroDeclaracaoLp();
+    if (!composicao.length) return {ok:true,skipped:'sem_debitos',provisao:null,warnings:[]};
+    if (composicaoSomentePrevidenciaria(composicao)) return {ok:true,skipped:'somente_previdenciario',provisao:null,warnings:[]};
+    const principalTotal=round2(composicao.reduce((s,c)=>s+c.total,0));
+    const sourceFileId=`serpro:dctfweb:lp:${onlyDigits(cnpj)}:${competencia}`;
+    const anterior=await tx.guide.findUnique({where:{sourceFileId}});
+    if (anterior) conferirIdentidadeLp(anterior,portalClientId,competencia,cnpj);
+    // Uma declaração diferente não torna o DARF anterior correspondente por presunção.
+    if (anterior?.pdfBytes?.length && anterior.extracted?.declaracaoLp?.sha256!==evidencia.sha256) {
+      const comprovada=await conferirDeclaracaoLp(anterior.extracted?.declaracaoLp,{cnpj,competencia});
+      if (comprovada.cabecalho.numeroRecibo!==decl.cabecalho.numeroRecibo || JSON.stringify(comprovada.debitos)!==JSON.stringify(decl.debitos)) throw erroDeclaracaoLp();
+      evidencia=anterior.extracted.declaracaoLp;
+    }
+    const extracted={...anterior?.extracted,integrationSource:'SERPRO_DCTFWEB_LP',sistema:'DCTFWEB',servico:'CONSDECCOMPLETA33',
+      numeroRecibo:decl.cabecalho.numeroRecibo,principalTotal,composicao,declaracaoLp:evidencia};
+    const guide=anterior ? await atualizarGuiaComEvidencia(tx,anterior.id,()=>({extracted}),{esperado:anterior})
+      : await tx.guide.create({data:{portalClientId,competencia,cnpj:onlyDigits(cnpj),tipo:'OUTRA',source:'SERPRO',sourceFileId,
+        status:'PENDING',emailStatus:null,paymentStatus:'OPEN',valor:principalTotal,valorOriginal:principalTotal,extracted}});
+    const provisao=await generateProvisionsFromGuide({guideId:guide.id,tx,autorizarEscrita:db=>autorizarEscritaLp(db,portalClientId)});
+    if (provisao?.skipped!=='MES_FECHADO') {
+      const valores={};
+      for(const c of composicao){const t=c.tributo||CODIGO_TRIBUTO[c.codigo];if(TRIBUTOS_PROVISAO_LP.includes(t))valores[t]={principal:c.total,juros:0,multa:0};}
+      if(Object.keys(valores).length){
+        await tx.companyMonthlyCircular.upsert({where:{portalClientId_competencia:{portalClientId,competencia}},create:{portalClientId,competencia},update:{}});
+        // Não apaga encargos documentais já conhecidos numa recaptura da declaração.
+        if (!anterior?.pdfBytes?.length) await gravarAcrescimoCircular({client:tx,portalClientId,competencia,valores});
+      }
+    }
+    const atual=await tx.guide.findUnique({where:{id:guide.id}});
+    return {ok:true,guideId:guide.id,guideStatus:atual.status,principalTotal,composicao,provisao,warnings:avisosLp(atual)};
+  },{isolationLevel:'ReadCommitted'});
 }
-
 /**
  * Captura o Lucro Presumido de uma competência: consulta a Declaração Completa DCTFWeb,
  * parseia os débitos (principal por código) e gera a provisão por tributo + o split na circular.
@@ -151,29 +103,28 @@ export async function provisionarLpDaDeclaracao({
  * ⚠ `valorOriginal` NÃO é tocado, aqui nem lá: ele guarda o principal da PRIMEIRA captura, e é o
  * que permite comparar depois quanto de acréscimo entrou.
  */
-async function aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf }) {
-  const g = await prisma.guide.findUnique({ where: { id: guideId }, select: { extracted: true } });
-  const extractedAtual = g?.extracted && typeof g.extracted === "object" ? g.extracted : {};
-  await prisma.guide.update({
-    where: { id: guideId },
-    data: {
-      ...(darf.valor != null ? { valor: darf.valor } : {}),
-      ...(darf.vencimento ? { vencimento: new Date(darf.vencimento) } : {}),
-      // Anexa o PDF do DARF consolidado (GERARGUIA31) → guia baixável e enviável por e-mail.
-      ...(darf.pdfBuffer ? { pdfBytes: darf.pdfBuffer } : {}),
-      extracted: { ...extractedAtual, numeroDocumento: darf.numeroDocumento },
-    },
-  });
-  const valores = {};
-  for (const it of darf.composicao?.itens || []) {
-    const t = CODIGO_TRIBUTO[String(it.codigo).replace(/\D+/g, "").slice(0, 4)];
-    if (t) valores[t] = { principal: it.principal, juros: it.juros, multa: it.multa };
-  }
-  if (Object.keys(valores).length) {
-    await gravarAcrescimoCircular({ client: prisma, portalClientId, competencia, valores }).catch(() => {});
-  }
+async function aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, esperado, contatoId }) {
+  const hash=await validarDocumentoIdentificacao({},darf.pdfBuffer);
+  return prisma.$transaction(async tx=>{
+    await bloquearFechamentoContabil(tx,portalClientId);
+    const g=await tx.guide.findUnique({where:{id:guideId}});
+    const pc=await exigirRegimeLp(tx,portalClientId);
+    conferirIdentidadeLp(g,portalClientId,competencia,pc.cnpj);
+    if(esperado) exigirSnapshotGuia(g,esperado);
+    await autorizarEscritaLp(tx,portalClientId,{guia:g,contatoId});
+    if(darf.cnpj!==onlyDigits(pc.cnpj) || darf.competencia!==competencia) throw erroDeclaracaoLp();
+    const atual=await atualizarGuiaComEvidencia(tx,guideId,()=>({
+      valor:darf.valor??g.valor,...(darf.vencimento?{vencimento:new Date(darf.vencimento)}:{}),
+      pdfBytes:darf.pdfBuffer,hash,status:'PROCESSED',emailStatus:g.status==='PENDING'?'PENDING':g.emailStatus,
+      extracted:{...g.extracted,numeroDocumento:darf.numeroDocumento,darfComposicao:darf.composicao},
+    }),{esperado:g});
+    const valores={};
+    for(const it of darf.composicao?.itens||[]){const t=CODIGO_TRIBUTO[onlyDigits(it.codigo).slice(0,4)];if(t)valores[t]={principal:it.principal,juros:it.juros,multa:it.multa};}
+    if(Object.keys(valores).length && !await isMonthClosed(portalClientId,competencia,tx))
+      await gravarAcrescimoCircular({client:tx,portalClientId,competencia,valores});
+    return atual;
+  },{isolationLevel:'ReadCommitted'});
 }
-
 /**
  * ⚠⚠ REEMITIR A DARF DO PRESUMIDO — o "Recalcular" da guia do LP.
  *
@@ -190,15 +141,18 @@ async function aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf })
  * o que ela diz é `leituraDosAcrescimos` — que tem três respostas, e nunca chama ilegível de
  * "sem acréscimos".
  */
-export async function reemitirDarfLp({ portalClientId, competencia, guideId }) {
+export async function reemitirDarfLp({ portalClientId, competencia, guideId, contatoId }) {
   const pc = await exigirRegimeLp(prisma, portalClientId);
   if (!pc?.cnpj) {
     const e = new Error("portal_company_not_found");
     e.code = "PORTAL_COMPANY_NOT_FOUND";
     throw e;
   }
+  const esperado=await prisma.guide.findUnique({where:{id:guideId}});
+  conferirIdentidadeLp(esperado,portalClientId,competencia,pc.cnpj);
+  await autorizarEscritaLp(prisma,portalClientId,{guia:esperado,contatoId});
   const darf = await emitirDarfDctfweb({ contribuinteCnpj: pc.cnpj, competencia });
-  await aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf });
+  await aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, esperado, contatoId });
   return {
     guideId,
     valor: darf.valor,
@@ -211,12 +165,13 @@ export async function reemitirDarfLp({ portalClientId, competencia, guideId }) {
 
 export async function capturarLpDaCompetencia({ portalClientId, competencia }) {
   const pc = await exigirRegimeLp(prisma, portalClientId);
+  await autorizarEscritaLp(prisma,portalClientId);
   const decl = await consultarDeclaracaoCompletaLp({ contribuinteCnpj: pc.cnpj, competencia });
   const provisao = await provisionarLpDaDeclaracao({
     portalClientId,
     competencia,
     cnpj: pc.cnpj,
-    debitos: decl.debitos,
+    evidencia: decl.evidencia,
     numeroRecibo: decl.cabecalho?.numeroRecibo,
   });
 
@@ -224,13 +179,16 @@ export async function capturarLpDaCompetencia({ portalClientId, competencia }) {
   // e os juros/multa REAIS (a declaração traz só o principal). Best-effort: se não emitir
   // (ex.: nada a pagar / já pago), a provisão já foi feita e o fluxo segue.
   let darf = null;
+  const esperado=provisao?.guideId ? await prisma.guide.findUnique({where:{id:provisao.guideId}}) : null;
   if (provisao?.guideId) {
+    await autorizarEscritaLp(prisma,portalClientId);
     try {
       darf = await emitirDarfDctfweb({ contribuinteCnpj: pc.cnpj, competencia });
     } catch { /* ignore */ }
   }
   if (darf && provisao?.guideId) {
-    await aplicarDarfNaGuia({ portalClientId, competencia, guideId: provisao.guideId, darf });
+    const atual=await aplicarDarfNaGuia({ portalClientId, competencia, guideId: provisao.guideId, darf, esperado });
+    provisao.guideStatus=atual.status;provisao.warnings=avisosLp(atual);
   }
 
   // Reconciliação (alerta, não bloqueia): calculado (notas × presunção) × débito da DCTFWeb.
@@ -242,5 +200,5 @@ export async function capturarLpDaCompetencia({ portalClientId, competencia }) {
   }
   const reconciliacao = await reconciliarLp({ portalClientId, competencia, debitosDctfweb }).catch(() => null);
 
-  return { ok: true, cabecalho: decl.cabecalho, debitos: decl.debitos, totais: decl.totais, provisao, reconciliacao };
+  return { ok: true, cabecalho: decl.cabecalho, debitos: decl.debitos, totais: decl.totais, provisao, reconciliacao, warnings:provisao.warnings || [] };
 }

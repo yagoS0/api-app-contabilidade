@@ -1,3 +1,4 @@
+import { validarDocumentoIdentificacao } from '../../application/guides/validarDocumentoIdentificacao.js';
 import { dasMensal } from '../../modules/fiscal/publicPgdas.js';
 import { randomUUID } from 'node:crypto';
 import { avaliarAcessoEmpresaEscritorio } from '../../modules/identity/public.js';
@@ -165,7 +166,7 @@ import {
   mensagemSemEmailCadastrado,
   mensagemEnvioNaoFeitoPorLock,
 } from "../../application/guides/guideEmailCopy.js";
-import { isMonthClosed, bloquearFechamentoContabil } from "../../application/accounting/fechamentoContabil.js";
+import { isMonthClosed, bloquearFechamentoContabil, avisosCompetenciaEncerrada } from "../../application/accounting/fechamentoContabil.js";
 import {
   getGuideRuntimeSettings,
   updateGuideRuntimeSettings,
@@ -627,24 +628,33 @@ async function autorizarIdentificacaoGuia(db, guide, userId, destino) {
   } else if (guide.source !== 'UPLOAD' || guide.extracted?.uploadAutorId !== userId) {
     throw Object.assign(new Error('Autoria do upload não comprovada. Importe novamente na empresa correta.'), {code:'forbidden',status:403});
   }
+  const portal = await db.portalClient.findUnique({where:{id:destino},select:{cnpj:true}});
+  const cnpjDestino = String(portal?.cnpj || '').replace(/\D/g,'');
+  const conhecidos = [guide.cnpj,guide.extracted?.cnpj,guide.extracted?.fields?.cnpj].filter(Boolean).map(c=>String(c).replace(/\D/g,''));
+  if (conhecidos.some(c=>c !== cnpjDestino))
+    throw Object.assign(new Error('O CNPJ desta guia não corresponde à empresa selecionada.'),{code:'GUIDE_CNPJ_MISMATCH',status:409});
+
 }
 function exigirPrimeiraIdentificacao(guide, tipo, competencia) {
+  if (guide.status === 'VAZIO' || guide.extracted?.preparacaoCustodiaDas) throw Object.assign(new Error('Remova a indicação anterior e importe ou recupere um documento válido.'),{code:'GUIA_DOCUMENTO_INVALIDO',status:409});
   const tipoDesconhecido = tipoGuiaDesconhecido(guide);
   if (guide.status === 'PROCESSED' || (!tipoDesconhecido && guide.tipo !== tipo)
       || guide.liberadaCliente || guide.emailSentAt || ['SENT','SENDING'].includes(guide.emailStatus) || guide.emailAttempts > 0
       || (dasMensal(guide) && guide.competencia && guide.competencia !== competencia))
     throw Object.assign(new Error('A guia já foi identificada. Exclua e insira novamente para corrigir.'), {code:'GUIA_IDENTIDADE_IMUTAVEL',status:409});
 }
-async function confirmarIdentificacaoGuia(guide, userId, destino, tipo, competencia, construirDados) {
+async function confirmarIdentificacaoGuia(guide, userId, destino, tipo, competencia, construirDados, documento) {
   try {
     return await prisma.$transaction(async tx => {
       await autorizarIdentificacaoGuia(tx,guide,userId,destino);
+      await bloquearFechamentoContabil(tx, destino);
+      const fechado = await isMonthClosed(destino, competencia, tx);
       if (guide.portalClientId) await exigirSemEnvioDasPendente(tx,{portalClientId:guide.portalClientId,competencia:guide.competencia,guideId:guide.id,cancelarGuia:true});
       if (tipo==='SIMPLES' && !guide.parcelamentoId && !guide.numeroParcela)
         await exigirAusenciaDasMensal(tx,{portalClientId:destino,competencia,autorId:userId,existingGuideId:guide.id});
       return atualizarGuiaComEvidencia(tx, guide.id, atual => {
       exigirPrimeiraIdentificacao(atual, tipo, competencia);
-      return {...construirDados(atual),extracted:{...(atual.extracted || {}),identificacaoTipoPendente:false}};
+      return {...construirDados(atual),hash:documento.hash, reviewedByUserId:userId,reviewedAt:new Date(),extracted:{...(atual.extracted || {}),identificacaoTipoPendente:false,...(fechado?{contabilizacaoPendente:{motivo:'MES_FECHADO',em:new Date().toISOString()}}:{})}};
     }, {esperado:guide, autorizar:atual=>autorizarIdentificacaoGuia(tx, atual, userId, destino)});
     }, {isolationLevel:'Serializable'});
   } catch (error) { if (error?.code === 'P2034') throw erroGuiaAlterada(); throw error; }
@@ -2807,6 +2817,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       return res.json({
         ok: true,
         result: {
+          warnings: uploadResult.warnings || [],
           total: uploadResult.total,
           processed: uploadResult.processed,
           errors: uploadResult.errors,
@@ -2930,14 +2941,16 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         // Auto-send REMOVIDO. Guia fica em emailStatus=PENDING aguardando envio em lote
         // via página `Envio de e-mails em lote` (endpoint POST /firm/guides/batch-send).
         return res.json({
-          ok: true,
+          ok: result.guide.status === 'PROCESSED',
+          ...(result.guide.status !== 'PROCESSED' ? {error:'GUIA_DOCUMENTO_INVALIDO',message:'A guia foi guardada para revisão, mas o PDF não pôde ser validado.'} : {}),
           guide: toGuideResponse(result.guide, { publico: PUBLICO.ESCRITORIO }),
-          emailStatus: "PENDING",
-          emailMessage: "Guia processada e aguardando envio manual em lote.",
+          warnings: result.warnings || [],
+          emailStatus: result.guide.emailStatus,
+          emailMessage: result.guide.status === 'PROCESSED' ? "Guia processada e aguardando envio manual em lote." : null,
         });
       } catch (err) {
         log.error({ err }, "Falha ao processar upload de guia para empresa");
-        return res.status(500).json({
+        return res.status(err.status || 500).json({
           ok: false,
           error: err?.code || "guide_upload_failed",
           message: getFriendlyGuideMessage({ code: err?.code, reason: err?.message }),
@@ -4061,7 +4074,9 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       try {
       await autorizarIdentificacaoGuia(prisma, guide, String(req.auth.user.id), String(companyId));
       exigirPrimeiraIdentificacao(guide, tipo, competencia);
-      // Promove para PROCESSED quando os obrigatórios estão preenchidos.
+      const bytes = await getGuidePdfBuffer(guide, {autorId:String(req.auth.user.id)});
+      const documento = {hash:await validarDocumentoIdentificacao(guide, bytes)};
+      // Promove apenas documento íntegro após a conferência autorizada.
       updated = await confirmarIdentificacaoGuia(guide, String(req.auth.user.id), String(companyId), tipo, competencia, () => ({
           tipo,
           competencia,
@@ -4071,20 +4086,23 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           errors: [],
           // Marca como pendente de envio para o worker pegar (caso já tenha sido enviado errado, o user reabilita).
           emailStatus: guide.emailStatus === "SENT" ? guide.emailStatus : "PENDING",
-      }));
+      }), documento);
       } catch (error) { return res.status(error.status || 500).json({ok:false,error:error.code,message:error.message}); }
 
       // Q5: gera provisão (DARF/IRPJ/CSLL/PIS/COFINS/ISS) a partir da guia identificada.
       // Best-effort: se falhar, só loga e segue.
       try {
         const { generateProvisionsFromGuide } = await import("../../application/accounting/GuideToProvisionService.js");
-        await generateProvisionsFromGuide({ guideId: updated.id });
+        if (!updated.extracted?.contabilizacaoPendente) {
+          const provision = await generateProvisionsFromGuide({ guideId: updated.id, autorizarEscrita: (db,atual)=>autorizarIdentificacaoGuia(db,atual,String(req.auth.user.id),updated.portalClientId) });
+          if (provision?.skipped === 'MES_FECHADO') Object.assign(updated, await prisma.guide.findUnique({where:{id:updated.id}}));
+        }
       } catch (provErr) {
         log.warn({ err: provErr?.message || provErr, guideId: updated.id }, "Falha ao gerar provisão pós-identify");
       }
 
       // Auto-send REMOVIDO. Guia fica em PENDING aguardando envio em lote.
-      return res.json({ ok: true, guide: toGuideResponse(updated, { publico: PUBLICO.ESCRITORIO }), emailDispatch: null });
+      return res.json({ ok: true, guide: toGuideResponse(updated, { publico: PUBLICO.ESCRITORIO }), warnings: avisosCompetenciaEncerrada(updated), emailDispatch: null });
     },
   );
 
@@ -4156,6 +4174,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           return res.status(400).json({ error: "guide_pdf_not_available" });
         }
 
+        const documento = {hash:await validarDocumentoIdentificacao(guide, fileBuffer)};
         const updated = await confirmarIdentificacaoGuia(guide, String(req.auth.user.id), portalCompanyId, tipo, competencia, () => ({
             portalClientId: portal.id,
             legacyCompanyId: portal.companyId || null,
@@ -4178,17 +4197,20 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
             reviewedByUserId: String(req.auth.user.id),
             reviewedAt: new Date(),
             errors: [],
-        }));
+        }), documento);
 
         // Q5: gera provisão a partir da guia recém-atribuída.
         try {
           const { generateProvisionsFromGuide } = await import("../../application/accounting/GuideToProvisionService.js");
-          await generateProvisionsFromGuide({ guideId: updated.id });
+          if (!updated.extracted?.contabilizacaoPendente) {
+          const provision = await generateProvisionsFromGuide({ guideId: updated.id, autorizarEscrita: (db,atual)=>autorizarIdentificacaoGuia(db,atual,String(req.auth.user.id),updated.portalClientId) });
+          if (provision?.skipped === 'MES_FECHADO') Object.assign(updated, await prisma.guide.findUnique({where:{id:updated.id}}));
+        }
         } catch (provErr) {
           log.warn({ err: provErr?.message || provErr, guideId: updated.id }, "Falha ao gerar provisão pós-manual-assign");
         }
 
-        return res.json({ ok: true, guide: toGuideResponse(updated, { publico: PUBLICO.ESCRITORIO }) });
+        return res.json({ ok: true, guide: toGuideResponse(updated, { publico: PUBLICO.ESCRITORIO }), warnings: avisosCompetenciaEncerrada(updated) });
       } catch (error) {
         if (['GUIA_CONTEXTO_INCOMPLETO', 'SN_DAS_CUSTODIA_PENDENTE'].includes(error?.code))
           return res.status(409).json({ error: error.code });
@@ -4926,16 +4948,6 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           ok: false,
           error: "INTEGRACAO_DESLIGADA",
           message: "A consulta do Lucro Presumido está desligada (INTEGRACAO_SERPRO_DCTFWEB_LP). O contrato do CONSDECCOMPLETA33 ainda não foi validado em produção.",
-        });
-      }
-
-      // Grava provisões contábeis (`generateProvisionsFromGuide`), então respeita o mês fechado
-      // igual ao lançamento manual. Guarda na ROTA, não no serviço: o worker segue livre.
-      if (await isMonthClosed(portalClientId, competencia)) {
-        return res.status(409).json({
-          ok: false,
-          error: "MES_FECHADO",
-          message: "O mês está fechado. Reabra antes de buscar os tributos de novo.",
         });
       }
 

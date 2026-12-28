@@ -21,7 +21,7 @@ import {
   SELECT_PARCELAMENTO_DA_GUIA,
   whereGuiaPendenteDeEnvio,
 } from "./guideContract.js";
-import { isMonthClosed } from "../accounting/fechamentoContabil.js";
+import { isMonthClosed, bloquearFechamentoContabil } from "../accounting/fechamentoContabil.js";
 import {
   canGuideConfirmPayment, canGuideRecalculate, isGuideOverdue, vencimentoDaGuia, avisoDeRecalculo,
   especieDoRecalculo,
@@ -641,6 +641,8 @@ async function conferirVersaoDaPreparacaoDas(db, data) {
 }
 
 export async function createOrUpdateGuideFromProcessing({
+  transactionClient = null,
+  conferenciaManual = false,
   existingGuideId = null,
   snapshotEsperado,
   autorizarEscrita,
@@ -679,6 +681,8 @@ export async function createOrUpdateGuideFromProcessing({
   //   - undefined (default): comportamento legado — sempre PENDING para PROCESSED, null caso contrário.
   emailStatusOverride,
 }) {
+  const client = transactionClient || prisma;
+  const transacionar = fn => transactionClient ? fn(transactionClient) : prisma.$transaction(fn, { isolationLevel: 'Serializable' });
   // Guardar o PDF é uma operação documental, permitida mesmo no mês fechado.
   // Nesse caso, não executar o hook de provisão: o fechamento contábil permanece intacto.
   const hasDbPdf =
@@ -689,14 +693,13 @@ export async function createOrUpdateGuideFromProcessing({
   const _compGuard = normalizeCompetencia(parsed?.competencia);
   if (!existingGuideId && normalizeGuideType(parsed?.tipo) === 'SIMPLES' && !parcelamentoId
     && !parsed?.numeroParcela && portalClientId && _compGuard)
-    await exigirAusenciaDasMensal(prisma, { portalClientId, competencia: _compGuard, autorId: autorIdRecuperacao });
+    await exigirAusenciaDasMensal(client, { portalClientId, competencia: _compGuard, autorId: autorIdRecuperacao });
   const periodoFechado = Boolean(
-    origem !== "SERPRO"
-    && portalClientId && _compGuard
-    && (await isMonthClosed(portalClientId, _compGuard))
+    origem !== "SERPRO" && portalClientId && _compGuard
+    && (await isMonthClosed(portalClientId, _compGuard, client))
   );
-  const uploadDocumental = origem === "UPLOAD" && hasDbPdf;
-  if (periodoFechado && !uploadDocumental) {
+  const uploadDocumental = hasDbPdf;
+  if (periodoFechado && !uploadDocumental && origem !== "SERPRO") {
     const err = new Error("Mês fechado — reabra a empresa para subir guias desta competência.");
     err.code = "MES_FECHADO";
     throw err;
@@ -706,7 +709,7 @@ export async function createOrUpdateGuideFromProcessing({
   const preparacaoCustodia = source === "SERPRO" && extracted?.preparacaoCustodiaDas === true && normalizeGuideType(parsed?.tipo) === "SIMPLES";
   let preservedEmail = null;
   if ((emailStatusOverride === "PRESERVE" || preparacaoCustodia) && existingGuideId) {
-    const current = await prisma.guide.findUnique({
+    const current = await client.guide.findUnique({
       where: { id: String(existingGuideId) },
       select: { emailStatus: true, emailSentAt: true, emailAttempts: true, emailLastError: true, emailNextRetryAt: true },
     });
@@ -733,6 +736,7 @@ export async function createOrUpdateGuideFromProcessing({
     valor: Number.isFinite(Number(parsed?.valor)) ? Number(parsed.valor) : null,
     vencimento: parsed?.vencimento ? new Date(parsed.vencimento) : null,
     cnpj: normalizeCnpj(parsed?.cnpj),
+    ...(conferenciaManual && autorIdRecuperacao ? { reviewedByUserId:autorIdRecuperacao, reviewedAt:new Date() } : {}),
     source: source || "UPLOAD",
     sourceFileId: sourceFileId || null,
     sourcePath: sourcePath || null,
@@ -811,9 +815,23 @@ export async function createOrUpdateGuideFromProcessing({
     }
   }
 
+  async function preservarFechamento(db) {
+    if (!data.portalClientId || !data.competencia || data.status !== 'PROCESSED') return;
+    await bloquearFechamentoContabil(db, data.portalClientId);
+    if (await isMonthClosed(data.portalClientId, data.competencia, db))
+      data.extracted = {...data.extracted, contabilizacaoPendente:{motivo:'MES_FECHADO',em:new Date().toISOString()}};
+  }
+  if (data.status === 'PROCESSED' && pdfBytesInput !== undefined
+      && (!hasDbPdf || data.linhaDigitavelMotivo === 'pdf_ilegivel')) {
+    if (existingGuideId) throw Object.assign(new Error('O novo PDF não pôde ser validado. O documento anterior foi preservado.'),{code:'GUIA_DOCUMENTO_INVALIDO',status:409});
+    data.status = 'ERROR'; data.emailStatus = null; data.hash = null;
+    data.errors = [...data.errors, {code:'GUIA_DOCUMENTO_INVALIDO',message:'O PDF não pôde ser validado. Importe um documento íntegro.'}];
+  }
   let savedGuide;
   if (existingGuideId) {
     const atualizar = async db => {
+    await autorizarEscrita?.(db, await db.guide.findUnique({where:{id:existingGuideId}}));
+    await preservarFechamento(db);
     await conferirVersaoDaPreparacaoDas(db, data);
     if (data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela && data.portalClientId) {
       const anterior = await db.guide.findUnique({ where: { id: existingGuideId }, include: { parcela: true } });
@@ -857,11 +875,13 @@ export async function createOrUpdateGuideFromProcessing({
       };
     }, { includeAtual: { parcela: true }, esperado: snapshotEsperado, autorizar: atual => autorizarEscrita?.(db,atual) });
     };
-    savedGuide = autorizarEscrita || (data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela)
-      ? await prisma.$transaction(atualizar, { isolationLevel: 'Serializable' }) : await atualizar(prisma);
+    savedGuide = data.portalClientId || autorizarEscrita || (data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela)
+      ? await transacionar(atualizar) : await atualizar(client);
   } else {
     // Na criação, valorOriginal = valor (mesmo número da 1ª captura, imutável depois).
     const criar = async tx => {
+      await autorizarEscrita?.(tx, null);
+      await preservarFechamento(tx);
       await conferirVersaoDaPreparacaoDas(tx, data);
       if (data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela && data.portalClientId && data.competencia)
         await exigirAusenciaDasMensal(tx, { ...data, autorId: autorIdRecuperacao });
@@ -876,8 +896,8 @@ export async function createOrUpdateGuideFromProcessing({
       return tx.guide.create({data:base});
     };
     try {
-      savedGuide = data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela
-        ? await prisma.$transaction(criar,{isolationLevel:'Serializable'}) : await criar(prisma);
+      savedGuide = data.portalClientId || autorizarEscrita || data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela
+        ? await transacionar(criar) : await criar(client);
     } catch (error) {
       if (data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela && ['P2002', 'P2034'].includes(error.code))
         error.dasMensalConflito = true;
@@ -890,7 +910,8 @@ export async function createOrUpdateGuideFromProcessing({
   if (savedGuide?.status === "PROCESSED" && savedGuide?.portalClientId && !periodoFechado && !savedGuide.extracted?.contabilizacaoPendente) {
     try {
       const { generateProvisionsFromGuide } = await import("../accounting/GuideToProvisionService.js");
-      await generateProvisionsFromGuide({ guideId: savedGuide.id });
+      const provision = await generateProvisionsFromGuide({ guideId: savedGuide.id, ...(transactionClient ? {tx:transactionClient} : {}), autorizarEscrita });
+      if (provision?.skipped === 'MES_FECHADO') savedGuide = await client.guide.findUnique({where:{id:savedGuide.id}});
     } catch (provErr) {
       // Não derruba o fluxo principal — gerar entry é melhoria, não pré-requisito.
       // eslint-disable-next-line no-console

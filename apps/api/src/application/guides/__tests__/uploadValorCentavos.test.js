@@ -1,4 +1,5 @@
-jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: { guide: { findFirst: jest.fn(async () => null) }, portalClient: { findUnique: jest.fn(async () => ({ id: 'empresa', cnpj: '12345678000199', razao: 'Empresa' })) } } }));
+jest.mock('../autorizarEscritaUpload.js',()=>({autorizarEscritaUpload:jest.fn(async()=>{})}));
+jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: { $transaction:async fn=>fn(require('../../../infrastructure/db/prisma.js').prisma),guide: { findFirst: jest.fn(async () => null) }, portalClient: { findUnique: jest.fn(async () => ({ id: 'empresa', cnpj: '12345678000199', razao: 'Empresa' })) } } }));
 jest.mock('../GuideRuntimeSettings.js', () => ({ getGuideRuntimeSettings: async () => ({ pdfReaderUrl: 'mock' }) }));
 jest.mock('../GuideParserClient.js', () => ({ GuideParserClient: { create: jest.fn() } }));
 jest.mock('../GuideService.js', () => ({

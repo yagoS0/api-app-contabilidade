@@ -1,3 +1,5 @@
+import PDFDocument from 'pdfkit';
+let pdfIdentificacao;
 import { PrismaClient } from '@prisma/client';
 jest.mock('../../accounting/GuideToProvisionService.js',()=>({generateProvisionsFromGuide:jest.fn()}));
 import express from 'express';
@@ -15,6 +17,7 @@ suite('016 snapshot original PostgreSQL duas conexões',()=>{
   beforeAll(async()=>{
     const u=new URL(process.env.DATABASE_URL);
     if(process.env.NODE_ENV!=='test'||u.hostname!=='127.0.0.1'||u.port!=='55490'||u.pathname!=='/altan_piloto_governance_test') throw Error('isolated pilot required');
+    pdfIdentificacao=await new Promise(resolve=>{const d=new PDFDocument({compress:false}),chunks=[];d.on('data',c=>chunks.push(c));d.on('end',()=>resolve(Buffer.concat(chunks)));d.text('Documento sintetico para conferencia manual');d.end();});
     a=new PrismaClient(); b=new PrismaClient();
     expect((await a.$queryRaw`SELECT current_database() AS name`)[0].name).toBe('altan_piloto_governance_test');
   });
@@ -62,7 +65,7 @@ suite('016 snapshot original PostgreSQL duas conexões',()=>{
     const user=await a.user.create({data:{email:randomUUID()+'@example.test',passwordHash:'SYNTHETIC',role:'contador',accountType:'FIRM',status:'active'}});
     const portal=await a.portalClient.create({data:{razao:'016 HTTP SYNTHETIC',cnpj:cnpjSintetico()}});
     const link=await a.companyFirmAccess.create({data:{companyId:portal.id,userId:user.id,role:'ACCOUNTANT',status:'ACTIVE'}});
-    const guia=await a.guide.create({data:{portalClientId:portal.id,tipo:'OUTRA',status:'ERROR',source:'UPLOAD',extracted:{identificacaoTipoPendente:true}}});
+    const guia=await a.guide.create({data:{portalClientId:portal.id,tipo:'OUTRA',status:'ERROR',source:'UPLOAD',pdfBytes:pdfIdentificacao,extracted:{identificacaoTipoPendente:true}}});
     const app=express();app.use(express.json());
     const log={info:()=>{},warn:()=>{},error:()=>{},debug:()=>{}};
     const ensureAuthorized=async req=>{req.auth={user};return true;};

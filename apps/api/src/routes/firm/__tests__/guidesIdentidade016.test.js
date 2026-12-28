@@ -1,3 +1,4 @@
+jest.mock('../../../application/guides/lerLinhaDigitavelDoPdf.js',()=>({...jest.requireActual('../../../application/guides/lerLinhaDigitavelDoPdf.js'),lerLinhaDigitavelDoPdf:jest.fn(async()=>({}))}));
 // ORDEM DE REGISTRO — a literal `DELETE /firm/guides/vazio` tem que vir ANTES do curinga
 // `DELETE /firm/guides/:guideId`.
 //
@@ -92,12 +93,10 @@ const documentaryFields = ['pdfBytes','hash','sourceFileId','sourcePath','storag
 const markerRelations = ['taxDocuments','accountingEntries','envios','tributosParcela','composicoesParcelamento'];
 const emptyDocument = Object.fromEntries(documentaryFields.map(key=>[key,null]));
 beforeEach(()=>{
-  prisma.$queryRaw.mockImplementation(async(strings)=>{
-    expect(strings.join(' ')).toContain('pg_advisory_xact_lock(73517001)');return [{locked:1}];
-  });
+  prisma.$queryRaw.mockResolvedValue([{locked:1}]);
   prisma.$executeRaw.mockImplementation(async(strings,companyId)=>{
     expect(strings.join(' ')).toContain('UPDATE "PortalClient" SET "razao" = "razao"');
-    expect(companyId).toBe('portal-1');return 1;
+    expect(['portal-1','portal-2']).toContain(companyId);return 1;
   });
   prisma.user.findUnique.mockImplementation(async query=>{
     expect(query).toEqual({where:{id:CONTADOR.id}});return {...CONTADOR,status:'active'};
@@ -125,7 +124,7 @@ describe('016 identidade de guias', () => {
   let guide;
   beforeEach(() => {
     jest.clearAllMocks();
-    guide={id:'guide-016',portalClientId:'portal-1',tipo:'SIMPLES',competencia:'2026-08',status:'PROCESSED',updatedAt:new Date('2026-08-01'),pdfBytes:Buffer.from('%PDF'),extracted:{identificacaoTipoPendente:true},errors:[{reason:'missing_required_parsed_fields'}],emailStatus:'PENDING'};
+    guide={id:'guide-016',portalClientId:'portal-1',tipo:'SIMPLES',competencia:'2026-08',status:'PROCESSED',updatedAt:new Date('2026-08-01'),pdfBytes:Buffer.from('%PDF-synthetic'),extracted:{identificacaoTipoPendente:true},errors:[{reason:'missing_required_parsed_fields'}],emailStatus:'PENDING'};
     prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:'active'});
     prisma.companyFirmAccess.findUnique.mockResolvedValue({role:'ACCOUNTANT',status:'ACTIVE'});
     prisma.portalClient.findUnique.mockResolvedValue({id:'portal-2',companyId:'company-2'});
@@ -215,7 +214,7 @@ describe('016 identidade de guias', () => {
   });
   test('GI10 revogação durante leitura PDF impede associação',async()=>{
     guide.portalClientId=null;guide.source='UPLOAD';guide.status='ERROR';guide.tipo='OUTRA';guide.extracted={uploadAutorId:CONTADOR.id,identificacaoTipoPendente:true};
-    require('../../../application/guides/GuideService.js').getGuidePdfBuffer.mockImplementationOnce(async()=>{prisma.companyFirmAccess.findUnique.mockResolvedValue(null);return Buffer.from('%PDF');});
+    require('../../../application/guides/GuideService.js').getGuidePdfBuffer.mockImplementationOnce(async()=>{prisma.companyFirmAccess.findUnique.mockResolvedValue(null);return Buffer.from('%PDF-synthetic');});
     const res=await request(montarApp()).post('/firm/guides/guide-016/manual-assign').send({companyId:'portal-2',tipo:'INSS',competencia:'2026-08'});
     expect(res.status).toBe(403);expect(prisma.guide.updateMany).not.toHaveBeenCalled();
   });

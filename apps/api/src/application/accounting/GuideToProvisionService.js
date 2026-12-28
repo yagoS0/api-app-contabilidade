@@ -1,3 +1,5 @@
+import { conferirDeclaracaoLp, composicaoProvisaoLp } from '../fiscal/lp/provaDeclaracaoLp.js';
+import { bloquearFechamentoContabil, isMonthClosed } from './fechamentoContabil.js';
 import { travarGuiaArrecadatoria } from '../guides/lib/documentoNaoArrecadatorio.js';
 // Gera AccountingEntry (tipo=PROVISAO) a partir de uma Guide processada.
 // Decisões alinhadas com o usuário:
@@ -139,11 +141,16 @@ export function subtiposDaGuiaNaCircular(guide) {
  * Idempotente: usa upsert por unique (sourceGuideId, eventType).
  * Best-effort: chamadores devem envolver com try/catch (não derrubar fluxo principal).
  */
-export async function generateProvisionsFromGuide({ guideId, tx = null }) {
+export async function generateProvisionsFromGuide({ guideId, tx = null, autorizarEscrita }) {
   const client = tx || prisma;
   const guide = await client.guide.findUnique({ where: { id: String(guideId) } });
   if (!guide) return { ok: false, reason: "guide_not_found" };
-  if (guide.status !== "PROCESSED") return { ok: false, reason: "not_processed" };
+  let declaracaoLp = null;
+  if (String(guide.sourceFileId || '').startsWith('serpro:dctfweb:lp:')) {
+    if (!['PENDING','PROCESSED'].includes(guide.status)) return {ok:false,reason:'not_processed'};
+    declaracaoLp = await conferirDeclaracaoLp(guide.extracted?.declaracaoLp, guide);
+  }
+  if (guide.status !== 'PROCESSED' && !declaracaoLp) return { ok: false, reason: 'not_processed' };
   if (!guide.portalClientId) return { ok: false, reason: "no_company" };
   if (!guide.competencia) return { ok: false, reason: "no_competencia" };
 
@@ -159,18 +166,18 @@ export async function generateProvisionsFromGuide({ guideId, tx = null }) {
   if (tipoUpper === "INSS") return { ok: true, skipped: "inss_manual_rule", entries: [] };
   if (tipoUpper === "SIMPLES") return { ok: true, skipped: "simples_via_pgdas", entries: [] };
 
-  const composicao = Array.isArray(guide.extracted?.composicao) ? guide.extracted.composicao : [];
+  const composicao = declaracaoLp ? composicaoProvisaoLp(declaracaoLp.debitos) : (Array.isArray(guide.extracted?.composicao) ? guide.extracted.composicao : []);
 
   const linhas = composicao.length > 0
     ? composicao
         .filter((c) => Number(c?.total) > 0)
         .map((c) => ({
-          eventType: pickEventType(tipoUpper, c.codigo, c.tributo),
+          eventType: declaracaoLp ? NOME_TRIBUTO_TO_EVENT[c.tributo] : pickEventType(tipoUpper, c.codigo, c.tributo),
           valor: Number(c.total),
           codigo: c.codigo || null,
           denominacao: c.denominacao || c.tributo || null,
         }))
-    : (Number(guide.valor) > 0 ? [{
+    : (!declaracaoLp && Number(guide.valor) > 0 ? [{
         eventType: pickEventType(tipoUpper, null),
         valor: Number(guide.valor),
         codigo: null,
@@ -209,6 +216,19 @@ export async function generateProvisionsFromGuide({ guideId, tx = null }) {
 
   // Executa em transação (se chamador não passou tx)
   async function run(ctx) {
+    await bloquearFechamentoContabil(ctx, guide.portalClientId);
+    await autorizarEscrita?.(ctx, guide);
+    const anteriores = await ctx.accountingEntry.findMany({where:{sourceGuideId:guide.id},select:{competencia:true,data:true}});
+    const competencias = new Set([guide.competencia, defaultDate.toISOString().slice(0,7), ...anteriores.flatMap(e=>[e.competencia,e.data && new Date(e.data).toISOString().slice(0,7)])].filter(Boolean));
+    const encerradas = [];
+    for (const competencia of competencias) if (await isMonthClosed(guide.portalClientId, competencia, ctx)) encerradas.push(competencia);
+    if (encerradas.length) {
+      const atual = await ctx.guide.findUnique({where:{id:guide.id}});
+      const marcada = await ctx.guide.updateMany({where:{id:guide.id,portalClientId:guide.portalClientId,updatedAt:guide.updatedAt},
+        data:{extracted:{...atual.extracted,contabilizacaoPendente:{motivo:'MES_FECHADO',competencias:encerradas,em:new Date().toISOString()}}}});
+      if (marcada.count !== 1) throw Object.assign(new Error('Guia alterada.'),{code:'GUIA_ALTERADA',status:409});
+      return null;
+    }
     const atual = await travarGuiaArrecadatoria(ctx, guide.id, guide.portalClientId);
     if (String(atual.updatedAt) !== String(guide.updatedAt)) throw Object.assign(new Error("Guia alterada."), { code: "GUIA_ALTERADA", status: 409 });
     const created = [];
@@ -324,7 +344,7 @@ export async function generateProvisionsFromGuide({ guideId, tx = null }) {
       where: {
         sourceGuideId: guide.id,
         tipo: "PROVISAO",
-        eventType: { notIn: eventTypesAtuais },
+        eventType: { notIn: eventTypesAtuais, ...(declaracaoLp ? {in:['DARF_PIS','DARF_COFINS','DARF_IRPJ','DARF_CSLL']} : {}) },
         status: { not: "EXPORTADO" },
         statusPagamento: { not: "PAGO" },
         baixas: { none: {} },
@@ -340,5 +360,5 @@ export async function generateProvisionsFromGuide({ guideId, tx = null }) {
   }
 
   const entries = tx ? await run(tx) : await prisma.$transaction((t) => run(t));
-  return { ok: true, entries };
+  return entries === null ? {ok:true, skipped:"MES_FECHADO", entries:[]} : { ok: true, entries };
 }

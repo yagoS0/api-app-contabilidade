@@ -59,3 +59,9 @@ test('tentativa anterior impede reenvio automático mesmo se falhou',async()=>{
  const f=fixture();f.db.envioGuia.findFirst.mockImplementation(async ({where})=>where.canal==='EMAIL'?{status:'falhou'}:null);
  await expect(f.run()).rejects.toThrow();expect(f.email.send).not.toHaveBeenCalled();expect(marcarEnviando).not.toHaveBeenCalled();
 });
+
+test('UGI13 fechamento contábil não impede envio autorizado de documento fiscal válido',async()=>{
+ const f=fixture();const original=f.db.companyMonthlyCircular.findUnique;
+ f.db.companyMonthlyCircular.findUnique=async()=>({...await original(),fechadoContabilEm:new Date()});
+ const result=await f.run();expect(result.status).toBe('sent');expect(f.email.send).toHaveBeenCalledTimes(1);
+});

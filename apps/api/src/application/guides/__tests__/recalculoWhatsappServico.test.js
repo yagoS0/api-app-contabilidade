@@ -13,13 +13,13 @@ beforeEach(() => jest.clearAllMocks());
 test.each(['SIMPLES', 'OUTRA'])('recálculo %s usa serviço correto, conserva escopo e registra a nova guia', async tipo => {
   const guia = { id: 'antiga', portalClientId: 'empresa', competencia: '2026-09', source: 'SERPRO', tipo, ...(tipo === 'OUTRA' ? { sourceFileId: 'serpro:dctfweb:lp:empresa:2026-09' } : {}) };
   const client = { guide: { findFirst: jest.fn(async a => ({ id: a.where.id })) } };
-  const r = await recalcularGuiaNoServico(guia, { userId: 'usuario' }, client);
+  const r = await recalcularGuiaNoServico(guia, { id:'contato',userId: 'usuario' }, client);
   expect(comContextoSerpro).toHaveBeenCalledWith({ origem: 'whatsapp:recalcular', userId: 'usuario', forcar: false }, expect.any(Function));
   if (tipo === 'SIMPLES') {
     expect(capturePgdasGuideForCompany).toHaveBeenCalledWith({ portalClientId: 'empresa', competencia: '2026-09', existingGuideId: 'antiga', serviceId: 'GERARDASCOBRANCA17' });
     expect(reemitirDarfLp).not.toHaveBeenCalled(); expect(r.id).toBe('nova');
   } else {
-    expect(reemitirDarfLp).toHaveBeenCalledWith({ portalClientId: 'empresa', competencia: '2026-09', guideId: 'antiga' });
+    expect(reemitirDarfLp).toHaveBeenCalledWith({ portalClientId: 'empresa', competencia: '2026-09', guideId: 'antiga',contatoId:'contato' });
     expect(capturePgdasGuideForCompany).not.toHaveBeenCalled(); expect(r.id).toBe('antiga');
   }
   expect(registrarRecalculoGuia).toHaveBeenCalledWith(client, expect.objectContaining({ guiaAnterior: guia, guiaId: r.id }));
