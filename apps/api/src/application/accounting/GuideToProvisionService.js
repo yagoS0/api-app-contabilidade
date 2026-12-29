@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { hashSnapshot } from './AuditoriaContabilService.js';
 import { exigirRegimeLp } from '../fiscal/lp/exigirRegimeLp.js';
-import { gravarCircularLp, avisosDiferencaLp } from '../fiscal/lp/circularDeclaracaoLp.js';
+import { encargosSalvosLp, gravarCircularLp, avisosDiferencaLp } from '../fiscal/lp/circularDeclaracaoLp.js';
 import { conferirDeclaracaoLp, composicaoProvisaoLp, TRIBUTOS_PROVISAO_LP as tributosLp, erroDeclaracaoLp } from '../fiscal/lp/provaDeclaracaoLp.js';
 import { bloquearFechamentoContabil, isMonthClosed } from './fechamentoContabil.js';
 import { travarGuiaArrecadatoria } from '../guides/lib/documentoNaoArrecadatorio.js';
@@ -297,7 +297,7 @@ export async function generateProvisionsFromGuide({ guideId, tx = null, autoriza
   const client = tx || prisma;
   const guide = await client.guide.findUnique({ where: { id: String(guideId) } });
   if (!guide) return { ok: false, reason: "guide_not_found" };
-  let declaracaoLp = null;
+  let declaracaoLp = null, encargosLp;
   if (guide.extracted?.declaracaoLp || String(guide.sourceFileId || '').startsWith('serpro:dctfweb:lp:')) {
     if (guide.source !== 'SERPRO' || guide.tipo !== 'OUTRA' || guide.parcelamentoId
         || guide.sourceFileId !== `serpro:dctfweb:lp:${guide.cnpj}:${guide.competencia}`) throw erroDeclaracaoLp();
@@ -307,6 +307,7 @@ export async function generateProvisionsFromGuide({ guideId, tx = null, autoriza
     }
     declaracaoLp = await conferirDeclaracaoLp(guide.extracted?.declaracaoLp, guide);
     if (guide.extracted.numeroRecibo !== declaracaoLp.cabecalho.numeroRecibo) throw erroDeclaracaoLp();
+    encargosLp = await encargosSalvosLp(guide, declaracaoLp.debitos);
   }
   if (guide.status !== 'PROCESSED' && !declaracaoLp) return { ok: false, reason: 'not_processed' };
   if (!guide.portalClientId) return { ok: false, reason: "no_company" };
@@ -544,7 +545,7 @@ export async function generateProvisionsFromGuide({ guideId, tx = null, autoriza
     if (declaracaoLp) {
       const anterioresLp = protecao.entradasLpAnteriores.map(evento => evento.slice(5));
       await gravarCircularLp(ctx, guide.portalClientId, guide.competencia, declaracaoLp.debitos,
-        guide.extracted.darfComposicao?.itens, [...anterioresLp,...tributosAnterioresLp]);
+        encargosLp, [...anterioresLp,...tributosAnterioresLp]);
       await guardarProvaLp(ctx,guide,linhas,protecao,created);
     }
     return created;

@@ -15,3 +15,5 @@ A rota anual de Circular limita a consulta ao cliente e às competências pedida
 Para origem ou substituição documental consulte guias. Para projeções consulte operacoes.
 
 [Regras](REGRAS.md) · [Módulo](README.md)
+
+Na LP, circularDeclaracaoLp confere composição, PDF e vínculo de cada item antes de lançar acréscimos. O DARF pode representar saldo parcial. A declaração continua sendo a prova do principal.

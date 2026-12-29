@@ -7,3 +7,5 @@ Valide a redação, a vigência e o estado de aprovação na [fonte oficial](../
 29/12/2026 · [43.13](../../../../REGRAS_OPERACIONAIS.md) · Validar todos os cabeçalhos da declaração completa antes da agregação. Uma resposta ambígua ou incompleta preserva o último estado válido.
 
 29/12/2026 · [43.14](../../../../REGRAS_OPERACIONAIS.md) · Retificação não exige exclusão do DARF. Proteger histórico e suspender envio se a ordem estiver indefinida.
+
+29/12/2026 · [43.15](../../../../REGRAS_OPERACIONAIS.md) · Identidade de cada débito antes da agregação e do vínculo ao DARF. Recusar documento ambíguo sem substituir dados válidos.

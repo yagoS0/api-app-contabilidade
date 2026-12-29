@@ -358,7 +358,7 @@ export async function emitirDarfDctfweb({ contribuinteCnpj, competencia, categor
     contribuinte: { numero: cnpj, tipo: 2 },
     pedidoDados: { idSistema: SERPRO_DCTFWEB_SYSTEM, idServico: SERPRO_DCTFWEB_SERVICE_GUIDE, versaoSistema: "1.0", dados: JSON.stringify({ categoria, anoPA: year, mesPA: month }) },
   });
-  const mapped = await parsePdfResponse(res);
+  const mapped = await parsePdfResponse(res, { estritoLp: true });
   conferirPdfUnico(res, mapped.pdfBuffer);
   return {
     valor: mapped.parsed?.inssTotal ?? null,
@@ -443,7 +443,7 @@ export async function probeEmitirDarfDctfweb({
   };
 }
 
-async function parsePdfResponse(response) {
+async function parsePdfResponse(response, { estritoLp = false } = {}) {
   const pdfBase64 = extractPdfBase64(response);
   if (!pdfBase64) {
     const err = new Error("serpro_dctfweb_pdf_not_found");
@@ -475,7 +475,20 @@ async function parsePdfResponse(response) {
     rawText.match(/(\d{4}-\d{2}-\d{2})/i)?.[1],
   ].filter(Boolean);
 
-  const inssTotal = extractAmount(response) ?? parseDecimal(amountCandidates[0]) ?? 0;
+  const composicao = parseArrecadacaoComposicao(rawText, { estritoLp });
+  const valorResposta = extractAmount(response);
+  let inssTotal = valorResposta ?? parseDecimal(amountCandidates[0]) ?? 0;
+  if (estritoLp && composicao.itens.length) {
+    // O primeiro valor encontrado no PDF pode ser só o principal do primeiro item.
+    const totais = [...rawText.matchAll(/(?:valor\s+total|total\s+a\s+pagar|valor\s+do\s+documento)\s*:?\s*(?:R\$\s*)?(\d[\d.]*,\d{2})/gi)];
+    const confirmado = composicao.totais.total;
+    if ([valorResposta, ...totais.map(m => parseDecimal(m[1]))].some(v => v != null && Math.round(v * 100) !== Math.round(confirmado * 100))) {
+      throw Object.assign(new Error('O total informado não corresponde à composição do DARF.'), {
+        code: 'LP_DARF_DOCUMENTO_INVALIDO', status: 409,
+      });
+    }
+    inssTotal = confirmado;
+  }
   const inssVencimento = extractDueDate(response) || parsePossibleDate(dueCandidates[0]);
   const numeroDocumento = extractDocumentNumber(response, rawText);
 
@@ -484,7 +497,7 @@ async function parsePdfResponse(response) {
     rawText,
     numeroDocumento,
     // Frente B: composição principal/multa/juros por código (dado do PDF, antes descartado).
-    composicao: parseArrecadacaoComposicao(rawText),
+    composicao,
     parsed: {
       inssTotal,
       inssVencimento: inssVencimento ? inssVencimento.toISOString() : null,

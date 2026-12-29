@@ -1272,3 +1272,17 @@ Cenários de validação
 - RE71-01 a RE71-03 — reenvio individual e em lote, permissão e vínculo revogados, documento divergente, falha isolada e verificação final sem transporte real.
 
 Essas decisões não autorizam ação fiscal, comunicação externa, publicação ou alteração da governança.
+
+### 43.15. Identidade tributária dos débitos da DCTFWeb e encargos no Lucro Presumido — decisão de 29/12/2026
+
+Complemento aprovado de 43.12 a 43.14 no retorno da Oficial021. Cada débito deve ter uma única identidade comprovada antes da agregação. Confrontar código e descrição, inclusive em documentos mistos. Não resolver conflito por preferência de um campo. Informação contraditória, incompleta ou ambígua interrompe o processamento do documento, informa erro e preserva o último estado válido, sem gravação parcial. O pedido não muda o conjunto de tributos elegíveis.
+
+Vincular principal, multa e juros ao mesmo tributo, mantendo os acréscimos separados do principal. Na emissão e no reprocessamento, conferir a composição do DARF com o PDF e a declaração. Não presumir a natureza de acréscimo sem identificação. A declaração válida e o pagamento conservam sua independência da emissão da guia. Aplicam-se as proteções da competência fechada e dos lançamentos manuais.
+
+Cenários LP75-01 a LP75-05
+
+- Confrontar código e nome em cada linha, inclusive retenção, previdência e códigos já reconhecidos. Recusar classificação dupla ou desconhecida antes da soma.
+- Somar débitos legítimos do mesmo tributo, sem duplicar uma reconsulta ou aceitar repetição integral de página sem distinção comprovada.
+- Conferir DARF parcial, principal declarado, acréscimos e total em centavos. Não deslocar encargos entre códigos ou tributos.
+- Em retificação inválida ou falha intermediária, verificar a integridade de guia, provisões, Circular e pagamentos anteriores.
+- Em reprocessamento, recusar composição incompatível com o PDF, inclusive um legado com acréscimo ambíguo. Não impedir provisão válida ainda sem guia emitida.

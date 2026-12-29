@@ -7,7 +7,7 @@
 // O texto abaixo reproduz a estrutura confirmada no spike (cada célula numa linha) com os três
 // débitos reais que o dono mostrou na tela oficial da DCTFWeb, em MAIO/2026.
 
-import { parseDctfwebDeclaracao } from "../parseDctfwebDeclaracao.js";
+import { parseDctfwebDeclaracao, identificarTributoDctfweb } from "../parseDctfwebDeclaracao.js";
 
 const TEXTO = `
 Relatório da Declaração Completa - DCTFWeb
@@ -86,5 +86,56 @@ describe("parseDctfwebDeclaracao", () => {
     const vazio = parseDctfwebDeclaracao("");
     expect(vazio.debitos).toEqual([]);
     expect(vazio.totais.debitoApurado).toBe(0);
+  });
+});
+
+describe("LP72 identidade antes da soma de débitos DCTFWeb", () => {
+  const bloco = (codigo, nome) => [
+    "Código da Receita", codigo, "Descrição", nome, "Débito Apurado", "100,00", "Saldo a Pagar", "20,00",
+  ].join("\n");
+
+  it.each([
+    ["8109", "COFINS"], ["2172-01", "PIS"], ["2089", "CSLL"], ["2372", "IRPJ"],
+    ["3208-06", "IRPJ"], ["2089", "IMPOSTO DE RENDA RETIDO NA FONTE"],
+    ["1099", "PIS"], ["8109", "CP SEGURADOS"], ["2172", "PIS/COFINS"],
+    ["8109", "PIS e IMPOSTO DE RENDA"], ["8109", "PIS e CSLL"], ["3208", "IRRF e IRPJ"], ["1099", "CP SEGURADOS / IRRF"],
+    ["8109", "PIS\nCOFINS"], ["2172", "COFINS / ISS"], ["3208", "IRRF + IRPJ"],
+    ["8109", "DESCONHECIDO"], ["8109", "XPIS"], ["2089", "IMPOSTO DE RENDA"],
+    ["9999", "DESCONHECIDO"], ["9999", "COFINS"], ["8109xx", "PIS"],
+    ["8109-2", "PIS"], ["8109-02-08", "PIS"], ["", "PIS"], ["8109", ""],
+    ["2362", "PIS"], ["2456", "CSLL"], ["0220", "CSLL"], ["2484", "COFINS"], ["6012", "IRPJ"],
+  ])("recusa documento misto se %s / %s não identifica um único tributo", (codigo, nome) => {
+    expect(() => parseDctfwebDeclaracao(TEXTO + bloco(codigo, nome))).toThrow(/tributo/i);
+  });
+
+  it.each([
+    "PIS\n2172COFINS", "PIS2172COFINS", "PIS 2172-01COFINS", "PIS 2172PIS",
+    "PIS\n2172", "PIS\n2172 OUTRO", "PIS\n8109PIS", "PIS 2172 COFINS",
+    "PIS 9999PIS", "PIS+9999-01PIS", "PIS 0220IRPJ", "PIS123", "PIS 2172",
+    "PIS / COFINS2172", "PIS / 2172IRRF", "PIS + 3208-06IRRF",
+  ])("LP72 recusa código ou nome de tributo incorporado à descrição %s", nome => {
+    expect(identificarTributoDctfweb("8109", nome)).toBeNull();
+    expect(() => parseDctfwebDeclaracao(bloco("8109", nome))).toThrow(/tributo/i);
+  });
+
+  it.each(["PIS - ART 7º L12.546/2011", "PIS - LEI 2172/1998", "PIS - ART. 2172", "PIS LEI 9.718/1998", "PIS - LEI Nº 12.546/2011 ART. 7º"])(
+    "LP72 referência legal sem outro tributo é permitida (%s)", nome => {
+      expect(identificarTributoDctfweb("8109", nome)).toBe("PIS");
+    },
+  );
+
+  it("preserva linhas legítimas do mesmo tributo, identifica retenção e previdência sem somá-las ao IRPJ", () => {
+    const linhas = [
+      ["8109", "PIS/PASEP"], ["8109-02", "PIS"], ["2172", "COFINS"],
+      ["2372-01", "CONTRIBUIÇÃO SOCIAL SOBRE O LUCRO LÍQUIDO"],
+      ["2089", "IMPOSTO DE RENDA PESSOA JURÍDICA"], ["3208", "IMPOSTO DE RENDA RETIDO NA FONTE"],
+      ["1082", "CP-SEGURADO"], ["1099-01", "CP SEGURADOS"], ["1138", "CONTRIB PREVIDENCIÁRIA EMPRESA"],
+      ["2362", "IRPJ"], ["2456", "IRPJ"], ["0220", "IRPJ"], ["2484", "CSLL"], ["6012", "CSLL"],
+      ["1646", "CONTRIB PREV RISCO AMBIENTAL/APOSENT ESPECIAL"], ["2985", "CONT PREV SOBRE REC BRUTA-ART 7º L12.546/2011"],
+      ["1082", "CONTR PREV DESCONTA SEGURADO-EMPREGADO/AVULSO"], ["1099", "CP DESCONTADA SEGURADO - CONTRIB INDIVIDUAL"],
+    ];
+    const r = parseDctfwebDeclaracao(linhas.map(([cod, nome]) => bloco(cod, nome)).join("\n"));
+    expect(r.debitos).toHaveLength(linhas.length);
+    expect(r.totais.porTributo).toEqual({ PIS: 200, COFINS: 100, CSLL: 300, IRPJ: 400, IRRF: 100, INSS: 700 });
   });
 });

@@ -21,3 +21,5 @@ O complemento de reenvio testa as rotas HTTP diretas com sessão sintética, inc
 Em `guiaAvisoFechamento017.test.jsx` e `OperationsGuideActions.test.jsx`, verificar consulta individual e lote. Uma diferença de pagamento exige conferência mesmo com o cálculo reconciliado. Não exibir aviso de outra empresa ou diferença de outro período. Preservar cada competência fechada relacionada.
 
 [Regras](REGRAS.md) · [Módulo](README.md)
+
+Focal75 · Em OperationsInssReenvio66.postgres.test.js, comparar ERROR, elegibilidade, destinatário revogado e identidade divergente na rota individual, no lote, na agenda e no worker. Em isolamentoCarteira66.postgres.test.js, distinguir autoria comercial do acesso global FIRM. Em coerenciaComercialP0.test.js, medir consultas separadamente. Os seis casos SIMPLES em 54661 dependem do perfil próprio.

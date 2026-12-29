@@ -78,3 +78,15 @@ test('explicit recovery serializes duplicate technical closure in two processes;
     assert.equal(await db.fs12ComandoCalculo.count({where:{comandoId:dispatched.c.id}}),1);
   }finally{await close();}
 });
+
+test('resposta sem modo original comprovado fica em custódia sem promover o cálculo', async () => {
+  const {db,sql,close}=await clients();
+  try {
+    const f=await seed(db,sql,{semModoOriginal:true});
+    await assert.rejects(application(db,f.key).aplicar({comandoId:f.c.id,autorId:f.identidade.autorId}),
+      {code:'FS12_MODO_ORIGINAL_NAO_COMPROVADO',status:409});
+    assert.equal(await db.apuracaoSnapshot.count({where:{portalClientId:f.identidade.portalClientId}}),0);
+    assert.equal(await db.fs12ComandoCalculo.count({where:{comandoId:f.c.id}}),0);
+    assert.equal(await db.fs12ComandoResposta.count({where:{id:f.respostaId}}),1);
+  }finally{await close();}
+});

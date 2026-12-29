@@ -179,3 +179,30 @@ test('LP71 forma comprovada no primeiro cabeçalho admite continuação sem regi
   const pagina = texto.replace('Transmissão', 'Forma de tributação\nLUCRO PRESUMIDO\nTransmissão');
   await expect(testarPDF(pagina, cabecalho + outroDebito)).resolves.toHaveProperty('debitos');
 });
+
+test.each([["8109", "COFINS"], ["2172", "PIS/COFINS"], ["9999", "PIS"]])(
+  "LP72 classificação inconsistente no último débito %s / %s impede a prova integral",
+  async (codigo, nome) => {
+    const segunda = novaPagina.replace("8109", codigo).replace("PIS", nome);
+    await expect(testarPDF(texto, segunda)).rejects.toMatchObject({
+      code: "LP_DECLARACAO_NAO_COMPROVADA", status: 409, message: expect.stringMatching(/tributo/i),
+    });
+  },
+);
+
+test("LP72 página declaratória completa duplicada sem distinção não duplica o principal", async () => {
+  await expect(testarPDF(texto, texto)).rejects.toMatchObject(erro);
+  const caixa = texto.replace("CNPJ", "cnpj");
+  await expect(testarPDF(caixa, caixa)).rejects.toMatchObject(erro);
+  await expect(testarPDF(texto, novaPagina, texto)).rejects.toMatchObject(erro);
+});
+
+test("LP72 continuação legítima com código e valor iguais não é deduplicada", async () => {
+  const primeira = texto.replace("CNPJ", "Página 1 de 2\nCNPJ");
+  const segunda = texto.replace("CNPJ", "Página 2 de 2\nCNPJ");
+  const resultado = await testarPDF(primeira, segunda);
+  expect(resultado.debitos).toHaveLength(2);
+  expect(resultado.totais.porTributo).toEqual({ PIS: 200 });
+  const mesmaPagina = await testarPDF(texto + "\n" + texto.slice(cabecalho.length));
+  expect(mesmaPagina.totais.porTributo).toEqual({ PIS: 200 });
+});

@@ -8,7 +8,10 @@ import PDFDocument from 'pdfkit';
 import { prisma as db } from '../../../infrastructure/db/prisma.js';
 import { assertDisposablePostgres } from '../../../test-support/disposablePostgresGuard.js';
 import { createOperationsGuideEvidence } from '../OperationsGuideEvidence.js';
-import { runGuideEmailWorkerSelected } from '../../../workers/guideEmailWorker.js';
+import { comAutomacaoCicloFiscal } from '../../fiscal/automacaoCicloFiscalContext.js';
+import { conferirAutomacaoCicloFiscal } from '../../fiscal/AutomacaoCicloFiscalService.js';
+import { chavePoliticaAutomacao } from '../../fiscal/serpro/CompanyAutomationPolicy.js';
+import { runGuideEmailWorkerOnce, runGuideEmailWorkerSelected } from '../../../workers/guideEmailWorker.js';
 
 // Só a fronteira externa e o lock global são simulados. O worker lê o PDF real,
 // revalida a empresa e persiste reservas e desfechos no banco descartável.
@@ -40,7 +43,7 @@ const mockEmail = async payload => {
   const bytes = await readFile(payload.attachments[0].path);
   await mockBeforeDispatch?.();
   await payload.beforeDispatch();
-  mockTransport(payload.to, hash(bytes));
+  await mockTransport(payload.to, hash(bytes));
   return { id: randomUUID(), accepted: [payload.to] };
 };
 
@@ -111,7 +114,7 @@ suite('INSS SERPRO — reenvio de Operações por e-mail em PostgreSQL', () => {
   });
 
   describe('Focal69 — rotas diretas, sessão sintética e persistência real', () => {
-    function enviar(ids, lote) {
+    function client() {
       const app = express();
       app.use(express.json());
       const ensureAuthorized = async req => {
@@ -120,9 +123,135 @@ suite('INSS SERPRO — reenvio de Operações por e-mail em PostgreSQL', () => {
       };
       app.locals.ensureAuthorized = ensureAuthorized;
       app.use('/firm', createFirmPortalRouter({ ensureAuthorized, log:console }));
-      return lote ? request(app).post('/firm/guides/emails/send-selected').send({guideIds:ids})
-        : request(app).post('/firm/guides/'+ids[0]+'/resend-email').send({});
+      return request(app);
     }
+    function enviar(ids, lote) {
+      return lote ? client().post('/firm/guides/emails/send-selected').send({guideIds:ids})
+        : client().post('/firm/guides/'+ids[0]+'/resend-email').send({});
+    }
+    describe('QA74 agenda por empresa e retentativa automática', () => {
+      // A agenda aceita ERROR, mas não reenvia uma guia já SENT. A rota selecionada
+      // também aceita reenvio explícito. O worker automático aguarda a janela de retry.
+      async function failed(portal, text) {
+        const g = await guide(portal, text);
+        return db.guide.update({ where: { id: g.id }, data: {
+          emailStatus: 'ERROR', emailNextRetryAt: new Date(Date.now() - 60000),
+        } });
+      }
+      test.each([false, true])('ERROR elegível na rota direta, lote %s, mantém o mesmo destinatário e PDF', async lote => {
+        const a = await failed(portals[0]);
+        const b = await failed(portals[1]);
+        const sent = await enviar([a.id], lote);
+        expect(sent.status).toBe(200);
+        expect(sent.text).not.toContain(portals[1].id);
+        expect(mockTransport.mock.calls).toEqual([[portals[0].id + '@example.test', a.hash]]);
+        expect(await current(a.id)).toMatchObject({ emailStatus:'SENT', emailAttempts:2, emailNextRetryAt:null });
+        expect(await current(b.id)).toEqual(b);
+      });
+      const agenda = (day, dryRun = false) =>
+        client().post('/firm/guides/emails/run-scheduled').send({ day, dryRun }).expect(200);
+      test('prévia, dia elegível, hash, histórico e replay sem incluir empresa alheia', async () => {
+        const a = await failed(portals[0]);
+        const b = await failed(portals[1]);
+        const key = 'guide_email_schedule:' + portals[0].id;
+        keys.push(key);
+        await db.appSetting.create({ data: { key, value: { days: [22] } } });
+        const off = await agenda(13);
+        expect(off.body.results).toEqual([expect.objectContaining({ companyId: portals[0].id, status: 'skipped_by_schedule' })]);
+        const preview = await agenda(22, true);
+        expect(preview.body.results).toEqual([expect.objectContaining({
+          companyId: portals[0].id, to: portals[0].id + '@example.test', status: 'dry_run_ready',
+        })]);
+        expect(mockTransport).not.toHaveBeenCalled();
+        expect((await current(a.id)).emailAttempts).toBe(1);
+        const sent = await agenda(22);
+        expect(sent.body).toMatchObject({ sentCompanies: 1, attachmentsCount: 1, totalCompanies: 1 });
+        const replay = await agenda(22);
+        expect(replay.body.nothingToSend).toBe(1);
+        for (const r of [off, preview, sent, replay]) {
+          expect(r.text).not.toContain(portals[1].id);
+          expect(r.text).not.toContain(portals[1].cnpj);
+        }
+        expect(mockTransport.mock.calls).toEqual([[portals[0].id + '@example.test', a.hash]]);
+        expect(await current(a.id)).toMatchObject({ emailStatus:'SENT', emailAttempts:2, emailNextRetryAt:null });
+        expect(await current(b.id)).toEqual(b);
+      });
+      test('agenda perde vínculo durante o preparo, sem transporte, retry ou exposição na resposta', async () => {
+        const a = await failed(portals[0]);
+        mockBeforeDispatch = jest.fn(() => db.companyFirmAccess.updateMany({ where: { userId }, data: { status:'REMOVED' } }));
+        const result = await agenda(13);
+        expect(mockBeforeDispatch).toHaveBeenCalledTimes(1);
+        expect(mockTransport).not.toHaveBeenCalled();
+        expect(result.body).toMatchObject({ totalCompanies:0, results:[] });
+        expect(result.text).not.toContain(portals[0].id);
+        expect(result.text).not.toContain(portals[0].cnpj);
+        expect(await current(a.id)).toMatchObject({ emailStatus:'ERROR', emailSentAt:anterior, emailNextRetryAt:null });
+      });
+      test.each(['CNPJ','PA'])('agenda recusa PDF com %s divergente antes de enviar', async campo => {
+        const a = await failed(portals[0], 'CNPJ '+portals[campo==='CNPJ'?1:0].cnpj+' Período de Apuração '+(campo==='PA'?'09':'10')+'/2026');
+        const result = await agenda(13);
+        expect(result.body.failedCompanies).toBe(1);
+        expect(mockTransport).not.toHaveBeenCalled();
+        expect(await current(a.id)).toMatchObject({ emailStatus:'ERROR', emailSentAt:anterior });
+      });
+
+      // A seleção continua consultando o banco com a condição real de retry.
+      // Restringir a busca global às linhas desta fixture impede tocar outros ensaios.
+      async function tick() {
+        const original = db.guide.findMany.bind(db.guide);
+        const filter = jest.spyOn(db.guide, 'findMany').mockImplementation(args => original({
+          ...args, where: { AND: [args.where, { id: { in: guides } }] },
+        }));
+        try {
+          expect(db.guide.findMany).toBe(filter);
+          const policy = await conferirAutomacaoCicloFiscal({ db });
+          return await comAutomacaoCicloFiscal(policy, () => runGuideEmailWorkerOnce(), db);
+        } finally {
+          filter.mockRestore();
+        }
+      }
+      test('worker automático respeita janela própria, envia uma única vez e mantém empresa futura intacta', async () => {
+        const a = await failed(portals[0]);
+        const b = await failed(portals[1]);
+        const future = await db.guide.update({ where:{id:b.id}, data:{emailNextRetryAt:new Date(Date.now()+3600000)} });
+        expect(await tick()).toMatchObject({ total:1, sent:1 });
+        expect(await tick()).toMatchObject({ total:0, sent:0 });
+        expect(mockTransport.mock.calls).toEqual([[portals[0].id + '@example.test', a.hash]]);
+        expect(await current(b.id)).toEqual(future);
+        expect(await current(a.id)).toMatchObject({ emailStatus:'SENT', emailAttempts:2, emailNextRetryAt:null });
+      });
+      test.each(['CNPJ','PA'])('worker automático recusa PDF com %s divergente', async campo => {
+        const a = await failed(portals[0], 'CNPJ '+portals[campo==='CNPJ'?1:0].cnpj+' Período de Apuração '+(campo==='PA'?'09':'10')+'/2026');
+        expect(await tick()).toMatchObject({ total:1, sent:0, errors:1 });
+        expect(mockTransport).not.toHaveBeenCalled();
+        expect(await current(a.id)).toMatchObject({ emailStatus:'ERROR', emailSentAt:anterior });
+      });
+      test.each(['individual','lote','agenda','worker'])('%s bloqueia destinatário desativado entre preparo e transporte', async canal => {
+        const a = await failed(portals[0]);
+        mockBeforeDispatch = jest.fn(() => db.contatoWhatsapp.updateMany({
+          where: { portalClientId:portals[0].id }, data: { ativo:false },
+        }));
+        if (canal === 'worker') await tick();
+        else if (canal === 'agenda') await agenda(13);
+        else await enviar([a.id], canal === 'lote');
+        expect(mockBeforeDispatch).toHaveBeenCalledTimes(1);
+        expect(mockTransport).not.toHaveBeenCalled();
+        expect(await current(a.id)).toMatchObject({ emailSentAt:anterior, paymentStatus:'OPEN' });
+      });
+      test('pausa empresarial antes do transporte impede o retry automático', async () => {
+        const a = await failed(portals[0]);
+        const key = chavePoliticaAutomacao(portals[0].id);
+        keys.push(key);
+        mockBeforeDispatch = jest.fn(() => db.appSetting.create({ data: { key, value: {
+          paused:true, reason:'sintético', version:1, updatedBy:userId, updatedAt:new Date().toISOString(), resumedAt:null,
+        } } }));
+        expect(await tick()).toMatchObject({ total:1, sent:0, errors:1 });
+        expect(mockBeforeDispatch).toHaveBeenCalledTimes(1);
+        expect(mockTransport).not.toHaveBeenCalled();
+        expect(await current(a.id)).toMatchObject({ emailStatus:'ERROR', emailSentAt:anterior });
+      });
+    });
+
     test.each([true,false])('Focal69Liberacao vínculo revogado entre seleção e escrita lote %s', async lote => {
       const a = await guide(portals[0]);
       await db.companyFirmAccess.updateMany({where:{userId},data:{status:'REMOVED'}});
@@ -168,6 +297,38 @@ suite('INSS SERPRO — reenvio de Operações por e-mail em PostgreSQL', () => {
         expect(await current(a.id)).toMatchObject({emailStatus:'SENT',emailSentAt:anterior,emailNextRetryAt:null});
       });
     });
+  });
+
+  test('QA74 reserva concorrente do mesmo token produz um único aceite', async () => {
+    const a = await guide(portals[0]);
+    const selection = input(a.portalClientId, [a.id]);
+    const { token } = await preview(selection);
+    const attempts = await Promise.allSettled([0, 1].map(() => service.reserve({ ...selection, token })));
+    const won = attempts.filter(r => r.status === 'fulfilled');
+    expect(won).toHaveLength(1);
+    const result = await runGuideEmailWorkerSelected({ guideIds: [a.id], operationsGuard: won[0].value });
+    expect(result.sent).toBe(1);
+    expect(mockTransport.mock.calls).toEqual([[a.portalClientId + '@example.test', a.hash]]);
+    expect(await current(a.id)).toMatchObject({ emailAttempts:2, emailStatus:'SENT', paymentStatus:'OPEN' });
+  });
+
+  test('QA74 timeout após possível aceite impede segunda reserva e repetição sem conciliação', async () => {
+    const a = await guide(portals[0]);
+    const selection = input(a.portalClientId, [a.id]);
+    const first = await preview(selection);
+    const second = await preview(selection);
+    const guard = await service.reserve({ ...selection, token:first.token });
+    const next = await service.reserve({ ...selection, token:second.token });
+    mockTransport.mockRejectedValueOnce(Object.assign(new Error('tempo esgotado após envio simulado'), { code:'ETIMEDOUT' }));
+    const uncertain = await runGuideEmailWorkerSelected({ guideIds:[a.id], operationsGuard:guard });
+    expect(uncertain.results[0]).toMatchObject({ code:'OPERATIONS_EMAIL_INDETERMINADO', willRetry:false });
+    const record = await db.appSetting.findUnique({ where: { key:'operations_guide_preview:' + first.token } });
+    expect(record.value.dispatches[a.id].EMAIL.status).toBe('INICIADO');
+    expect((await preview(selection)).token).toBeNull();
+    const blocked = await runGuideEmailWorkerSelected({ guideIds:[a.id], operationsGuard:next });
+    expect(blocked.sent).toBe(0);
+    expect(mockTransport).toHaveBeenCalledTimes(1);
+    expect(await current(a.id)).toMatchObject({ emailSentAt:anterior, emailStatus:'SENDING', emailNextRetryAt:null, paymentStatus:'OPEN' });
   });
 
   test('individual: vínculo, hash do anexo, aceite, histórico e rejeição de replay', async () => {

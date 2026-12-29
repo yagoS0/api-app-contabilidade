@@ -5,7 +5,6 @@ import { bloquearFechamentoContabil, isMonthClosed, avisosCompetenciaEncerrada, 
 import { atualizarGuiaComEvidencia, exigirSnapshotGuia, erroGuiaAlterada } from '../../guides/atualizarGuiaComEvidencia.js';
 import { externaDaGuia } from '../../guides/EntregaExternaGuiaService.js';
 import { createHash } from 'node:crypto';
-import { validarDocumentoIdentificacao, identidadeDarf } from '../../guides/validarDocumentoIdentificacao.js';
 function avisosFechamentoLp(guia) {
   const pendente = guia.extracted?.contabilizacaoPendente;
   if (guia.status !== 'PENDING' || pendente?.motivo !== 'MES_FECHADO') return avisosCompetenciaEncerrada(guia);
@@ -32,7 +31,7 @@ function conferirIdentidadeLp(g, portalClientId, competencia, cnpj) {
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import { exigirRegimeLp } from './exigirRegimeLp.js';
 import { generateProvisionsFromGuide, transferirProvaContabilLp } from "../../accounting/GuideToProvisionService.js";
-import { gravarCircularLp } from './circularDeclaracaoLp.js';
+import { conferirDocumentoDarfLp, conferirEncargosLp, erroDarfLp, gravarCircularLp } from './circularDeclaracaoLp.js';
 import { consultarDeclaracaoCompletaLp, emitirDarfDctfweb } from "../serpro/SerproDctfwebService.js";
 import { debitosPorTributo } from './lib/apuracaoPresumido.js';
 import { reconciliarLp } from "./LucroPresumidoCalculoService.js";
@@ -187,16 +186,7 @@ export async function provisionarLpDaDeclaracao({portalClientId, competencia, cn
  * que permite comparar depois quanto de acréscimo entrou.
  */
 async function aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, esperado, contatoId }) {
-  const erroDarf = () => Object.assign(new Error('DARF incompatível com a declaração vigente.'),{code:'LP_DARF_DOCUMENTO_INVALIDO',status:409});
-  const hash = await validarDocumentoIdentificacao({}, darf.pdfBuffer, {conferirTexto:texto => {
-    const identidade = identidadeDarf(texto);
-    const numero = onlyDigits(darf.numeroDocumento);
-    const campos = [...texto.matchAll(/n[uú]mero\s+do\s+documento\s*:?\s*(\S*)/gi)];
-    if (!identidade.cnpj || identidade.cnpj !== darf.cnpj || identidade.competencia !== competencia
-        || numero.length < 6 || !/^[0-9.\-/]+$/.test(String(darf.numeroDocumento).trim()) || !campos.length
-        || campos.some(([,v]) => !/^[0-9.\-/]+$/.test(v) || onlyDigits(v) !== numero))
-      throw erroDeclaracaoLp();
-  }});
+  const { hash, composicao } = await conferirDocumentoDarfLp(darf);
   return prisma.$transaction(async tx=>{
     await bloquearFechamentoContabil(tx,portalClientId);
     const g=await tx.guide.findUnique({where:{id:guideId}});
@@ -207,17 +197,18 @@ async function aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, e
     exigirOrdemLp(g);
     const numero = onlyDigits(darf.numeroDocumento);
     if (g.extracted?.darfsSuperadosLp?.includes(hash)
-        || (g.extracted?.numerosSuperadosLp?.length && (!numero || g.extracted.numerosSuperadosLp.includes(numero)))) throw erroDarf();
+        || (g.extracted?.numerosSuperadosLp?.length && (!numero || g.extracted.numerosSuperadosLp.includes(numero)))) throw erroDarfLp();
     if (g.status === 'PROCESSED' && g.hash !== hash) await travarDocumentoLp(tx, g);
-    if(darf.cnpj!==onlyDigits(pc.cnpj) || darf.competencia!==competencia) throw erroDarf();
+    if(darf.cnpj!==onlyDigits(pc.cnpj) || darf.competencia!==competencia) throw erroDarfLp();
+    const decl = g.extracted?.declaracaoLp ? await conferirDeclaracaoLp(g.extracted.declaracaoLp, g) : null;
+    const encargos = conferirEncargosLp(decl?.debitos ?? [], composicao);
     const atual=await atualizarGuiaComEvidencia(tx,guideId,()=>({
       valor:darf.valor??g.valor,...(darf.vencimento?{vencimento:new Date(darf.vencimento)}:{}),
       pdfBytes:darf.pdfBuffer,hash,status:'PROCESSED',emailStatus:g.status==='PENDING'?'PENDING':g.emailStatus,
-      extracted:{...g.extracted,documentosDeclaracaoLp:identidadeDocumentoLp(g),numeroDocumento:darf.numeroDocumento,darfComposicao:darf.composicao},
+      extracted:{...g.extracted,documentosDeclaracaoLp:identidadeDocumentoLp(g),numeroDocumento:darf.numeroDocumento,darfComposicao:composicao},
     }),{esperado:g});
-    if (g.extracted?.declaracaoLp && !g.extracted.contabilizacaoPendente && !await isMonthClosed(portalClientId, competencia, tx)) {
-      const decl = await conferirDeclaracaoLp(g.extracted.declaracaoLp, g);
-      await gravarCircularLp(tx, portalClientId, competencia, decl.debitos, darf.composicao?.itens);
+    if (decl && !g.extracted.contabilizacaoPendente && !await isMonthClosed(portalClientId, competencia, tx)) {
+      await gravarCircularLp(tx, portalClientId, competencia, decl.debitos, encargos);
     }
     return atual;
   },{isolationLevel:'ReadCommitted'});
@@ -301,7 +292,10 @@ export async function capturarLpDaCompetencia({ portalClientId, competencia }) {
     try {
       darf = await emitirDarfDctfweb({ contribuinteCnpj: pc.cnpj, competencia });
     } catch (err) {
-      if (err.code === 'GUIA_DOCUMENTO_INVALIDO') avisarDocumentoInvalido();
+      if (['GUIA_DOCUMENTO_INVALIDO','LP_DARF_DOCUMENTO_INVALIDO'].includes(err.code)) {
+        if (provisao.guideStatus !== 'PENDING' && err.code === 'LP_DARF_DOCUMENTO_INVALIDO') throw err;
+        avisarDocumentoInvalido();
+      }
     }
   }
   if (darf && provisao?.guideId) {

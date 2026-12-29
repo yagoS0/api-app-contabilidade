@@ -116,9 +116,28 @@ export async function conferirDeclaracaoLp(evidencia, {cnpj,competencia}) {
   // pdf-parse antepõe duas quebras a cada página, inclusive se a extração falhar.
   const paginas = pdf.text.split('\n\n').slice(1);
   if (paginas.length !== pdf.numpages || paginas.some(p => !p.trim())) throw erroDeclaracaoLp();
-  const linhas = pdf.text.normalize('NFC').split('\n').map(s => s.trim()).filter(Boolean);
+  // Uma página completa repetida sem numeração distinta não prova novo débito.
+  // Nunca deduplicar valores ou códigos isolados, nem linhas de continuação.
+  const completas = new Set();
+  const linhas = paginas.flatMap(pagina => {
+    const itens = pagina.normalize('NFC').split('\n').map(s => s.trim()).filter(Boolean);
+    const rotulos = new Set(itens.map(linha => campos.get(linha.toLowerCase())));
+    if (itens.includes('Código da Receita') && itens.includes('Saldo a Pagar')
+        && ['cnpj', 'competencia', 'numeroRecibo', 'dataTransmissao'].every(campo => rotulos.has(campo))) {
+      const chave = itens.join('\n');
+      if (completas.has(chave)) throw erroDeclaracaoLp();
+      completas.add(chave);
+    }
+    return itens;
+  });
   const {identidade, blocos} = conferirEstrutura(linhas, {cnpj,competencia});
-  const parsed = parseDctfwebDeclaracao(linhas.join('\n'));
+  let parsed;
+  try {
+    parsed = parseDctfwebDeclaracao(linhas.join('\n'));
+  } catch (cause) {
+    if (cause.code !== 'DCTFWEB_TRIBUTO_NAO_COMPROVADO') throw cause;
+    throw Object.assign(erroDeclaracaoLp(), { message: cause.message, cause });
+  }
   if (blocos !== parsed.debitos.length || [...campos.values()].some(k => parsed.cabecalho[k] !== (identidade[k] ?? null))) {
     throw erroDeclaracaoLp();
   }

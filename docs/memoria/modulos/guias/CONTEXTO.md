@@ -15,3 +15,5 @@ A ordem declaratória sem prova mantém a última declaração válida, suspende
 Para vigência consulte apuracao. Para provisão consulte contabilidade. Para documentos do cliente consulte portal.
 
 [Regras](REGRAS.md) · [Módulo](README.md)
+
+No fluxo LP, parseDctfwebDeclaracao confronta nome e código antes de somar. parseArrecadacaoComposicao com estritoLp confere as colunas da guia. Não reutilizar a heurística de leitura de outros documentos para atribuir encargos.

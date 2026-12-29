@@ -7,3 +7,5 @@ Valide a redação, a vigência e o estado de aprovação na [fonte oficial](../
 29/12/2026 · [43.13](../../../../REGRAS_OPERACIONAIS.md) · A declaração vigente comprovada rege a atualização automática da provisão e da Circular. Preservar pagamento e fechamento com os avisos aplicáveis.
 
 29/12/2026 · [43.14](../../../../REGRAS_OPERACIONAIS.md) · Atualizar a provisão automática vinculada e distinguir principal declarado de lançamentos protegidos, baixas e pagamentos na Circular.
+
+29/12/2026 · [43.15](../../../../REGRAS_OPERACIONAIS.md) · Principal, multa e juros por tributo com revalidação do PDF no reprocessamento. Recusar documento ambíguo sem substituir dados válidos.

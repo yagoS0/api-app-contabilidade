@@ -35,13 +35,76 @@ function distribuir(vals) {
   return null;
 }
 
+const camposLp = ['principal', 'multa', 'juros', 'total'];
+
+function recusarComposicaoLp() {
+  throw Object.assign(new Error('Não foi possível confirmar os tributos e acréscimos do DARF. Confira o documento.'), {
+    code: 'LP_DARF_DOCUMENTO_INVALIDO', status: 409,
+  });
+}
+
+function valoresLp(linha) {
+  // O PDF pode concatenar colunas. Consuma a linha inteira e confira a soma em centavos.
+  const tokens = linha?.match(/\d[\d.]*,\d{2}/g);
+  if (!tokens || ![2, 4].includes(tokens.length) || tokens.join('') !== linha.replace(/\s/g, '')
+      || tokens.some(t => !/^(?:\d+|\d{1,3}(?:\.\d{3})+),\d{2}$/.test(t))) recusarComposicaoLp();
+  const centavos = tokens.map(t => Number(t.replace(/[.,]/g, '')));
+  const valores = distribuir(centavos);
+  if (!centavos.every(Number.isSafeInteger)
+      || valores.principal + valores.multa + valores.juros !== valores.total) recusarComposicaoLp();
+  return valores;
+}
+
+const emReais = centavos => Object.fromEntries(camposLp.map(k => [k, centavos[k] / 100]));
+
+// A guia do LP alimenta a reconciliação automática. Não aproveitar uma leitura parcial,
+// nem procurar os valores de um código na linha de outro ou na linha de totais.
+function composicaoGuiaLp(texto) {
+  const linhas = texto.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const inicio = linhas.findIndex(l => /^Composição do Documento de Arrecadação$/i.test(l));
+  const soma = { principal: 0, multa: 0, juros: 0, total: 0 };
+  const itens = [];
+  // Uma linha de valor isolada pode ser o total do cabeçalho, mas um código
+  // de receita ou outra seção não pode desaparecer na seleção do trecho.
+  const vestigio = l => /composi[cç][aã]o|^totais\b|c[oó]digo\s+da\s+receita|^\d{4}(?:[-./]\d{2})?(?:\s*[A-Za-zÀ-ü]|$)|,\d{2}\s*\d+,\d{2}/i.test(l);
+  if (linhas.slice(0, inicio < 0 ? linhas.length : inicio).some(vestigio)) recusarComposicaoLp();
+  if (inicio < 0) return { itens, totais: soma };
+  let totalLido = false;
+  for (let i = inicio + 1; i < linhas.length; i++) {
+    const linha = linhas[i];
+    if (totalLido) {
+      if (vestigio(linha) || /,\d{2}/.test(linha)) recusarComposicaoLp();
+      continue;
+    }
+    if (/^Totais(?:\s|$)/i.test(linha)) {
+      const totais = valoresLp(linha.slice(6).trim() || linhas[++i]);
+      if (camposLp.some(k => totais[k] !== soma[k])) recusarComposicaoLp();
+      totalLido = true;
+      continue;
+    }
+    if (!itens.length && /^(?:c[oó]digo|denomina[cç][aã]o|principal|multa|juros|total|\s)+$/i.test(linha)) continue;
+    const codigo = /^(\d{4})\s*([A-Za-zÀ-ü].*)$/.exec(linha);
+    if (!codigo || /,\d{2}/.test(linha)) recusarComposicaoLp();
+    const valores = valoresLp(linhas[++i]);
+    for (const k of camposLp) {
+      soma[k] += valores[k];
+      if (!Number.isSafeInteger(soma[k])) recusarComposicaoLp();
+    }
+    itens.push({ codigo: codigo[1], denominacao: codigo[2], ...emReais(valores) });
+  }
+  if (!itens.length) recusarComposicaoLp();
+  return { itens, totais: emReais(soma) };
+}
+
 /**
  * @param {string} pdfTexto  texto extraído do PDF (pdf-parse)
+ * @param {{estritoLp?: boolean}} [opcoes] Conferência integral do DARF na reconciliação LP.
  * @returns {{ itens: Array<{codigo,denominacao,principal,multa,juros,total}>,
  *            totais: {principal,multa,juros,total} }}
  */
-export function parseArrecadacaoComposicao(pdfTexto) {
+export function parseArrecadacaoComposicao(pdfTexto, { estritoLp = false } = {}) {
   const text = String(pdfTexto || "");
+  if (estritoLp) return composicaoGuiaLp(text);
   // Foca na seção de composição, se houver (reduz falso positivo com valores do cabeçalho).
   const idx = text.search(/Composição do Documento de Arrecadação/i);
   const secao = idx >= 0 ? text.slice(idx) : text;

@@ -20,3 +20,5 @@ Em LP71, rejeitar regime explícito incompatível ou misto antes da agregação,
 Cenários LP65 verificados com PDFs sintéticos e transporte simulado em `apps/api/src/application/fiscal/lp/__tests__/provaLp57.test.js`. A prova local não cobre leiautes externos inéditos.
 
 Exemplos para orientar a seleção de testes, sem atestado de execução. [Regras](REGRAS.md) · [Módulo](README.md)
+
+LP75 · Em parseDctfwebDeclaracao.test.js, provaLp57.test.js e arrecadacaoLp75.test.js, confrontar todos os códigos reconhecidos com a descrição. Exercitar conflito na segunda linha, página duplicada, guia sem identidade, valores fora da seção, total incompatível e acréscimo sem coluna comprovada.

@@ -91,6 +91,128 @@ suite('LP57 declaração comprovada e documento independente',()=>{
   await executar(()=>reemitirDarfLp({portalClientId:p.id,competencia,guideId}));
   return pdfBuffer;
  };
+ const darfComItens = async (itens,numeroDocumento='735321')=>{
+  const fmt=n=>n.toFixed(2).replace('.',',');
+  const centavos=n=>Math.round(n*100)/100;
+  const campos=['principal','multa','juros','total'];
+  const completos=itens.map(({codigo,denominacao=null,principal,multa,juros})=>({
+   codigo,denominacao,principal,multa,juros,total:centavos(principal+multa+juros),
+  }));
+  const totais=Object.fromEntries(campos.map(k=>[k,centavos(completos.reduce((n,it)=>n+it[k],0))]));
+  const linha=it=>campos.map(k=>fmt(it[k])).join(' ');
+  const pdfBuffer=await pdf(['DARF','CNPJ',p.cnpj,'Período de Apuração','08/2026','Número do Documento',numeroDocumento,
+   'Composição do Documento de Arrecadação',...completos.flatMap(it=>[it.codigo+(it.denominacao||''),linha(it)]),
+   'Totais',linha(totais)].join('\n'));
+  return {cnpj:p.cnpj,competencia,pdfBuffer,numeroDocumento,valor:totais.total,composicao:{itens:completos,totais}};
+ };
+ const reemitirCom = async (guideId,itens) => {
+  emitirDarfDctfweb.mockResolvedValueOnce(await darfComItens(itens));
+  return executar(()=>reemitirDarfLp({portalClientId:p.id,competencia,guideId}));
+ };
+ const estadoLp = async id=>({guia:await lerGuia(id),entradas:await entradasLp(id),circular:await circularLp()});
+ test.each([['8109','COFINS'],['9999','DESCONHECIDO']])('LP73 recusa retificação ambígua %s/%s antes de remover eventos ou o DARF',async(codigo,tributo)=>{
+  const {guideId}=await criar();await recuperarDarf(guideId);
+  const estado=await estadoLp(guideId);
+  await expect(retificar([['2372','CSLL','23,00'],[codigo,tributo,'100,00']])).rejects.toMatchObject({code:'LP_DECLARACAO_NAO_COMPROVADA'});
+  expect(await estadoLp(guideId)).toEqual(estado);
+ });
+ test.each([
+  ['8109','COFINS'],['2172','PIS'],['2372','IRPJ'],['2089','CSLL'],['9999','PIS'],['1099','CP SEGURADOS'],
+ ])('LP73 recusa composição DARF contraditória ou alheia %s/%s e preserva estado',async(codigo,denominacao)=>{
+  const {guideId}=await criar();await recuperarDarf(guideId);
+  const estado=await estadoLp(guideId);
+  await expect(reemitirCom(guideId,[{codigo:'8109',denominacao:'PIS',principal:17,juros:1,multa:2},{codigo,denominacao,principal:75,juros:2,multa:3}]))
+   .rejects.toMatchObject({code:'LP_DARF_DOCUMENTO_INVALIDO'});
+  expect(await estadoLp(guideId)).toEqual(estado);
+ });
+ test('LP73 DARF não pode replicar o principal inteiro do mesmo débito',async()=>{
+  const {guideId}=await criar();
+  const estado=await estadoLp(guideId);
+  const item={codigo:'8109',denominacao:'PIS',principal:100,juros:1,multa:2};
+  await expect(reemitirCom(guideId,[item,item])).rejects.toMatchObject({code:'LP_DARF_DOCUMENTO_INVALIDO'});
+  expect(await estadoLp(guideId)).toEqual(estado);
+ });
+ test('LP73 códigos alternativos, encargos e itens mistos convergem por tributo sem duplicar no replay',async()=>{
+  const {guideId}=await criar();
+  await retificar([['8109','PIS','12,00'],['2172','COFINS','13,00'],['2089','IRPJ','30,00'],
+   ['0220','IRPJ','14,00'],['2484','CSLL','15,00'],['3208','IRRF','11,00'],['1099','CP SEGURADOS','10,00']]);
+  const lancamentos=await entradasLp(guideId);
+  expect(lancamentos.map(x=>[x.eventType,Number(x.lines[0].valor)])).toEqual([
+   ['DARF_COFINS',13],['DARF_CSLL',15],['DARF_IRPJ',44],['DARF_PIS',12],
+  ]);
+  const itens=[['8109','PIS'],['2172','COFINS'],['2089','IRPJ'],['0220','IRPJ'],['2484','CSLL'],['3208','IRRF'],['1099','CP SEGURADOS']]
+   .map(([codigo,denominacao],i)=>({codigo,denominacao,principal:10,juros:(i+1)/100,multa:(i+1)/10}));
+  await reemitirCom(guideId,itens);
+  const esperado={PIS:{principal:12,juros:0.01,multa:0.1},COFINS:{principal:13,juros:0.02,multa:0.2},
+   IRPJ:{principal:44,juros:0.07,multa:0.7},CSLL:{principal:15,juros:0.05,multa:0.5}};
+  expect(await circularLp()).toEqual(esperado);
+  await criar();
+  expect(await circularLp()).toEqual(esperado);
+  expect(await entradasLp(guideId)).toEqual(lancamentos);
+ });
+ test.each(['montante','identidade','omissão'])('LP73 recusa envelope divergente do DARF por %s inclusive no mês fechado',async caso=>{
+  const {guideId}=await criar();
+  await db.companyMonthlyCircular.update({where:circularOnde(),data:{fechadoContabilEm:new Date()}});
+  const estado=await estadoLp(guideId);
+  const darf=await darfComItens([{codigo:'8109',denominacao:'PIS',principal:10,juros:2,multa:1}]);
+  if(caso==='montante') darf.valor=999;
+  if(caso==='identidade') Object.assign(darf.composicao.itens[0],{codigo:'2172',denominacao:'COFINS'});
+  if(caso==='omissão') darf.composicao.itens=[];
+  emitirDarfDctfweb.mockResolvedValueOnce(darf);
+  await expect(executar(()=>reemitirDarfLp({portalClientId:p.id,competencia,guideId})))
+   .rejects.toMatchObject({code:'LP_DARF_DOCUMENTO_INVALIDO'});
+  expect(await estadoLp(guideId)).toEqual(estado);
+ });
+ test('LP73 recusa DARF de três colunas na substituição sem importar encargos incertos',async()=>{
+  const {guideId}=await criar();
+  await recuperarDarf(guideId);
+  await prepararRetificacao(somentePis);
+  const dados=await conferirDeclaracaoLp(e,{cnpj:p.cnpj,competencia});
+  consultarDeclaracaoCompletaLp.mockResolvedValueOnce({...dados,evidencia:e});
+  const pdfBuffer=await pdf(['DARF','CNPJ',p.cnpj,'Período de Apuração','08/2026','Número do Documento','735321',
+   'Composição do Documento de Arrecadação','8109PIS','171,00 4,00 175,00'].join('\n'));
+  emitirDarfDctfweb.mockResolvedValueOnce({cnpj:p.cnpj,competencia,pdfBuffer,numeroDocumento:'735321',valor:175});
+  const r=await executar(()=>capturarLpDaCompetencia({portalClientId:p.id,competencia}));
+  expect(r.warnings.map(w=>w.code)).toContain('LP_DARF_DOCUMENTO_INVALIDO');
+  const g=await lerGuia(guideId);
+  expect(g).toMatchObject({status:'PENDING',hash:null,pdfBytes:null,extracted:{numeroRecibo:'RET002'}});
+  expect(g.extracted.darfComposicao).toBeUndefined();
+  expect(await circularLp()).toEqual({PIS:{principal:171,juros:0,multa:0}});
+ });
+ test.each(['COFINS',null])('LP73 divergência na composição salva (%s) não reprocessa encargos no replay',async denominacao=>{
+  const {guideId}=await criar();
+  await reemitirCom(guideId,[{codigo:'8109',denominacao:'PIS',principal:40,juros:1,multa:2}]);
+  const g=await lerGuia(guideId);
+  g.extracted.darfComposicao.itens[0].denominacao=denominacao;
+  await db.guide.update({where:{id:guideId},data:{extracted:g.extracted}});
+  const estado=await estadoLp(guideId);
+  await expect(criar()).rejects.toMatchObject({code:'LP_DARF_DOCUMENTO_INVALIDO'});
+  expect(await estadoLp(guideId)).toEqual(estado);
+ });
+ test.each(['três colunas','troca de encargos','hash divergente','sem hash','sem composição'])(
+  'LP73 replay recusa fonte divergente no DARF processado (%s)',async caso=>{
+   const {guideId}=await criar();
+   await reemitirCom(guideId,[{codigo:'8109',denominacao:'PIS',principal:80,juros:12,multa:0},
+    {codigo:'2172',denominacao:'COFINS',principal:20,juros:0,multa:12}]);
+   const {extracted}=await lerGuia(guideId);
+   const data={extracted};
+   if(caso==='três colunas'){
+    data.pdfBytes=await pdf(['DARF','CNPJ',p.cnpj,'Período de Apuração','08/2026','Número do Documento','735321',
+     'Composição do Documento de Arrecadação','8109PIS','80,00 12,00 92,00','2172COFINS','20,00 12,00 0,00 32,00'].join('\n'));
+    data.hash=require('node:crypto').createHash('sha256').update(data.pdfBytes).digest('hex');
+   }
+   if(caso==='troca de encargos'){
+    Object.assign(extracted.darfComposicao.itens[0],{juros:0,multa:12});
+    Object.assign(extracted.darfComposicao.itens[1],{juros:12,multa:0});
+   }
+   if(caso==='hash divergente') data.hash=require('node:crypto').createHash('sha256').update(guideId).digest('hex');
+   if(caso==='sem hash') data.hash=null;
+   if(caso==='sem composição') delete extracted.darfComposicao;
+   await db.guide.update({where:{id:guideId},data});
+   const estado=await estadoLp(guideId);
+   await expect(criar()).rejects.toMatchObject({code:expect.stringMatching(/^(LP_DARF_DOCUMENTO_INVALIDO|GUIA_DOCUMENTO_INVALIDO)$/)});
+   expect(await estadoLp(guideId)).toEqual(estado);
+  });
  test('LP64 exclusão só do DARF mantém provisões e declaração, recusa entrega antiga e permite recuperação',async()=>{
   const {guideId}=await criar();
   const pdfAnterior=await recuperarDarf(guideId);
@@ -430,7 +552,7 @@ suite('LP57 declaração comprovada e documento independente',()=>{
  });
  test('LP59-04/05/08 recuperar DARF conserva principal, ids e pagamento',async()=>{
   const r=await criar(),before=await db.accountingEntry.findMany({where:{sourceGuideId:r.guideId},include:{lines:true},orderBy:{id:'asc'}});
-  emitirDarfDctfweb.mockResolvedValue({cnpj:p.cnpj,competencia,pdfBuffer:await pdfDarf('DARF SYNTHETIC'),numeroDocumento:'123456',valor:440,composicao:{itens:[{codigo:'8109',principal:100,juros:10,multa:0}]}});
+  emitirDarfDctfweb.mockResolvedValue(await darfComItens([['8109','PIS'],['2172','COFINS'],['2372','CSLL'],['2089','IRPJ']].map(([codigo,denominacao])=>({codigo,denominacao,principal:100,juros:10,multa:0}))));
   await executar(()=>reemitirDarfLp({portalClientId:p.id,competencia,guideId:r.guideId}));
   expect(await db.accountingEntry.findMany({where:{sourceGuideId:r.guideId},include:{lines:true},orderBy:{id:'asc'}})).toEqual(before);
   const g=await db.guide.findUnique({where:{id:r.guideId}});expect(g.status).toBe('PROCESSED');expect(Number(g.valorOriginal)).toBe(400);expect(Number(g.valor)).toBe(440);expect(g.paymentStatus).toBe('OPEN');expect(g.hash).toHaveLength(64);
@@ -466,7 +588,7 @@ suite('LP57 declaração comprovada e documento independente',()=>{
  });
  test('LP59-01 mistos preservam sete débitos mas só quatro provisões, inclusive replay',async()=>{
   const texto=(await (await import('pdf-parse')).default(Buffer.from(e.pdfBase64,'base64'))).text;
-  const extras=['1099|CP SEGURADOS','3208|IRRF','9999|DESCONHECIDO'].map(x=>{const[c,t]=x.split('|');return `\nCódigo da Receita\n${c}\nDescrição\n${t}\nDébito Apurado\n30,00\nSaldo a Pagar\n30,00`;}).join('');
+  const extras=['1099|CP SEGURADOS','3208|IRRF','1138|CONTRIB PREVIDENCIÁRIA EMPRESA'].map(x=>{const[c,t]=x.split('|');return `\nCódigo da Receita\n${c}\nDescrição\n${t}\nDébito Apurado\n30,00\nSaldo a Pagar\n30,00`;}).join('');
   e=evidenciaDeclaracaoLp(await pdf(texto+extras));const r=await criar();
   const before=await db.accountingEntry.findMany({where:{sourceGuideId:r.guideId},include:{lines:true},orderBy:{id:'asc'}});
   expect(before.map(x=>x.eventType).sort()).toEqual(['DARF_COFINS','DARF_CSLL','DARF_IRPJ','DARF_PIS']);
@@ -495,10 +617,9 @@ suite('LP57 declaração comprovada e documento independente',()=>{
   const depois = await entries();
   expect(pis(depois).id).toBe(pis(antes).id);
   expect(pis(depois).lines.map(l=>Number(l.valor))).toEqual([140.01,140.01]);
-  emitirDarfDctfweb.mockResolvedValue({cnpj:p.cnpj,competencia,pdfBuffer:await pdfDarf('DARF SYNTHETIC'),numeroDocumento:'123456',valor:55,composicao:{itens:[
-    {codigo:'8109',principal:20,juros:1.01,multa:0.1},{codigo:'8109',principal:30,juros:2.02,multa:0.2},
-    {codigo:'9999',principal:1,juros:0,multa:0},
-  ]}});
+  emitirDarfDctfweb.mockResolvedValue(await darfComItens([
+    {codigo:'8109',denominacao:'PIS',principal:20,juros:1.01,multa:0.1},{codigo:'8109',denominacao:'PIS',principal:30,juros:2.02,multa:0.2},
+  ]));
   await executar(()=>reemitirDarfLp({portalClientId:p.id,competencia,guideId}));
   const correto = await circular();
   expect(Object.keys(correto).sort()).toEqual(['COFINS','CSLL','IRPJ','PIS']);

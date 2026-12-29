@@ -6,6 +6,6 @@ Na raiz do projeto, execute a consulta pertinente ou leia os itens correspondent
 - provisao — `node docs/memoria/consultar.mjs 2 43.11 43.12`
 - baixa — `node docs/memoria/consultar.mjs 5 21`
 - conciliacao — `node docs/memoria/consultar.mjs 40 41 41.1`
-- retificação e provisão LP — `node docs/memoria/consultar.mjs 2 5 21 43.11 43.12 43.13 43.14`
+- retificação e provisão LP — `node docs/memoria/consultar.mjs 2 5 21 43.11 43.12 43.13 43.14 43.15`
 
 Para tema novo ou dúvida de escopo, liste os títulos com `--lista`. Inclua as dependências da [página de contexto](CONTEXTO.md). A seleção é um ponto de partida, não uma lista de exceções.

@@ -7,7 +7,7 @@
     "directory": "C:/Users/yagoa/Documents/ChatGPT/ALTAN/output/governanca2-335/lote33/017-correcoes",
     "ui": "ui-inss5.json:38/38 em duas suítes atuais; 15 casos das duas suítes de tabela preservados por ausência de delta. Parecer58 focal favorável. Proprietário confirmou aviso completo e legível na fixture sintética. lp-ui1.json com 19/19, incluindo dois casos LP. Não somar execuções sobrepostas. CI 52317180990 falhou na verificação de ordem em mensagensSemFila. Ramos de recusa e sucesso separados sem mudança operacional. ci59-web1.json 23/23, incluindo os 19 casos da suíte de aviso."
   },
-  "operationalImpact": "Autorização empresarial também na primeira inclusão; identidade CNPJ e documento íntegro antes de promoção; fechamento contábil conserva guarda/envio e bloqueia efeitos contábeis automáticos com aviso explícito. Decisão DECISAO-LP-FOCAL59.md aprovada. Provisão individual do principal pela declaração DCTFWeb comprovada antes do DARF. Envio e download exigem PDF íntegro correspondente. Recuperação sem duplicação ou presunção de pagamento. A seção 43.13 rege o ciclo de retificação LP, a preservação do pagamento e a rejeição integral de documentos inconsistentes. A seção 43.14 rege a substituição interna do DARF, suspensão diante de ordem incerta e avisos da Circular. A entrega preserva as permissões existentes e revalida vínculo, identidade e elegibilidade.",
+  "operationalImpact": "Autorização empresarial também na primeira inclusão; identidade CNPJ e documento íntegro antes de promoção; fechamento contábil conserva guarda/envio e bloqueia efeitos contábeis automáticos com aviso explícito. Decisão DECISAO-LP-FOCAL59.md aprovada. Provisão individual do principal pela declaração DCTFWeb comprovada antes do DARF. Envio e download exigem PDF íntegro correspondente. Recuperação sem duplicação ou presunção de pagamento. A seção 43.13 rege o ciclo de retificação LP, a preservação do pagamento e a rejeição integral de documentos inconsistentes. A seção 43.14 rege a substituição interna do DARF, suspensão diante de ordem incerta e avisos da Circular. A entrega preserva as permissões existentes e revalida vínculo, identidade e elegibilidade. A seção 43.15 exige uma identidade única por débito e vínculo de principal, juros e multa ao mesmo tributo. A ambiguidade impede o processamento do documento. Ensaios comerciais, de reenvio e FS12 sem impacto operacional.",
   "rollback": "Preservar histórico e índice ativo de parcelas; não restaurar índiceglobal/code8f presumidamentecompatível. Nenhuma migração produtiva neste lote; rollback deve manter ACL,identidade,custódia eguardascontábeis. O armazenamento externo não participa do rollback PostgreSQL. Essa limitação não demonstra exposição. Preservar provas de declaração, histórico, pagamentos e fechamento. Reavaliar compatibilidade de registros antes de reverter a aplicação.",
   "rules": [
     "43.8",
@@ -16,19 +16,20 @@
     "43.11",
     "43.12",
     "43.13",
-    "43.14"
+    "43.14",
+    "43.15"
   ],
   "budget": {
-    "ownConsumed": 71,
-    "ownLimit": 71,
-    "phaseRemoteConsumed": 20,
+    "ownConsumed": 75,
+    "ownLimit": 75,
+    "phaseRemoteConsumed": 21,
     "phaseRemoteLimit": 35,
-    "accumulatedRemoteConsumed": 48,
+    "accumulatedRemoteConsumed": 49,
     "accumulatedRemoteLimit": 63
   },
   "authorization": "AUTORIZACAO-CORRECAO017-59-35-63.md",
   "risk": "high",
-  "status": "correction_020_official_021_pending",
+  "status": "correction_021_official_022_pending",
   "scenarios": [
     "UGI01",
     "UGI02",
@@ -75,7 +76,12 @@
     "LP71-09",
     "RE71-01",
     "RE71-02",
-    "RE71-03"
+    "RE71-03",
+    "LP75-01",
+    "LP75-02",
+    "LP75-03",
+    "LP75-04",
+    "LP75-05"
   ],
   "id": "integridade-guias-59",
   "owners": {
@@ -181,7 +187,7 @@
     },
     "limits": "Publicação limitada ao envio para a branch do PR335 após validação local favorável. Oficial019 suspensa para apresentação dos resultados. Sem merge na main, deploy ou atos fiscais."
   },
-  "summary": "Correção dos dois P1 de Lucro Presumido após a Oficial020. Reconciliar declaração vigente, provisão e Circular e validar identidade integral antes de agregar. Avisos nos fluxos individual, em lote e na contabilização após reabertura. Retificação após DARF, proteção de lançamentos, ordem incerta e controle de autorização na entrega individual e em lote.",
+  "summary": "Correção dos dois P1 de Lucro Presumido após a Oficial020. Reconciliar declaração vigente, provisão e Circular e validar identidade integral antes de agregar. Avisos nos fluxos individual, em lote e na contabilização após reabertura. Retificação após DARF, proteção de lançamentos, ordem incerta e controle de autorização na entrega individual e em lote. Oficial021. Confronto de código e descrição antes da soma e revalidação de acréscimos pela composição do PDF na emissão e no replay.",
   "tests": [
     "lp57.postgres.test.js e provaLp57.test.js (PG sintético, PDFs sintéticos e transporte simulado)",
     "OperationsInssReenvio66.postgres.test.js e isolamentoCarteira66.postgres.test.js (8/8)",
@@ -189,7 +195,8 @@
     "guiasPendentesContabilizacao.test.jsx e duas regressões (29/29)",
     "LP71 em lp57.postgres.test.js e lancamentosProtegidos70.postgres.test.js",
     "Circular em circularPagamentoEfetivo.test.js e renderCircularTab.test.jsx e retornos individuais e em lote em guiaAvisoFechamento017.test.jsx",
-    "RE71 com guiaEmailDestinatariosExecucao.test.js e OperationsInssReenvio66.postgres.test.js"
+    "RE71 com guiaEmailDestinatariosExecucao.test.js e OperationsInssReenvio66.postgres.test.js",
+    "DCTFWeb, provaLp57, arrecadacaoLp75, lp57 PostgreSQL, isolamentoCarteira66, coerenciaComercialP0, OperationsInssReenvio66, runtime e barreira FS12 em ambiente sintético."
   ],
   "humanDecisions": [
     "Seção 43.13 aprovada na retomada do PR335 após a Oficial020. As decisões materiais pendentes não se presumem autorizadas.",
@@ -286,5 +293,27 @@
       "scope": "Apenas teste UGI13. Duas falhas por data variável entre leituras. Simular um mesmo fechamento e comprovar recusa quando a marca muda 1 ms. Nove casos locais aprovados e parecer mantido. Sem impacto operacional.",
       "evidence": "86ebc8834d448abffd19b724946b02786920a9756827fb888098d8044c1d086d"
     }
+  },
+  "correction075": {
+    "base": "8ed6f2f8f965688c6892eb8ff35c95359a81a73c",
+    "reference": "dba42d28c3b3426241159160bab8aafeb0615c66580b7a8b5975b198102e2893",
+    "budget": {
+      "ownConsumed": 75,
+      "ownLimit": 75,
+      "phaseRemoteConsumed": 21,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 49,
+      "accumulatedRemoteLimit": 63
+    },
+    "owners": [
+      "classificacao72",
+      "ciclo73",
+      "evidencia74",
+      "revisao75 independente",
+      "Coordenação, leitor de arrecadação, FS12 e prova cumulativa"
+    ],
+    "aggregate": "94c09a73c358a379c46c88f25d8dd4e71dd41ae6cceaa3139ede7c670faf8009",
+    "proof": "2cdb326c315566edd14c997a55d723b4a4621f4489d290243e408bec78426586",
+    "scope": "12 obrigações fiscais, 140 relações com 16 contratos, sem dispensa das 72 obrigações ou dos 16 complementos. O perfil sintético exclusivo 54661 não está disponível. Sem Oficial022, governança alterada, merge, deploy ou atos reais."
   }
 }

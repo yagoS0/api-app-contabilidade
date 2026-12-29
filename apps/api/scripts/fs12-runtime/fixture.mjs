@@ -17,7 +17,7 @@ export const application=(db,key)=>{
     validarEnvelope:(comando,reserva)=>validarEnvelopeCongeladoFs12({comando,reserva,cifraEnvelope}),
     lerContextoOrigem:contextoOrigemCalculo,parseRetorno:parseRetornoSimulacao});
 };
-export async function seed(db,sql,{phase='RESPONSE',response=null,httpStatus=200}={}) {
+export async function seed(db,sql,{phase='RESPONSE',response=null,httpStatus=200,semModoOriginal=false}={}) {
   const id=randomUUID(),cnpj=(BigInt('0x'+randomBytes(7).toString('hex'))%100000000000000n).toString().padStart(14,'0');
   const client=await db.client.create({data:{name:'SYNTHETIC T3B',login:id,email:id+'@example.test',passwordHash:'not-a-login'}});
   const company=await db.company.create({data:{clientId:client.id,cnpj,razaoSocial:'SYNTHETIC T3B',atividades:[],dataAbertura:new Date('2026-11-01T00:00:00Z')}});
@@ -36,7 +36,8 @@ export async function seed(db,sql,{phase='RESPONSE',response=null,httpStatus=200
   delete dados.autorId;
   const calculo={...dados,calculoId:`fech:v1:${randomUUID()}:${hashCalculo(dados)}`};
   const parametros={contratanteCnpj:cnpj,contribuinteCnpj:cnpj,competencia:'2026-11',atividades:[],folhasSalario:dados.folhasSalario,receitasBrutasAnteriores:[],permitirSemMovimento:true};
-  const prep={versao:1,parametros,snapshotAnterior:null,contextoOrigem,fs12,calculoId:calculo.calculoId,calculoConfirmado:calculo,
+  // A preparação real congela o modo antes de calcular o hash. O ensaio não cria envio estruturado.
+  const prep={versao:1,...(semModoOriginal ? {} : {snModo:'legado'}),parametros,snapshotAnterior:null,contextoOrigem,fs12,calculoId:calculo.calculoId,calculoConfirmado:calculo,
     snapshotDados:{rbt12:0,rbt12Extrato:0,atividadesEscolhidas:[],folhaMensal12:dados.formulario.folhaMensal12,receitaInterna:0,receitaExterna:0,receitaPorTipo:{}}};
   const f={...identidade,companyId:company.id,cnpj,revisao:1,serieHash:revisao.serieHash,contextoHash:revisao.contextoRevisao,politicaVersao:revisao.politicaVersao};
   const respostaId=randomUUID(),key=randomBytes(32);

@@ -17,3 +17,5 @@ Em `apps/api/src/application/fiscal/lp/__tests__`, executar `lp57.postgres.test.
 Verificar em `circularPagamentoEfetivo.test.js` o isolamento anual e a ausência de conteúdo documental no campo extraído. Em `renderCircularTab.test.jsx`, conferir os valores vigentes, a preservação de pagamentos e os avisos. Em `guiaAvisoFechamento017.test.jsx`, exigir retorno de falha e aviso quando a ordem é incerta, inclusive na consulta individual.
 
 Exemplos para orientar a seleção de testes, sem atestado de execução. [Regras](REGRAS.md) · [Módulo](README.md)
+
+LP75 · Em lp57.postgres.test.js, comparar os estados persistidos antes e após retificação, inclusive no erro. Exercitar saldo parcial, encargos cruzados, código excedente e reprocessamento de guia cuja composição armazenada diverge do PDF. Não contar casos sem execução como passes.
