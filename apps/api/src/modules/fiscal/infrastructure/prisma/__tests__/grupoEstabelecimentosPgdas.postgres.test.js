@@ -23,7 +23,7 @@ suite('grupo PGDAS: PostgreSQL sintético, sem schema novo',()=>{
     const id=randomUUID(),root=String(parseInt(id.replace(/-/g,'').slice(0,8),16)).padStart(8,'0').slice(-8);
     const competencia='2026-10',portais=[],companies=[];
     const client=await db.client.create({data:{name:'SYNTHETIC GROUP',login:id,email:`${id}@example.test`,passwordHash:'not-a-login'}});
-    const user=await db.user.create({data:{email:`group-${id}@example.test`,passwordHash:'not-a-login',role:'contador',status:'active',accountType:'FIRM'}});
+    const user=await db.user.create({data:{email:`group-${id}@example.test`,passwordHash:'not-a-login',role:'assistente',status:'active',accountType:'FIRM'}});
     const key=`pgdas_grupo:${root}:${competencia}`;
     const run=(database,fn)=>database.$transaction(tx=>fn(portasGrupoPgdas(tx)),{isolationLevel:'Serializable'});
     try {
