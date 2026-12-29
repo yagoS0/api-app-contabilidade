@@ -85,7 +85,7 @@ beforeEach(() => {
   globalThis.fetch = jest.fn(() => { throw new Error("REDE EXTERNA PROIBIDA NO TESTE"); });
   app = express();
   app.use(express.json());
-  const ensureAuthorized = async (req) => { req.auth = { user: { id: "u1", role: "admin", accountType: "FIRM" } }; return true; };
+  const ensureAuthorized = async (req) => { req.auth = { user: { id: "u1", role: "admin", accountType: "FIRM", status: "active" } }; return true; };
   app.locals.ensureAuthorized = ensureAuthorized;
   app.use("/firm", createFirmPortalRouter({ ensureAuthorized, log }));
 });
@@ -129,7 +129,7 @@ test('008-P1: reabertura durante autenticação impede efeito externo do email c
  prisma.user.findUnique.mockResolvedValue({id:'u1',role:'admin',accountType:'FIRM',status:'active'});
  prisma.portalClient.findMany.mockResolvedValue([{id:'emp1'}]);
  prisma.guide.findFirst.mockImplementation(async({where})=>guias.find(g=>g.id===where.id)||null);
- prisma.companyFirmAccess.findMany.mockResolvedValue([{companyId:'emp1',status:'ACTIVE',role:'ACCOUNTANT'}]);
+ prisma.companyFirmAccess.findMany.mockResolvedValue([]);
  mockSend.mockImplementation(async payload=>{expect(pedidoManualEnvioAtual().cancelamentos.get('g1')).toBe('cancelamento-anterior');await payload.beforeDispatch();return {id:'synthetic-accepted'};});
  const result=await request(app).post(url).send({...body,autorId:'forged',aceitoEm:'2099-01-01'});
  expect(result.status).toBe(200);expect(mockSend).toHaveBeenCalledTimes(1);

@@ -147,7 +147,7 @@ async function finalizeTaxDocumentLinks(documentId, { guideId, portalClientId },
 }
 
 async function savePendingGuide({
-  autorId,
+  autorId, empresaIdentificada = null,
   existingGuideId,
   fileName,
   parsed,
@@ -162,7 +162,7 @@ async function savePendingGuide({
   const guide = await createOrUpdateGuideFromProcessing({
     existingGuideId,
     snapshotEsperado: anterior,
-    autorizarEscrita: anterior ? (db,atual)=>autorizarEscritaUpload(db,atual,autorId,null) : undefined,
+    autorizarEscrita: (db,atual) => autorizarEscritaUpload(db, atual, autorId, empresaIdentificada),
     portalClientId: null,
     legacyCompanyId: null,
     parsed: parsed.data,
@@ -190,15 +190,20 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
   const fileBuffer = file.buffer;
   const hash = hashPdf(fileBuffer);
   const sourceFileId = buildUploadSourceFileId(hash);
-  exigirGuiaArrecadatoria(await prisma.guide.findFirst({ where: { hash } }));
+  await autorizarEscritaUpload(prisma, null, autorId, null);
+  const anterior = await prisma.guide.findFirst({ where: { hash } });
+  if (anterior) await autorizarEscritaUpload(prisma, anterior, autorId, anterior.portalClientId);
+  exigirGuiaArrecadatoria(anterior);
   const requestId = randomUUID();
   const parseTraceId = headerRequestId || requestId;
 
   const duplicate = await prisma.guide.findFirst({
     where: { hash, status: "PROCESSED" },
-    select: { id: true, tipo: true, parcelamentoId: true, numeroParcela: true, parcela: { select: { id: true } } },
+    select: { id: true, portalClientId: true, tipo: true, parcelamentoId: true, numeroParcela: true, parcela: { select: { id: true } } },
   });
   if (duplicate) {
+    if (duplicate.id !== anterior?.id || duplicate.portalClientId !== anterior?.portalClientId)
+      await autorizarEscritaUpload(prisma, duplicate, autorId, duplicate.portalClientId);
     if (duplicate.tipo === 'SIMPLES' && !duplicate.parcelamentoId && !duplicate.numeroParcela && !duplicate.parcela)
       throw Object.assign(new Error(MENSAGEM_DAS_EXISTENTE), { code: 'GUIDE_DUPLICATE_OPERATION', status: 409 });
     const code = "GUIDE_DUPLICATE_HASH";
@@ -292,7 +297,7 @@ async function processUploadedFile({ file, parserClient, requestId: headerReques
     const reason = reasons.join(",");
     const code = "GUIDE_NOT_PROCESSED";
     const errorEntry = buildErrorEntry({ code, reason });
-    const pendingGuide = await savePendingGuide({ autorId,
+    const pendingGuide = await savePendingGuide({ autorId, empresaIdentificada: portalClient?.id,
       existingGuideId: existingGuide?.id || null,
       fileName,
       parsed,
@@ -583,7 +588,8 @@ export async function uploadGuideForPortalClient({ portalClientId, fileBuffer, f
   }, { isolationLevel: 'Serializable' });
 }
 
-export async function listUnidentifiedGuides({ page = 1, limit = 25 }) {
+export async function listUnidentifiedGuides({ page = 1, limit = 25, autorId }) {
+  await autorizarEscritaUpload(prisma, null, autorId, null);
   const take = Math.min(Math.max(Number(limit) || 25, 1), 200);
   const pageNum = Math.max(Number(page) || 1, 1);
   const skip = (pageNum - 1) * take;
@@ -591,6 +597,7 @@ export async function listUnidentifiedGuides({ page = 1, limit = 25 }) {
     source: "UPLOAD",
     status: "ERROR",
     portalClientId: null,
+    extracted: { path: ["uploadAutorId"], equals: autorId },
   };
   const [items, total] = await prisma.$transaction([
     prisma.guide.findMany({

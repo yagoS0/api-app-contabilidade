@@ -26,7 +26,7 @@ function fixture() {
   const records = new Map();
   const guide = { id: 'g', portalClientId: 'c', source: 'LOCAL', competencia: '2026-10', tipo: 'SIMPLES', status: 'PROCESSED', paymentStatus: 'OPEN', valor: 100, hash: 'original', pdfBytes: Buffer.from('%PDF-fixture'), vencimento: new Date('2026-11-20'), updatedAt:new Date('2026-11-03T12:00:00Z'),emailAttempts:0,extracted: { rawPayload: 'SECRET' } };
   guide.hash=createHash('sha256').update(guide.pdfBytes).digest('hex'); guide.extracted.conferenciaManualDas={autorId:'u',conferidaEm:'2026-11-03T12:00:00Z',numeroDeclaracao:'',revisao:revisaoConferenciaDas(guide)};
-  const user = { id: 'u', status: 'active', role: 'contador', accountType: 'FIRM' }, link = { status: 'ACTIVE' };
+  const user = { id: 'u', status: 'active', role: 'contador', accountType: 'FIRM' }, link = { status: 'ACTIVE', role: 'ACCOUNTANT' };
   const destinations = { emails: ['allowed@example.test'], telefones: [{ id: 'contact', telefoneE164: '+5531999991111', vinculoNumeroId: 'v1' }] };
   const db = { companyMonthlyCircular:{findUnique:async()=>null},apuracaoSnapshot:{findUnique:async()=>null},portalClient:{findUnique:async()=>({id:'c',cnpj:'11222333000181'})}, user: { findUnique: jest.fn(async()=>user) }, companyFirmAccess: { findUnique: jest.fn(async()=>link) },
     guide: { findFirst: jest.fn(async({where})=>where.id===guide.id && where.portalClientId===guide.portalClientId && where.competencia===guide.competencia ? {...guide} : null), findMany: jest.fn(async()=>[guide]) },
@@ -57,7 +57,7 @@ test.each(['document','bytes','recipient','payment','access','actor','claim','st
  let payload={...f.guide},pdfBytes=f.guide.pdfBytes;
  if(kind==='document')f.guide.valor=101;if(kind==='bytes')f.guide.pdfBytes=Buffer.from('%PDF-changed');
  if(kind==='recipient')f.destinations.telefones[0].vinculoNumeroId='new';if(kind==='payment')f.guide.paymentStatus='PAID';
- if(kind==='access')f.link.status='REMOVED';if(kind==='actor')f.user.status='disabled';
+ if(kind==='access'){f.user.role='assistente';f.link.status='REMOVED';}if(kind==='actor')f.user.status='disabled';
  if(kind==='claim')f.records.get(`operations_guide_preview:${p.token}`).claim='other';
  if(kind==='stale-object')payload.valor=99;if(kind==='stale-bytes')pdfBytes=Buffer.from('%PDF-stale');
  const transport=jest.fn();
@@ -124,7 +124,7 @@ test.each(['EMAIL','WHATSAPP'])('uncertainty after preview blocks reservation: %
 test('real SMTP callback checks current permission after transport preparation',async()=>{
  const f=fixture();f.input.whatsappRequested=false;const p=await f.service.preview(f.input),guard=await f.service.reserve({...f.input,token:p.token});
  await f.reserveEmail(guard);
- mockPrepareSmtp.mockImplementationOnce(()=>{f.link.status='REMOVED';});mockSmtp.mockClear();
+ mockPrepareSmtp.mockImplementationOnce(()=>{f.user.role='assistente';f.link.status='REMOVED';});mockSmtp.mockClear();
  await expect(new EmailService().sendViaSmtp({to:'allowed@example.test',subject:'SINTETICO',html:'local',attachments:[],
   beforeDispatch:()=>guard.beginDispatch({guide:f.guide,canal:'EMAIL',destino:'allowed@example.test',pdfBytes:f.guide.pdfBytes})})).rejects.toMatchObject({status:403});
  expect(mockSmtp).not.toHaveBeenCalled();
@@ -244,4 +244,14 @@ test('recalculation evidence is identified explicitly, never inferred from charg
  f.guide.extracted.recalculoGuia.guiaId='foreign';expect((await f.service.read(f.input)).items[0].recalculo).toBeNull();
  f.guide.extracted.recalculoGuia={guiaId:'g',recalculadoEm:'invalid'};expect((await f.service.read(f.input)).items[0].recalculo).toBeNull();
  expect(f.db.guide.update).not.toHaveBeenCalled();expect(f.db.appSetting.create).not.toHaveBeenCalled();
+});
+
+test.each(['admin','contador'])('%s monta e reserva sem atribuição. Alteração de perfil impede despacho', async role => {
+  const f=fixture();
+  f.user.role=role;
+  f.link.status='REMOVED';
+  const p=await f.service.preview(f.input);
+  const guard=await f.service.reserve({...f.input,token:p.token});
+  f.user.accountType='CLIENT';
+  await expect(guard.beforeDispatch({guide:f.guide,canal:'WHATSAPP',pdfBytes:f.guide.pdfBytes})).rejects.toMatchObject({status:403});
 });

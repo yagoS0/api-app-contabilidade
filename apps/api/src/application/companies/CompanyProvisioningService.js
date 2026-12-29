@@ -1,3 +1,4 @@
+import { papelEscritorio } from '../../modules/identity/public.js';
 // Provisionamento de empresa — o ÚNICO ato que traz uma empresa para dentro do portal.
 //
 // Este corpo morava inteiro dentro de `POST /firm/companies` (routes/firm/index.js). Agora há duas
@@ -130,7 +131,13 @@ export async function provisionarEmpresa({ body, actorUserId, log = null, conclu
 
   try {
     return await prisma.$transaction(async (tx) => {
+      // O cadastro antecede a empresa. Somente o perfil vigente do autor autoriza a criação.
+      const criador = await tx.user.findUnique({where:{id:actor},select:{role:true,status:true,accountType:true}});
+      const papelCriador = papelEscritorio(criador);
+      if (!papelCriador) throw new CompanyProvisioningError("forbidden", {status:403});
       let ownerUser = await tx.user.findUnique({ where: { email: ownerEmail } });
+      if (ownerUser && (ownerUser.accountType !== 'CLIENT' || ownerUser.status !== 'active'))
+        throw new CompanyProvisioningError("owner_unavailable", {status:409});
       if (!ownerUser) {
         if (!ownerPassword || ownerPassword.length < 8) {
           const err = new Error("owner_password_required_min_8");
@@ -302,12 +309,12 @@ export async function provisionarEmpresa({ body, actorUserId, log = null, conclu
         create: {
           companyId: portal.id,
           userId: actor,
-          role: "FIRM_ADMIN",
+          role: papelCriador,
           status: "ACTIVE",
           scopes: [],
         },
         update: {
-          role: "FIRM_ADMIN",
+          role: papelCriador,
           status: "ACTIVE",
         },
       });

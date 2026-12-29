@@ -109,7 +109,7 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
     return prisma.$transaction(tx => listarInssManual(tx, ids, req.query.competencia), { isolationLevel: 'RepeatableRead', timeout: 20000 });
   }));
   router.get(`${base}/inss-manual`, requireFirmCompanyAccess(), run(req => prisma.$transaction(tx => lerInssManual(tx, req.params.companyId, req.params.competencia), { isolationLevel: 'RepeatableRead', timeout: 20000 })));
-  router.put(`${base}/inss-manual`, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), run(req => salvarInssManual(prisma, req.params.companyId, req.params.competencia, req.auth.user.id, req.body, { isAdmin: String(req.auth.user.role).toLowerCase() === 'admin' })));
+  router.put(`${base}/inss-manual`, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), run(req => salvarInssManual(prisma, req.params.companyId, req.params.competencia, req.auth.user.id, req.body)));
   router.get('/operacoes/avisos', run(async req => {
     const ids = await empresasVisiveis(req);
     const offset = Number(req.query.offset || 0);
@@ -122,11 +122,11 @@ export function createOperationsRouter({ prisma, requireFirmCompanyAccess, batch
     return { items, total, offset };
   }));
   router.get(base, requireFirmCompanyAccess(), run(req => prisma.$transaction(tx => lerOperacao(tx, req.params.companyId, req.params.competencia, { rootDb: prisma, autorId: req.auth.user.id }), { isolationLevel: persistenciaSnAtiva() ? 'Serializable' : 'RepeatableRead', timeout: 20000 })));
-  router.put(base, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), run(req => salvarOperacao(prisma, req.params.companyId, req.params.competencia, req.auth.user.id, req.body, { isAdmin: String(req.auth.user.role).toLowerCase() === 'admin' })));
+  router.put(base, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), run(req => salvarOperacao(prisma, req.params.companyId, req.params.competencia, req.auth.user.id, req.body)));
   router.post(`${base}/executar`, requireFirmCompanyAccess({ minRole: 'ACCOUNTANT' }), backgroundRoute('operacoes-execucao', run(async req => {
     if (req.body?.confirmCompetencia !== req.params.competencia) throw Object.assign(new Error('Confirme a competência antes de executar a liberação.'), { status: 422 });
     return { result: await executarOperacao(prisma, { companyId: req.params.companyId, competencia: req.params.competencia, userId: req.auth.user.id,
-      isAdmin: String(req.auth.user.role).toLowerCase() === 'admin', revision: req.body.expectedRevision }) };
+      revision: req.body.expectedRevision }) };
   }), 'Executar apuração liberada'));
   return router;
 }

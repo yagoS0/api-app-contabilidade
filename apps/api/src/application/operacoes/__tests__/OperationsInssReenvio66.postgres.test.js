@@ -118,7 +118,7 @@ suite('INSS SERPRO — reenvio de Operações por e-mail em PostgreSQL', () => {
       const app = express();
       app.use(express.json());
       const ensureAuthorized = async req => {
-        req.auth = { user: { id:userId, accountType:'FIRM', role:'contador' } };
+        req.auth = { user: await db.user.findUniqueOrThrow({ where: { id:userId } }) };
         return true;
       };
       app.locals.ensureAuthorized = ensureAuthorized;
@@ -148,44 +148,59 @@ suite('INSS SERPRO — reenvio de Operações por e-mail em PostgreSQL', () => {
         expect(await current(a.id)).toMatchObject({ emailStatus:'SENT', emailAttempts:2, emailNextRetryAt:null });
         expect(await current(b.id)).toEqual(b);
       });
-      const agenda = (day, dryRun = false) =>
-        client().post('/firm/guides/emails/run-scheduled').send({ day, dryRun }).expect(200);
-      test('prévia, dia elegível, hash, histórico e replay sem incluir empresa alheia', async () => {
+      async function agenda(day, dryRun = false) {
+        // O contador atende a carteira inteira. Limitar o banco do teste aos
+        // dois registros sintéticos sem substituir nenhum filtro da aplicação.
+        const original = db.portalClient.findMany.bind(db.portalClient);
+        const filtro = jest.spyOn(db.portalClient, 'findMany').mockImplementation((args = {}) => original({
+          ...args, where: { AND: [args.where || {}, { id: { in: portals.map(p => p.id) } }] },
+        }));
+        try {
+          return await client().post('/firm/guides/emails/run-scheduled').send({day, dryRun}).expect(200);
+        } finally { filtro.mockRestore(); }
+      }
+      test('agenda inclui empresa sem atribuição e separa dias, PDFs e destinatários', async () => {
         const a = await failed(portals[0]);
         const b = await failed(portals[1]);
-        const key = 'guide_email_schedule:' + portals[0].id;
-        keys.push(key);
-        await db.appSetting.create({ data: { key, value: { days: [22] } } });
+        for (const [index, portal] of portals.entries()) {
+          const key = 'guide_email_schedule:' + portal.id;
+          keys.push(key);
+          await db.appSetting.create({data:{key, value:{days:[22+index]}}});
+        }
         const off = await agenda(13);
-        expect(off.body.results).toEqual([expect.objectContaining({ companyId: portals[0].id, status: 'skipped_by_schedule' })]);
+        expect(off.body.results).toHaveLength(2);
+        expect(off.body.results.map(r=>r.status)).toEqual(['skipped_by_schedule','skipped_by_schedule']);
         const preview = await agenda(22, true);
-        expect(preview.body.results).toEqual([expect.objectContaining({
-          companyId: portals[0].id, to: portals[0].id + '@example.test', status: 'dry_run_ready',
-        })]);
+        expect(preview.body.results).toEqual(expect.arrayContaining([
+          expect.objectContaining({companyId:portals[0].id,to:portals[0].id+'@example.test',status:'dry_run_ready'}),
+          expect.objectContaining({companyId:portals[1].id,status:'skipped_by_schedule'}),
+        ]));
         expect(mockTransport).not.toHaveBeenCalled();
-        expect((await current(a.id)).emailAttempts).toBe(1);
+        expect(await current(a.id)).toEqual(a);
         const sent = await agenda(22);
-        expect(sent.body).toMatchObject({ sentCompanies: 1, attachmentsCount: 1, totalCompanies: 1 });
+        expect(sent.body).toMatchObject({ sentCompanies:1, attachmentsCount:1, totalCompanies:2 });
         const replay = await agenda(22);
         expect(replay.body.nothingToSend).toBe(1);
-        for (const r of [off, preview, sent, replay]) {
-          expect(r.text).not.toContain(portals[1].id);
-          expect(r.text).not.toContain(portals[1].cnpj);
-        }
-        expect(mockTransport.mock.calls).toEqual([[portals[0].id + '@example.test', a.hash]]);
+        expect(mockTransport.mock.calls).toEqual([[portals[0].id+'@example.test',a.hash]]);
         expect(await current(a.id)).toMatchObject({ emailStatus:'SENT', emailAttempts:2, emailNextRetryAt:null });
         expect(await current(b.id)).toEqual(b);
+        const dayB = await agenda(23);
+        expect(dayB.body.sentCompanies).toBe(1);
+        expect(mockTransport.mock.calls).toEqual([[portals[0].id+'@example.test',a.hash],[portals[1].id+'@example.test',b.hash]]);
       });
-      test('agenda perde vínculo durante o preparo, sem transporte, retry ou exposição na resposta', async () => {
+      test('agenda perde perfil durante o preparo, sem transporte, retry ou exposição na resposta', async () => {
         const a = await failed(portals[0]);
-        mockBeforeDispatch = jest.fn(() => db.companyFirmAccess.updateMany({ where: { userId }, data: { status:'REMOVED' } }));
+        mockBeforeDispatch = jest.fn(() => db.user.update({where:{id:userId},data:{status:'inactive'}}));
         const result = await agenda(13);
         expect(mockBeforeDispatch).toHaveBeenCalledTimes(1);
         expect(mockTransport).not.toHaveBeenCalled();
-        expect(result.body).toMatchObject({ totalCompanies:0, results:[] });
+        expect(result.body).toMatchObject({ totalCompanies:2, results:[
+          {status:'error',error:'forbidden'}, {status:'error',error:'forbidden'},
+        ] });
+        expect(result.text).not.toContain(portals[1].id);
         expect(result.text).not.toContain(portals[0].id);
         expect(result.text).not.toContain(portals[0].cnpj);
-        expect(await current(a.id)).toMatchObject({ emailStatus:'ERROR', emailSentAt:anterior, emailNextRetryAt:null });
+        expect(await current(a.id)).toEqual(a);
       });
       test.each(['CNPJ','PA'])('agenda recusa PDF com %s divergente antes de enviar', async campo => {
         const a = await failed(portals[0], 'CNPJ '+portals[campo==='CNPJ'?1:0].cnpj+' Período de Apuração '+(campo==='PA'?'09':'10')+'/2026');
@@ -252,9 +267,9 @@ suite('INSS SERPRO — reenvio de Operações por e-mail em PostgreSQL', () => {
       });
     });
 
-    test.each([true,false])('Focal69Liberacao vínculo revogado entre seleção e escrita lote %s', async lote => {
+    test.each([true,false])('Focal69Liberacao perfil revogado entre seleção e escrita lote %s', async lote => {
       const a = await guide(portals[0]);
-      await db.companyFirmAccess.updateMany({where:{userId},data:{status:'REMOVED'}});
+      await db.user.update({where:{id:userId},data:{status:'inactive'}});
       await expect(lote ? liberarGuiasCliente({portalClientId:a.portalClientId,competencia,userId})
         : liberarGuiaCliente({guideId:a.id,userId,selecionada:a})).rejects.toMatchObject({status:403});
       expect((await current(a.id)).liberadaCliente).toBe(false);
@@ -268,11 +283,14 @@ suite('INSS SERPRO — reenvio de Operações por e-mail em PostgreSQL', () => {
       await expect(liberarGuiaCliente({guideId:a.id,userId,selecionada:a})).rejects.toMatchObject({status:409});
       expect((await current(a.id)).liberadaCliente).toBe(false);
     });
-    test('lote misto rejeitado antes da primeira reserva', async () => {
+    test('lote misto envia apenas o item autorizado', async () => {
       const a = await guide(portals[0]), b = await guide(portals[1]);
-      expect((await enviar([a.id,b.id], true)).status).toBe(403);
-      expect((await current(a.id)).emailAttempts).toBe(1);
-      expect(mockTransport).not.toHaveBeenCalled();
+      const ausente = randomUUID();
+      const r = await enviar([a.id,ausente], true);
+      expect(r.status).toBe(200);
+      expect(r.body.result.items).toContainEqual(expect.objectContaining({guideId:ausente,code:'forbidden',willRetry:false}));
+      expect(await current(b.id)).toEqual(b);
+      expect(mockTransport.mock.calls).toEqual([[portals[0].id+'@example.test', a.hash]]);
     });
     describe.each([true,false])('lote %s', lote => {
       test('transporta somente o PDF elegível da empresa autorizada', async () => {
@@ -284,8 +302,9 @@ suite('INSS SERPRO — reenvio de Operações por e-mail em PostgreSQL', () => {
       });
       test('revogação após reservar preserva histórico sem transporte ou retry', async () => {
         const a = await guide(portals[0]);
-        mockBeforeDispatch = jest.fn(() => db.companyFirmAccess.updateMany({where:{userId}, data:{status:'REMOVED'}}));
-        await enviar([a.id], lote);
+        mockBeforeDispatch = jest.fn(() => db.user.update({where:{id:userId},data:{status:'inactive'}}));
+        expect((await enviar([a.id], lote)).status).toBe(403);
+        expect(await current(a.id)).toEqual(a);
         expect(mockBeforeDispatch).toHaveBeenCalledTimes(1);
         expect(mockTransport).not.toHaveBeenCalled();
         expect(await current(a.id)).toMatchObject({emailStatus:'SENT',emailSentAt:anterior,emailNextRetryAt:null});
@@ -335,7 +354,7 @@ suite('INSS SERPRO — reenvio de Operações por e-mail em PostgreSQL', () => {
     const [a, b] = portals;
     const valid = await guide(a);
     const foreign = await guide(b);
-    await expect(preview(input(b.id, [foreign.id]))).rejects.toMatchObject({ status: 403 });
+    expect((await preview(input(b.id, [foreign.id]))).token).toBeTruthy();
     expect((await preview(input(a.id, [foreign.id]))).token).toBeNull();
     const selection = input(a.id, [valid.id]);
     const { token, items } = await preview(selection);
@@ -370,12 +389,10 @@ suite('INSS SERPRO — reenvio de Operações por e-mail em PostgreSQL', () => {
     const selection = input(a.id, [valid.id]);
     const { token } = await preview(selection);
     const operationsGuard = await service.reserve({ ...selection, token });
-    await db.companyFirmAccess.update({
-      where: { companyId_userId: { companyId: a.id, userId } }, data: { status: 'REMOVED' },
-    });
+    await db.user.update({where:{id:userId},data:{role:'assistente'}});
     const result = await runGuideEmailWorkerSelected({ guideIds: [valid.id], operationsGuard });
     expect(result).toMatchObject({ total: 1, sent: 0, errors: 1, results: [
-      { guideId: valid.id, status: 'ERROR', code: 'OPERATIONS_PREVIEW_CHANGED', willRetry: false },
+      { guideId: valid.id, status: 'ERROR', code: 'forbidden', willRetry: false },
     ] });
     expect(await current(valid.id)).toEqual(valid);
     expect(mockTransport).not.toHaveBeenCalled();

@@ -1,7 +1,7 @@
 import { chaveManualRbt12, erroManualRbt12 } from '../../domain/composicaoManualRbt12.js';
 import { lerFontesRbt12 } from './leituraFontesRbt12.js';
 import { transacaoCoordenadaFs12 } from './coordenacaoFs12.js';
-import { administradorGlobal, avaliarAcessoEmpresaEscritorio } from '../../../identity/public.js';
+import { avaliarAcessoEmpresaEscritorio } from '../../../identity/public.js';
 
 export function transacionarComposicaoManualRbt12(db, comReserva) {
   return (entrada, executar) => comReserva(entrada, lease => transacaoCoordenadaFs12(db, entrada, async tx => executar({
@@ -10,7 +10,7 @@ export function transacionarComposicaoManualRbt12(db, comReserva) {
       await tx.$queryRaw`SELECT id FROM "CompanyFirmAccess" WHERE "userId" = ${e.autorId} AND "companyId" = ${e.portalClientId} FOR SHARE`;
       const user = await tx.user.findUnique({ where: { id: e.autorId } });
       const link = await tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId: e.portalClientId, userId: e.autorId } } });
-      if (user?.status !== 'active' || (!administradorGlobal(user) && String(user.accountType || '').toUpperCase() !== 'FIRM'))
+      if (user?.status !== 'active' || (String(user.accountType || '').toUpperCase() !== 'FIRM'))
         throw erroManualRbt12('RBT12_ACESSO_NEGADO', 'Acesso não autorizado.', 403);
       const acesso = avaliarAcessoEmpresaEscritorio({ user, link, minRole: 'ACCOUNTANT' });
       if (acesso.error) throw erroManualRbt12(acesso.error, 'Acesso não autorizado.', acesso.status);

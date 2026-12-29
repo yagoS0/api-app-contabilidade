@@ -8,4 +8,6 @@ Na raiz do projeto, execute a consulta pertinente ou leia os itens correspondent
 - aviso de declaração LP — `node docs/memoria/consultar.mjs 2 21 43.11 43.12 43.13 43.14`
 - vazio — `node docs/memoria/consultar.mjs 6 43.9`
 
+- autorização empresarial — `node docs/memoria/consultar.mjs 44 44.2 44.3`
+
 Para tema novo ou dúvida de escopo, liste os títulos com `--lista`. Inclua as dependências da [página de contexto](CONTEXTO.md). A seleção é um ponto de partida, não uma lista de exceções.

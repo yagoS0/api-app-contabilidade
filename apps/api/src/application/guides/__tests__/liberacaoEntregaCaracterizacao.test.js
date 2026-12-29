@@ -1,4 +1,5 @@
 jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: {
+  companyFirmAccess:{findUnique:jest.fn()},
   user:{findUnique:jest.fn()}, $transaction: jest.fn(), guide: { findMany: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
 } }));
 jest.mock('../GuideCompanyEmailService.js', () => ({ sendCompanyGuidesEmail: jest.fn() }));
@@ -19,6 +20,7 @@ const pedido = { portalClientId: ' empresa ', competencia: ' 2026-10 ', userId: 
 
 beforeEach(() => {
   jest.resetAllMocks();
+  prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
   prisma.user.findUnique.mockResolvedValue({id:'42',role:'admin',status:'active',accountType:'FIRM'});
   prisma.guide.findMany.mockResolvedValue([]);
   prisma.guide.updateMany.mockResolvedValue({ count: 0 });

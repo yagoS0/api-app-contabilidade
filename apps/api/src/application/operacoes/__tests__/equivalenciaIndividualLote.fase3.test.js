@@ -86,7 +86,8 @@ function fixture({ atividades = [linha(14)], zero = false, manual = false, fonte
   const model = () => ({ findUnique: jest.fn(async () => null), findFirst: jest.fn(async () => null), findMany: jest.fn(async () => []),
     upsert: jest.fn(async ({ create }) => create), create: jest.fn(async ({ data }) => data), updateMany: jest.fn(async () => ({ count: 1 })) });
   const db = {
-    user: { findUnique: jest.fn(async () => ({ id: 'user', role: 'admin', status: 'active' })) },
+    companyFirmAccess: { findUnique: jest.fn(async () => ({ role: 'FIRM_ADMIN', status: 'ACTIVE' })), findMany: jest.fn(async () => rows.map(r => ({ companyId: r.id, status: "ACTIVE", role: "FIRM_ADMIN" }))) },
+    user: { findUnique: jest.fn(async () => ({ id: 'user', role: 'admin', accountType: 'FIRM', status: 'active' })) },
     portalClient: { findUnique: jest.fn(async ({ where }) => rows.find(r => r.id === where.id)), findMany: jest.fn(async () => rows) },
     company: { findUnique: jest.fn(async () => ({ id: 'ca', regimeTributario: 'SIMPLES' })),
       findMany: jest.fn(async () => rows.map(r => ({ id: r.companyId, cnpj: r.cnpj }))) },

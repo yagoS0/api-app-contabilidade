@@ -67,3 +67,17 @@ test('storageKey é consultada com a chave existente quando faltam bytes', async
   expect(r.body.contentBase64).toBe(Buffer.from('storage-fixture').toString('base64'));
   expect(downloadBuffer).toHaveBeenCalledWith({key:'legado'});
 });
+
+test('revogação durante a leitura do arquivo impede o retorno de bytes', async () => {
+  prisma.companyClientUser.findUnique.mockResolvedValueOnce({ role:'OWNER', status:'ACTIVE' })
+    .mockResolvedValueOnce({ role:'OWNER', status:'REMOVED' });
+  const r=await request(app()).get('/companies/A/guides/g/download').expect(403);
+  expect(r.body.contentBase64).toBeUndefined();
+});
+
+test('mudança de revisão no mesmo segundo bloqueia os bytes anteriores', async () => {
+  prisma.guide.findFirst.mockResolvedValueOnce({...guia, updatedAt:new Date(1001)})
+    .mockResolvedValueOnce({...guia, updatedAt:new Date(1002)});
+  const r=await request(app()).get('/companies/A/guides/g/download').expect(404);
+  expect(r.body.contentBase64).toBeUndefined();
+});

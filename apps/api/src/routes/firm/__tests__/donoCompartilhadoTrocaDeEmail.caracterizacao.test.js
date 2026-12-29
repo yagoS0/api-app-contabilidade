@@ -569,6 +569,22 @@ describe("PATCH /firm/companies/:id — o Client legado nao derruba a troca do r
     semearVinculo({ companyId: "portal-outra-1", userId: "user-destino" });
   }
 
+  test.each([
+    ["user-destino", {accountType:"FIRM"}, true],
+    ["user-destino", {status:"inactive"}, false],
+    ["user-dono", {accountType:"FIRM"}, true],
+    ["user-dono", {status:"inactive"}, true],
+  ])("recusa conta incompatível %s %j sem transferir ou revelar dados", async (id, campos, confirmarNovoAcesso) => {
+    cenarioDoDono();
+    Object.assign(banco.users.get(id), campos);
+    const antes = JSON.parse(JSON.stringify([...banco.users]));
+    const res = await salvar(app, { ownerEmail: EMAIL_DESTINO, confirmarNovoAcesso });
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({error:"owner_unavailable"});
+    expect([...banco.users]).toEqual(antes);
+    expect(donoDe(PORTAL_EDITADA)).toEqual({userId:"user-dono",email:EMAIL_ANTIGO});
+  });
+
   test("⚠⚠ CONFIRMADO, O VINCULO GRAVA — antes disto a transacao inteira voltava atras (P2002)", async () => {
     cenarioDoDono();
 

@@ -34,7 +34,7 @@ test.each([{ das: { enabled: true } }, { das: { enabled: true, day: 5, hour: 99 
 test("agenda válida segue para gravação com seleção explícita", async () => {
   const test = setup(); const empresas = [{ portalClientId: "c", rotinas: { das: true } }];
   await test.run({ empresas, agenda: { das: { enabled: true, day: 5, hour: 0 } } });
-  expect(test.save).toHaveBeenCalledWith(empresas);
+  expect(test.save).toHaveBeenCalledWith(empresas, expect.any(Function));
   expect(test.update).toHaveBeenCalledWith({ rotinas: { das: { enabled: true, day: 5, hour: 0 } } });
 });
 test("habilitação parcial aceita agenda já persistida, mas não sugestões", async () => {
@@ -53,9 +53,10 @@ test('GET registrado retorna label e empresas opt-in do ciclo sem duplicar sele�
  let handler;
  const agendaEventos = { schemaVersion: 1, revision: 'agenda-r1', executionMode: 'LEGADO', relativeConsumerReady: false };
  const lerAgendaEventosGlobal = jest.fn(async () => agendaEventos);
- new Function('router', 'requireAccountType', 'listCompanyRotinas', 'getSerproRuntimeSettings', 'AGENDA_KEYS', 'ROTINA_LABELS', 'getRoutineExecutionStatus', 'lerAgendaEventosGlobal', 'prisma', source.slice(start, finish))({ get: (_p, _g, h) => { handler = h; } }, () => null, listCompanyRotinas, async () => ({ rotinas: {} }), AGENDA_KEYS, ROTINA_LABELS, async () => ({}), lerAgendaEventosGlobal, prisma);
+ new Function('router', 'requireAccountType', 'listCompanyRotinas', 'getSerproRuntimeSettings', 'AGENDA_KEYS', 'ROTINA_LABELS', 'getRoutineExecutionStatus', 'lerAgendaEventosGlobal', 'prisma', 'vinculoCarteira', source.slice(start, finish))({ get: (_p, _g, h) => { handler = h; } }, () => null, listCompanyRotinas, async () => ({ rotinas: {} }), AGENDA_KEYS, ROTINA_LABELS, async () => ({}), lerAgendaEventosGlobal, prisma, require('../empresasVisiveis.js').vinculoCarteira);
  const res = { json: jest.fn() };
- await handler({ auth: { user: { role: 'contador' } } }, res);
+ await handler({ auth: { user: { id: 'contador1', role: 'contador', status:'active', accountType:'FIRM' } } }, res);
+ expect(prisma.portalClient.findMany.mock.calls[0][0].where).not.toHaveProperty('companyFirmAccess');
  const payload = res.json.mock.calls[0][0];
  expect(lerAgendaEventosGlobal).toHaveBeenCalledWith(prisma);
  expect(payload.agendaEventos).toBe(agendaEventos);
@@ -63,6 +64,6 @@ test('GET registrado retorna label e empresas opt-in do ciclo sem duplicar sele�
  expect(payload.empresas[0].cicloSimples).toEqual({ enabled: true, fontes: ['NFSE'], applicableCurrentRegime: true, configurationValid: true });
  expect(payload.empresas[0].rotinas.simples_coleta_calculo).toBeUndefined();
  prisma.company.findMany.mockResolvedValue([{ id: 'c', regimeTributario: 'LUCRO_PRESUMIDO' }]);
- await handler({ auth: { user: { role: 'contador' } } }, res);
+ await handler({ auth: { user: { id: 'contador1', role: 'contador', status:'active', accountType:'FIRM' } } }, res);
  expect(res.json.mock.calls[1][0].empresas[0].cicloSimples).toEqual({ enabled: true, fontes: ['NFSE'], applicableCurrentRegime: false, configurationValid: true });
 });

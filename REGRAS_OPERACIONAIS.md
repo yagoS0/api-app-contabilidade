@@ -1286,3 +1286,22 @@ Cenários LP75-01 a LP75-05
 - Conferir DARF parcial, principal declarado, acréscimos e total em centavos. Não deslocar encargos entre códigos ou tributos.
 - Em retificação inválida ou falha intermediária, verificar a integridade de guia, provisões, Circular e pagamentos anteriores.
 - Em reprocessamento, recusar composição incompatível com o PDF, inclusive um legado com acréscimo ambíguo. Não impedir provisão válida ainda sem guia emitida.
+
+### 44.3. Acesso empresarial e revogação — decisão de 29/12/2026
+
+A ALTAN opera com um único escritório. Esta decisão substitui a exigência transitória de atribuição individual para mestre e contador. Para ambos, o papel vigente de funcionário ativo do escritório, comprovado pelo servidor, autoriza o alcance empresarial sobre todas as empresas existentes e futuras, inclusive cadastradas por terceiros. Aplicar sempre a permissão funcional da ação. Criar empresa exige essa permissão, sem atribuição prévia à empresa inexistente. O mestre administra usuários e atribuições.
+
+Assistente acessa exclusivamente empresas com atribuição ativa. Cliente acessa exclusivamente empresas com vínculo ativo de cliente. A visita ao Portal permanece de leitura, sem somar permissões dos dois contextos. Autodeclaração, parâmetros do frontend e autoria do cadastro não conferem privilégios. Preservar autenticação, auditoria e as exigências fiscais específicas. Revogar o papel ou vínculo aplicável impede as operações seguintes nesse contexto e preserva os demais vínculos legítimos.
+
+Conferir no servidor usuário, vínculo, empresa, recurso e permissão na listagem, consulta por identificador, exibição, download, pagamento, exclusão, substituição, liberação, envio, reenvio e agendamento. Revalidar antes de cada efeito protegido, inclusive na execução da agenda e após a reserva. Recusa individual de autorização retorna 403 quando aplicável, sem revelar existência ou dados de terceiros. Em lote identificar recusas por item, preservando itens autorizados. Tentativa negada fica na auditoria, sem transporte, sucesso, alteração do histórico da guia ou nova retentativa em seu nome. Preservar idempotência e a integridade das confirmações.
+
+Evoluções futuras separadas incluem múltiplos escritórios e perfil de desenvolvedor. Antes da admissão de outro escritório, comprovar isolamento organizacional.
+
+Cenários de aceite
+- AE86-01 · Mestre e contador sem atribuição acessam empresas antigas e novas, inclusive criadas por outro usuário. Conferir cadastro autorizado e recusa sem permissão.
+- AE86-02 · Mestre cria usuário e administra atribuições. Negar elevação por parâmetros ou vínculo local. Revalidar a situação do funcionário durante a sessão.
+- AE82-01 · Assistente só vê atribuições ativas na listagem e por identificador. Cliente não herda a carteira do escritório.
+- AE82-02 · Revogar A na sessão com A e B. Bloquear documento, download e pagamento de A e preservar B. Cliente e escritório exercem papéis separados.
+- AE82-03 · Revogar durante a consulta de pagamento. Não gravar a confirmação nem retornar o documento. Em exclusão ou substituição, rejeitar mudança de empresa ou versão e preservar o estado anterior.
+- AE82-04 · Revogar entre reserva e despacho em reenvio individual, lote e agenda. Recusar sem transporte ou exposição de dados, preservando a tentativa anterior. Lote com outra operação autorizada prossegue para ela.
+- AE82-05 · Conferir documento, permissão e autorização na execução, inclusive por canal. Repetição não duplica efeitos. Não atribuir ao usuário uma seleção diferente daquela que confirmou.

@@ -69,7 +69,7 @@ import {
   marcarFalhou,
   marcarIndeterminado,
   materializarEnvioDeEmailLegado,
-  registrarEnvio,
+  registrarEnvio, registrarRecusaDeAcesso,
 } from "../guides/EnvioGuiaService.js";
 
 export class EnvioGuiaWhatsappError extends Error {
@@ -373,7 +373,7 @@ export async function enviarGuiaPorWhatsapp({
   }
   const { materializou } = await materializarEnvioDeEmailLegado(guide);
 
-  const { envio, jaEnviado, emAndamento } = automacao?.reservation || await registrarEnvio({
+  const { envio, jaEnviado, emAndamento, anterior } = automacao?.reservation || await registrarEnvio({
     guideId: guide.id,
     canal: CANAL.WHATSAPP,
     destino: contato.telefoneE164,
@@ -574,6 +574,11 @@ export async function enviarGuiaPorWhatsapp({
       }
       return { ok: false, estado: "indeterminado", guideId: guide.id, envioId: envio.id, tentativaId,
         providerMessageId: aceitoWamid, destino: contato.telefoneE164, motivo: "ENVIO_INDETERMINADO", mensagem, message: mensagem, podeTentarDeNovo: false };
+    }
+    if (err?.code === 'forbidden' || err?.status === 403 && err.code === 'OPERATIONS_PREVIEW_CHANGED') {
+      await registrarRecusaDeAcesso({ envioId:envio.id, tentativaId, anterior });
+      return { ok:false, estado:'bloqueado', enviada:false, guideId:guide.id,
+        motivo:'forbidden', mensagem:'Acesso à empresa não confirmado.', podeTentarDeNovo:false };
     }
     const traduzido = err instanceof WhatsappError;
     const recusaGuia = ['LINHA_DIGITAVEL_INDISPONIVEL', 'GUIA_PAGAMENTO_INVALIDA', 'WHATSAPP_TEMPLATE_PENDENTE', 'WHATSAPP_JANELA_FECHADA'].includes(err?.code);

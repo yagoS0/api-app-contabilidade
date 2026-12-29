@@ -13,19 +13,19 @@ export function createAdminRouter({
   serializeUser,
 }) {
   const router = Router();
+  router.use(async (req,res,next) => {
+    if (!await ensureAuthorized(req,res,{allowApiKeyFallback:false,requireRole:"admin"})) return;
+    const user = req.auth?.user;
+    if (user?.accountType !== 'FIRM' || user.status !== 'active' || user.role !== 'admin')
+      return res.status(403).json({error:'forbidden'});
+    return next();
+  });
 
   router.get("/users", async (req, res) => {
     const statusFilter = req.query.status ? String(req.query.status).toLowerCase() : undefined;
     if (statusFilter && !USER_STATUSES.includes(statusFilter)) {
       return res.status(400).json({ error: "invalid_status" });
     }
-    if (
-      !(await ensureAuthorized(req, res, {
-        allowApiKeyFallback: false,
-        requireRole: "admin",
-      }))
-    )
-      return;
     try {
       const users = await UserRepository.listByStatus(statusFilter);
       return res.json({ items: users.map(serializeUser) });
@@ -38,13 +38,6 @@ export function createAdminRouter({
   });
 
   router.patch("/users/:id/approve", async (req, res) => {
-    if (
-      !(await ensureAuthorized(req, res, {
-        allowApiKeyFallback: false,
-        requireRole: "admin",
-      }))
-    )
-      return;
     const { role } = req.body || {};
     const updateData = { status: "active" };
     if (role) {
@@ -67,13 +60,6 @@ export function createAdminRouter({
   });
 
   router.patch("/users/:id/reject", async (req, res) => {
-    if (
-      !(await ensureAuthorized(req, res, {
-        allowApiKeyFallback: false,
-        requireRole: "admin",
-      }))
-    )
-      return;
     try {
       const updated = await UserRepository.updateUser(req.params.id, {
         status: "rejected",
@@ -89,13 +75,6 @@ export function createAdminRouter({
   });
 
   router.delete("/users/:id", async (req, res) => {
-    if (
-      !(await ensureAuthorized(req, res, {
-        allowApiKeyFallback: false,
-        requireRole: "admin",
-      }))
-    )
-      return;
     try {
       const deleted = await UserRepository.deleteUser(req.params.id);
       res.json({ user: serializeUser(deleted) });

@@ -27,6 +27,8 @@ function fixture() {
     [`serpro_procuration_status:${args.portalClientId}`, { status: 'ATIVA', systems: ['PGDAS-D'], checkedAt: new Date().toISOString(), validUntil: new Date(Date.now() + 86400000).toISOString(), cnpj: '11222333000181', procuradorCnpj: procurador }],
   ]);
   const tx = {
+    user: model({ id: 'contador', role: 'contador', accountType: 'FIRM', status: 'active' }),
+    companyFirmAccess: model({ status: "ACTIVE", role: "ACCOUNTANT" }),
     portalClient: model({ id: args.portalClientId, companyId: 'company', cnpj: '11222333000181', status: 'ATIVA' }),
     company: model({ id: 'company', dataAbertura: new Date('2020-01-01'), regimeTributario: 'SIMPLES', regimeHistorico: history }),
     regimeHistorico: model(history), cadastroFiscal: model({ regime: 'SIMPLES_NACIONAL', regimeApuracao: 'COMPETENCIA' }),

@@ -56,12 +56,12 @@ const mockSend=jest.fn(async payload=>{await payload.beforeDispatch?.();return m
    const capability=await service.reserve({...input,token:next.token});
    mockLoadPdf=async()=>{
     if(mutation==='pdf')await pg.guide.update({where:{id:guideId},data:{pdfBytes:Buffer.from('%PDF-new')}});
-    if(mutation==='permission')await pg.companyFirmAccess.update({where:{companyId_userId:{companyId:portalId,userId}},data:{status:'REMOVED'}});
+    if(mutation==='permission')await pg.user.update({where:{id:userId},data:{status:'inactive'}});
     return mutation==='payload'?Buffer.from('%PDF-wrong-loaded-bytes'):guide.pdfBytes;
    };
    const result=await runGuideEmailWorkerSelected({guideIds:[guideId],operationsGuard:capability});
-   expect(result.sent).toBe(0);expect(result.results[0].code).toBe(mutation==='pdf'?'SN_DAS_CUSTODIA_PENDENTE':'OPERATIONS_PREVIEW_CHANGED');expect(mockSend).toHaveBeenCalledTimes(1);
-   await pg.companyFirmAccess.update({where:{companyId_userId:{companyId:portalId,userId}},data:{status:'ACTIVE'}});
+   expect(result.sent).toBe(0);expect(result.results[0].code).toBe(mutation==='pdf'?'SN_DAS_CUSTODIA_PENDENTE':mutation==='permission'?'forbidden':'OPERATIONS_PREVIEW_CHANGED');expect(mockSend).toHaveBeenCalledTimes(1);
+   await pg.user.update({where:{id:userId},data:{status:'active'}});
    await pg.guide.update({where:{id:guideId},data:{pdfBytes:guide.pdfBytes}});
   }
   // The existing EmailService invokes this callback after authentication/MIME preparation.
@@ -70,14 +70,14 @@ const mockSend=jest.fn(async payload=>{await payload.beforeDispatch?.();return m
   const afterAuth=await service.preview(input);tokens.push(afterAuth.token);
   const afterAuthGuard=await service.reserve({...input,token:afterAuth.token});mockLoadPdf=async()=>guide.pdfBytes;
   mockSend.mockImplementationOnce(async payload=>{
-   await pg.companyFirmAccess.update({where:{companyId_userId:{companyId:portalId,userId}},data:{status:'REMOVED'}});
+   await pg.user.update({where:{id:userId},data:{status:'inactive'}});
    await payload.beforeDispatch?.();return mockTransport();
   });
   const revoked=await runGuideEmailWorkerSelected({guideIds:[guideId],operationsGuard:afterAuthGuard});
-  expect(revoked.sent).toBe(0);expect(mockTransport).toHaveBeenCalledTimes(1);
+  expect(revoked.results[0]).toMatchObject({code:'forbidden',willRetry:false});expect(revoked.sent).toBe(0);expect(mockTransport).toHaveBeenCalledTimes(1);
   const revokedClaim=(await pg.appSetting.findUnique({where:{key:prefix+afterAuth.token}})).value;
   expect(revokedClaim.dispatches).toBeUndefined();
-  await pg.companyFirmAccess.update({where:{companyId_userId:{companyId:portalId,userId}},data:{status:'ACTIVE'}});
+  await pg.user.update({where:{id:userId},data:{status:'active'}});
   return;
   }
   if(mode.startsWith('legacy-')){

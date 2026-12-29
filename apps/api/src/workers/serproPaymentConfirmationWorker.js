@@ -25,6 +25,8 @@ async function executarPagamento(options = {}) {
 
     const startedAt = Date.now();
     const summary = await runPaymentConfirmationOnce({
+      companyIds: options.companyIds,
+      authorizeCompany: options.authorizeCompany,
       portalClientId: options.portalClientId || null,
       competencia: options.competencia || null,
       scheduledAt: options.scheduledAt || null,

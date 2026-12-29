@@ -7,6 +7,7 @@ function database() {
     portalClient: { findMany: jest.fn(async ({ where }) => companies.filter(c => where.id.in.includes(c.id))) },
     company: { findMany: jest.fn(async () => [{ id: 'legacy-a', regimeTributario: 'SIMPLES' }, { id: 'legacy-b', regimeTributario: 'LUCRO_PRESUMIDO' }]) },
     guide: { findMany: jest.fn(async ({ where, select }) => guides.filter(g => where.portalClientId.in.includes(g.portalClientId) && g.competencia === where.competencia && g.tipo === where.tipo && !g.parcelamentoId && (!where.AND || g.pdfBytes?.length)).map(g => Object.fromEntries(Object.keys(select).map(k => [k, g[k]])))) },
+    user: { findUnique: jest.fn(async ({where}) => ({id:where.id, role:'accountant', accountType:'FIRM', status:'active'})) },
     companyFirmAccess: { findUnique: jest.fn(async () => ({ status: 'ACTIVE', role: 'ACCOUNTANT' })) },
     appSetting: { findMany: jest.fn(async ({ where }) => [...settings.values()].filter(s => where.key.in.includes(s.key))), findUnique: jest.fn(async ({ where }) => settings.get(where.key)), upsert: jest.fn(async ({ create }) => settings.set(create.key, create)), create: jest.fn(async ({ data }) => settings.set(data.key, data)) },
     $queryRaw: jest.fn(),

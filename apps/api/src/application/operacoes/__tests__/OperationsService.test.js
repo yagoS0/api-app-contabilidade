@@ -18,6 +18,7 @@ function database() {
     company: { findUnique: jest.fn(async () => ({ id: 'legacy', regimeTributario: 'SIMPLES' })) },
     apuracaoSnapshot: { findUnique: jest.fn(async () => ({ estado: 'calculada' })) },
     pendenciaPosFechamento: { findMany: jest.fn(async () => []) },
+    user: { findUnique: jest.fn(async ({where}) => ({id:where.id, role:'accountant', accountType:'FIRM', status:'active'})) },
     companyFirmAccess: { findUnique: jest.fn(async () => ({ status: 'ACTIVE', role: 'ACCOUNTANT' })) },
     appSetting: { findUnique: jest.fn(async ({ where }) => settings.get(where.key)), upsert: jest.fn(async ({ create }) => settings.set(create.key, create)), create: jest.fn(async ({ data }) => settings.set(data.key, data)) },
     $queryRaw: jest.fn(),

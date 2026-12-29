@@ -63,7 +63,7 @@ export async function registrarConfirmacaoTx(tx, args) {
     const usuario = await tx.user.findUnique({ where: { id: autor.userId }, select: { role: true, status: true } });
     const acesso = await tx.companyClientUser.findUnique({ where: { companyId_userId: { companyId, userId: autor.userId } } });
     if (!usuario || String(usuario.status).toLowerCase() !== 'active'
-      || (String(usuario.role).toLowerCase() !== 'admin' && acesso?.status !== 'ACTIVE'))
+      || acesso?.status !== 'ACTIVE')
       throw erro('ACESSO_REVOGADO', 'Seu acesso à empresa mudou. Entre novamente antes de confirmar.');
   }
   const data = lerDataDoPagamentoInformada(pagoEm instanceof Date ? pagoEm.toISOString().slice(0, 10) : pagoEm, { hoje: agora });

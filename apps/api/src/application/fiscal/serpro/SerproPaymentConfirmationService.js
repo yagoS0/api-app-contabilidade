@@ -95,6 +95,7 @@ async function confirmarPagamentoGuiaInterna({ guideId, userId = null, logger = 
     await assertActive();
     result = await confirmarPagamento({ contribuinteCnpj, numeroDocumento, logger });
   } catch (err) {
+    if ([403,409].includes(err.status)) throw err;
     logger?.warn?.(
       { code: err?.code, cnpj: maskCnpj(contribuinteCnpj), guideId: guide.id },
       "PAGTOWEB: falha ao consultar comprovante",
@@ -107,12 +108,15 @@ async function confirmarPagamentoGuiaInterna({ guideId, userId = null, logger = 
     // na Receita, por número de documento errado, ou porque o documento é de outro tipo. A guia
     // continua `OPEN` — o estado em que já estava —, e o registro passa a DIZER que nada foi
     // localizado, em vez de gravar `"FOUND"` sobre uma busca que não achou nada.
+    await assertActive();
     await markGuideOpenBySerpro({ guideId: guide.id, checkResult: CHECK_RESULT_NAO_LOCALIZADO });
     await registrarNegativaAutomatica({ guideId: guide.id, scheduledAt });
     return { ok: true, pago: false, negativaConfirmada: true, guideId: guide.id, mensagem: result.mensagem };
   }
 
+  await assertActive();
   const comprovantePdfFileId = await salvarComprovante({ guide, result, logger });
+  await assertActive();
   await markGuidePaidByComprovante({ guideId: guide.id, comprovantePdfFileId, comprovante: result?.comprovante });
   // Consulta confirma a guia. A baixa exige revisão e lançamento pelo contador.
   return { ok: true, pago: true, guideId: guide.id, comprovantePdfFileId, comprovante: result?.comprovante || null,
@@ -151,6 +155,7 @@ async function confirmarPagamentoDas({ guide, contribuinteCnpj, userId, logger, 
     throw Object.assign(new Error("Não foi possível conferir o pagamento do DAS: índice indisponível."), { code: "DAS_PAGAMENTO_INDISPONIVEL" });
   }
   if (dasPago !== true) {
+    await assertActive();
     await markGuideOpenBySerpro({ guideId: guide.id, esperado });
     await registrarNegativaAutomatica({ guideId: guide.id, scheduledAt });
     return { ok: true, pago: false, negativaConfirmada: true, guideId: guide.id, mensagem: "DAS ainda não consta pago na Receita." };
@@ -165,12 +170,14 @@ async function confirmarPagamentoDas({ guide, contribuinteCnpj, userId, logger, 
       const result = await confirmarPagamento({ contribuinteCnpj, numeroDocumento, logger });
       if (result?.pago) comprovante = result.comprovante || null;
       if (result?.pago && result.comprovantePdfBuffer?.length) {
+        await assertActive();
         comprovantePdfFileId = await salvarComprovante({ guide, result, logger });
       }
     } catch (err) {
       logger?.warn?.({ code: err?.code, guideId: guide.id }, "PAGTOWEB: comprovante do DAS não obtido (segue como pago)");
     }
   }
+  await assertActive();
   await markGuidePaidByComprovante({ guideId: guide.id, comprovantePdfFileId, comprovante, esperado });
   // DAS não gera baixa contábil automática (o contador dá baixa se quiser); a Circular reflete o pago (Q45).
   return { ok: true, pago: true, guideId: guide.id, comprovantePdfFileId, comprovante, origem: "SERPRO", baixa: null };
@@ -190,14 +197,14 @@ async function salvarComprovante({ guide, result, logger }) {
   }
 }
 
-export async function runPaymentConfirmationOnce({ portalClientId = null, competencia = null, userId = null, logger = null, assertActive = () => {}, scheduledAt = null } = {}) {
+export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany, portalClientId = null, competencia = null, userId = null, logger = null, assertActive = () => {}, scheduledAt = null } = {}) {
   // Rotina `pagamento`: quando roda em lote (cron ou "confirmar agora"), só as empresas
   // marcadas na página Rotinas. Com `portalClientId` explícito o filtro NÃO se aplica —
   // é o botão por empresa, escolha direta do contador.
   let filtroRotina = null;
   if (!portalClientId) {
     const ids = await idsComRotinaAtiva("pagamento");
-    filtroRotina = { portalClientId: { in: [...ids] } };
+    filtroRotina = { portalClientId: { in: companyIds ? [...ids].filter(id => companyIds.includes(id)) : [...ids] } };
   }
 
   // Põe o estado das parcelas em aberto em dia com o calendário antes de varrer. É a única
@@ -206,7 +213,11 @@ export async function runPaymentConfirmationOnce({ portalClientId = null, compet
   // ⚠ Best-effort: é atualização de rótulo, não ato fiscal. Falhar aqui não pode impedir a
   // confirmação de pagamento, que é o trabalho de verdade desta rotina.
   try {
-    const rec = await recalcularEstadosParcelasEmAberto({ portalClientId });
+    const rec = { atualizadas: 0 };
+    for (const id of (authorizeCompany ? filtroRotina.portalClientId.in : [portalClientId])) {
+      await authorizeCompany?.(id);
+      rec.atualizadas += (await recalcularEstadosParcelasEmAberto({ portalClientId: id })).atualizadas;
+    }
     if (rec.atualizadas) logger?.info?.(rec, "parcelas: estado recalculado contra o calendário");
   } catch (err) {
     logger?.warn?.({ err: err?.message }, "parcelas: recálculo de estado falhou (segue com a confirmação)");
@@ -240,7 +251,7 @@ export async function runPaymentConfirmationOnce({ portalClientId = null, compet
   while (true) {
     await assertActive();
     const page = await prisma.guide.findMany({ where: { ...where, ...(cursor ? { id: { gt: cursor } } : {}) },
-      select: { id: true, tipo: true, competencia: true, extracted: true, portalClientId: true, portalClient: { select: { razao: true } } },
+      select: { id: true, updatedAt:true, tipo: true, competencia: true, extracted: true, portalClientId: true, portalClient: { select: { razao: true } } },
       orderBy: { id: "asc" }, take: 500 });
     guides.push(...page);
     if (page.length < 500) break;
@@ -251,6 +262,7 @@ export async function runPaymentConfirmationOnce({ portalClientId = null, compet
   let firstError = null; // Q43: 1º código de erro — para o chamador sinalizar falha (não reportar OK falso)
   for (const g of guides) {
     await assertActive();
+    await authorizeCompany?.(g.portalClientId);
     const contexto = { companyId: g.portalClientId, razao: g.portalClient?.razao || null, competencia: g.competencia, tipo: g.tipo };
     // Q46: o DAS (SIMPLES) confirma pelo `dasPago` (índice PGDAS-D) — não depende do numeroDocumento
     // da guia. Só pré-filtramos as NÃO-Simples sem número (INSS precisa do nº do DARF pro PAGTOWEB).
@@ -261,10 +273,18 @@ export async function runPaymentConfirmationOnce({ portalClientId = null, compet
     }
     try {
       // eslint-disable-next-line no-await-in-loop
-      const r = await comAutomacaoEmpresa(g.portalClientId, () => confirmarPagamentoGuia({ guideId: g.id, userId, logger, assertActive, scheduledAt }));
+      const r = await comAutomacaoEmpresa(g.portalClientId, () => confirmarPagamentoGuia({ guideId: g.id, userId, logger, scheduledAt,
+        assertActive: authorizeCompany ? async () => {
+          await assertActive();
+          await authorizeCompany(g.portalClientId);
+          const atual = await prisma.guide.findUnique({where:{id:g.id},select:{portalClientId:true,updatedAt:true}});
+          if (atual?.portalClientId !== g.portalClientId || +atual.updatedAt !== +g.updatedAt)
+            throw Object.assign(new Error('Guia alterada'), {status:409,code:'GUIA_ALTERADA'});
+        } : assertActive }));
       const aviso = null; // Avisos são exclusivos da agenda diária de WhatsApp.
       results.push({ ...contexto, guideId: g.id, status: r.skipped || (r.pago ? "paid" : "open"), ...(aviso ? { aviso } : {}) });
     } catch (err) {
+      if (authorizeCompany && [403,409].includes(err.status)) throw err;
       const code = err?.code || "CONSULTA_FALHOU";
       if (!firstError) firstError = code;
       results.push({ ...contexto, guideId: g.id, status: "error", error: code, diagnostico: diagnosticoConsultaPagamento(err) });
@@ -272,7 +292,7 @@ export async function runPaymentConfirmationOnce({ portalClientId = null, compet
   }
 
   const parcelas = INTEGRACAO_SERPRO_PARCELAMENTO
-    ? await confirmarPagamentosParcelasEmLote({ portalClientIds: portalClientId ? [portalClientId] : filtroRotina?.portalClientId.in, logger, assertActive, scheduledAt })
+    ? await confirmarPagamentosParcelasEmLote({ authorizeCompany, portalClientIds: portalClientId ? [portalClientId] : filtroRotina?.portalClientId.in, logger, assertActive, scheduledAt })
     : { total: 0, results: [], skipped: "integracao_parcelamento_desabilitada" };
   results.push(...parcelas.results);
   firstError ||= parcelas.results.find(r => r.status === "error")?.error || null;

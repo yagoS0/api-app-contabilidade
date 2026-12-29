@@ -1,3 +1,4 @@
+import { exigirUsuarioEnvioManual } from '../../composition/envioDas.js';
 import { prisma } from "../../infrastructure/db/prisma.js";
 import { sendLatestGuidesEmailByCompany } from "./GuideCompanyEmailService.js";
 import { releaseGuideLock, tryAcquireGuideLock } from "./GuideLockService.js";
@@ -155,21 +156,13 @@ export async function resolveCompanyNotificationEmail(portalCompanyId) {
   return ownerEmail || null;
 }
 
-export async function listEligiblePortalCompaniesForUser({ userId, adminLike, companyIds }) {
-  if (adminLike || Array.isArray(companyIds)) {
-    return prisma.portalClient.findMany({
-      ...(adminLike ? {} : { where: { id: { in: companyIds } } }),
-      select: { id: true, razao: true, cnpj: true },
-      orderBy: { razao: "asc" },
-    });
-  }
-  const links = await prisma.companyFirmAccess.findMany({
-    where: { userId: String(userId), status: "ACTIVE" },
-    include: {
-      company: { select: { id: true, razao: true, cnpj: true } },
-    },
+export async function listEligiblePortalCompaniesForUser({ userId, companyIds }) {
+  await exigirUsuarioEnvioManual(prisma, userId);
+  return prisma.portalClient.findMany({
+    ...(Array.isArray(companyIds) ? { where: { id: { in: companyIds } } } : {}),
+    select: { id: true, razao: true, cnpj: true },
+    orderBy: { razao: "asc" },
   });
-  return links.map((link) => link.company);
 }
 
 export async function runScheduledGuideEmailDispatch({
@@ -196,7 +189,10 @@ export async function runScheduledGuideEmailDispatch({
       if (conferirAcesso) {
         try { await conferirAcesso(company.id); }
         catch (err) {
-          if (err.status === 403) continue;
+          if (err.status === 403) {
+            results.push({status:'error',error:'forbidden'});
+            continue;
+          }
           throw err;
         }
       }
@@ -281,10 +277,11 @@ export async function runScheduledGuideEmailDispatch({
     // Uma revogação durante a montagem ou o envio também retira os dados da resposta.
     if (conferirAcesso) {
       for (let i = results.length - 1; i >= 0; i--) {
+        if (!results[i].companyId) continue;
         try { await conferirAcesso(results[i].companyId); }
         catch (err) {
           if (err.status !== 403) throw err;
-          results.splice(i, 1);
+          results[i] = {status:'error',error:'forbidden'};
         }
       }
     }

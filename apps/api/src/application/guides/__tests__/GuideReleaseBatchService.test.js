@@ -11,7 +11,10 @@ function montar() {
     vencimento: new Date("2026-09-20T00:00:00Z"), status: "PROCESSED", paymentStatus: "OPEN", hash: "pdf-1", updatedAt: new Date(0), emailStatus: "PENDING" };
   let atual = { ...guia };
   const deps = {
-    db: { guide: { findFirst: jest.fn(async () => ({ ...atual })), updateMany: jest.fn(async () => {
+    db: {
+      user: { findUnique: jest.fn(async () => ({id:'contador',status:'active',role:'contador',accountType:'FIRM'})) },
+      companyFirmAccess: { findUnique: jest.fn(async () => null) },
+      guide: { findFirst: jest.fn(async () => ({ ...atual })), updateMany: jest.fn(async () => {
       atual = { ...atual, liberadaCliente: true, updatedAt: new Date() }; return { count: 1 };
     }) } },
     conferir: jest.fn(async () => { if (atual.emailStatus === "SENT") throw loteAlterado(); return { guias: [{ ...guia }] }; }),
@@ -122,4 +125,16 @@ test("mesmo telefone recebe todas as guias de uma empresa antes da seguinte, com
     ['c1', 'g2', { indice: 1, total: 2 }], ['c1', 'g1', { indice: 2, total: 2 }], ['c2', 'g3', { indice: 1, total: 1 }],
   ]);
   for (const [a] of deps.whatsapp.mock.calls) expect(a.destinatarios).toEqual([{ telefoneE164: '5511999990000' }]);
+});
+
+test('revogação depois do e-mail preserva o aceite e bloqueia a próxima liberação e o WhatsApp', async () => {
+  const { deps, executar } = montar();
+  deps.email.mockImplementationOnce(async () => {
+    deps.db.user.findUnique.mockResolvedValue({id:'contador',role:'assistente',status:'active',accountType:'FIRM'});
+    return { status:'sent', sentNow:1 };
+  });
+  const resultado = await executar();
+  expect(resultado.results[0]).toMatchObject({ok:false,error:'forbidden',email:{ok:true}});
+  expect(deps.db.guide.updateMany).not.toHaveBeenCalled();
+  expect(deps.whatsapp).not.toHaveBeenCalled();
 });

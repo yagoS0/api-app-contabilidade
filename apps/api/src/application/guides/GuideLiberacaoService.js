@@ -81,8 +81,9 @@ export async function liberarGuiaCliente({ guideId, userId, selecionada }) {
 }
 
 // Revoga a liberação da competência (o cliente para de ver as guias). Não dispara e-mail.
-export async function revogarLiberacaoCliente({ portalClientId, competencia }) {
+export async function revogarLiberacaoCliente({ portalClientId, competencia, userId }) {
   const { cid, comp } = validar({ portalClientId, competencia });
+  await exigirAcessoEnvioManual(prisma, String(userId || ''), cid);
   const upd = await prisma.guide.updateMany({
     where: { portalClientId: cid, competencia: comp, liberadaCliente: true },
     data: { liberadaCliente: false, liberadaEm: null, liberadaPor: null },

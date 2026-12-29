@@ -17,7 +17,10 @@ export async function conferirDasManual({ guideId, portalClientId, autorId, user
   try { const pdf = await pdfParse(new Uint8Array(original.pdfBytes), { max: 50 }); if (pdf.numpages > 50) negar(); } catch { negar(); }
   return db.$transaction(async tx => {
     const link = await tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId: portalClientId, userId: autorId } }, select: { role: true, status: true, scopes: true } });
-    const acesso = avaliarAcessoEmpresaEscritorio({ user, link, minRole: 'ACCOUNTANT' });
+    const vigente = await tx.user.findUnique({where:{id:autorId}});
+    if (vigente?.status !== 'active' || vigente.accountType !== 'FIRM' || !['admin','contador'].includes(vigente.role))
+      throw Object.assign(new Error('Acesso não autorizado.'), { code: 'forbidden', status: 403 });
+    const acesso = avaliarAcessoEmpresaEscritorio({ user:vigente, link, minRole: 'ACCOUNTANT' });
     if (acesso.error) throw Object.assign(new Error('Acesso não autorizado.'), { code: acesso.error, status: acesso.status });
     const guia = await tx.guide.findUnique({ where: { id: guideId } });
     if (!guia || guia.hash !== hash || guia.portalClientId !== portalClientId || new Date(guia.updatedAt).toISOString() !== revisao

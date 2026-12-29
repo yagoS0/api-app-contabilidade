@@ -82,7 +82,7 @@ async function updateGuidePaymentStatus(guideId, data) {
  *
  * @param {{guideId: string, userId: string, pagoEm?: Date|null}} p
  */
-export async function markGuidePaidManual({ guideId, userId, pagoEm = null, comprovante = null, preservarBaixa = false }) {
+export async function markGuidePaidManual({ db = prisma, esperado, guideId, userId, pagoEm = null, comprovante = null, preservarBaixa = false }) {
   const data = {
     paymentStatus: "PAID",
     paymentStatusSource: "MANUAL",
@@ -91,10 +91,10 @@ export async function markGuidePaidManual({ guideId, userId, pagoEm = null, comp
     serproLastCheckResult: "MANUAL_CONFIRMED",
   };
   if (comprovante || preservarBaixa) {
-    return atualizarGuiaComEvidencia(prisma, guideId, anterior => ({
+    return atualizarGuiaComEvidencia(db, guideId, anterior => ({
       ...(preservarBaixa && anterior.baixada ? {} : data),
       ...(comprovante ? { extracted: { ...(anterior.extracted || {}), comprovante: comprovanteParaRegistro(comprovante) } } : {}),
-    }), { include: { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } } });
+    }), { esperado, include: { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } } });
   }
   return updateGuidePaymentStatus(guideId, data);
 }

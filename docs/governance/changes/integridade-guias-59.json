@@ -7,7 +7,7 @@
     "directory": "C:/Users/yagoa/Documents/ChatGPT/ALTAN/output/governanca2-335/lote33/017-correcoes",
     "ui": "ui-inss5.json:38/38 em duas suítes atuais; 15 casos das duas suítes de tabela preservados por ausência de delta. Parecer58 focal favorável. Proprietário confirmou aviso completo e legível na fixture sintética. lp-ui1.json com 19/19, incluindo dois casos LP. Não somar execuções sobrepostas. CI 52317180990 falhou na verificação de ordem em mensagensSemFila. Ramos de recusa e sucesso separados sem mudança operacional. ci59-web1.json 23/23, incluindo os 19 casos da suíte de aviso."
   },
-  "operationalImpact": "Autorização empresarial também na primeira inclusão; identidade CNPJ e documento íntegro antes de promoção; fechamento contábil conserva guarda/envio e bloqueia efeitos contábeis automáticos com aviso explícito. Decisão DECISAO-LP-FOCAL59.md aprovada. Provisão individual do principal pela declaração DCTFWeb comprovada antes do DARF. Envio e download exigem PDF íntegro correspondente. Recuperação sem duplicação ou presunção de pagamento. A seção 43.13 rege o ciclo de retificação LP, a preservação do pagamento e a rejeição integral de documentos inconsistentes. A seção 43.14 rege a substituição interna do DARF, suspensão diante de ordem incerta e avisos da Circular. A entrega preserva as permissões existentes e revalida vínculo, identidade e elegibilidade. A seção 43.15 exige uma identidade única por débito e vínculo de principal, juros e multa ao mesmo tributo. A ambiguidade impede o processamento do documento. Ensaios comerciais, de reenvio e FS12 sem impacto operacional.",
+  "operationalImpact": "Autorização empresarial também na primeira inclusão; identidade CNPJ e documento íntegro antes de promoção; fechamento contábil conserva guarda/envio e bloqueia efeitos contábeis automáticos com aviso explícito. Decisão DECISAO-LP-FOCAL59.md aprovada. Provisão individual do principal pela declaração DCTFWeb comprovada antes do DARF. Envio e download exigem PDF íntegro correspondente. Recuperação sem duplicação ou presunção de pagamento. A seção 43.13 rege o ciclo de retificação LP, a preservação do pagamento e a rejeição integral de documentos inconsistentes. A seção 43.14 rege a substituição interna do DARF, suspensão diante de ordem incerta e avisos da Circular. A entrega preserva as permissões existentes e revalida vínculo, identidade e elegibilidade. A seção 43.15 exige uma identidade única por débito e vínculo de principal, juros e multa ao mesmo tributo. A ambiguidade impede o processamento do documento. Ensaios comerciais, de reenvio e FS12 sem impacto operacional. Seção 44.3. Escritório único. Mestre e contador ativos alcançam todas as empresas atuais e futuras dentro das permissões funcionais. Assistente requer atribuição ativa e cliente requer vínculo ativo de cliente. Cadastro por permissão funcional e gestão de usuários e atribuições pelo mestre.",
   "rollback": "Preservar histórico e índice ativo de parcelas; não restaurar índiceglobal/code8f presumidamentecompatível. Nenhuma migração produtiva neste lote; rollback deve manter ACL,identidade,custódia eguardascontábeis. O armazenamento externo não participa do rollback PostgreSQL. Essa limitação não demonstra exposição. Preservar provas de declaração, histórico, pagamentos e fechamento. Reavaliar compatibilidade de registros antes de reverter a aplicação.",
   "rules": [
     "43.8",
@@ -17,11 +17,14 @@
     "43.12",
     "43.13",
     "43.14",
-    "43.15"
+    "43.15",
+    "44",
+    "44.2",
+    "44.3"
   ],
   "budget": {
-    "ownConsumed": 75,
-    "ownLimit": 75,
+    "ownConsumed": 86,
+    "ownLimit": 86,
     "phaseRemoteConsumed": 21,
     "phaseRemoteLimit": 35,
     "accumulatedRemoteConsumed": 49,
@@ -315,5 +318,48 @@
     "aggregate": "94c09a73c358a379c46c88f25d8dd4e71dd41ae6cceaa3139ede7c670faf8009",
     "proof": "2cdb326c315566edd14c997a55d723b4a4621f4489d290243e408bec78426586",
     "scope": "12 obrigações fiscais, 140 relações com 16 contratos, sem dispensa das 72 obrigações ou dos 16 complementos. O perfil sintético exclusivo 54661 não está disponível. Sem Oficial022, governança alterada, merge, deploy ou atos reais."
+  },
+  "correction082": {
+    "base": "0ba2466c0ebbe41f69b02d89e054739654efa371",
+    "reference": "722b1017fd0c81271f18a92c1a5a397d6c116595d381cc48343776950fd1bdf5",
+    "budget": {
+      "ownConsumed": 82,
+      "ownLimit": 82,
+      "phaseRemoteConsumed": 21,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 49,
+      "accumulatedRemoteLimit": 63
+    },
+    "owners": [
+      "envio79",
+      "carteira81",
+      "Coordenação de acesso, pagamento, portal e QA após interrupção da chamada 80"
+    ],
+    "scope": "Identidade FIRM e cliente, middleware, filtros de carteira, documentos, confirmação, liberação, Operações, reenvio e agendamento. Sem nova arquitetura ou alteração de cálculo. Revalidação dos consumidores de identidade no fiscal. IDs 5, 21, 32, 34, 36, 37, 38, 39, 42, 43, 43.1 a 43.6, 43.9, 43.10, 43.14, 44, 44.1, 44.2, 44.3.",
+    "proof": "Focal78 reproduziu alteração indevida e alteração de metadados após revogação. Focal82 local. OperationsAcessoEmpresarial80, OperationsInssReenvio66, OperationsGuideResend e liberacaoLegadaAcesso, perfis descartáveis e transportes simulados. AE82-01 a AE82-05. Preservar 72 obrigações e 16 complementos. Sem crédito oficial.",
+    "limits": "Revisão 82 interrompida, sem parecer. Prévia assinada indivisível requer nova confirmação se a seleção mudar. Sem CI da alteração, publicação ou Oficial022."
+  },
+  "correction086": {
+    "base": "0ba2466c0ebbe41f69b02d89e054739654efa371",
+    "reference": "11ead84c6082f28458a83a65f764592dd3c54376a273002b3e8c3b630f12f616",
+    "budget": {
+      "ownConsumed": 86,
+      "ownLimit": 86,
+      "phaseRemoteConsumed": 21,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 49,
+      "accumulatedRemoteLimit": 63
+    },
+    "scope": "44.3 substitui a atribuição transitória para mestre e contador. Revalidar autorização empresarial nas operações do Focal82, sem alterar mandatos fiscais. Administração de usuários, cadastro e atribuições no escritório único.",
+    "owners": "83 Operações, 84 Guias, 85 QA, 86 revisão técnica e segurança independente. Coordenação em identidade, cadastro, integração e memória.",
+    "review": "Favorável após bloquear titular incompatível e limitar papel administrativo herdado na autorização e listagem. Após o parecer, somente fixture de cadastro ajustada para contador FIRM ativo e registros de evidência.",
+    "proof": {
+      "jest": 796,
+      "suites": 46,
+      "skipped": 2,
+      "ddl": 11,
+      "method": "Último resultado por suíte, complementado pelos dois casos PostgreSQL filtrados. Sem somar as 881 provas anteriores. Dois casos históricos ignorados não contam como passe."
+    },
+    "limits": "72 obrigações e 16 complementos mantidos. Oficial022 não iniciada. Múltiplos escritórios e perfil de desenvolvedor futuros. Comprovar isolamento antes de admitir outro escritório."
   }
 }

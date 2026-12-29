@@ -1,3 +1,4 @@
+import { acessoOperacoes } from './OperationsAccess.js';
 import { coordenarEnvioDas, conferirEnvioDasAntesEfeito } from '../../composition/envioDas.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { prisma } from '../../infrastructure/db/prisma.js';
@@ -28,12 +29,8 @@ export const operationsGuideRevision = g => digest([versaoPagamentoGuia(g), iso(
   g.extracted?.conferenciaDocumentoPendente, g.parcelamento, g.parcela]);
 
 async function authorize(db, userId, companyId, write = false) {
-  const user = await db.user.findUnique({ where: { id: String(userId) } });
-  if (user?.status !== 'active' || !(user.role === 'admin' || user.accountType === 'FIRM') || write && !['admin', 'contador'].includes(user.role)) throw fail('Acesso interno vigente não confirmado.', 403);
-  if (user.role !== 'admin') {
-    const link = await db.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: String(userId) } } });
-    if (link?.status !== 'ACTIVE') throw fail('Seu acesso à empresa mudou.', 403);
-  }
+  if (!await acessoOperacoes(db, userId, companyId, { escrita: write, envio: true }))
+    throw fail('Seu acesso à empresa mudou.', 403);
 }
 const getGuide = (db, companyId, competencia, guideId) => db.guide.findFirst({ where: { id: guideId, portalClientId: companyId, competencia }, include: { parcelamento: true, parcela: true } });
 const safeCause = e => e?.erroCodigo ? 'Tentativa não concluída. Confira o histórico e o destinatário antes de repetir.' : null;

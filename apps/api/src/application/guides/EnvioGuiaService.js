@@ -104,7 +104,7 @@ export async function registrarEnvio({ guideId, canal, destino, reenviar = false
       data: { status: "pendente", erroCodigo: null, erroMensagemUsuario: null },
     });
     const envio = await tx.envioGuia.findFirst({ where: chave });
-    return { envio, jaEnviado: false, emAndamento: r.count !== 1 && envio?.status !== "pendente", reenvio: r.count === 1 && STATUS_TERMINAL.includes(existente.status) };
+    return { envio, ...(r.count === 1 && reenviar && STATUS_TERMINAL.includes(existente.status) ? { anterior:existente } : {}), jaEnviado: false, emAndamento: r.count !== 1 && envio?.status !== "pendente", reenvio: r.count === 1 && STATUS_TERMINAL.includes(existente.status) };
   }
   try {
     const envio = await tx.envioGuia.create({ data: { ...chave, status: "pendente" } });
@@ -257,6 +257,26 @@ export async function marcarFalhou({ envioId, codigo, mensagemUsuario, proximaTe
       erroMensagemUsuario: mensagemUsuario || null,
       proximaTentativaEm: proximaTentativaEm || null,
     },
+  });
+}
+
+// A negativa do servidor fica na trilha da tentativa. Não rebaixa uma entrega já aceita.
+export async function registrarRecusaDeAcesso({ envioId, tentativaId, anterior }, tx = prisma) {
+  return transacao(tx, async client => {
+    const where = { id:String(envioId), tentativaAtualId:tentativaId, status:'enviando' };
+    const audit = { status:'falhou', erroCodigo:'forbidden', erroMensagemUsuario:'Tentativa recusada por falta de autorização.' };
+    const atualizada = await client.envioGuiaTentativa.updateMany({
+      where:{ id:tentativaId, envioGuiaId:String(envioId), status:'enviando' }, data:audit,
+    });
+    if (!atualizada.count) return;
+    const restaurar = anterior?.id === envioId && STATUS_TERMINAL.includes(anterior.status);
+    await client.envioGuia.updateMany({ where, data:restaurar ? {
+      status:anterior.status, tentativaAtualId:anterior.tentativaAtualId, tentativas:anterior.tentativas,
+      providerMessageId:anterior.providerMessageId, enviadoEm:anterior.enviadoEm,
+      entregueEm:anterior.entregueEm, lidoEm:anterior.lidoEm,
+      erroCodigo:anterior.erroCodigo, erroMensagemUsuario:anterior.erroMensagemUsuario,
+      proximaTentativaEm:anterior.proximaTentativaEm,
+    } : { ...audit, proximaTentativaEm:null } });
   });
 }
 

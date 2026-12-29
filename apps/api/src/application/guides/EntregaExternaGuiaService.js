@@ -1,3 +1,4 @@
+import { avaliarAcessoEmpresaEscritorio, papelEscritorio } from '../../modules/identity/public.js';
 import { coordenarEnvioDas, exigirEnvioDasNaoCancelado } from '../../composition/envioDas.js';
 import { exigirCustodiaDasVigente, preservarConferenciaManualNaReserva } from '../../composition/custodiaSn.js';
 import { exigirCustodiaDas } from '../../modules/fiscal/publicPgdas.js';
@@ -42,8 +43,11 @@ export async function reservarSemEntregaExterna(db, guias, reservar, reenvioExpl
 export function criarEntregaExternaGuia({ db = prisma, agora = () => new Date() } = {}) {
   async function autorizar(companyId, user, tx) {
     if (!user?.id || user.accountType !== 'FIRM') throw erro('forbidden', 'Acesso restrito ao escritório.', 403);
-    const acesso = await tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: user.id } } });
-    if (acesso?.status !== 'ACTIVE' || !['ACCOUNTANT', 'FIRM_ADMIN'].includes(acesso.role)) throw erro('forbidden', 'Acesso de contador necessário nesta empresa.', 403);
+    const atual = await tx.user.findUnique({ where: { id: user.id }, select: { id:true, status:true, accountType:true, role:true } });
+    if (atual?.id !== user.id || atual.status !== 'active' || atual.accountType !== 'FIRM')
+      throw erro('forbidden', 'Acesso restrito ao escritório.', 403);
+    const link = papelEscritorio(atual) ? null : await tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: user.id } } });
+    if (!avaliarAcessoEmpresaEscritorio({ user:atual, link, minRole:'ACCOUNTANT' }).access) throw erro('forbidden', 'Acesso de contador necessário nesta empresa.', 403);
   }
   async function guia(companyId, guideId, tx, user) {
     const g = await tx.guide.findFirst({ where: { id: guideId, portalClientId: companyId } });
@@ -96,4 +100,17 @@ export function criarEntregaExternaGuia({ db = prisma, agora = () => new Date() 
     });
   }
   return { previa, registrar };
+}
+
+/** Uma negativa anterior ao transporte não constitui tentativa de entrega.
+ * Compare a própria reserva, inclusive a revisão, para não desfazer edição concorrente. */
+export async function desfazerReservaEmailNegada(db, guia, reservaEm) {
+  const { id, portalClientId, tipo, competencia, hash, emailStatus, emailAttempts,
+    emailLastError, emailNextRetryAt, updatedAt } = guia;
+  const { count } = await db.guide.updateMany({
+    where: { id, portalClientId, tipo, competencia, hash, emailStatus:'SENDING',
+      emailAttempts:Number(emailAttempts || 0) + 1, updatedAt:reservaEm },
+    data: { emailStatus, emailAttempts, emailLastError, emailNextRetryAt, updatedAt },
+  });
+  return count === 1;
 }

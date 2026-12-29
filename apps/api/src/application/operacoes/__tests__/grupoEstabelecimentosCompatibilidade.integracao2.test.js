@@ -24,7 +24,7 @@ test('produção consulta CNPJs distintos, não quantidade de linhas', async () 
   const db = individual();
   db.appSetting = { findUnique: jest.fn(async () => null) };
   db.$queryRaw = jest.fn(async () => []);
-  db.user = { findUnique: jest.fn(async () => ({ status: 'active', role: 'contador', accountType: 'FIRM' })) };
+  db.user = { findUnique: jest.fn(async () => ({ status: 'active', role: 'assistente', accountType: 'FIRM' })) };
   db.companyFirmAccess = { findMany: jest.fn(async () => ['p1', 'p2'].map(companyId => ({ companyId, status: 'ACTIVE', role: 'ACCOUNTANT' }))) };
   db.portalClient.findMany = jest.fn(async () => ['a', 'b', 'c'].map(id => ({ id, cnpj: '11222333000181' })));
   await expect(portasGrupoPgdas(db).necessario(entrada)).resolves.toBe(false);
@@ -47,7 +47,7 @@ test.each([false, true])('filial fora do acesso: composição anterior=%s', asyn
   const filial = { id: 'p2', companyId: 'c2', cnpj: '11222333000262' };
   const db = {
     $queryRaw: jest.fn(async () => []),
-    user: { findUnique: jest.fn(async () => ({ status: 'active', role: 'contador', accountType: 'FIRM' })) },
+    user: { findUnique: jest.fn(async () => ({ status: 'active', role: 'assistente', accountType: 'FIRM' })) },
     companyFirmAccess: { findMany: jest.fn(async () => [{ companyId: 'p1', status: 'ACTIVE', role: 'ACCOUNTANT' }]) },
     portalClient: {
       findUnique: jest.fn(async () => matriz),

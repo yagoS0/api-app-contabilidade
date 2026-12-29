@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { administradorGlobal, avaliarAcessoEmpresaEscritorio } from '../../../identity/public.js';
+import { papelEscritorio, avaliarAcessoEmpresaEscritorio } from '../../../identity/public.js';
 import { cnpjGrupo, erroGrupo } from '../../domain/grupoEstabelecimentosPgdas.js';
 import { persistenciaSnAtiva, opcoesGrupoSn, lerGrupoSn, gravarGrupoSn } from './persistenciaSn.js';
 const canonico = v => Array.isArray(v) ? v.map(canonico) : v && typeof v === 'object'
@@ -10,10 +10,11 @@ export function portasGrupoPgdas(db) {
     await db.$queryRaw`SELECT id FROM "User" WHERE id = ${autorId} FOR SHARE`;
     await db.$queryRaw`SELECT id FROM "CompanyFirmAccess" WHERE "userId" = ${autorId} FOR SHARE`;
     const user=await db.user.findUnique({where:{id:autorId},select:{role:true,status:true,accountType:true}});
-    if (!user || user.status!=='active' || (!administradorGlobal(user) && user.accountType!=='FIRM')) throw erroGrupo('GRUPO_ACESSO_NEGADO','Acesso não autorizado.',403);
-    const links=administradorGlobal(user)?null:await db.companyFirmAccess.findMany({where:{userId:autorId,status:'ACTIVE'}});
-    const ids=links?.filter(link=>!avaliarAcessoEmpresaEscritorio({user,link,minRole:'ACCOUNTANT'}).error).map(l=>l.companyId) ?? null;
-    if (ids && !ids.includes(portalClientId)) throw erroGrupo('GRUPO_ACESSO_NEGADO','Acesso não autorizado.',403);
+    if (!user || user.status!=='active' || user.accountType!=='FIRM') throw erroGrupo('GRUPO_ACESSO_NEGADO','Acesso não autorizado.',403);
+    if (papelEscritorio(user)) return null;
+    const links=await db.companyFirmAccess.findMany({where:{userId:autorId,status:'ACTIVE'}});
+    const ids=links.filter(link=>!avaliarAcessoEmpresaEscritorio({user,link,minRole:'ACCOUNTANT'}).error).map(l=>l.companyId);
+    if (!ids.includes(portalClientId)) throw erroGrupo('GRUPO_ACESSO_NEGADO','Acesso não autorizado.',403);
     return ids;
   }
   async function descobrir(raiz, ids = null) {

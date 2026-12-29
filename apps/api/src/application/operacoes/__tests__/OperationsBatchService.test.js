@@ -9,7 +9,7 @@ import { portasGrupoPgdas } from '../../../modules/fiscal/infrastructure/prisma/
 const pa = '2026-10', userId = 'operator';
 async function fixture() {
   const settings = new Map(), snapshots = new Map(), queue = [];
-  const user = { id: userId, role: 'contador', accountType: 'FIRM', status: 'active' };
+  const user = { id: userId, role: 'accountant', accountType: 'FIRM', status: 'active' };
   const portals = ['a', 'b', 'c'].map(id => ({ id, razao: id, cnpj: '12345678000190', companyId: `legacy-${id}`, status: 'ATIVA' }));
   const access = new Map(portals.map(p => [p.id, { companyId: p.id, status: 'ACTIVE', role: 'ACCOUNTANT' }]));
   const select = (row, fields) => !row ? null : !fields ? structuredClone(row) : Object.fromEntries(Object.keys(fields).map(k => [k, row[k]]));
@@ -204,4 +204,24 @@ test('aceite seleciona documentos somente das empresas da prévia e confere ACL 
     select: { portalClientId: true, idempotencyKey: true, simulacaoSerpro: true },
   });
   expect(f.transport).not.toHaveBeenCalled();
+});
+
+test('operador atribuído não vê item revogado entre seleção e prévia', async () => {
+  const f = await fixture();
+  f.access.get('b').status = 'REMOVED';
+  const preview = await f.preview();
+  expect(preview.items.map(i => i.companyId)).toContain('a');
+  expect([...preview.items, ...preview.blocked].map(i => i.companyId)).not.toContain('b');
+});
+
+test.each(['admin', 'contador'])('%s inclui empresas sem atribuição e perde alcance quando revogado', async role => {
+  const f = await fixture();
+  f.user.role = role;
+  f.access.clear();
+  const preview = await f.preview();
+  expect(preview.items.map(i => i.companyId)).toEqual(['a','b']);
+  expect(preview.blocked.map(i => i.companyId)).toContain('c');
+  f.user.role = 'assistente';
+  await expect(f.accept(preview)).rejects.toMatchObject({status:403});
+  expect(f.tasks.start).not.toHaveBeenCalled();
 });

@@ -1,3 +1,4 @@
+import { papelEscritorio } from '../../modules/identity/public.js';
 import { comDocumentosAutomaticosRbt12 } from '../../composition/composicaoRbt12.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { lerOperacao, salvarOperacao, validarCompetencia } from './OperationsService.js';
@@ -29,8 +30,8 @@ const PREVIEW_MS = 15 * 60_000;
 
 export async function conferirAtorOperacoes(db, userId, companyId) {
   const user = await db.user.findUnique({ where: { id: String(userId) } });
-  if (user?.status !== 'active' || !(user.role === 'admin' || user.accountType === 'FIRM')) throw fail('Acesso interno ativo não confirmado.', 403);
-  if (companyId && user.role !== 'admin') {
+  if (user?.status !== 'active' || user.accountType !== 'FIRM') throw fail('Acesso interno ativo não confirmado.', 403);
+  if (companyId && !papelEscritorio(user)) {
     const access = await db.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: String(userId) } } });
     if (access?.status !== 'ACTIVE' || !['ACCOUNTANT', 'FIRM_ADMIN'].includes(access.role)) throw fail('Seu acesso atual não permite transmitir esta empresa.', 403);
   }
@@ -78,7 +79,7 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
     return items;
   }
   async function eligible(database, companyId, competencia, userId, status = 'CONFIRMED') {
-    const actor = await conferirAtorOperacoes(database, userId, companyId);
+    await conferirAtorOperacoes(database, userId, companyId);
     await autorizarLeituraGrupo({portalClientId:companyId,competencia,autorId:userId},database);
     await conferirAutomacaoCicloFiscal({ db: database });
     await conferirPoliticaAutomacao(database, companyId);
@@ -95,18 +96,18 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
     if (current.status !== status || current.blocked || current.execution) throw fail(current.blocked || 'Apuração ainda não confirmada, alterada ou já tentada.');
     if (snapshot.idempotencyKey !== current.calculation?.calculoId) throw fail('Cálculo alterado ou sem prova persistida. Confira novamente.');
     const context = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, database);
-    await conferirExecucao(database, { companyId, competencia, userId, isAdmin: actor.role === 'admin', contextHash: context.hash,
+    await conferirExecucao(database, { companyId, competencia, userId, contextHash: context.hash,
       calculoId: snapshot.idempotencyKey, calculationProof }, (await credentials()).certificate.document);
     return { companyId, revision: current.revision, calculoId: current.calculation.calculoId, selectionHash,
       contextHash: context.hash, calculationProof };
   }
   async function preview({ userId, competencia, batchId = null }) {
     validarCompetencia(competencia);
-    const actor = await conferirAtorOperacoes(db, userId);
+    const user = await conferirAtorOperacoes(db, userId);
     const previous = batchId ? await authorizedBatch(db, batchId, userId) : null;
     if (previous && previous.competencia !== competencia) throw fail('Competência divergente.');
     const companies = previous ? (await visibleItems(db, previous, userId)).filter(i => i.state === 'WAITING').map(i => ({ id: i.companyId, razao: i.name }))
-      : await db.portalClient.findMany({ where: actor.role === 'admin' ? {} : { id: { in: (await db.companyFirmAccess.findMany({ where: { userId: String(userId), status: 'ACTIVE', role: { in: ['ACCOUNTANT', 'FIRM_ADMIN'] } }, select: { companyId: true } })).map(a => a.companyId) } }, select: { id: true, razao: true }, orderBy: { id: 'asc' } });
+      : await db.portalClient.findMany({ where: papelEscritorio(user) ? {} : { id: { in: (await db.companyFirmAccess.findMany({ where: { userId: String(userId), status: 'ACTIVE', role: { in: ['ACCOUNTANT', 'FIRM_ADMIN'] } }, select: { companyId: true } })).map(a => a.companyId) } }, select: { id: true, razao: true }, orderBy: { id: 'asc' } });
     const items = [], blocked = [];
     for (const company of companies) {
       try {
@@ -118,6 +119,7 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
         items.push({ ...item, name: company.razao || company.id });
       } catch (error) {
         if (!error.status) throw error; // Falha de leitura não é uma lista vazia.
+        if (error.status === 403) continue; // Vínculo revogado desde a seleção não expõe empresa na prévia.
         blocked.push({ companyId: company.id, name: company.razao || company.id, reason: error.message });
       }
     }
@@ -185,8 +187,9 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
           if (!old || old.state !== 'WAITING' || old.releaseRevision !== current.revision || await read(tx, attemptKey(item.companyId, p.competencia, old.releaseId))) throw fail('Item já iniciado ou alterado. Não pode ser retomado.');
         } else {
           const releaseId = randomUUID();
+          await conferirAtorOperacoes(tx, userId, item.companyId);
           const released = await saveOperation(db, item.companyId, p.competencia, userId, { action: 'release', expectedRevision: item.revision, requestId: releaseId },
-            { transaction: tx, rootDb: db, isAdmin: (await conferirAtorOperacoes(tx, userId, item.companyId)).role === 'admin' });
+            { transaction: tx, rootDb: db });
           items.push({ ...item, releaseId, releaseRevision: released.revision, state: 'WAITING' });
         }
       }
@@ -283,9 +286,9 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
         target.state = 'STARTED'; target.message = null; target.startedAt = now().toISOString();
       });
       try {
-        const actor = await conferirAtorOperacoes(db, batch.userId, companyId);
+        await conferirAtorOperacoes(db, batch.userId, companyId);
         await comAutomacaoCicloFiscal({ version: batch.policyVersion, scheduledAt: batch.acceptedAt }, () => comAutomacaoEmpresa(companyId,
-          () => execute(db, { companyId, competencia: batch.competencia, userId: batch.userId, isAdmin: actor.role === 'admin', revision: item.releaseRevision },
+          () => execute(db, { companyId, competencia: batch.competencia, userId: batch.userId, revision: item.releaseRevision },
             { ...executionDeps, credentials, beforeDispatch: (tx, options) => dispatchGuard(tx, batch, item, options) }), db), db);
         await mutate(batch, value => { value.items.find(i => i.companyId === companyId).state = 'DONE'; });
       } catch {

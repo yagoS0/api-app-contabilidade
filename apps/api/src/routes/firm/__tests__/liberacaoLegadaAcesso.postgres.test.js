@@ -50,7 +50,7 @@ function appFor(user) {
 }
 
 const run = process.env.ALTAN_TESTE_POSTGRES === '1' ? test : test.skip;
-run.each(['liberar', 'revogar'])('PostgreSQL HTTP %s: vínculo persistido, lote negado sem efeitos e isolamento', async operation => {
+run.each(['liberar', 'revogar'])('PostgreSQL HTTP %s: permissão funcional, revogação e carteira integral sem atribuição', async operation => {
   const url = new URL(process.env.DATABASE_URL);
   if (!['postgres:', 'postgresql:'].includes(url.protocol) || url.hostname !== '127.0.0.1'
       || url.pathname !== '/altan_piloto_governance_test' || url.search) throw Error('Exige banco PostgreSQL sintético do piloto.');
@@ -67,34 +67,33 @@ run.each(['liberar', 'revogar'])('PostgreSQL HTTP %s: vínculo persistido, lote 
     const guideB = await mockPg.guide.create({ data: { ...common, hash: `b-${suffix}`, portalClientId: b.id } });
     const before = await mockPg.guide.findMany({ where: { id: { in: [guideA.id, guideB.id] } }, orderBy: { id: 'asc' } });
     const app = appFor(user);
+    const assistente = await mockPg.user.create({data:{email:'assistente-'+suffix+'@example.test',passwordHash:'SYNTHETIC',role:'assistente',accountType:'FIRM',status:'active'}});
     const item = id => ({ portalClientId: id, competencia: '2026-10' });
     const route = `/guides/${operation}-cliente`;
-    const deny = async (items, expected = 'forbidden') => {
+    const deny = async (items, actor = assistente) => {
       mockEffects.length = 0; sendCompanyGuidesEmail.mockClear();
-      await request(app).post(route).send({ items, companyId: a.id, permitidas: [b.id] }).expect(403, { error: expected });
+      await request(appFor(actor)).post(route).send({items,companyId:a.id,permitidas:[b.id],role:'admin'}).expect(403, {error:'forbidden_admin_or_contador_only'});
       expect(mockEffects).toEqual([]);
       expect(sendCompanyGuidesEmail).not.toHaveBeenCalled();
       expect(await mockPg.guide.findMany({ where: { id: { in: [guideA.id, guideB.id] } }, orderBy: { id: 'asc' } })).toEqual(before);
     };
     await deny([item(b.id)]);
-    await deny([item(a.id), item(b.id)]);
     await deny([item(randomUUID())]);
-    for (const status of ['REMOVED', 'INACTIVE']) {
-      await mockPg.companyFirmAccess.update({ where: { id: link.id }, data: { status } });
-      await deny([item(a.id)]);
-    }
-    await mockPg.companyFirmAccess.update({ where: { id: link.id }, data: { status: 'ACTIVE', role: 'STAFF' } });
-    await deny([item(a.id)], 'insufficient_role');
-    await mockPg.companyFirmAccess.update({ where: { id: link.id }, data: { role: 'ACCOUNTANT' } });
+    // Atribuição não substitui o papel funcional e o papel revogado é relido.
+    const revogado = await mockPg.user.update({where:{id:user.id},data:{role:'assistente'}});
+    await deny([item(a.id)], revogado);
+    await mockPg.user.update({where:{id:user.id},data:{role:'contador'}});
+    await mockPg.companyFirmAccess.update({where:{id:link.id},data:{status:'REMOVED'}});
     mockEffects.length = 0; sendCompanyGuidesEmail.mockClear();
-    const response = await request(app).post(route).send({ items: [item(a.id)] }).expect(200);
-    expect(response.body).toMatchObject({ ok: true, total: 1, results: [{ portalClientId: a.id, competencia: '2026-10', ok: true, [operation === 'liberar' ? 'liberadas' : 'revogadas']: 1 }] });
+    const response = await request(app).post(route).send({ items: [item(a.id),item(b.id)] }).expect(200);
+    expect(response.body).toMatchObject({ ok: true, total: 2, results: [{ portalClientId: a.id, competencia: '2026-10', ok: true, [operation === 'liberar' ? 'liberadas' : 'revogadas']: 1 },{portalClientId:b.id,ok:true,[operation === 'liberar' ? 'liberadas' : 'revogadas']:1}] });
     expect((await mockPg.guide.findUnique({ where: { id: guideA.id } })).liberadaCliente).toBe(!initialReleased);
-    expect(await mockPg.guide.findUnique({ where: { id: guideB.id } })).toEqual(before.find(g => g.id === guideB.id));
-    expect(sendCompanyGuidesEmail).toHaveBeenCalledTimes(operation === 'liberar' ? 1 : 0);
+    expect((await mockPg.guide.findUnique({where:{id:guideB.id}})).liberadaCliente).toBe(!initialReleased);
+    expect(sendCompanyGuidesEmail).toHaveBeenCalledTimes(operation === 'liberar' ? 2 : 0);
     if (operation === 'liberar') {
       expect(mockEffects).toContain('transaction');
       expect(sendCompanyGuidesEmail).toHaveBeenCalledWith({ portalClientId: a.id, competencia: '2026-10' });
+      expect(sendCompanyGuidesEmail).toHaveBeenCalledWith({ portalClientId: b.id, competencia: '2026-10' });
     }
   } finally { await mockPg.$disconnect(); }
 });

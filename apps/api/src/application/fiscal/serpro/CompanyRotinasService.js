@@ -83,9 +83,9 @@ export async function seedRotinasFromLegacy() {
 }
 
 /** Leitura sem mutações. Ausência de escolha é desligado, independentemente do regime. */
-export async function listCompanyRotinas() {
+export async function listCompanyRotinas(vinculo) {
   const portalRows = await prisma.portalClient.findMany({
-    where: { cnpj: { not: "" } },
+    where: { cnpj: { not: "" }, ...(vinculo ? {companyFirmAccess:{some:vinculo}} : {}) },
     select: { id: true, razao: true, cnpj: true, status: true, companyId: true },
     orderBy: { razao: "asc" },
   });
@@ -101,6 +101,7 @@ export async function listCompanyRotinas() {
   const legacyMap = new Map(legacy.map((c) => [c.id, c]));
 
   const rows = await prisma.companyRotina.findMany({
+    where: {portalClientId: {in:portalRows.map(p=>p.id)}},
     select: { portalClientId: true, rotina: true, enabled: true },
   });
   const porEmpresa = new Map();
@@ -135,7 +136,7 @@ export async function listCompanyRotinas() {
  * Salva em lote. `items` = [{ companyId, rotinas: { das: true, ... } }].
  * Só mexe nas rotinas presentes no payload — o resto da empresa fica como está.
  */
-export async function saveCompanyRotinas(items) {
+export async function saveCompanyRotinas(items, autorizar) {
   if (!Array.isArray(items) || items.length === 0) return { atualizadas: 0 };
 
   let atualizadas = 0;
@@ -147,6 +148,7 @@ export async function saveCompanyRotinas(items) {
       if (rotinas[rotina] === undefined) continue;
       const enabled = rotinas[rotina] === true;
       // eslint-disable-next-line no-await-in-loop
+      await autorizar?.(portalClientId);
       await prisma.companyRotina.upsert({
         where: { portalClientId_rotina: { portalClientId, rotina } },
         create: { portalClientId, rotina, enabled },

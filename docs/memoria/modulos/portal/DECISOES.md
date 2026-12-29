@@ -3,3 +3,7 @@
 Pergunta de orientação — A autorização depende do vínculo vigente com a empresa e da ação pretendida.
 
 Valide a redação, a vigência e o estado de aprovação na [fonte oficial](../../../../REGRAS_OPERACIONAIS.md) pelos IDs do [mapa temático](REGRAS.md). O coordenador mantém aqui apenas referências às decisões relevantes. Propostas permanecem separadas das decisões aprovadas.
+
+29/12/2026 · [44.3](../../../../REGRAS_OPERACIONAIS.md) · Decisão transitória substituída no Focal86. Sem cadastro de escritório comprovado, o proprietário exige vínculo ativo por empresa também para administrador e contador. Revogação imediata, preservando os demais vínculos.
+
+29/12/2026 · [44.3](../../../../REGRAS_OPERACIONAIS.md) · Escritório único. Mestre e contador ativos alcançam todas as empresas atuais e futuras dentro das permissões funcionais. Assistente requer atribuição ativa e cliente requer vínculo ativo de cliente. Cadastro por permissão funcional e gestão de usuários e atribuições pelo mestre.

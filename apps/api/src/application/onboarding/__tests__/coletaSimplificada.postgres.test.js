@@ -82,7 +82,7 @@ test('PostgreSQL: provisionamento de titular/endereço/IPTU, edição posterior 
   let conferido = false;
   try {
     await expect(db.$transaction(async tx => {
-      await tx.user.create({ data: { id: actorId, email: `contador-${tag}@example.invalid`, passwordHash: 'hash-sintetico', role: 'contador' } });
+      await tx.user.create({ data: { id: actorId, email: `contador-${tag}@example.invalid`, passwordHash: 'hash-sintetico', role: 'contador', accountType: 'FIRM', status: 'active' } });
       prismaProvisionamento.$transaction = callback => callback(tx);
       await provisionarEmpresa({ actorUserId: actorId, body: {
         ownerEmail: email, ownerName: 'Pessoa Sintética', ownerPassword: 'SenhaSintetica!2026',

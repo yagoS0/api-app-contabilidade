@@ -14,13 +14,13 @@ const suite=process.env.ALTAN_TESTE_POSTGRES==='1'?describe:describe.skip;
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {resolve,promise};};
 jest.setTimeout(30000);
 suite('017 upload e fechamento PostgreSQL isolado',()=>{
- let db,other,user,portal,link,parsed,bytes;
+ let db,other,user,portal,parsed,bytes;
  beforeAll(()=>{const u=new URL(process.env.DATABASE_URL);if(process.env.NODE_ENV!=='test'||u.hostname!=='127.0.0.1'||u.port!=='55490'||u.pathname!=='/altan_piloto_governance_test')throw Error('isolated pilot required');db=new PrismaClient();other=new PrismaClient();});
  afterAll(async()=>{await db?.$disconnect();await other?.$disconnect();await prisma.$disconnect();});
  beforeEach(async()=>{
   user=await db.user.create({data:{email:randomUUID()+'@example.test',passwordHash:'SYNTHETIC',role:'contador',accountType:'FIRM',status:'active'}});
   portal=await db.portalClient.create({data:{razao:'017 SYNTHETIC',cnpj:(BigInt('0x'+randomUUID().replace(/-/g,''))%100000000000000n).toString().padStart(14,'0')}});
-  link=await db.companyFirmAccess.create({data:{companyId:portal.id,userId:user.id,role:'ACCOUNTANT',status:'ACTIVE'}});
+  await db.companyFirmAccess.create({data:{companyId:portal.id,userId:user.id,role:'ACCOUNTANT',status:'ACTIVE'}});
   bytes=Buffer.from('%PDF-synthetic-'+randomUUID());
   parsed={cnpj:portal.cnpj,tipo:'DARF',competencia:'2026-08',valor:120,vencimento:'2026-09-20'};
   GuideParserClient.create.mockReturnValue({parsePdf:async()=>parsed,getParserSource:()=> 'SYNTHETIC'});
@@ -31,8 +31,8 @@ suite('017 upload e fechamento PostgreSQL isolado',()=>{
   const first=await upload();expect(first.guide.status).toBe('PROCESSED');expect(first.warnings).toEqual([]);
   await upload();expect(await db.guide.count({where:{portalClientId:portal.id}})).toBe(1);expect(await db.accountingEntry.count({where:{portalClientId:portal.id}})).toBe(1);
  });
- test('UGI02/03 revogação durante parser não deixa guia, parcela nem provisão',async()=>{
-  GuideParserClient.create.mockReturnValue({parsePdf:async()=>{await other.companyFirmAccess.update({where:{id:link.id},data:{status:'REMOVED'}});return parsed;}});
+ test('UGI02/03 desativação do contador durante parser não deixa guia, parcela nem provisão',async()=>{
+  GuideParserClient.create.mockReturnValue({parsePdf:async()=>{await other.user.update({where:{id:user.id},data:{status:'inactive'}});return parsed;}});
   await expect(upload({isParcelamento:true,parcelamentoTipo:'OUTRO',numeroParcela:1})).rejects.toMatchObject({code:'forbidden'});
   for(const model of ['guide','parcelamento','accountingEntry'])expect(await db[model].count({where:{portalClientId:portal.id}})).toBe(0);
  });
@@ -53,7 +53,10 @@ suite('017 upload e fechamento PostgreSQL isolado',()=>{
  test('UGI14 lote conserva empresa/competência de cada aviso e isola recusa',async()=>{
   await fechar(db);
   const otherPortal=await db.portalClient.create({data:{razao:'017 NO ACCESS',cnpj:(BigInt('0x'+randomUUID().replace(/-/g,''))%100000000000000n).toString().padStart(14,'0')}});
-  GuideParserClient.create.mockReturnValue({getParserSource:()=> 'SYNTHETIC',parsePdf:async({filename})=>({...parsed,cnpj:filename==='blocked.pdf'?otherPortal.cnpj:portal.cnpj})});
+  GuideParserClient.create.mockReturnValue({getParserSource:()=> 'SYNTHETIC',parsePdf:async({filename})=>{
+   if(filename==='blocked.pdf') await other.user.update({where:{id:user.id},data:{status:'inactive'}});
+   return {...parsed,cnpj:filename==='blocked.pdf'?otherPortal.cnpj:portal.cnpj};
+  }});
   const result=await processUploadedGuides({autorId:user.id,files:[{originalname:'allowed.pdf',buffer:bytes},{originalname:'blocked.pdf',buffer:Buffer.from('%PDF-other-'+randomUUID())}]});
   expect(result.processed).toBe(1);expect(result.errors).toBe(1);expect(result.results[1].code).toBe('forbidden');
   expect(result.warnings).toEqual([expect.objectContaining({companyId:portal.id,competencia:'2026-08'})]);

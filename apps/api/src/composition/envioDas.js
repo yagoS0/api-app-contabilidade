@@ -1,5 +1,5 @@
 import { exigirDocumentoInss, inssSerproMensal } from '../modules/guides/public.js';
-import { avaliarAcessoEmpresaEscritorio } from '../modules/identity/public.js';
+import { avaliarAcessoEmpresaEscritorio, papelEscritorio } from '../modules/identity/public.js';
 import { exigirGuiaAtiva } from '../modules/guides/domain/classificacaoDocumento.js';
 import { destinatariosDeEnvio } from '../application/whatsapp/ContatoWhatsappService.js';
 import { pedidoManualEnvioAtual } from '../application/tasks/ManualTaskService.js';
@@ -24,9 +24,8 @@ export async function exigirEnvioDasNaoCancelado(guia, db) {
   const pedido = pedidoManualEnvioAtual();
   const cancelamento = guia.extracted.cancelamentoEnvioDas || {id:guia.extracted.novaReferenciaGuia.criadaEm,canceladoEm:guia.extracted.novaReferenciaGuia.criadaEm};
   if (pedido && pedido.cancelamentos.has(guia.id) && pedido.cancelamentos.get(guia.id)===(cancelamento.id || cancelamento.canceladoEm) && new Date(pedido.aceitoEm).getTime() > new Date(cancelamento.canceladoEm).getTime()) {
-    const user = await db.user.findUnique({where:{id:pedido.autorId}});
-    const acesso = await db.companyFirmAccess.findUnique({where:{companyId_userId:{companyId:guia.portalClientId,userId:pedido.autorId}}});
-    if (user?.status==='active' && user.accountType==='FIRM' && avaliarAcessoEmpresaEscritorio({user,link:acesso,minRole:'ACCOUNTANT'}).access) return;
+    await exigirAcessoEnvioManual(db,pedido.autorId,guia.portalClientId);
+    return;
   }
   throw erro('SN_DAS_ENVIO_CANCELADO', 'O envio desta guia foi cancelado. Confira o documento antes de uma nova solicitação.');
 }
@@ -37,23 +36,17 @@ export async function coordenarEnvioDas(tx, guias) {
   for (const [, guia] of scopes) await coordenarEscopoLocal(tx, guia);
 }
 // Mesmo papel de escrita do reenvio manual após cancelamento. Releitura do
-// usuário e do vínculo no servidor, inclusive se o pedido já entrou na fila.
+// perfil funcional no servidor, inclusive se o pedido já entrou na fila.
 export async function exigirUsuarioEnvioManual(db, userId) {
   const negar = () => Object.assign(new Error('Acesso à empresa não confirmado.'), { code:'forbidden', status:403 });
   if (!userId) throw negar();
   const user = await db.user.findUnique({where:{id:userId}, select:{id:true,role:true,status:true,accountType:true}});
-  if (user?.id !== userId || user.status !== 'active' || user.accountType !== 'FIRM'
-      || !['admin','contador'].includes(user.role)) throw negar();
+  if (user?.id !== userId || !papelEscritorio(user)) throw negar();
   return user;
 }
 export async function exigirAcessoEnvioManual(db, userId, companyId) {
-  const user = await exigirUsuarioEnvioManual(db,userId);
-  const negar = () => Object.assign(new Error('Acesso à empresa não confirmado.'), { code:'forbidden', status:403 });
-  if (!companyId) throw negar();
-  const link = user.role === 'admin' ? null : await db.companyFirmAccess.findUnique({
-    where:{companyId_userId:{companyId,userId}}, select:{role:true,status:true},
-  });
-  if (!avaliarAcessoEmpresaEscritorio({user,link,minRole:'ACCOUNTANT'}).access) throw negar();
+  if (!companyId) throw Object.assign(new Error('Acesso à empresa não confirmado.'), { code:'forbidden', status:403 });
+  await exigirUsuarioEnvioManual(db, userId);
 }
 
 export async function conferirEnvioDasAntesEfeito(guia, db, pedidoDireto = null) {

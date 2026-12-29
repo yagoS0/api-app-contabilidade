@@ -25,7 +25,7 @@ function banco({ atual = false, historico = false, acesso = ['p1', 'p2', 'p3'], 
     apuracaoSnapshot: historico ? [{ portalClientId: 'p1', competencia, estado: 'pendente',
       receitaInterna: 900, simulacaoSerpro: { historico: [{ _portalCalculo: vinculo }] } }] : [],
     appSetting: atual ? [{ key: `pgdas_grupo:11222333:${competencia}`, value: grupo }] : [],
-    user: [{ id: 'operador', role: 'contador', status: 'active', accountType: 'FIRM' }],
+    user: [{ id: 'operador', role: 'assistente', status: 'active', accountType: 'FIRM' }],
     companyFirmAccess: acesso.map(companyId => ({ userId: 'operador', companyId, status: 'ACTIVE', role: 'ACCOUNTANT' })),
   };
   const matches = (row, where = {}) => Object.entries(where).every(([key, value]) => {
@@ -111,7 +111,7 @@ const raw = process.env.ALTAN_GOVERNANCE_TEST_DATABASE_URL;
       const id = randomUUID();
       const raiz = String(parseInt(id.replace(/-/g, '').slice(0, 8), 16)).padStart(8, '0').slice(-8);
       const client = await tx.client.create({ data: { name: 'SYNTHETIC', login: id, email: `${id}@example.test`, passwordHash: 'not-a-login' } });
-      const user = await tx.user.create({ data: { email: `grupo-${id}@example.test`, passwordHash: 'not-a-login', role: 'contador', status: 'active', accountType: 'FIRM' } });
+      const user = await tx.user.create({ data: { email: `grupo-${id}@example.test`, passwordHash: 'not-a-login', role: 'assistente', status: 'active', accountType: 'FIRM' } });
       const membros = [];
       for (const sufixo of ['000100', '000200']) {
         const company = await tx.company.create({ data: { clientId: client.id, razaoSocial: 'SYNTHETIC', cnpj: raiz + sufixo, atividades: [] } });

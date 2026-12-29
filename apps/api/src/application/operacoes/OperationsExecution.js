@@ -1,3 +1,4 @@
+import { acessoOperacoes } from './OperationsAccess.js';
 import { janelaRbt12 } from '../../modules/fiscal/domain/composicaoHistoricaRbt12.js';
 import { exigirGrupoEstabelecimentos } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { comDocumentosAutomaticosRbt12, conferirTextoDocumentoRbt12 } from '../../composition/composicaoRbt12.js';
@@ -90,13 +91,10 @@ export async function conferirEvolucaoDocumental(db, { companyId, competencia, r
   }
   return evidence;
 }
-export async function conferirExecucao(db, { companyId, competencia, userId, isAdmin, contextHash, releaseId, calculoId, calculationProof, despachoDocumental = false }, procurador) {
+export async function conferirExecucao(db, { companyId, competencia, userId, contextHash, releaseId, calculoId, calculationProof, despachoDocumental = false }, procurador) {
   await exigirGrupoEstabelecimentos({portalClientId:companyId,competencia,autorId:userId,grupoEstabelecimentos:calculationProof?.formulario?.grupoEstabelecimentos},db);
   await conferirCalculoManualOperacoes(db, companyId, competencia, { autorId: userId });
-  if (!isAdmin) {
-    const access = await db.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: String(userId) } } });
-    if (access?.status !== 'ACTIVE' || !['ACCOUNTANT', 'FIRM_ADMIN'].includes(access.role)) throw fail('Acesso à empresa alterado. Execução bloqueada.');
-  }
+  if (!await acessoOperacoes(db, userId, companyId)) throw fail('Acesso à empresa alterado. Execução bloqueada.');
   if (await db.pendenciaPosFechamento.count({ where: { portalClientId: companyId, competencia, resolvida: false } })) throw fail('Nota ou evento posterior à apuração. Revise a competência antes de transmitir.');
   const context = await contextoOrigemCalculo({ portalClientId: companyId, competencia }, db);
   if (context.hash !== contextHash) {

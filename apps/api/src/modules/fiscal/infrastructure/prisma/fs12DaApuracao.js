@@ -1,7 +1,7 @@
 import {coordenarEscopoFs12,serializacaoFs12} from './coordenacaoFs12.js';
 import { createHash } from 'node:crypto';
 import { prisma } from '../../../../infrastructure/db/prisma.js';
-import { administradorGlobal, avaliarAcessoEmpresaEscritorio } from '../../../identity/public.js';
+import { avaliarAcessoEmpresaEscritorio } from '../../../identity/public.js';
 import { interpretarContextoMensalFs12 } from '../../domain/contextoMensalFs12.js';
 import { erroFs12 } from '../../domain/serieManualFs12.js';
 import { revalidarFontesFs12 } from './fontesFs12.js';
@@ -32,9 +32,9 @@ export function criarPersistenciaFs12(db = prisma, {coordenacaoExterna=false, co
               await tx.$queryRaw`SELECT id FROM "CompanyFirmAccess" WHERE "userId" = ${autorId} AND "companyId" = ${portalClientId} FOR SHARE`;
             }
             const user = await tx.user.findUnique({ where: { id: autorId }, select: { role: true, status: true, accountType: true } });
-            if (!user || user.status !== 'active' || (!administradorGlobal(user) && String(user.accountType || '').trim().toUpperCase() !== 'FIRM'))
+            if (!user || user.status !== 'active' || (String(user.accountType || '').trim().toUpperCase() !== 'FIRM'))
               throw erroFs12('FS12_ACESSO_NEGADO', 'Acesso não autorizado.', 403);
-            const link = administradorGlobal(user) ? null : await tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId: portalClientId, userId: autorId } } });
+            const link = await tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId: portalClientId, userId: autorId } } });
             const acesso = avaliarAcessoEmpresaEscritorio({ user, link, minRole: 'ACCOUNTANT' });
             if (acesso.error) throw erroFs12(acesso.error, 'Acesso não autorizado.', acesso.status);
           },

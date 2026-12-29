@@ -38,6 +38,7 @@ async function confirmarPagamentoParcelaInterna({ portalClientId, parcelaId, for
   const intervalo = force ? 15 * 60_000 : 24 * 60 * 60_000;
   if (p.pagamentoConsultadoEm && agora - new Date(p.pagamentoConsultadoEm) < intervalo) return { ok: true, skipped: "intervalo_minimo", proximaConsultaEm: new Date(+new Date(p.pagamentoConsultadoEm) + intervalo) };
   // Reserva persistente antes da chamada: concorrência/reinício não multiplicam chamadas pagas.
+  await assertActive();
   const reserva = await prisma.parcela.updateMany({ where: { id: p.id, portalClientId, pagamentoConsultadoEm: p.pagamentoConsultadoEm || null,
     origemBaixa: null, OR: [{ pagamentoStatus: null }, { pagamentoStatus: { not: "CONFIRMADO" } }] },
     data: { pagamentoConsultadoEm: agora, pagamentoErro: null } });
@@ -63,6 +64,7 @@ async function confirmarPagamentoParcelaInterna({ portalClientId, parcelaId, for
       anoMesParcela: p.anoMesParcela, numeroParcela: p.numeroParcela,
       numeroDocumento: extracted.numeroDocumento ?? extracted.numeroDas, valorMinimo: minimo,
       principalEsperado: extracted.principal ?? extracted.valorPrincipal ?? principalDocumental ?? principalPdf });
+    await assertActive();
     await prisma.$transaction(async tx => {
       // Trava a prestação e reavalia baixa manual registrada durante a consulta.
       const gravada = await tx.parcela.updateMany({ where: { id: p.id, portalClientId, origemBaixa: null,
@@ -81,12 +83,13 @@ async function confirmarPagamentoParcelaInterna({ portalClientId, parcelaId, for
     return { ok: true, pago: r.status === "CONFIRMADO", status: r.status, motivo: r.motivo || null, parcelaId: p.id,
       comprovante: r.comprovante || null, origem: r.status === "CONFIRMADO" ? "SERPRO" : null };
   } catch (err) {
+    if ([403,409].includes(err.status)) throw err;
     await prisma.parcela.updateMany({ where: { id: p.id, portalClientId, pagamentoConsultadoEm: agora }, data: { pagamentoErro: err.code || "CONSULTA_FALHOU" } });
     throw err;
   }
 }
 
-export async function confirmarPagamentosParcelasEmLote({ portalClientIds, logger = null, limite = 500, assertActive = () => {}, scheduledAt = null } = {}) {
+export async function confirmarPagamentosParcelasEmLote({ authorizeCompany, portalClientIds, logger = null, limite = 500, assertActive = () => {}, scheduledAt = null } = {}) {
   const ids = [...new Set((portalClientIds || []).filter(Boolean))];
   if (!ids.length) return { results: [], total: 0 };
   const results = [];
@@ -107,8 +110,9 @@ export async function confirmarPagamentosParcelasEmLote({ portalClientIds, logge
     for (const p of rows) {
       if (consultas >= limite) break;
       await assertActive();
+      await authorizeCompany?.(p.portalClientId);
       try {
-        const r = await comAutomacaoEmpresa(p.portalClientId, () => confirmarPagamentoParcela({ portalClientId: p.portalClientId, parcelaId: p.id, logger, assertActive, scheduledAt }));
+        const r = await comAutomacaoEmpresa(p.portalClientId, () => confirmarPagamentoParcela({ portalClientId: p.portalClientId, parcelaId: p.id, logger, assertActive: async () => { await assertActive(); await authorizeCompany?.(p.portalClientId); }, scheduledAt }));
         if (!r.skipped) consultas++;
         const aviso = null; // Avisos são exclusivos da agenda diária de WhatsApp.
         results.push({ companyId: p.portalClientId, razao: p.parcelamento?.portalClient?.razao || null, competencia: p.anoMesParcela,

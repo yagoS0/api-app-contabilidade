@@ -1,3 +1,4 @@
+import { acessoOperacoes } from './OperationsAccess.js';
 import { conferirEvolucaoDocumental } from './OperationsExecution.js';
 import { lerRegistrosOperacaoAutorizados } from '../../composition/grupoEstabelecimentosPgdas.js';
 import { comDocumentosAutomaticosRbt12 } from '../../composition/composicaoRbt12.js';
@@ -104,7 +105,7 @@ export async function lerOperacao(db, companyId, competencia, { rootDb = db, fis
     calculation: historicoComprovado ? historico : recovery.calculoRecuperavel || recovery.calculoSalvo || null };
 }
 
-export async function salvarOperacao(db, companyId, competencia, userId, input, { isAdmin = false, transaction = null, rootDb = db } = {}) {
+export async function salvarOperacao(db, companyId, competencia, userId, input, { transaction = null, rootDb = db } = {}) {
   validarCompetencia(competencia);
   const { action, expectedRevision, requestId, schedule } = input || {};
   if (!['confirm', 'review', 'release', 'schedule'].includes(action) || !/^[a-f0-9]{64}$/.test(expectedRevision || '') || !/^[\w-]{8,100}$/.test(requestId || '')) throw fail('Atualize os dados e confira a ação escolhida.', 422);
@@ -113,10 +114,7 @@ export async function salvarOperacao(db, companyId, competencia, userId, input, 
   const requestHash = hash([companyId, competencia, action, expectedRevision, schedule ?? null]);
   const write = async tx => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${keyFor(companyId, competencia)}))::text`;
-    if (!isAdmin) {
-      const access = await tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: String(userId) } } });
-      if (access?.status !== 'ACTIVE' || !['ACCOUNTANT', 'FIRM_ADMIN'].includes(access.role)) throw fail('Seu acesso não permite alterar esta empresa.', 403);
-    }
+    if (!await acessoOperacoes(tx, userId, companyId)) throw fail('Seu acesso não permite alterar esta empresa.', 403);
     const previousRequest = await tx.appSetting.findUnique({ where: { key: requestKey } });
     if (previousRequest) {
       if (previousRequest.value.hash !== requestHash) throw fail('Solicitação já utilizada para outra alteração.');

@@ -21,7 +21,8 @@ function fixture() {
  }
  const audit = {empresa:{portalClientId:'a'},competencia:'2026-10',totalAchados:0,foraDaConferencia:{total:0},manutencao:{notasNaoLidas:0},perguntas:[1,2,3].map(id=>({id:String(id),situacao:'CONFERIDA',achados:[],naoAvaliadas:[]}))};
  const db = {
-  user:{findUnique:jest.fn(async()=>({id:'user',role:'admin',status:'active'}))},
+  companyFirmAccess: { findUnique: jest.fn(async () => ({ role: 'FIRM_ADMIN', status: 'ACTIVE' })) },
+    user:{findUnique:jest.fn(async()=>({id:'user',role: 'admin', accountType: 'FIRM', status:'active'}))},
   portalClient:{findUnique:jest.fn(async()=>({id:'a',companyId:'legacy',cnpj:'12345678000199',status:'ATIVA'}))},
   company:{findUnique:jest.fn(async()=>({regimeTributario:'SIMPLES'}))},
   regimeHistorico:{findMany:jest.fn(async()=>[{regime:'SIMPLES',vigenciaInicio:'2020-01-01'}])},

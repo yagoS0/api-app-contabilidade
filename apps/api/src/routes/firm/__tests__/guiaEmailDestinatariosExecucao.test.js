@@ -62,7 +62,8 @@ beforeEach(() => {
   // A conferência/reserva também lê evidências de entrega externa antes do transporte.
   prisma.envioGuia.findMany.mockResolvedValue([]);
   prisma.envioGuia.findUnique.mockResolvedValue(null);
-  prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
+  prisma.companyFirmAccess.findUnique.mockResolvedValue({status:'ACTIVE',role:'FIRM_ADMIN'});
+  prisma.companyFirmAccess.findMany.mockResolvedValue([{companyId:'emp1'}]);
   prisma.portalClient.findUnique.mockImplementation(async ({ where }) => ({ id: where.id, razao: "Empresa sintética", cnpj: "00000000000000", guideNotificationEmail: "legado@example.com" }));
   prisma.contatoWhatsapp.findMany.mockImplementation(async ({ where }) => contatos.filter((c) => c.portalClientId === where.portalClientId && (where.ativo === undefined || c.ativo === where.ativo)));
   prisma.guide.findUnique.mockImplementation(async ({ where }) => guias.find((g) => g.id === where.id) || null);
@@ -79,7 +80,14 @@ beforeEach(() => {
     Object.assign(row, data);
     return { ...row };
   });
-  prisma.guide.updateMany.mockResolvedValue({ count: 1 });
+  prisma.guide.updateMany.mockImplementation(async ({where,data}) => {
+    if (where.emailStatus === 'SENDING' && typeof where.id === 'string') {
+      const row = guias.find(g => g.id === where.id);
+      if (!row || Object.entries(where).some(([k,v])=>row[k] !== v)) return {count:0};
+      Object.assign(row, data);
+    }
+    return {count:1};
+  });
   prisma.guideIngestionLock.create.mockResolvedValue({ id: "lock" });
   prisma.guideIngestionLock.update.mockResolvedValue({});
   fetchOriginal = globalThis.fetch;
@@ -222,6 +230,7 @@ describe("lote pendente informa e deixa para trás as guias sem e-mail", () => {
   });
   it("guia sem canal na primeira página não impede envio válido da página seguinte", async () => {
     guias.push(guia("g2", "emp2"));
+    prisma.companyFirmAccess.findMany.mockResolvedValue([{companyId:'emp1'},{companyId:'emp2'}]);
     contatos = [contato("permitido@example.com", { portalClientId: "emp2" })];
     const r = await request(app).post("/firm/guides/emails/send-pending").send({ batchSize: 1, maxBatches: 10 });
     expect(r.status).toBe(200);
@@ -251,10 +260,11 @@ describe('Focal69 — autorização de reenvio direto', () => {
     : request(app).post('/firm/guides/g1/resend-email').send({});
   describe.each([true, false])('lote %s', lote => {
     test.each([
-      ['sem vínculo', null],
-      ['vínculo revogado', { status: 'REMOVED', role: 'ACCOUNTANT' }],
-      ['papel sem escrita', { status: 'ACTIVE', role: 'STAFF' }],
-    ])('nega %s antes da reserva', async (_, link) => {
+      ['assistente sem atribuição', { role: 'assistente' }, null],
+      ['conta revogada durante a sessão', {status:'inactive'}, {status:'ACTIVE',role:'ACCOUNTANT'}],
+      ['cliente com papel autodeclarado', {accountType:'CLIENT',role:'admin'}, {status:'ACTIVE',role:'FIRM_ADMIN'}],
+    ])('nega %s antes da reserva', async (_, atual, link) => {
+      prisma.user.findUnique.mockResolvedValue({ ...usuario, ...atual });
       prisma.companyFirmAccess.findUnique.mockResolvedValue(link);
       const r = await enviar(lote);
       expect(r.status).toBe(403);
@@ -272,26 +282,31 @@ describe('Focal69 — autorização de reenvio direto', () => {
       const r = await enviar(lote);
       expect(transported).toBe(false);
       expect(mockSend).toHaveBeenCalledTimes(1);
-      expect(lote ? r.body.result.sent : r.body.sent).toBe(lote ? 0 : false);
+      expect(r.status).toBe(403);
+      expect(r.body.error).toBe('forbidden');
+      expect(guias[0].emailAttempts).toBe(3);
+      expect(guias[0].emailStatus).toBe('SENT');
       expect(guias[0].emailSentAt).toEqual(new Date('2026-08-12'));
       expect(guias[0].emailNextRetryAt).toBeFalsy();
     });
-    test('preserva o caminho autorizado', async () => {
+    test.each(['admin','contador'])('preserva o caminho autorizado de %s sem atribuição', async role => {
+      usuario.role = role;
+      prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
       const r = await enviar(lote);
       expect(r.status).toBe(200);
       expect(lote ? r.body.result.sent : r.body.sent).toBe(lote ? 1 : true);
       expect(mockSend).toHaveBeenCalledTimes(1);
     });
   });
-  test('lote de pendentes limita a retomada de ERROR às empresas autorizadas', async () => {
+  test('contador retoma ERROR das empresas do escritório sem atribuição prévia', async () => {
     guias = [guia('g1'),guia('g2','emp2')].map(g=>({...g,emailStatus:'ERROR',emailNextRetryAt:new Date(0)}));
     contatos.push(contato('outra@example.com',{portalClientId:'emp2'}));
     prisma.companyFirmAccess.findMany.mockResolvedValue([{companyId:'emp1'}]);
     const r = await request(app).post('/firm/guides/emails/send-pending').send({});
     expect(r.status).toBe(200);
-    expect(r.body.result.totalProcessed).toBe(1);
-    expect(guias.map(g=>g.emailStatus)).toEqual(['SENT','ERROR']);
-    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(r.body.result.totalProcessed).toBe(2);
+    expect(guias.map(g=>g.emailStatus)).toEqual(['SENT','SENT']);
+    expect(mockSend).toHaveBeenCalledTimes(2);
   });
   test.each([
     {paymentStatus:'PAID'}, {clienteConfirmouEm:new Date()}, {baixada:true},
@@ -315,14 +330,15 @@ describe('Focal69 — autorização de reenvio direto', () => {
       expect(transported).toBe(false);
       expect(guias[0].emailSentAt).toEqual(new Date('2026-08-12'));
     });
-  test('nega lote de empresas mistas antes de iniciar o primeiro envio', async () => {
-    guias.push(guia('g2', 'emp2'));
-    prisma.companyFirmAccess.findUnique.mockImplementation(async ({where}) =>
-      where.companyId_userId.companyId === 'emp1' ? { status: 'ACTIVE', role: 'ACCOUNTANT' } : null);
+  test('isola a recusa no lote misto e envia somente o item autorizado', async () => {
+    guias.push(guia('g2', null));
     const r = await enviar(true);
-    expect(r.status).toBe(403);
-    expect(mockSend).not.toHaveBeenCalled();
-    expect(prisma.guide.update).not.toHaveBeenCalled();
+    expect(r.status).toBe(200);
+    expect(r.body.result).toMatchObject({sent:1,failed:1,items:[
+      {guideId:'g1',status:'SENT'},{guideId:'g2',status:'ERROR',code:'forbidden',willRetry:false},
+    ]});
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(guias[1].emailAttempts).toBe(0);
   });
 });
 
@@ -337,24 +353,25 @@ describe('Focal69Agendado — execução manual', () => {
     prisma.companyFirmAccess.findUnique.mockResolvedValue({status:'ACTIVE',role:'ACCOUNTANT'});
     prisma.companyFirmAccess.findMany.mockImplementation(async ({where})=>where.role?.in?.includes('STAFF') || !where.role ? [] : [{companyId:'emp1'}]);
   });
-  test('prévia não expõe empresa ou contato sem vínculo de escrita', async () => {
+  test('prévia oferece todas as empresas do escritório ao contador ativo', async () => {
     const r = await executar(true);
     expect(r.status).toBe(200);
-    expect(r.body.results.map(x=>x.companyId)).toEqual(['emp1']);
-    expect(r.text).not.toContain('outra@example.com');
+    expect(r.body.results.map(x=>x.companyId)).toEqual(['emp1','emp2']);
+    expect(r.text).toContain('outra@example.com');
     expect(mockSend).not.toHaveBeenCalled();
   });
   test('revogação depois da seleção de ERROR bloqueia o transporte', async () => {
     let transported = false;
     mockSend.mockImplementationOnce(async payload=>{
-      prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
+      usuario.role = 'assistente';
       await payload.beforeDispatch();
       transported = true;
       return {id:'synthetic'};
     });
     const r = await executar(false);
     expect(r.text).not.toContain('cliente@example.com');
-    expect(r.body.results).toEqual([]);
+    expect(r.text).not.toContain('outra@example.com');
+    expect(r.body.results).toEqual(Array(2).fill({status:'error',error:'forbidden'}));
     expect(mockSend).toHaveBeenCalledTimes(1);
     expect(transported).toBe(false);
   });

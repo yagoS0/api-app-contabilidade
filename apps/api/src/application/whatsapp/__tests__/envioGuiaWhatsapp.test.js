@@ -868,3 +868,29 @@ test('cancelamento: WhatsApp bloqueia marca persistida com data invalida antes d
  expect(prisma.envioGuiaTentativa.create).not.toHaveBeenCalled();
  expect(cliente.enviarGuia).not.toHaveBeenCalled();
 });
+test('revogação antes do template registra negativa e preserva a entrega anterior', async () => {
+  cenarioLimpo();
+  const anterior = {id:'e1',guideId:GUIA.id,status:'entregue',tentativaAtualId:'t0',tentativas:1,providerMessageId:'p0'};
+  prisma.envioGuia.findFirst.mockResolvedValueOnce(anterior)
+    .mockResolvedValue({id:'e1',guideId:GUIA.id,status:'pendente'});
+  let revogado = false;
+  const transporte = jest.fn();
+  const cliente = { enviarGuia:async ({antesDoTemplate})=>{
+    revogado = true;
+    await antesDoTemplate();
+    transporte();
+  } };
+  const automacao = {beforeDispatch:async ()=>{
+    if (revogado) throw Object.assign(new Error('Negado'),{status:403,code:'forbidden'});
+  }};
+  const result = await enviarGuiaPorWhatsapp({guide:GUIA,contato:CONTATO,canal:TEMPLATE_APROVADO,
+    cliente,carregarPdf:pdf,reenviar:true,automacao});
+  expect(transporte).not.toHaveBeenCalled();
+  expect(result).toMatchObject({ok:false,enviada:false,motivo:'forbidden'});
+  expect(prisma.envioGuiaTentativa.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+    data:expect.objectContaining({erroCodigo:'forbidden',status:'falhou'}),
+  }));
+  expect(prisma.envioGuia.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+    data:expect.objectContaining({status:'entregue',tentativaAtualId:'t0',tentativas:1,providerMessageId:'p0'}),
+  }));
+});

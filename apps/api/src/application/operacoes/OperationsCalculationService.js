@@ -1,3 +1,4 @@
+import { acessoOperacoes } from './OperationsAccess.js';
 import { createHash } from 'node:crypto';
 import { comDocumentosRbt12 } from '../../composition/composicaoRbt12.js';
 import { comFontesDaRevisaoFs12 } from '../../composition/fontesConferenciaFs12.js';
@@ -22,12 +23,7 @@ const put = (db, key, value) => db.appSetting.upsert({ where: { key }, create: {
 const finite = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0;
 function identity(id, pa) { if (typeof id !== 'string' || !id.trim() || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(pa || '')) throw fail('Empresa e competência inválidas.', 422); }
 export async function actor(db, userId, companyId) {
-  const user = await db.user.findUnique({ where: { id: String(userId) } });
-  if (user?.status !== 'active' || !(user.role === 'admin' || user.accountType === 'FIRM')) throw fail('Acesso interno ativo não confirmado.', 403);
-  if (user.role !== 'admin') {
-    const access = await db.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: String(userId) } } });
-    if (access?.status !== 'ACTIVE' || !['ACCOUNTANT', 'FIRM_ADMIN'].includes(access.role)) throw fail('Seu acesso à empresa mudou.', 403);
-  }
+  if (!await acessoOperacoes(db, userId, companyId)) throw fail('Seu acesso à empresa mudou.', 403);
 }
 const defaults = {
   recover: recuperarFiscalFs12, fiscal: avaliarAptidaoFiscalOperacoes, audit: auditarCompetencia, context: contextoOrigemCalculo,

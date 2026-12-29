@@ -1,1 +1,1 @@
-export { administradorGlobal, avaliarAcessoEmpresaEscritorio } from './domain/acessoEmpresaEscritorio.js';
+export { papelEscritorio, avaliarAcessoEmpresaEscritorio } from './domain/acessoEmpresaEscritorio.js';

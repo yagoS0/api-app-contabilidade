@@ -11,7 +11,7 @@ function fixture() {
     status:'PROCESSED', valor:100, vencimento:new Date('2026-12-20'), updatedAt:date, pdfBytes,
     hash:createHash('sha256').update(pdfBytes).digest('hex') };
   guia.extracted = { conferenciaManualDas:{autorId:'contador',conferidaEm:date.toISOString(),revisao:revisaoConferenciaDas(guia),numeroDeclaracao:''} };
-  const db = { companyFirmAccess:{findUnique:jest.fn(async()=>({role:'ACCOUNTANT',status:'ACTIVE'}))}, guide:{findUnique:jest.fn(async()=>structuredClone(guia)),updateMany:jest.fn(async()=>({count:1}))},
+  const db = { user:{findUnique:jest.fn(async()=>({role:'contador',accountType:'FIRM',status:'active'}))}, companyFirmAccess:{findUnique:jest.fn(async()=>({role:'ACCOUNTANT',status:'ACTIVE'}))}, guide:{findUnique:jest.fn(async()=>structuredClone(guia)),updateMany:jest.fn(async()=>({count:1}))},
     companyMonthlyCircular:{findUnique:jest.fn(async()=>null)}, apuracaoSnapshot:{findUnique:jest.fn(async()=>null)},
     portalClient:{findUnique:jest.fn(async()=>({id:'p',cnpj:'11222333000181'}))},appSetting:{findMany:jest.fn(async()=>[]),create:jest.fn(async()=>({}))} };
   db.$transaction=jest.fn(async(fn,options)=>{expect(options).toEqual({isolationLevel:'Serializable'});return fn(db);});
@@ -68,6 +68,7 @@ test('conferência usa PDF sem número declaração e grava prova auditada somen
  await expect(conferirDasManual({...input,confirmado:false},db)).rejects.toHaveProperty('code'); expect(db.guide.updateMany).not.toHaveBeenCalled();
  await expect(conferirDasManual(input,db)).resolves.toMatchObject({ok:true,envio:{estado:'ENVIAR'}});
  db.companyFirmAccess.findUnique.mockResolvedValue(null);
+ db.user.findUnique.mockResolvedValue({role:'contador',accountType:'FIRM',status:'inactive'});
  await expect(conferirDasManual(input,db)).rejects.toMatchObject({status:403,code:'forbidden'});
  expect(db.guide.updateMany).toHaveBeenCalledTimes(1);
  expect(db.appSetting.create).toHaveBeenCalledTimes(1); expect(db.guide.updateMany.mock.calls[0][0].data.extracted.conferenciaManualDas).toMatchObject({autorId:'contador',numeroDeclaracao:''});

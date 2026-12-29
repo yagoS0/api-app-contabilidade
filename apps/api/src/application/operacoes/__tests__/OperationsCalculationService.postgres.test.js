@@ -37,6 +37,7 @@ try{
  await pg.client.create({data:{id:clientId,name:'TEST',email:`${clientId}@example.test`,login:clientId,passwordHash:'synthetic'}});
  await pg.company.create({data:{id:companyId,clientId,cnpj,razaoSocial:'TEST',atividades:[],regimeTributario:regime}});
  await pg.portalClient.create({data:{id,companyId,cnpj,razao:'TEST',status:'ATIVA'}});
+ await pg.companyFirmAccess.create({data:{companyId:id,userId,role:'FIRM_ADMIN',status:'ACTIVE'}});
  await pg.regimeHistorico.create({data:{companyId,regime,vigenciaInicio:new Date('2020-01-01T00:00:00Z')}});
  await pg.cadastroFiscal.create({data:{portalClientId:id,regime:'SIMPLES_NACIONAL',regimeApuracao:'COMPETENCIA',cnaePrincipal:'6201501',usaFatorR:false}});
  await pg.appSetting.create({data:{key:`ciclo_simples_config:${id}`,value:{enabled:false,fontes:['NFSE']}}});

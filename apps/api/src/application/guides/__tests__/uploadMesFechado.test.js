@@ -20,7 +20,7 @@ jest.mock("../../accounting/parcelamento/GuiaAvulsaParcelamentoService.js", () =
 
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import { GuideParserClient } from "../GuideParserClient.js";
-import { uploadGuideForPortalClient, processUploadedGuides } from "../GuideUploadService.js";
+import { uploadGuideForPortalClient, processUploadedGuides, listUnidentifiedGuides } from "../GuideUploadService.js";
 import { createOrUpdateGuideFromProcessing, getFriendlyGuideMessage, MENSAGEM_DAS_EXISTENTE } from "../GuideService.js";
 import { isMonthClosed } from "../../accounting/fechamentoContabil.js";
 import { generateProvisionsFromGuide } from "../../accounting/GuideToProvisionService.js";
@@ -33,7 +33,8 @@ const upload = () => uploadGuideForPortalClient({ autorId:"contador", portalClie
 beforeEach(() => {
   jest.clearAllMocks();
   prisma.$transaction=jest.fn(async fn=>fn(prisma));
-  prisma.companyFirmAccess.findUnique.mockResolvedValue({role:'ACCOUNTANT',status:'ACTIVE'});
+  prisma.user.findUnique.mockResolvedValue({id:'contador',role:'contador',status:'active',accountType:'FIRM'});
+  prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
   isMonthClosed.mockResolvedValue(true);
   prisma.guide.findFirst.mockResolvedValue(null);
   GuideParserClient.create.mockReturnValue({ parsePdf: async () => parsed });
@@ -106,10 +107,10 @@ test.each([true, false])('upload mensal preserva outras guias e não cria penden
 
 test('nova importação do mesmo PDF mensal informa exclusão prévia sem processar ou alterar a guia', async () => {
   prisma.guide.findFirst.mockImplementation(async ({ where }) => where.status === 'PROCESSED'
-    ? { id: 'existente', tipo: 'SIMPLES', parcelamentoId: null, numeroParcela: null, parcela: null } : null);
+    ? { id: 'existente', portalClientId: 'empresa', tipo: 'SIMPLES', parcelamentoId: null, numeroParcela: null, parcela: null } : null);
   const parsePdf = jest.fn();
   GuideParserClient.create.mockReturnValue({ parsePdf });
-  const resultado = await processUploadedGuides({ files: [{ buffer: pdf, originalname: 'mensal.pdf' }] });
+  const resultado = await processUploadedGuides({ files: [{ buffer: pdf, originalname: 'mensal.pdf' }], autorId: 'contador' });
   expect(JSON.stringify(resultado)).toContain(JSON.stringify(MENSAGEM_DAS_EXISTENTE).slice(1, -1));
   expect(parsePdf).not.toHaveBeenCalled();
   expect(prisma.guide.create).not.toHaveBeenCalled();
@@ -170,6 +171,7 @@ test('016 reupload não reclassifica OUTRA processada mesmo com antiga prova pen
 });
 
 test('010 upload sem empresa preserva arquivo pendente e erro de parser sem autoria ficticia',async()=>{
+ prisma.user.findUnique.mockResolvedValue({id:'authenticated-accountant',role:'contador',status:'active',accountType:'FIRM'});
  prisma.taxDocument={create:jest.fn(async()=>({id:'audit'})),update:jest.fn(async()=>({}))};
  prisma.taxDocumentProcessingLog={create:jest.fn(async()=>({}))};
  GuideParserClient.create.mockReturnValue({parsePdf:async()=>{throw Object.assign(Error('parser sintético indisponível'),{code:'PARSER_SIMULADO'});},getParserSource:()=> 'SINTETICO'});
@@ -181,10 +183,10 @@ test('010 upload sem empresa preserva arquivo pendente e erro de parser sem auto
  expect(prisma.taxDocument.update).toHaveBeenCalledWith({where:{id:'audit'},data:{guideId:'guia'}});
 });
 
-test('UGI02 primeiro upload geral sem vínculo não salva guia empresarial', async()=>{
+test('UGI02 primeiro upload geral após perda do perfil funcional não salva guia empresarial', async()=>{
  isMonthClosed.mockResolvedValue(false);
  prisma.portalClient.findFirst=jest.fn(async()=>({id:'empresa',cnpj:parsed.cnpj}));
- prisma.user={findUnique:jest.fn(async()=>({id:'contador',role:'contador',status:'active',accountType:'FIRM'}))};
+ prisma.user.findUnique.mockResolvedValue({id:'contador',role:'assistente',status:'active',accountType:'FIRM'});
  prisma.companyFirmAccess={findUnique:jest.fn(async()=>null)};
  prisma.taxDocument={create:jest.fn(async()=>({id:'audit'})),update:jest.fn()};prisma.taxDocumentProcessingLog={create:jest.fn()};
  GuideParserClient.create.mockReturnValue({parsePdf:async()=>parsed,getParserSource:()=> 'SINTETICO'});
@@ -207,4 +209,24 @@ test('UGI09 recaptura inválida preserva documento anterior',async()=>{
  prisma.guide.findFirst.mockResolvedValue(anterior);prisma.guide.findUnique.mockResolvedValue(anterior);
  require('../lerLinhaDigitavelDoPdf.js').lerLinhaDigitavelDoPdf.mockResolvedValueOnce({linhaDigitavelMotivo:'pdf_ilegivel'});
  await expect(upload()).rejects.toMatchObject({code:'GUIA_DOCUMENTO_INVALIDO'});expect(prisma.guide.updateMany).not.toHaveBeenCalled();
+});
+
+test('listagem e total de uploads sem empresa ficam restritos ao autor ativo', async () => {
+  prisma.guide.findMany = jest.fn(async () => []);
+  prisma.guide.count = jest.fn(async () => 0);
+  prisma.$transaction.mockImplementationOnce(rows => Promise.all(rows));
+  await listUnidentifiedGuides({ autorId: 'contador' });
+  const where = { source: 'UPLOAD', status: 'ERROR', portalClientId: null, extracted: { path: ['uploadAutorId'], equals: 'contador' } };
+  expect(prisma.guide.findMany).toHaveBeenCalledWith(expect.objectContaining({ where }));
+  expect(prisma.guide.count).toHaveBeenCalledWith({ where });
+  await expect(listUnidentifiedGuides({})).rejects.toMatchObject({ status: 403 });
+});
+
+test('upload incompleto de empresa identificada com conta inativa não cria pendência sem empresa', async () => {
+  prisma.portalClient.findFirst = jest.fn(async () => ({ id: 'empresa', cnpj: parsed.cnpj }));
+  prisma.user.findUnique.mockResolvedValue({id:"contador",role:"admin",status:"inactive",accountType:"FIRM"});
+  GuideParserClient.create.mockReturnValue({ parsePdf: async () => ({ cnpj: parsed.cnpj }), getParserSource: () => 'SINTETICO' });
+  const result = await processUploadedGuides({ files: [{ buffer: pdf, originalname: 'incompleta.pdf' }], autorId: 'contador' });
+  expect(result.results[0]).toMatchObject({ status: 'ERROR', code: 'forbidden' });
+  expect(prisma.guide.create).not.toHaveBeenCalled();
 });

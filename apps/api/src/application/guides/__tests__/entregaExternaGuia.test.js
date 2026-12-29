@@ -22,6 +22,7 @@ function setup() {
       create: jest.fn(async ({ data }) => { const e = { ...data, id: 'envio', historicoTentativas: tentativas }; envios.push(e); return e; }), update: jest.fn(async ({ data }) => Object.assign(envios[0], data)) },
     envioGuiaTentativa: { create: jest.fn(async ({ data }) => { const t = { ...data, id: `t${tentativas.length}` }; tentativas.push(t); return t; }) },
     appSetting: { findMany:async()=>[], findUnique: jest.fn(async ({ where }) => auditoria.has(where.key) ? { value: auditoria.get(where.key) } : null), create: jest.fn(async ({ data }) => auditoria.set(data.key, data.value)) } };
+  db.user = { findUnique: jest.fn(async()=>({id:'contador',role:'contador',status:'active',accountType:'FIRM'})) };
   db.$transaction = fn => fn(db);
   const user = { id: 'contador', accountType: 'FIRM' }, s = criarEntregaExternaGuia({ db, agora: () => new Date('2026-10-22T01:00:00Z') });
   const body = { revisaoDocumento: revisaoEntrega(g), idempotencyKey: 'chave-teste', dataEntrega: '2026-10-21', meio: 'PESSOAL', confirmado: true };
@@ -68,4 +69,14 @@ test.each(['semPdf','pendente','status'])('documento inválido %s não registra 
  await expect(t.s.previa('c','g',t.user)).rejects.toMatchObject({code:'guia_indisponivel'});
  await expect(t.s.registrar('c','g',t.user,{...t.body,idempotencyKey:'nova-chave'})).rejects.toMatchObject({code:'guia_indisponivel'});
  expect(t.tentativas).toHaveLength(1);
+});
+
+test('entrega externa usa perfil vigente sem atribuição e recusa revogação antes de gravar', async () => {
+  const t = setup();
+  t.db.companyFirmAccess.findUnique.mockResolvedValue(null);
+  await t.s.previa('c','g',t.user);
+  t.db.user.findUnique.mockResolvedValueOnce({id:'contador',role:'admin',status:'active',accountType:'FIRM'})
+    .mockResolvedValue({id:'contador',role:'assistente',status:'active',accountType:'FIRM'});
+  await expect(t.s.registrar('c','g',t.user,t.body)).rejects.toMatchObject({status:403});
+  expect(t.envios).toHaveLength(0);
 });
