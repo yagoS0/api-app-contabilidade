@@ -279,6 +279,12 @@
       "run": 52553755037,
       "scope": "Somente teste. O simulador Prisma em lote33BaselineEmail.test.js executa o callback de liberação e verifica empresa, hash e autor em send-task. Sem impacto operacional. Parecer focal mantido após 10/10 locais.",
       "evidence": "2196d224460945a04a024696b2b5da5089e08499b9105f66ad63491a0187680c"
+    },
+    "pilotFollowUp": {
+      "base": "fe66e24f43849a0612eaf443d50905f98c045750",
+      "run": 52556600767,
+      "scope": "Apenas teste UGI13. Duas falhas por data variável entre leituras. Simular um mesmo fechamento e comprovar recusa quando a marca muda 1 ms. Nove casos locais aprovados e parecer mantido. Sem impacto operacional.",
+      "evidence": "86ebc8834d448abffd19b724946b02786920a9756827fb888098d8044c1d086d"
     }
   }
 }

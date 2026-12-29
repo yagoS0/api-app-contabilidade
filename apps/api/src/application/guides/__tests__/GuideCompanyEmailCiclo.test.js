@@ -62,6 +62,14 @@ test('tentativa anterior impede reenvio automático mesmo se falhou',async()=>{
 
 test('UGI13 fechamento contábil não impede envio autorizado de documento fiscal válido',async()=>{
  const f=fixture();const original=f.db.companyMonthlyCircular.findUnique;
- f.db.companyMonthlyCircular.findUnique=async()=>({...await original(),fechadoContabilEm:new Date()});
+ f.db.companyMonthlyCircular.findUnique=async()=>({...await original(),fechadoContabilEm:new Date('2026-11-11T12:00:00.000Z')});
  const result=await f.run();expect(result.status).toBe('sent');expect(f.email.send).toHaveBeenCalledTimes(1);
+});
+
+test('UGI13 alteração de um milissegundo no fechamento entre leituras impede o envio',async()=>{
+ const f=fixture();const original=f.db.companyMonthlyCircular.findUnique;
+ let instante=Date.parse('2026-11-11T12:00:00.000Z');
+ f.db.companyMonthlyCircular.findUnique=async()=>({...await original(),fechadoContabilEm:new Date(instante++)});
+ await expect(f.run()).rejects.toMatchObject({code:'SN_DAS_CUSTODIA_PENDENTE',status:409});
+ expect(f.email.send).not.toHaveBeenCalled();
 });
