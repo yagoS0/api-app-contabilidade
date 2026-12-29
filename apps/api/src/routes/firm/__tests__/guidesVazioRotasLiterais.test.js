@@ -244,6 +244,7 @@ describe('AEV01–AEV06 autorização empresarial VAZIO não-SIMPLES', () => {
       expect(prisma.guide[method]).not.toHaveBeenCalled();
   };
   test.each(['post','delete'])('%s recusa vínculo ausente antes de ler dados fiscais', async method => {
+    prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:'active',role:'assistente'});
     prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
     expect((await call(method)).status).toBe(403);
     noWrites();
@@ -251,34 +252,36 @@ describe('AEV01–AEV06 autorização empresarial VAZIO não-SIMPLES', () => {
     expect(prisma.guide.findFirst).not.toHaveBeenCalled();
   });
   test.each(['post','delete'])('%s recusa vínculo revogado e papel insuficiente', async method => {
+    prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:'active',role:'assistente'});
     for (const link of [{role:'ACCOUNTANT',status:'REMOVED'}, {role:'STAFF',status:'ACTIVE'}]) {
       prisma.companyFirmAccess.findUnique.mockResolvedValue(link);
       expect((await call(method)).status).toBe(403);
       noWrites();
     }
   });
-  test.each(['post','delete'])('%s não transfere vínculo entre empresas/organizações', async method => {
+  test.each(['post','delete'])('%s restringe assistente e admite contador sem atribuição', async method => {
     prisma.companyFirmAccess.findUnique.mockImplementation(async ({where}) =>
       where.companyId_userId.companyId === 'portal-1' && where.companyId_userId.userId === CONTADOR.id
         ? {role:'ACCOUNTANT',status:'ACTIVE'} : null);
+    prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:'active',role:'assistente'});
     for (const company of ['outra-empresa','empresa-outro-escritorio']) {
       expect((await call(method,company)).status).toBe(403);
       noWrites();
     }
-    expect((await call(method)).status).toBe(200);
+    prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:'active'});
+    expect((await call(method,'outra-empresa')).status).toBe(200);
   });
   test.each(['post','delete'])('%s revalida revogação durante preparação', async method => {
     isMonthClosed.mockImplementation(async () => {
-      prisma.companyFirmAccess.findUnique.mockResolvedValue(null); return false;
+      prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:'inactive'}); return false;
     });
     expect((await call(method)).status).toBe(403);
     noWrites();
   });
-  test.each(['post','delete'])('%s administrador global também exige papel no vínculo', async method => {
+  test.each(['post','delete'])('%s mestre ativo independe do papel no vínculo', async method => {
     prisma.user.findUnique.mockResolvedValue({...CONTADOR,role:'admin',status:'active'});
     prisma.companyFirmAccess.findUnique.mockResolvedValue({role:'STAFF',status:'ACTIVE'});
-    expect((await call(method)).status).toBe(403);
-    noWrites();
+    expect((await call(method)).status).toBe(200);
     prisma.companyFirmAccess.findUnique.mockResolvedValue({role:'FIRM_ADMIN',status:'ACTIVE'});
     expect((await call(method)).status).toBe(200);
   });
@@ -287,12 +290,12 @@ describe('AEV01–AEV06 autorização empresarial VAZIO não-SIMPLES', () => {
 
 describe('VAZIO revalidação no CAS e sessão administrativa', () => {
   beforeEach(() => { jest.clearAllMocks(); isMonthClosed.mockResolvedValue(false); });
-  test('sessão admin sem vínculo é recusada', async () => {
+  test('sessão admin sem vínculo é aceita', async () => {
     prisma.user.findUnique.mockResolvedValue({...CONTADOR,role:'admin',status:'active'});
     prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
     const res = await request(montarApp({...CONTADOR,role:'admin'})).post('/firm/guides/vazio')
       .send({portalClientId:'portal-1',tipo:'INSS',competencia:'2026-08'});
-    expect(res.status).toBe(403); expect(prisma.guide.create).not.toHaveBeenCalled();
+    expect(res.status).toBe(200); expect(prisma.guide.create).toHaveBeenCalled();
   });
   test.each(['active-client','inactive'])('identidade revogada %s é recusada', async state => {
     prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:state === 'inactive' ? 'inactive' : 'active',accountType:state === 'active-client' ? 'CLIENT' : 'FIRM'});
@@ -304,7 +307,7 @@ describe('VAZIO revalidação no CAS e sessão administrativa', () => {
     const marker={id:'marker',portalClientId:'portal-1',tipo:'INSS',competencia:'2026-08',status:'VAZIO',updatedAt:new Date()};
     prisma.guide.findFirst.mockResolvedValue(marker);
     prisma.guide.findUnique.mockImplementation(async () => {
-      if (revoked) prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
+      if (revoked) prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:'inactive'});
       return marker;
     });
     prisma.guide.updateMany.mockResolvedValue({count:1});

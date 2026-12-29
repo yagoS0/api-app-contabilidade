@@ -44,13 +44,13 @@ function app(user) {
   a.use('/firm/companies/:companyId', createApuracaoV2Router());
   return a;
 }
-async function fixture({ opening = '2020-01-01', start = '2020-01-01', regime = 'SIMPLES' } = {}) {
+async function fixture({ role = 'contador', opening = '2020-01-01', start = '2020-01-01', regime = 'SIMPLES' } = {}) {
   // A conexão de preparação não emite eventos na conexão observada do leitor.
   const id = randomUUID();
   const client = await otherDb.client.create({ data: { name: 'SYNTHETIC FS12', login: id, email: `${id}@example.test`, passwordHash: 'not-a-login' } });
   const company = await otherDb.company.create({ data: { clientId: client.id, razaoSocial: 'SYNTHETIC FS12', cnpj: id, atividades: [], dataAbertura: date(opening) } });
   const portal = await otherDb.portalClient.create({ data: { companyId: company.id, razao: 'SYNTHETIC FS12', cnpj: id } });
-  const user = await otherDb.user.create({ data: { email: `${randomUUID()}@example.test`, passwordHash: 'not-a-login', role: 'contador', accountType: 'FIRM', status: 'active' } });
+  const user = await otherDb.user.create({ data: { email: `${randomUUID()}@example.test`, passwordHash: 'not-a-login', role, accountType: 'FIRM', status: 'active' } });
   const access = await otherDb.companyFirmAccess.create({ data: { companyId: portal.id, userId: user.id, role: 'ACCOUNTANT', status: 'ACTIVE' } });
   const history = await otherDb.regimeHistorico.create({ data: { companyId: company.id, regime, vigenciaInicio: date(start) } });
   return { company, portal, user, access, history };
@@ -93,7 +93,7 @@ suite('B3 characterization of B2 with PostgreSQL16, not a fiscal release', () =>
     assertReadOnly();
   });
   test('revoked/inactive/insufficient/different-company access stops before contextual reads', async () => {
-    const a = await fixture(); const b = await fixture();
+    const a = await fixture({role:'assistente'}); const b = await fixture();
     for (const status of ['INACTIVE', 'REMOVED']) {
       await mockDb.companyFirmAccess.update({ where: { id: a.access.id }, data: { status } });
       mockContextReads = 0;
@@ -181,7 +181,7 @@ suite('B3 characterization of B2 with PostgreSQL16, not a fiscal release', () =>
     assertReadOnly();
   });
   test('revocation after the read ACL does not authorize an effect; next request is denied', async () => {
-    const f = await fixture();
+    const f = await fixture({role:'assistente'});
     mockAfterPortalRead = async () => {
       mockAfterPortalRead = null;
       await otherDb.companyFirmAccess.update({ where: { id: f.access.id }, data: { status: 'REMOVED' } });

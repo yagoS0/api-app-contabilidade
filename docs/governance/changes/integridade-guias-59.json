@@ -106,7 +106,8 @@
     "operations",
     "commercial",
     "documentation",
-    "governance"
+    "governance",
+    "security"
   ],
   "base": "fb73072aff02a84ab565b7dff61798409f8cee35",
   "consumers": [
@@ -190,7 +191,7 @@
     },
     "limits": "Publicação limitada ao envio para a branch do PR335 após validação local favorável. Oficial019 suspensa para apresentação dos resultados. Sem merge na main, deploy ou atos fiscais."
   },
-  "summary": "Correção dos dois P1 de Lucro Presumido após a Oficial020. Reconciliar declaração vigente, provisão e Circular e validar identidade integral antes de agregar. Avisos nos fluxos individual, em lote e na contabilização após reabertura. Retificação após DARF, proteção de lançamentos, ordem incerta e controle de autorização na entrega individual e em lote. Oficial021. Confronto de código e descrição antes da soma e revalidação de acréscimos pela composição do PDF na emissão e no replay.",
+  "summary": "Correção dos dois P1 de Lucro Presumido após a Oficial020. Reconciliar declaração vigente, provisão e Circular e validar identidade integral antes de agregar. Avisos nos fluxos individual, em lote e na contabilização após reabertura. Retificação após DARF, proteção de lançamentos, ordem incerta e controle de autorização na entrega individual e em lote. Oficial021. Confronto de código e descrição antes da soma e revalidação de acréscimos pela composição do PDF na emissão e no replay. Focal82 e 86. Autorização empresarial, revogação, cadastro e reenvio no escritório único.",
   "tests": [
     "lp57.postgres.test.js e provaLp57.test.js (PG sintético, PDFs sintéticos e transporte simulado)",
     "OperationsInssReenvio66.postgres.test.js e isolamentoCarteira66.postgres.test.js (8/8)",
@@ -199,11 +200,13 @@
     "LP71 em lp57.postgres.test.js e lancamentosProtegidos70.postgres.test.js",
     "Circular em circularPagamentoEfetivo.test.js e renderCircularTab.test.jsx e retornos individuais e em lote em guiaAvisoFechamento017.test.jsx",
     "RE71 com guiaEmailDestinatariosExecucao.test.js e OperationsInssReenvio66.postgres.test.js",
-    "DCTFWeb, provaLp57, arrecadacaoLp75, lp57 PostgreSQL, isolamentoCarteira66, coerenciaComercialP0, OperationsInssReenvio66, runtime e barreira FS12 em ambiente sintético."
+    "DCTFWeb, provaLp57, arrecadacaoLp75, lp57 PostgreSQL, isolamentoCarteira66, coerenciaComercialP0, OperationsInssReenvio66, runtime e barreira FS12 em ambiente sintético.",
+    "Focal86. Cadastro, gestão, listagem, titularidade, isolamento, revogação, guias e envio. Evidências locais em correction086."
   ],
   "humanDecisions": [
     "Seção 43.13 aprovada na retomada do PR335 após a Oficial020. As decisões materiais pendentes não se presumem autorizadas.",
-    "Focal71 substitui as pendências do Focal67 segundo 43.14. Sem cancelamento fiscal ou reabertura automática."
+    "Focal71 substitui as pendências do Focal67 segundo 43.14. Sem cancelamento fiscal ou reabertura automática.",
+    "Focal86 substitui a exigência transitória da seção 44.3. Escritório único. Mestre e contador ativos alcançam todas as empresas atuais e futuras dentro das permissões funcionais. Assistente requer atribuição ativa e cliente requer vínculo ativo de cliente. Cadastro por permissão funcional e gestão de usuários e atribuições pelo mestre."
   ],
   "correction020": {
     "base": "f0a582a035696c74a07d6e520d9fcecd2f5eeae5",
@@ -360,6 +363,17 @@
       "ddl": 11,
       "method": "Último resultado por suíte, complementado pelos dois casos PostgreSQL filtrados. Sem somar as 881 provas anteriores. Dois casos históricos ignorados não contam como passe."
     },
-    "limits": "72 obrigações e 16 complementos mantidos. Oficial022 não iniciada. Múltiplos escritórios e perfil de desenvolvedor futuros. Comprovar isolamento antes de admitir outro escritório."
+    "limits": "72 obrigações e 16 complementos mantidos. Oficial022 não iniciada. Múltiplos escritórios e perfil de desenvolvedor futuros. Comprovar isolamento antes de admitir outro escritório.",
+    "ciFollowup": {
+      "head": "8387b0730fe4741559da2a888e3e975043291e60",
+      "reason": "Incluir security no registro e atualizar somente cenários e dados sintéticos de autorização. Guardas de destino, gates e produto inalterados. O perfil 55439 é exclusivo da CI nesta validação.",
+      "local": {
+        "jest": 1227,
+        "suites": 75,
+        "ddl": 11,
+        "skipped": 2,
+        "method": "Por suíte, preservando casos não reexecutados nas repetições nominais de FS12, cancelamento e pg2. Sem crédito para filtros ou processos interrompidos."
+      }
+    }
   }
 }

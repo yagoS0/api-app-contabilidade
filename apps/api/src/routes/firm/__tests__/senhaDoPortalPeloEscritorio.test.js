@@ -61,11 +61,10 @@ import { validateStrongPassword } from "../../../application/validators/password
 
 const PORTAL_ID = "portal-1";
 const CLIENTE_ID = "user-cliente-1";
-// ⚠ `role: "admin"` (e não "contador") porque `requireFirmCompanyAccess` só curto-circuita para
-// admin — "contador" cai no `CompanyFirmAccess` como qualquer outro.
+// Mestre ativo no escritório único.
 const CONTADOR = {
   id: "user-firm-1",
-  role: "admin",
+  role: "admin", status: "active",
   accountType: "FIRM",
   name: "Contador Fulano",
   email: "contador@escritorio.com",

@@ -169,6 +169,7 @@ describe('016 identidade de guias', () => {
     if (!comprovada) expect(prisma.guide.updateMany).not.toHaveBeenCalled();
   });
   test.each(['REMOVED',null])('GI04 acesso destino %s recusado antes do PDF',async status=>{
+    prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:'active',role:'assistente'});
     prisma.companyFirmAccess.findUnique.mockResolvedValue(status?{role:'ACCOUNTANT',status}:null);
     const res=await request(montarApp()).post('/firm/guides/guide-016/manual-assign').send({companyId:'portal-2',tipo:'INSS',competencia:'2026-08'});
     expect(res.status).toBe(403); expect(require('../../../application/guides/GuideService.js').getGuidePdfBuffer).not.toHaveBeenCalled();
@@ -193,7 +194,7 @@ describe('016 identidade de guias', () => {
   });
   test('GI10 revogação entre leitura e confirmação recusa gravação',async()=>{
     guide.status='ERROR';guide.tipo='OUTRA';
-    prisma.guide.findUnique.mockImplementation(async()=>{prisma.companyFirmAccess.findUnique.mockResolvedValue(null);return {...guide};});
+    prisma.guide.findUnique.mockImplementation(async()=>{prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:'inactive'});prisma.companyFirmAccess.findUnique.mockResolvedValue(null);return {...guide};});
     const res=await request(montarApp()).post('/firm/companies/portal-1/guides/guide-016/identify').send({tipo:'INSS',competencia:'2026-08'});
     expect(res.status).toBe(403);expect(prisma.guide.updateMany).not.toHaveBeenCalled();
   });
@@ -202,7 +203,8 @@ describe('016 identidade de guias', () => {
     const res=await request(montarApp()).post('/firm/guides/guide-016/manual-assign').send({companyId:'portal-2',tipo:'INSS',competencia:'2026-08'});
     expect(res.status).toBe(403);expect(require('../../../application/guides/GuideService.js').getGuidePdfBuffer).not.toHaveBeenCalled();
   });
-  test('GI05 destino permitido não concede acesso à origem',async()=>{
+  test('GI05 atribuição de destino não autoriza assistente a mover guia de outra origem',async()=>{
+    prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:'active',role:'assistente'});
     prisma.companyFirmAccess.findUnique.mockImplementation(async({where})=>where.companyId_userId.companyId==='portal-2'?{role:'ACCOUNTANT',status:'ACTIVE'}:null);
     const res=await request(montarApp()).post('/firm/guides/guide-016/manual-assign').send({companyId:'portal-2',tipo:'INSS',competencia:'2026-08'});
     expect(res.status).toBe(403);expect(require('../../../application/guides/GuideService.js').getGuidePdfBuffer).not.toHaveBeenCalled();
@@ -214,7 +216,7 @@ describe('016 identidade de guias', () => {
   });
   test('GI10 revogação durante leitura PDF impede associação',async()=>{
     guide.portalClientId=null;guide.source='UPLOAD';guide.status='ERROR';guide.tipo='OUTRA';guide.extracted={uploadAutorId:CONTADOR.id,identificacaoTipoPendente:true};
-    require('../../../application/guides/GuideService.js').getGuidePdfBuffer.mockImplementationOnce(async()=>{prisma.companyFirmAccess.findUnique.mockResolvedValue(null);return Buffer.from('%PDF-synthetic');});
+    require('../../../application/guides/GuideService.js').getGuidePdfBuffer.mockImplementationOnce(async()=>{prisma.user.findUnique.mockResolvedValue({...CONTADOR,status:'inactive'});prisma.companyFirmAccess.findUnique.mockResolvedValue(null);return Buffer.from('%PDF-synthetic');});
     const res=await request(montarApp()).post('/firm/guides/guide-016/manual-assign').send({companyId:'portal-2',tipo:'INSS',competencia:'2026-08'});
     expect(res.status).toBe(403);expect(prisma.guide.updateMany).not.toHaveBeenCalled();
   });

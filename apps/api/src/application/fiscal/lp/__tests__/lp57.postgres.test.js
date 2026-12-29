@@ -563,7 +563,7 @@ suite('LP57 declaração comprovada e documento independente',()=>{
  });
  test('LP59-07 revogação depois rede conserva preparação e provisões',async()=>{
   const r=await criar(),before=await db.guide.findUnique({where:{id:r.guideId}});
-  emitirDarfDctfweb.mockImplementation(async()=>{await db.companyFirmAccess.updateMany({where:{companyId:p.id},data:{status:'REMOVED'}});return {cnpj:p.cnpj,competencia,pdfBuffer:await pdfDarf('SYNTHETIC DARF'),numeroDocumento:'123456'};});
+  emitirDarfDctfweb.mockImplementation(async()=>{await db.user.update({where:{id:u.id},data:{status:'inactive'}});await db.companyFirmAccess.updateMany({where:{companyId:p.id},data:{status:'REMOVED'}});return {cnpj:p.cnpj,competencia,pdfBuffer:await pdfDarf('SYNTHETIC DARF'),numeroDocumento:'123456'};});
   await expect(executar(()=>reemitirDarfLp({portalClientId:p.id,competencia,guideId:r.guideId}))).rejects.toMatchObject({code:'forbidden'});
   expect(await db.guide.findUnique({where:{id:r.guideId}})).toEqual(before);
  });

@@ -20,7 +20,7 @@ function banco(receita, acesso = ['p3']) {
   const settings = [{ key, value: grupo }];
   const db = {
     $queryRaw: jest.fn(async () => []),
-    user: { findUnique: jest.fn(async () => ({ status: 'active', role: 'contador', accountType: 'FIRM' })) },
+    user: { findUnique: jest.fn(async () => ({ status: 'active', role: 'assistente', accountType: 'FIRM' })) },
     companyFirmAccess: { findMany: jest.fn(async () => acesso.map(companyId => ({ companyId, status: 'ACTIVE', role: 'ACCOUNTANT' }))) },
     portalClient: {
       findUnique: jest.fn(async ({ where }) => portais.find(p => p.id === where.id)),

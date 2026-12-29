@@ -1115,9 +1115,11 @@ suite('PostgreSQL16 — capture and reissue DAS characterization', () => {
   },20000);
 
   test('014 P1 revoked company access cannot mark or remove monthly vazio',async()=>{
-    const portal=await company(),http=await httpFor(portal),body={portalClientId:portal.id,tipo:'SIMPLES',competencia};
+    const portal=await company();
+    const http=await httpFor(portal),body={portalClientId:portal.id,tipo:'SIMPLES',competencia};
     const marked=await http.post('/firm/guides/vazio').send(body);expect(marked.status).toBe(200);
     const before=await db.guide.findUnique({where:{id:marked.body.guideId}});
+    await db.user.update({where:{id:portal.fixtureActor},data:{status:'inactive'}});
     await db.companyFirmAccess.update({where:{companyId_userId:{companyId:portal.id,userId:portal.fixtureActor}},data:{status:'REVOKED'}});
     const post=await http.post('/firm/guides/vazio').send(body),del=await http.delete('/firm/guides/vazio').send(body);
     expect([post.status,del.status]).toEqual([403,403]);expect([post.body.error,del.body.error]).toEqual(['forbidden','forbidden']);

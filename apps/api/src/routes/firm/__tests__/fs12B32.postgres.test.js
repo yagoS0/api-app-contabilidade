@@ -34,12 +34,12 @@ function app(user) {
   a.use((req, _res, next) => { if (user) req.auth = { user }; next(); });
   a.use('/firm/companies/:companyId', createApuracaoV2Router()); return a;
 }
-async function fixture() {
+async function fixture({role='contador'} = {}) {
   const id = key();
   const client = await mockDb.client.create({ data: { name: 'SYNTHETIC B32 HTTP', login: id, email: `${id}@example.test`, passwordHash: 'not-a-login' } });
   const company = await mockDb.company.create({ data: { clientId: client.id, razaoSocial: 'SYNTHETIC B32 HTTP', cnpj: id, atividades: [], dataAbertura: new Date('2020-01-01') } });
   const portal = await mockDb.portalClient.create({ data: { companyId: company.id, razao: 'SYNTHETIC B32 HTTP', cnpj: id } });
-  const user = await mockDb.user.create({ data: { name: 'SYNTHETIC accountant', email: `${key()}@example.test`, passwordHash: 'not-a-login', role: 'contador', accountType: 'FIRM', status: 'active' } });
+  const user = await mockDb.user.create({ data: { name: 'SYNTHETIC accountant', email: `${key()}@example.test`, passwordHash: 'not-a-login', role, accountType: 'FIRM', status: 'active' } });
   const access = await mockDb.companyFirmAccess.create({ data: { companyId: portal.id, userId: user.id, role: 'ACCOUNTANT', status: 'ACTIVE' } });
   await mockDb.regimeHistorico.create({ data: { companyId: company.id, regime: 'SIMPLES', vigenciaInicio: new Date('2020-01-01') } });
   for (const competencia of ['2026-10','2026-11','2026-12','2027-01']) await mockDb.appSetting.create({ data: { key: `opcao_apuracao:${portal.id}:${competencia}`, value: { portalClientId: portal.id, competencia, valor: 'COMPETENCIA', revisao: 1, autorId: user.id, referencia: `Documento sintético conferido ${competencia}`, pedidoHash: `opcao-sintetica-${competencia}` } } });
@@ -191,7 +191,7 @@ suite('B3.2 real HTTP/PG boundaries', () => {
     expect(queries.some(q=>/^ROLLBACK/i.test(q))).toBe(true);
   });
   test('real membership revocation and inactive identity override stale session', async () => {
-    const f = await fixture(); const other = await fixture();
+    const f = await fixture({role:'assistente'}); const other = await fixture();
     expect((await history(f, 'unknown', '2026-11', null)).status).toBe(401);
     expect((await history(other, 'unknown', '2026-11', f.user)).status).toBe(403);
     await secondDb.companyFirmAccess.update({ where: { id: f.access.id }, data: { status: 'REMOVED' } });

@@ -69,7 +69,7 @@ async function fixture(run, { realTransmission = false, confirmed = true, fiscal
     const out = await service.accept({ userId, previewId: p.id, requestId, confirmCompetencia: pa }); batches.push(out.id); return out;
   };
   try {
-    await pg.user.create({ data: { id: userId, email: `${userId}@example.test`, passwordHash: 'synthetic-no-login', role: 'contador', accountType: 'FIRM', status: 'active' } });
+    await pg.user.create({ data: { id: userId, email: `${userId}@example.test`, passwordHash: 'synthetic-no-login', role: 'assistente', accountType: 'FIRM', status: 'active' } });
     await pg.client.create({ data: { id: clientId, name: 'R2B SYNTHETIC', email: `${clientId}@example.test`, login: clientId, passwordHash: 'synthetic-no-login' } });
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i], companyId = companyIds[i];
@@ -200,7 +200,7 @@ test('HTTP real + PostgreSQL: conferir, confirmar, liberar, transmitir simulado 
   const manualBytes=Buffer.from(await syntheticPdf(id),'base64');
   await pg.guide.create({ data: { portalClientId: id, competencia: pa, tipo: 'SIMPLES', status: 'PROCESSED', pdfBytes: manualBytes, hash: createHash('sha256').update(manualBytes).digest('hex'), source: 'LOCAL' } });
   const app = express(); app.use(express.json());
-  app.use((req, _res, next) => { req.auth = authenticated ? { user: { id: f.userId, role: 'contador' } } : null; next(); });
+  app.use((req, _res, next) => { req.auth = authenticated ? { user: { id: f.userId, role: 'assistente', status:'active', accountType:'FIRM' } } : null; next(); });
   app.use(createOperationsRouter({ prisma: pg, requireFirmCompanyAccess }));
   const read = await request(app).get(base);
   expect(read.status).toBe(200); expect(read.body.status).toBe('PENDING');
@@ -529,7 +529,7 @@ test('HTTP async + PostgreSQL: liberar, executar 202, GET tarefa, replay e docum
   const manualBytes=Buffer.from(await syntheticPdf(id),'base64');
   const guia=await pg.guide.create({ data: { portalClientId: id, competencia: pa, tipo: 'SIMPLES', status: 'PROCESSED', pdfBytes: manualBytes, hash: createHash('sha256').update(manualBytes).digest('hex'), source: 'LOCAL' } }); await pg.guide.update({where:{id:guia.id},data:{extracted:{conferenciaManualDas:{autorId:f.userId,conferidaEm:new Date().toISOString(),revisao:revisaoConferenciaDas(guia),numeroDeclaracao:'http-'+id}}}});
   const app = express(); app.use(express.json());
-  app.use((req, _res, next) => { req.auth = authenticated ? { user: { id: f.userId, role: 'user', accountType: 'FIRM' } } : null; next(); });
+  app.use((req, _res, next) => { req.auth = authenticated ? { user: { id: f.userId, role: 'assistente', status:'active', accountType: 'FIRM' } } : null; next(); });
   app.use(createOperationsRouter({ prisma: pg, requireFirmCompanyAccess }));
   mountPersistedTaskRead(app);
   const read = await request(app).get(base);

@@ -29,7 +29,7 @@ suite('decisão RBT12: transações reais isoladas, sem I/O fiscal', () => {
     const criar = (client, lease = { assertActive() {} }) => criarConfirmacaoDecisaoRbt12({ preparar: consultar,
       transacionar: transacionarDecisaoRbt12(client, (_e, f) => f(lease), consultar), hash, agora: () => new Date().toISOString() });
     await db.portalClient.create({ data: { id, razao: 'SYNTHETIC RBT12 DECISION', cnpj: id } });
-    await db.user.create({ data: { id: userId, email: `${userId}@example.test`, passwordHash: 'not-a-login', role: 'contador', status: 'active', accountType: 'FIRM' } });
+    await db.user.create({ data: { id: userId, email: `${userId}@example.test`, passwordHash: 'not-a-login', role: 'assistente', status: 'active', accountType: 'FIRM' } });
     await db.companyFirmAccess.create({ data: { companyId: id, userId, role: 'ACCOUNTANT', status: 'ACTIVE' } });
     try {
       const confirmar = criar(db), outro = { ...e, chaveIdempotencia: randomUUID(), motivo: 'Outra conferência' };

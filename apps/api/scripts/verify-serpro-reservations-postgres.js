@@ -31,6 +31,7 @@ const origem = `test:serpro:${randomUUID()}`;
 const companies = Array.from({ length: 50 }, (_, i) => ({ id: randomUUID(), razao: `${origem} empresa ${i}`, cnpj: `99000000${String(i).padStart(6, '0')}` }));
 const documento = { ...inputDocumento(), fixture: origem };
 function inputDocumento() { return { contribuinte: { numero: "00000000000001" }, pedidoDados: { idServico: "GERARDAS12", dados: '{"periodoApuracao":"202608"}' } }; }
+const emailAtor = 'inss-' + randomUUID() + '@example.invalid';
 let checks = 0;
 const ok = (name) => console.log(`OK ${++checks}: ${name}`);
 const input = (cnpj, operacao) => ({ rota: "/Consultar", payload: { contribuinte: { numero: cnpj }, pedidoDados: { idSistema: "TEST", idServico: operacao }, fixture: origem } });
@@ -153,6 +154,10 @@ try {
   ok('concorrência PostgreSQL pausa/despacho produz ordem única e preserva reserva incerta');
   const comp = '2026-09';
   await client.portalClient.update({ where: { id: company.id }, data: { hasProlabore: true } });
+  // 44.3 exige identidade ativa persistida, inclusive nas duas gravações concorrentes.
+  await client.user.create({ data: {
+    id: origem, email: emailAtor, passwordHash: 'fixture', accountType: 'FIRM', role: 'contador', status: 'active'
+  } });
   const initialInss = await lerInssManual(client, company.id, comp);
   assert.equal(initialInss.status, 'PENDING_DOCUMENT');
   const inssInput = { expectedRevision: initialInss.revision, requestId: randomUUID(), state: { ...initialInss.state, responsible: 'Responsável do ensaio', dueDate: '2026-10-19' } };
@@ -188,5 +193,6 @@ try {
   await client.serproChamada.deleteMany({ where: { origem } });
   await client.guide.deleteMany({ where: { sourceFileId: `${origem}:inss` } });
   await client.portalClient.deleteMany({ where: { id: { in: companies.map(c => c.id) } } });
+  await client.user.deleteMany({ where: { id: origem, email: emailAtor } });
   await Promise.all([client.$disconnect(), singleton.$disconnect()]);
 }

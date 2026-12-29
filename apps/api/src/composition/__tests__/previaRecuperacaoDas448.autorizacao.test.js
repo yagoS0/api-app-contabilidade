@@ -21,11 +21,12 @@ test('auth forjada na entrada é recusada', async () => {
   await expect(avaliarElegibilidadeRecuperacaoDas448({ ...input, auth }, {})).rejects.toMatchObject({ code: 'ENTRADA_INVALIDA' });
 });
 test('exceção admin preservada e documento fora do escopo indistinguível de ausente', async () => {
-  const server = { auth: { user: { id: 'admin', role: 'admin' } } };
+  prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
+  const server = { auth: { user: { id: 'admin', role: 'admin', status:'active', accountType:'FIRM' } } };
   const a = await avaliarElegibilidadeRecuperacaoDas448({ ...input, documentoId: 'outra-empresa' }, server);
   const b = await avaliarElegibilidadeRecuperacaoDas448({ ...input, documentoId: 'inexistente' }, server);
   expect(a.classificacao).toBe(b.classificacao); expect(a.lacunas).toEqual(b.lacunas); expect(a.evidencias.map(o => ({ ...o, consultadoEm: null }))).toEqual(b.evidencias.map(o => ({ ...o, consultadoEm: null })));
-  expect(prisma.companyFirmAccess.findUnique).not.toHaveBeenCalled();
+  expect(prisma.companyFirmAccess.findUnique).toHaveBeenCalled();
 });
 test('revogação antes da segunda observação impede novas leituras', async () => {
   prisma.companyFirmAccess.findUnique.mockResolvedValueOnce({ role: 'ACCOUNTANT', status: 'ACTIVE' }).mockResolvedValueOnce({ role: 'ACCOUNTANT', status: 'ACTIVE' }).mockResolvedValue(null);

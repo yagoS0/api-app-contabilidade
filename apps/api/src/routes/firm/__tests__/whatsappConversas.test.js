@@ -179,7 +179,7 @@ const cloud = {
   enviarTemplate: jest.fn(async () => ({ wamid: 'wamid.template' })),
 };
 
-function montarApp(user = { id: "u-contador", name: "Contador Teste", role: "contador", accountType: "FIRM" }, opcoes = {}) {
+function montarApp(user = { id: "u-contador", name: "Contador Teste", status: "active", role: "contador", accountType: "FIRM" }, opcoes = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { req.auth = { user }; next(); });

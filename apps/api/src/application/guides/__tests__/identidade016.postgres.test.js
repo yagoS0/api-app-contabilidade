@@ -74,7 +74,10 @@ suite('016 snapshot original PostgreSQL duas conexões',()=>{
     const original=shared.guide.findFirst.bind(shared.guide);
     const spy=jest.spyOn(shared.guide,'findFirst').mockImplementation(async args=>{
       const result=await original(args);
-      if(revogar && args.where.id===guia.id) await b.companyFirmAccess.update({where:{id:link.id},data:{status:'REMOVED'}});
+      if(revogar && args.where.id===guia.id) {
+        await b.user.update({where:{id:user.id},data:{status:'inactive'}});
+        await b.companyFirmAccess.update({where:{id:link.id},data:{status:'REMOVED'}});
+      }
       return result;
     });
     try {

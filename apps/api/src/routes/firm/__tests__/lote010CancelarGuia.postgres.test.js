@@ -101,6 +101,7 @@ suite('010 cancelamento DAS mensal HTTP com PostgreSQL real',()=>{
  });
  test('010 acesso revogado recusa endpoint e mantém outra empresa intacta',async()=>{
   const f=await seed(),other=await seed();
+  await prisma.user.update({where:{id:f.user.id},data:{role:'assistente'}});
   await prisma.companyFirmAccess.update({where:{companyId_userId:{companyId:f.portal.id,userId:f.user.id}},data:{status:'REVOKED'}});
   expect((await f.cancel()).status).toBe(403);
   expect(await prisma.guide.findUnique({where:{id:other.guide.id}})).toEqual(other.guide);

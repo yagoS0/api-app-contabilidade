@@ -1,7 +1,7 @@
 import request from 'supertest';
 import express from 'express';
 jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: {
-  guide: { findUnique: jest.fn() }, companyFirmAccess: { findUnique: jest.fn(), findMany: jest.fn() },
+  portalClient: { findMany: jest.fn(async () => [{id:'a'}]) }, user: { findUnique: jest.fn(async () => ({ id:'u1', status:'active', accountType:'FIRM', role:'admin' })) }, guide: { findUnique: jest.fn() }, companyFirmAccess: { findUnique: jest.fn(), findMany: jest.fn() },
 } }));
 jest.mock('../../../application/fiscal/serpro/CaptureSerproGuidesService.js', () => ({ capturePgdasGuideForCompany: jest.fn() }));
 jest.mock('../../../application/guides/RegistroRecalculoGuia.js', () => ({ registrarRecalculoGuia: jest.fn(), sinalizarRecalculosNosLancamentos: jest.fn(async (_, __, entries) => entries) }));
@@ -21,11 +21,11 @@ const guide = { id: 'g1', portalClientId: 'a', competencia: '2026-10', source: '
 const capturePath = '/firm/companies/a/serpro/pgdasd/capture';
 const recalcPath = '/firm/guides/g1/recalculate';
 let capturedContext;
-function app(role = 'contador') {
+function app(role = 'assistente') {
   const instance = express(); instance.use(express.json());
   instance.locals.ensureAuthorized = async (req, res) => {
     if (!role) { res.status(401).json({ error: 'unauthorized' }); return false; }
-    req.auth = { user: { id: 'u1', accountType: 'FIRM', role } }; return true;
+    req.auth = { user: { id: 'u1', status:'active', accountType: 'FIRM', role } }; return true;
   };
   instance.use('/firm', createFirmPortalRouter({ ensureAuthorized: instance.locals.ensureAuthorized, log: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
   return instance;

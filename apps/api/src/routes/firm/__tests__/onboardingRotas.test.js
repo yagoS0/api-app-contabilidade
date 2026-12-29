@@ -222,7 +222,7 @@ import { prisma } from "../../../infrastructure/db/prisma.js";
 import { POLITICA_COMERCIAL_C1, contextoContrato } from "../../../../../../packages/shared/src/onboarding/contratacaoComercial.js";
 import { etapasDaOrigem } from "../../../application/onboarding/etapasTemplate.js";
 
-let usuarioAtual = { id: "user-firm-1", role: "contador", accountType: "FIRM" };
+let usuarioAtual = { id: "user-firm-1", role: "contador", status: "active", accountType: "FIRM" };
 
 function montarApp() {
   const app = express();
@@ -263,7 +263,7 @@ async function conversaoExterna(id) {
 let app;
 beforeEach(() => {
   prisma.__limpar();
-  usuarioAtual = { id: "user-firm-1", role: "contador", accountType: "FIRM" };
+  usuarioAtual = { id: "user-firm-1", role: "contador", status: "active", accountType: "FIRM" };
   app = montarApp();
   // Plano de contas global configurado — pré-requisito do provisionamento.
   prisma.chartOfAccount.groupBy.mockResolvedValue(
