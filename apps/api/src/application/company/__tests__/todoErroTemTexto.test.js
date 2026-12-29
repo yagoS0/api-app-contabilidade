@@ -61,6 +61,16 @@ describe("todo erro do cadastro chega à tela em português", () => {
     }
   });
 
+  test.each([
+    ["forbidden", "Você não tem permissão para realizar esta ação."],
+    ["owner_unavailable", "Não foi possível vincular o responsável à empresa. Confira os dados do responsável e tente novamente."],
+  ])("%s informa a recusa sem expor dados da conta", async (codigo, texto) => {
+    const { mensagemDoErroDeCadastro } = await import("@contabilidade/shared/erros-cadastro-empresa");
+    expect(mensagemDoErroDeCadastro(codigo, {
+      message: "FIRM inactive", email: "terceiro@example.invalid", details: ["id-interno"],
+    })).toBe(texto);
+  });
+
   test("código desconhecido devolve null — nunca uma frase inventada", async () => {
     const { mensagemDoErroDeCadastro } = await import("@contabilidade/shared/erros-cadastro-empresa");
     expect(mensagemDoErroDeCadastro("codigo_que_nao_existe", {})).toBeNull();

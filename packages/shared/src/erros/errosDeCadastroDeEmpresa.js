@@ -111,6 +111,8 @@ const TEXTOS = Object.freeze({
   owner_email_required:
     "O e-mail do responsável é obrigatório para criar a empresa — é com ele que o cliente entra "
     + "no portal.",
+  owner_unavailable:
+    "Não foi possível vincular o responsável à empresa. Confira os dados do responsável e tente novamente.",
   owner_password_required_min_8:
     "A senha do responsável precisa ter pelo menos 8 caracteres.",
   // ⚠ Os dois abaixo NÃO são erro: são confirmação. A tela os intercepta ANTES
@@ -176,6 +178,8 @@ const TEXTOS = Object.freeze({
     "Este tipo de benefício municipal exige o percentual de redução.",
 
   // ── permissão e infraestrutura ───────────────────────────────────────────────────────────
+  forbidden:
+    "Você não tem permissão para realizar esta ação.",
   forbidden_admin_or_contador_only:
     "Só administrador ou contador pode alterar o cadastro da empresa.",
   actor_user_id_required: "Sessão sem usuário identificado. Entre de novo.",
