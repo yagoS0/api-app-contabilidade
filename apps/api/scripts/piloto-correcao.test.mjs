@@ -80,6 +80,7 @@ const real = new Set([
   'application/guides/GuideService.js',
   'application/guides/atualizarGuiaComEvidencia.js',
   'application/guides/lib/documentoNaoArrecadatorio.js',
+  'application/guides/validarDocumentoIdentificacao.js',
   'application/guides/lerLinhaDigitavelDoPdf.js',
   'application/guides/linhaDigitavelArrecadacao.js',
   'modules/guides/public.js',
