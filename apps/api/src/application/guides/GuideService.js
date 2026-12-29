@@ -1,3 +1,4 @@
+import { exigirDocumentoInss, inssSerproMensal } from '../../modules/guides/public.js';
 import { avaliarAcessoEmpresaEscritorio } from '../../modules/identity/public.js';
 import { lerConsultaIndicePgdas } from '../../modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js';
 import { disponibilidadeEnvioDas, dasMensal } from '../../modules/fiscal/publicPgdas.js';
@@ -129,6 +130,9 @@ export async function findPortalClientByCnpj(cnpj) {
 /** PDF da guia: coluna `pdfBytes` no banco ou storage legado (S3/R2/local). */
 export { getGuidePdfBuffer } from "../../modules/guides/public.js";
 
+// Marca interna da projeção do Portal, nunca persistida ou serializada.
+const INSS_RECUSADO = Symbol('INSS_RECUSADO');
+
 export async function listGuidesByCompany({
   portalClientId,
   guideId,
@@ -243,6 +247,18 @@ export async function listGuidesByCompany({
     circular: circularByComp.get(g.competencia), snapshot: snapshotsDas.find(s => s.competencia === g.competencia),
   });
   for (const g of rawItems) g.versaoPagamento = versaoPagamentoGuia(g);
+  // Preserva o registro histórico e a paginação. Um PDF não comprovado não pode
+  // fornecer ao cliente dados fiscais ou pagamento de outro contribuinte.
+  if (apenasLiberadas && !paraOEscritorio) for (const g of rawItems.filter(inssSerproMensal)) {
+    try { await exigirDocumentoInss(g); }
+    catch (e) {
+      if (e.code !== 'GUIA_DOCUMENTO_INVALIDO') throw e;
+      Object.assign(g, { [INSS_RECUSADO]: true, valor: null, valorOriginal: null, valorRecalculado: null,
+        vencimento: null, cnpj: null, pdfBytes: null, storageKey: null, storageUrl: null, sourceFileId: null,
+        linhaDigitavel: null, linhaDigitavelLidaEm: null, linhaDigitavelMotivo: null,
+        linhaDigitavelValorLidoCentavos: null, extracted: null });
+    }
+  }
   const items = rawItems.map((g) => {
     // ⚠⚠ A PARCELA SAI AQUI, antes de qualquer conta. O valor dela é o dela.
     if (!ehDasDoMes(g)) return g;
@@ -401,13 +417,14 @@ export function toGuideResponse(item, { publico = PUBLICO.CLIENTE } = {}) {
     // front, e `OVERDUE` só num mapa de rótulo. O contador clicava em Recalcular sem saber que ia
     // receber uma guia NOVA, com juros e multa. O veredito é do BACKEND (é ele que escolhe entre
     // `GERARDASCOBRANCA17` e `GERARDAS12`) e desce pronto — a tela não o recalcula.
-    vencida: isGuideOverdue(item, now),
+    // Não inferir vencimento pelo mês quando a identidade do PDF foi recusada.
+    vencida: !item[INSS_RECUSADO] && isGuideOverdue(item, now),
     // ⚠⚠ E A DATA PODE SER DERIVADA: sem `Guide.vencimento`, a regra assume o dia 20 do mês
     // seguinte. Sem esta marca a tela diria "venceu em 20/07" sobre uma data que ninguém registrou.
-    vencimentoEstimado: vencimentoDaGuia(item, now).derivado,
+    vencimentoEstimado: !item[INSS_RECUSADO] && vencimentoDaGuia(item, now).derivado,
     // ⚠ O texto do aviso vem PRONTO daqui, e os dois portais leem o mesmo. Escrito em cada tela,
     // eles divergiriam na primeira correção — e este é o aviso que precede um gasto e um valor maior.
-    avisoDeRecalculo: avisoDeRecalculo({ guide: item, now, ehCliente: publico !== PUBLICO.ESCRITORIO }),
+    avisoDeRecalculo: item[INSS_RECUSADO] ? null : avisoDeRecalculo({ guide: item, now, ehCliente: publico !== PUBLICO.ESCRITORIO }),
     /**
      * ⚠⚠ SE O CONTADOR JÁ LIBEROU ESTA GUIA (30/08/2026).
      *

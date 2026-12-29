@@ -2,6 +2,7 @@
 // O app do cliente só mostra guias com liberadaCliente=true. Aqui o contador libera (ou revoga)
 // todas as guias PROCESSED de uma competência. Ao liberar, dispara o e-mail (decisão do dono).
 
+import { exigirDocumentoInss, inssSerproMensal } from '../../modules/guides/public.js';
 import { prisma } from "../../infrastructure/db/prisma.js";
 import { sendCompanyGuidesEmail } from "./GuideCompanyEmailService.js";
 import { conferirParcelasParaEnvio } from "./GuiaParcelaEnvioGuard.js";
@@ -13,11 +14,16 @@ export async function liberarGuiasCliente({ portalClientId, competencia, userId 
   const { cid, comp } = validar({ portalClientId, competencia });
   const guias = await prisma.guide.findMany({ where: { portalClientId: cid, competencia: comp, status: "PROCESSED" } });
   await conferirParcelasParaEnvio(guias);
+  const empresas = new Map();
+  for (const g of guias.filter(g => !g.liberadaCliente && inssSerproMensal(g))) {
+    empresas.set(g.id, await exigirDocumentoInss(g, prisma, {lerStorage:true}));
+  }
   const upd = await prisma.$transaction(async tx => {
     let count = 0;
     for (const guide of guias.filter(g => !g.liberadaCliente)) {
+      const cnpj = empresas.get(guide.id);
       const r = await tx.guide.updateMany({
-        where: { id: guide.id, portalClientId: cid, updatedAt: guide.updatedAt, competencia: comp, status: "PROCESSED", liberadaCliente: false },
+        where: { id: guide.id, ...(cnpj ? {portalClient:{is:{cnpj}}} : {}), portalClientId: cid, updatedAt: guide.updatedAt, competencia: comp, status: "PROCESSED", liberadaCliente: false },
         data: { liberadaCliente: true, liberadaEm: new Date(), liberadaPor: userId ? String(userId) : null },
       });
       if (r.count !== 1) throw Object.assign(new Error("Uma guia mudou durante a conferência. Atualize a lista antes de liberar."), { code: "CONFERENCIA_DIVERGENTE", status: 409 });
@@ -47,8 +53,10 @@ export async function liberarGuiaCliente({ guideId, userId }) {
   }
   const guide = await prisma.guide.findUnique({ where: { id: gid } });
   await conferirParcelasParaEnvio(guide ? [guide] : []);
+  const cnpj = inssSerproMensal(guide) && guide.status === 'PROCESSED' && !guide.liberadaCliente
+    ? await exigirDocumentoInss(guide, prisma, {lerStorage:true}) : null;
   const upd = await prisma.guide.updateMany({
-    where: { id: gid, ...(guide?.updatedAt ? { updatedAt: guide.updatedAt } : {}), status: "PROCESSED", liberadaCliente: false },
+    where: { id: gid, ...(cnpj ? {portalClientId:guide.portalClientId,portalClient:{is:{cnpj}}} : {}), ...(guide?.updatedAt ? { updatedAt: guide.updatedAt } : {}), status: "PROCESSED", liberadaCliente: false },
     data: { liberadaCliente: true, liberadaEm: new Date(), liberadaPor: userId ? String(userId) : null },
   });
   return { liberadas: upd.count };

@@ -1,3 +1,7 @@
+import { liberarGuiaCliente, liberarGuiasCliente } from '../../../guides/GuideLiberacaoService.js';
+import { listGuidesByCompany, toGuideResponse } from '../../../guides/GuideService.js';
+import { conferirEnvioDasAntesEfeito } from '../../../../composition/envioDas.js';
+import { GuideStorageService } from '../../../guides/GuideStorageService.js';
 import PDFDocument from 'pdfkit';
 import {randomUUID,createHash} from 'node:crypto';
 import {prisma as db} from '../../../../infrastructure/db/prisma.js';
@@ -80,6 +84,105 @@ suite('LP57 declaração comprovada e documento independente',()=>{
   expect(before.every(x=>x.lines.every(l=>Number(l.valor)===100))).toBe(true);
   expect((await db.guide.findUnique({where:{id:r.guideId}})).extracted.composicao).toHaveLength(7);
   await criar();expect(await db.accountingEntry.findMany({where:{sourceGuideId:r.guideId},include:{lines:true},orderBy:{id:'asc'}})).toEqual(before);
+ });
+ test('LP60 soma débitos repetidos, corrige um centavo e conserva principal no DARF parcial e replay', async () => {
+  const texto = (await (await import('pdf-parse')).default(Buffer.from(e.pdfBase64,'base64'))).text;
+  const declarar = async valor => {
+    e = evidenciaDeclaracaoLp(await pdf(texto + '\nCódigo da Receita\n8109-02\nDescrição\nPIS\nDébito Apurado\n' + valor + '\nSaldo a Pagar\n1,00'));
+    return criar();
+  };
+  const {guideId} = await declarar('40,00');
+  const entries = () => db.accountingEntry.findMany({where:{sourceGuideId:guideId},include:{lines:true},orderBy:{id:'asc'}});
+  const where = {portalClientId_competencia:{portalClientId:p.id,competencia}};
+  const circular = async () => (await db.companyMonthlyCircular.findUnique({where})).acrescimos;
+  const pis = linhas => linhas.find(l=>l.eventType==='DARF_PIS');
+  const antes = await entries();
+  expect(antes).toHaveLength(4);
+  expect(pis(antes).lines.map(l=>Number(l.valor))).toEqual([140,140]);
+  expect((await circular()).PIS.principal).toBe(140);
+  await declarar('40,01');
+  const depois = await entries();
+  expect(pis(depois).id).toBe(pis(antes).id);
+  expect(pis(depois).lines.map(l=>Number(l.valor))).toEqual([140.01,140.01]);
+  emitirDarfDctfweb.mockResolvedValue({cnpj:p.cnpj,competencia,pdfBuffer:await pdf('DARF SYNTHETIC'),valor:55,composicao:{itens:[
+    {codigo:'8109',principal:20,juros:1.01,multa:0.1},{codigo:'8109',principal:30,juros:2.02,multa:0.2},
+    {codigo:'9999',principal:1,juros:0,multa:0},
+  ]}});
+  await executar(()=>reemitirDarfLp({portalClientId:p.id,competencia,guideId}));
+  const correto = await circular();
+  expect(Object.keys(correto).sort()).toEqual(['COFINS','CSLL','IRPJ','PIS']);
+  expect(correto.PIS).toEqual({principal:140.01,juros:3.03,multa:0.3});
+  expect(correto.COFINS.principal).toBe(100);
+  const parcial = {...correto,PIS:{...correto.PIS,principal:40.01}};
+  await db.companyMonthlyCircular.update({where,data:{acrescimos:parcial,fechadoContabilEm:new Date()}});
+  expect((await criar()).warnings[0].code).toBe('MES_FECHADO');
+  expect(await circular()).toEqual(parcial);
+  await db.companyMonthlyCircular.update({where,data:{fechadoContabilEm:null}});
+  await criar();
+  await criar();
+  expect(await circular()).toEqual(correto);
+  expect(await entries()).toEqual(depois);
+  expect(emitirDarfDctfweb).toHaveBeenCalledTimes(1);
+ });
+ test('INSS60 leitura operacional e histórica só libera PDF do contribuinte e período corretos', async () => {
+  const bytes = await pdf('CNPJ: '+p.cnpj+'\nPeriodo de Apuracao: 08/2026');
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  const sourceFileId = 'serpro:dctfweb:'+p.cnpj+':'+competencia;
+  const g = await db.guide.create({data:{sourceFileId,portalClientId:p.id,cnpj:p.cnpj,competencia,source:'SERPRO',tipo:'INSS',status:'PROCESSED',pdfBytes:bytes,hash}});
+  expect(await getGuidePdfBuffer(g)).toEqual(bytes);
+  for (const texto of ['CNPJ: '+p.cnpj+'\nPeriodo de Apuracao: 07/2026', 'CNPJ: 11111111000191\nPeriodo de Apuracao: 08/2026']) {
+    const pdfBytes = await pdf(texto);
+    const adulterada = {...g,pdfBytes,hash:createHash('sha256').update(pdfBytes).digest('hex')};
+    await expect(getGuidePdfBuffer(adulterada)).rejects.toMatchObject({code:'GUIA_DOCUMENTO_INVALIDO'});
+    expect(await getGuidePdfBuffer({...adulterada,source:'UPLOAD'})).toEqual(pdfBytes);
+  }
+  const cancelada = await db.guide.update({where:{id:g.id},data:{status:'CANCELLED',extracted:{cancelamentoGuia:{
+    autorId:u.id,canceladaEm:new Date().toISOString(),statusOriginal:'PROCESSED',hashOriginal:hash,sourceFileIdOriginal:sourceFileId,
+  }}}});
+  await expect(getGuidePdfBuffer(cancelada)).rejects.toMatchObject({code:'GUIA_CANCELADA'});
+  expect(await getGuidePdfBuffer(cancelada,{autorId:u.id,historico:true})).toEqual(bytes);
+ });
+ test('INSS60 liberação, lista do portal e conferência final de envio exigem documento da empresa',async()=>{
+  const pdfBytes = await pdf('CNPJ: '+p.cnpj+'\nPeriodo de Apuracao: 08/2026');
+  const hash = createHash('sha256').update(pdfBytes).digest('hex');
+  const sourceFileId = 'serpro:dctfweb:'+p.cnpj+':'+competencia;
+  const g = await db.guide.create({data:{sourceFileId,portalClientId:p.id,cnpj:p.cnpj,competencia,source:'SERPRO',tipo:'INSS',
+    status:'PROCESSED',pdfBytes,hash,valor:123.45,valorOriginal:112.34,vencimento:new Date('2026-09-20T00:00:00Z'),
+    linhaDigitavel:'8'.repeat(48),linhaDigitavelLidaEm:new Date(),extracted:{composicao:[{codigo:'1099',total:123.45}]}}});
+  const where = {id:g.id};
+  const listar = () => listGuidesByCompany({portalClientId:p.id,apenasLiberadas:true});
+  await expect(liberarGuiaCliente({guideId:g.id,userId:u.id})).resolves.toEqual({liberadas:1});
+  const valida = await listar();
+  expect(valida).toMatchObject({total:1,page:1,limit:25});
+  expect(Number(valida.items[0].valorOriginal)).toBe(112.34);
+  const dtoValido = toGuideResponse(valida.items[0]);
+  expect(dtoValido).toMatchObject({guideId:g.id,valor:123.45,vencimento:'2026-09-20T00:00:00.000Z',
+    linhaDigitavel:'8'.repeat(48),extracted:{composicao:[{codigo:'1099',total:123.45}]}});
+  await conferirEnvioDasAntesEfeito(g,db);
+  const storage = jest.spyOn(GuideStorageService,'create').mockReturnValue({downloadBuffer:jest.fn(async()=>pdfBytes)});
+  try {
+    const externa = {...g,storageKey:'synthetic',pdfBytes:null};
+    expect(await getGuidePdfBuffer(externa)).toEqual(pdfBytes);
+    await db.portalClient.update({where:{id:p.id},data:{cnpj:(p.cnpj[0]==='1'?'2':'1')+p.cnpj.slice(1)}});
+    await expect(getGuidePdfBuffer(externa)).rejects.toMatchObject({code:'GUIA_DOCUMENTO_INVALIDO'});
+  } finally { storage.mockRestore(); }
+  await expect(conferirEnvioDasAntesEfeito(g,db)).rejects.toMatchObject({code:'GUIA_DOCUMENTO_INVALIDO'});
+  const recusada = await listar();
+  expect(recusada).toMatchObject({total:1,page:1,limit:25});
+  expect(recusada.items[0]).toMatchObject({id:g.id,valor:null,valorOriginal:null,valorRecalculado:null,
+    vencimento:null,cnpj:null,pdfBytes:null,sourceFileId:null});
+  const dto = toGuideResponse(recusada.items[0]);
+  expect(dto).toMatchObject({guideId:g.id,companyId:p.id,competencia,tipo:'INSS',status:'PROCESSED',
+    liberadaCliente:true,paymentStatus:dtoValido.paymentStatus,versaoPagamento:dtoValido.versaoPagamento,
+    valor:null,valorRecalculado:null,vencimento:null,vencida:false,vencimentoEstimado:false,avisoDeRecalculo:null,
+    linhaDigitavel:null,linhaDigitavelLidaEm:null,linhaDigitavelValorLidoCentavos:null,extracted:null});
+  expect(JSON.stringify(dto)).not.toContain(p.cnpj);
+  expect(await db.guide.findUnique({where})).toMatchObject({valor:g.valor,valorOriginal:g.valorOriginal,
+    cnpj:g.cnpj,vencimento:g.vencimento,linhaDigitavel:g.linhaDigitavel,liberadaCliente:true});
+  await db.guide.update({where,data:{liberadaCliente:false}});
+  await expect(liberarGuiaCliente({guideId:g.id,userId:u.id})).rejects.toMatchObject({code:'GUIA_DOCUMENTO_INVALIDO'});
+  await expect(liberarGuiasCliente({portalClientId:p.id,competencia,userId:u.id})).rejects.toMatchObject({code:'GUIA_DOCUMENTO_INVALIDO'});
+  expect((await db.guide.findUnique({where})).liberadaCliente).toBe(false);
  });
  test('LP59-03 histórico LP cancelado segue autorizado e íntegro',async()=>{
   const r=await criar(),bytes=await pdf('DARF SYNTHETIC HISTORICO');const hash=createHash('sha256').update(bytes).digest('hex');

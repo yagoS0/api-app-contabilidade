@@ -89,3 +89,17 @@ it('recaptura da declaração mantém evidência do recálculo explícito', asyn
   await provisionarLpDaDeclaracao({ ...opts, evidencia:{debitos: [{ codigoReceita: '8109', tributo: 'PIS', debitoApurado: 100 }] } });
   expect(prisma.guide.updateMany.mock.calls[0][0].data.extracted.recalculoGuia).toEqual(recalculoGuia);
 });
+
+it('reconcilia principal por tributo, inclusive códigos distintos e valor zero declarado', async () => {
+  const debitos = [
+    {codigoReceita:'8109', tributo:'PIS', debitoApurado:100},
+    {codigoReceita:'8109-02', tributo:'PIS', debitoApurado:40.01},
+    {codigoReceita:'2172', tributo:'COFINS', debitoApurado:0},
+    {codigoReceita:'3208', tributo:'IRRF', debitoApurado:30},
+  ];
+  consultarDeclaracaoCompletaLp.mockResolvedValueOnce({debitos, evidencia:{debitos}, cabecalho:{}});
+  emitirDarfDctfweb.mockRejectedValueOnce(Error('sem DARF'));
+  await capturarLpDaCompetencia(opts);
+  expect(require('../LucroPresumidoCalculoService.js').reconciliarLp)
+    .toHaveBeenCalledWith(expect.objectContaining({debitosDctfweb:{PIS:140.01, COFINS:0}}));
+});

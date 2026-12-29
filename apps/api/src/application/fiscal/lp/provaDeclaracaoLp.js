@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { debitosPorTributo } from './lib/apuracaoPresumido.js';
 import { parseDctfwebDeclaracao } from '../serpro/parseDctfwebDeclaracao.js';
 const digits = v => String(v || '').replace(/\D/g, '');
 export const erroDeclaracaoLp = () => Object.assign(new Error('A declaração DCTFWeb completa e sua identidade precisam ser comprovadas.'), {code:'LP_DECLARACAO_NAO_COMPROVADA',status:409});
@@ -29,5 +30,10 @@ export function composicaoDeclaracaoLp(debitos) {
 // Elegibilidade contábil não reduz a prova nem a composição documental.
 export const TRIBUTOS_PROVISAO_LP = Object.freeze(['PIS','COFINS','IRPJ','CSLL']);
 export function composicaoProvisaoLp(debitos) {
-  return composicaoDeclaracaoLp(debitos).filter(c=>TRIBUTOS_PROVISAO_LP.includes(c.tributo));
+  const linhas = composicaoDeclaracaoLp(debitos).filter(c => TRIBUTOS_PROVISAO_LP.includes(c.tributo));
+  const totais = debitosPorTributo(linhas);
+  return Object.entries(totais).map(([tributo, total]) => {
+    const codigos = new Set(linhas.filter(c => c.tributo === tributo).map(c => c.codigo));
+    return { tributo, total, codigo: codigos.size === 1 ? [...codigos][0] : null };
+  });
 }

@@ -296,7 +296,9 @@ export async function generateProvisionsFromGuide({ guideId, tx = null, autoriza
       const prevD = existing.lines.find((ln) => ln.tipo === "D");
       const prevC = existing.lines.find((ln) => ln.tipo === "C");
       const prevValor = Number(prevD?.valor || 0);
-      const valorChanged = Math.abs(prevValor - l.valor) > 0.01;
+      const valorChanged = declaracaoLp
+        ? Math.round(prevValor * 100) !== Math.round(l.valor * 100)
+        : Math.abs(prevValor - l.valor) > 0.01;
 
       if (valorChanged) {
         // Preserva contas já preenchidas; senão usa memorizadas (debitConta/creditConta acima).

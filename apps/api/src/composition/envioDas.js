@@ -1,3 +1,4 @@
+import { exigirDocumentoInss, inssSerproMensal } from '../modules/guides/public.js';
 import { avaliarAcessoEmpresaEscritorio } from '../modules/identity/public.js';
 import { exigirGuiaAtiva } from '../modules/guides/domain/classificacaoDocumento.js';
 import { destinatariosDeEnvio } from '../application/whatsapp/ContatoWhatsappService.js';
@@ -32,6 +33,11 @@ export async function conferirEnvioDasAntesEfeito(guia, db) {
   const atual = await db.guide.findUnique({where:{id:guia.id}});
   if (!atual || atual.portalClientId !== guia.portalClientId || atual.hash !== guia.hash) throw erro('GUIA_ALTERADA', 'O documento mudou antes do envio.');
   exigirGuiaAtiva(atual);
+  if (inssSerproMensal(atual) || inssSerproMensal(guia)) {
+    if (!inssSerproMensal(atual) || atual.competencia !== guia.competencia || !atual.hash)
+      throw erro('GUIA_ALTERADA', 'O documento mudou antes do envio.');
+    await exigirDocumentoInss(atual, db, {lerStorage:true});
+  }
   await exigirEnvioDasNaoCancelado(atual,db);
   await exigirCustodiaDasVigente(guia, db);
 }

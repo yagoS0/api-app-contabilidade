@@ -1,3 +1,4 @@
+import { validarDocumentoIdentificacao, exigirIdentidadeInss } from '../guides/validarDocumentoIdentificacao.js';
 import { versaoPagamentoGuia } from '../guides/ConfirmacaoPagamentoClienteService.js';
 import { createHash } from "node:crypto";
 import { prisma } from "../../infrastructure/db/prisma.js";
@@ -161,7 +162,12 @@ export async function enriquecerMensagensWhatsapp(mensagens, { client = prisma, 
 /** Defense in depth: the route must provide the message IDs and segment IDs it authorized. */
 export async function obterArquivoDaMensagem({ mensagemId, conversaIds, mensagemIds, empresasPermitidas = [] }, { client = prisma, storage = new GuideStorageService(), agora = new Date() } = {}) {
   if (!Array.isArray(conversaIds) || !conversaIds.length || !Array.isArray(mensagemIds) || !mensagemIds.includes(mensagemId)) throw erro("ARQUIVO_NAO_ENCONTRADO", "Arquivo não encontrado.", 404);
-  const m = await client.mensagemWhatsapp.findFirst({ where: { id: mensagemId, conversaId: { in: conversaIds } }, include: { envioGuiaTentativa: true } });
+  const m = await client.mensagemWhatsapp.findFirst({ where: { id: mensagemId, conversaId: { in: conversaIds } }, include: {
+    envioGuiaTentativa: { include: { envioGuia: { select: { guide: { select: {
+      id:true, tipo:true, source:true, portalClientId:true, parcelamentoId:true, numeroParcela:true,
+      portalClient:{select:{cnpj:true}},
+    } } } } } },
+  } });
   if (!m) throw erro("ARQUIVO_NAO_ENCONTRADO", "Arquivo não encontrado.", 404);
   let buffer, meta;
   if (m.envioGuiaTentativaId) {
@@ -170,6 +176,18 @@ export async function obterArquivoDaMensagem({ mensagemId, conversaIds, mensagem
     if (t.snapshot.portalClientId && empresasPermitidas !== null && !empresasPermitidas.includes(t.snapshot.portalClientId)) throw erro("ARQUIVO_NAO_ENCONTRADO", "Arquivo não encontrado.", 404);
     try { buffer = await storage.downloadBuffer({ key: t.arquivoPdfFileId }); } catch { throw erro("ARQUIVO_INDISPONIVEL", "O arquivo original não está disponível agora.", 503); }
     if (sha(buffer) !== t.arquivoSha256) throw erro("ARQUIVO_DIVERGENTE", "O arquivo não corresponde à versão enviada.");
+    const origem = t.envioGuia?.guide;
+    const s = t.snapshot;
+    if (!origem && s.tipo === 'INSS') throw erro('ARQUIVO_NAO_COMPROVADO', 'A origem da guia não foi comprovada.');
+    if (origem?.source === 'SERPRO' && origem.tipo === 'INSS' && !origem.parcelamentoId && !origem.numeroParcela) {
+      if (!s.portalClientId || s.portalClientId !== origem.portalClientId || s.guideId !== origem.id
+        || s.arquivo.sha256 !== t.arquivoSha256 || String(origem.portalClient?.cnpj || '').replace(/\D/g,'') !== s.cnpj)
+        throw erro('ARQUIVO_DIVERGENTE', 'O arquivo não corresponde à versão enviada.');
+      // A competência e o digest são os do envio. Nunca substituir pelos bytes da guia atual.
+      await validarDocumentoIdentificacao({hash:t.arquivoSha256}, buffer, {
+        conferirTexto: texto => exigirIdentidadeInss(texto, s.cnpj, s.competencia),
+      });
+    }
     meta = t.snapshot.arquivo;
   } else {
     const a = await client.arquivoWhatsapp.findUnique({ where: { mensagemId }, select: { ...SELECT_ARQUIVO, conteudo: true, sha256: true } });

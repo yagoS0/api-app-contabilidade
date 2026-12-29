@@ -215,3 +215,23 @@ test.each(['revisao', 'canal', 'vigencia', 'formato'])('preparo não reaproveita
   expect(JSON.stringify(c.tentativas.get('t1'))).toBe(original);
   expect(c.storage.upload).toHaveBeenCalledTimes(1);
 });
+
+test('histórico INSS SERPRO valida os bytes originais com empresa e competência do envio', async () => {
+  const c = cenario();
+  const PDFDocument = require('pdfkit');
+  const bytes = await new Promise(resolve=>{
+    const pdf = new PDFDocument({compress:false}), parts=[];
+    pdf.on('data', b=>parts.push(b)); pdf.on('end',()=>resolve(Buffer.concat(parts)));
+    pdf.text('CNPJ: 11222333000181\nPeriodo de Apuracao: 08/2026'); pdf.end();
+  });
+  await prepararHistoricoGuia({...preparo, tipoLabel:'INSS', conteudoPdf:bytes}, c);
+  const t = c.tentativas.get('t1');
+  t.envioGuia = {guide:{...guide, tipo:'INSS', source:'SERPRO', pdfBytes:PDF}};
+  const abrir = () => obterArquivoDaMensagem({mensagemId:'guia-whatsapp-t1', conversaIds:['conv1'], mensagemIds:['guia-whatsapp-t1'], empresasPermitidas:['emp1']}, c);
+  expect(Buffer.from((await abrir()).base64,'base64')).toEqual(bytes);
+  t.snapshot.competencia = '2026-07';
+  await expect(abrir()).rejects.toMatchObject({code:'GUIA_DOCUMENTO_INVALIDO'});
+  t.snapshot.competencia = '2026-08';
+  t.envioGuia.guide.portalClientId = 'outra';
+  await expect(abrir()).rejects.toMatchObject({code:'ARQUIVO_DIVERGENTE'});
+});

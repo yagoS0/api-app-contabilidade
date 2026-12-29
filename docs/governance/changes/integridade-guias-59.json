@@ -1,8 +1,8 @@
 {
   "evidence": {
     "api": "backend57-manifesto.json histórico, 236 testes anteriores reutilizáveis apenas em recortes equivalentes. lp57-manifesto-final-v2.json SHA256 c3bbe380abb6639ea77774e991315a3afe28f6cf2e956c7a86871b76e88c6a87, 14 fontes e 86/86 casos focais sem sobreposição. Transporte simulado e PostgreSQL sintético. Automação por seleção unitária e guarda compartilhada.",
-    "official": "018nãoiniciada,coverage0/12e0/72",
-    "independentReview": "Pareceres focais favoráveis 58 e 59. revisao58-lp-ui1-observada.json, revisao58-lp-v2-observada.json e revisao59-lp-v2-observada.json. Seleção dos quatro tributos e leitura histórica corrigidas e revistas. CI e julgamento oficial pendentes.",
+    "official": "Oficial018 rejeitada em e0290cb8. Oito obrigações fiscais rejeitadas e quatro inconclusivas. Cobertura oficial 0/12 e 0/72.",
+    "independentReview": "Pareceres focais favoráveis 58 e 59. revisao58-lp-ui1-observada.json, revisao58-lp-v2-observada.json e revisao59-lp-v2-observada.json. Seleção dos quatro tributos e leitura histórica corrigidas e revistas. CI 52338956749 autenticada na base de correção.",
     "baseline": "baseline57.json:5falhas sintéticas nos4P1; ui-baseline.json:6falhas/1pass",
     "directory": "C:/Users/yagoa/Documents/ChatGPT/ALTAN/output/governanca2-335/lote33/017-correcoes",
     "ui": "ui-inss5.json:38/38 em duas suítes atuais; 15 casos das duas suítes de tabela preservados por ausência de delta. Parecer58 focal favorável. Proprietário confirmou aviso completo e legível na fixture sintética. lp-ui1.json com 19/19, incluindo dois casos LP. Não somar execuções sobrepostas. CI 52317180990 falhou na verificação de ordem em mensagensSemFila. Ramos de recusa e sucesso separados sem mudança operacional. ci59-web1.json 23/23, incluindo os 19 casos da suíte de aviso."
@@ -26,7 +26,7 @@
   },
   "authorization": "AUTORIZACAO-CORRECAO017-59-35-63.md",
   "risk": "high",
-  "status": "focal_reviews_favorable_ci_official_pending",
+  "status": "correction_018_official_019_pending",
   "scenarios": [
     "UGI01",
     "UGI02",
@@ -89,5 +89,66 @@
     "rules": "2, 5, 7, 39, 42, 43.4 a 43.12, 44 e 44.2",
     "reference": "PR339. Consulta seletiva e snapshot canônico bd845e17b468232d13ee154f741fb60d55043f948dd925b065c86787ced49de1. Resumos anteriores de 43.4 a 43.12 em 3ca736d7:docs/governance/operational-reference.json. Texto normativo preservado na fonte.",
     "impact": "Integração documental sem alteração funcional ou de regra de negócio. Provas focais por equivalência de árvore apps. Nova CI e julgamento oficial necessários."
+  },
+  "correction018": {
+    "base": "e0290cb88020ce90708fcae355ad0d63126bd8bf",
+    "risk": "high",
+    "owners": {
+      "coordination": "/root",
+      "api": "/root/p1_018_backend60",
+      "qa": "/root/p1_018_qa61",
+      "technicalReview": "/root/p1_018_reviewer62",
+      "security": "/root/p1_018_security63"
+    },
+    "budget": {
+      "ownConsumed": 63,
+      "ownLimit": 63,
+      "phaseRemoteConsumed": 18,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 46,
+      "accumulatedRemoteLimit": 63
+    },
+    "scope": "Somar débitos elegíveis de cada tributo LP e verificar a identidade fiscal do PDF de INSS SERPRO. Sem alteração de regras de negócio ou de outros tributos.",
+    "rules": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "10",
+      "19",
+      "32",
+      "33",
+      "34",
+      "39",
+      "42",
+      "43.4",
+      "43.5",
+      "43.6",
+      "43.7",
+      "43.8",
+      "43.10",
+      "43.11",
+      "43.12",
+      "44",
+      "44.1",
+      "44.2"
+    ],
+    "contracts": [
+      "Provisão, Circular e reconciliação por tributo, conservando principal declarado e encargos separados. Repetição, centavos e fechamento.",
+      "Captura e reuso do documento previdenciário, comparação de CNPJ e período com empresa vigente antes dos efeitos. Sem nova consulta paga por falha de conferência.",
+      "Disponibilidade e entrega por Guias, Operações, Portal, e-mail e histórico WhatsApp. Não disponibilizar documento com identidade ambígua ou divergente."
+    ],
+    "evidence": {
+      "directory": "output/governanca2-335/lote33/018-correcoes",
+      "baseline": "diagnostico-e0290cb8.md e mapa72-e0290cb8.json",
+      "pending": "casos46-consolidados.json. 37 por equivalência nos jobs da base, 1 comercial local, 6 históricos limitados ao reenvio do Simples e 2 caracterizações antigas inaplicáveis. Nenhum ignorado convertido em passe.",
+      "impact": "mapa72-final-v2.json e mapa72-v2.md. 29 diretas, 43 indiretas e 16 complementos de segurança. Nenhuma dispensa.",
+      "local": "backend60-manifesto-v2.json SHA256 cda45cca76ea286b1d7a9e49bcba77d06ac538eae2e2440ad62d37251d42ec09. 15 suítes API focais com sobreposição substituída. PostgreSQL sintético, sem backfill ou transporte real. Limites de layouts sintéticos.",
+      "review": "pareceres62-63-v2.json. Revisões técnica e de segurança favoráveis ao delta focal. CI da nova candidata e julgamento oficial pendentes."
+    },
+    "limits": "Publicação limitada ao envio para a branch do PR335 após validação local favorável. Oficial019 suspensa para apresentação dos resultados. Sem merge na main, deploy ou atos fiscais."
   }
 }

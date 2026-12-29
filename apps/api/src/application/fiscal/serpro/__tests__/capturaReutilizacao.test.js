@@ -19,6 +19,7 @@ beforeEach(() => { jest.clearAllMocks(); prisma.portalClient.findUnique.mockReso
     expect(where).toMatchObject({portalClientId:'c1',competencia:'2026-08',tipo:'SIMPLES',parcelamentoId:null,numeroParcela:null,parcela:null});
     return null;
   }
+  if (where.tipo === 'INSS') return {...guide, tipo:'INSS', cnpj:'12345678000199', extracted:{}};
   return guide;
 });prisma.guide.findUnique.mockResolvedValue(guide); prisma.companyMonthlyCircular.findFirst.mockResolvedValue({ id: "circular" }); });
 test("guia salva evita cliente fiscal e exclui parcelas", async () => {
@@ -27,6 +28,31 @@ test("guia salva evita cliente fiscal e exclui parcelas", async () => {
   expect(prisma.guide.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ portalClientId: "c1", competencia: "2026-08", parcelamentoId: null }) }));
 });
 
+test('INSS salvo incompatível não retorna REUSED nem dispara consulta', async () => {
+  const credenciais = jest.spyOn(require('../SerproRuntimeSettings.js'), 'getResolvedSerproCredentials');
+  require('pdf-parse/lib/pdf-parse.js').mockResolvedValueOnce({text:'CNPJ 12345678000199 Periodo de Apuracao: 07/2026'});
+  await expect(syncSerproInssForCompany(input)).rejects.toMatchObject({code:'GUIA_DOCUMENTO_INVALIDO'});
+  expect(credenciais).not.toHaveBeenCalled();
+  credenciais.mockRestore();
+});
+test('INSS legado confere o arquivo de storage antes do reuso e não projeta o envelope antigo', async () => {
+  const pdfBytes = Buffer.from('%PDF-synthetic');
+  const downloadBuffer = jest.fn(async () => pdfBytes);
+  const storage = jest.spyOn(require('../../../guides/GuideStorageService.js').GuideStorageService,'create')
+    .mockReturnValue({downloadBuffer});
+  const legado = {...input, id:'legado',tipo:'INSS',source:'SERPRO',cnpj:'12345678000199',status:'PROCESSED',
+    storageKey:'synthetic',hash:createHash('sha256').update(pdfBytes).digest('hex')};
+  try {
+    prisma.guide.findFirst.mockResolvedValueOnce(legado);
+    prisma.companyMonthlyCircular.findFirst.mockResolvedValueOnce({id:'circular',metadata:{rawPayload:'privado'},inssPdfUrl:'antigo'});
+    const r = await syncSerproInssForCompany(input);
+    expect(r.inss.status).toBe('REUSED');
+    expect(r.circular).toEqual({id:'circular'});
+    expect(downloadBuffer).toHaveBeenCalledWith({key:'synthetic'});
+    prisma.guide.findFirst.mockResolvedValueOnce({...legado,hash:'x'});
+    await expect(syncSerproInssForCompany(input)).rejects.toMatchObject({code:'GUIA_DOCUMENTO_INVALIDO'});
+  } finally { storage.mockRestore(); }
+});
 test("INSS salvo preserva resultado encontrado sem afirmar nova emissão", async () => {
   expect(await syncSerproInssForCompany(input)).toMatchObject({ reutilizado: true, guide: { guideId: "g1" }, inss: { status: "REUSED", competencia: "2026-08" } });
   expect(prisma.guide.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ tipo: "INSS", parcelamentoId: null }) }));

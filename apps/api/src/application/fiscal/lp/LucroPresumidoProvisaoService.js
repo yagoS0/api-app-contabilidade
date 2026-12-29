@@ -1,4 +1,4 @@
-import { conferirDeclaracaoLp, composicaoDeclaracaoLp, erroDeclaracaoLp, TRIBUTOS_PROVISAO_LP } from './provaDeclaracaoLp.js';
+import { conferirDeclaracaoLp, composicaoDeclaracaoLp, erroDeclaracaoLp, composicaoProvisaoLp, TRIBUTOS_PROVISAO_LP } from './provaDeclaracaoLp.js';
 import { autorizarEscritaLp } from './autorizarEscritaLp.js';
 import { bloquearFechamentoContabil, isMonthClosed, AVISO_GUIA_MES_FECHADO } from '../../accounting/fechamentoContabil.js';
 import { atualizarGuiaComEvidencia, exigirSnapshotGuia } from '../../guides/atualizarGuiaComEvidencia.js';
@@ -25,6 +25,7 @@ import { exigirRegimeLp } from './exigirRegimeLp.js';
 import { generateProvisionsFromGuide } from "../../accounting/GuideToProvisionService.js";
 import { gravarAcrescimoCircular } from "../circularAcrescimos.js";
 import { consultarDeclaracaoCompletaLp, emitirDarfDctfweb } from "../serpro/SerproDctfwebService.js";
+import { debitosPorTributo } from './lib/apuracaoPresumido.js';
 import { reconciliarLp } from "./LucroPresumidoCalculoService.js";
 import { composicaoSomentePrevidenciaria } from "../serpro/parseArrecadacao.js";
 
@@ -33,6 +34,28 @@ const CODIGO_TRIBUTO = { "8109": "PIS", "2172": "COFINS", "2089": "IRPJ", "2372"
 
 const onlyDigits = (v) => String(v || "").replace(/\D+/g, "");
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+// O DARF pode refletir apenas o saldo. Somente a declaração comprova o principal.
+// Sem novo DARF, ou para tributo ausente dele, mantemos os encargos já conhecidos.
+async function gravarCircularLp(tx, portalClientId, competencia, debitos, itens = []) {
+  const linhas = composicaoProvisaoLp(debitos);
+  if (!linhas.length) return;
+  const circular = await tx.companyMonthlyCircular.upsert({
+    where: { portalClientId_competencia: { portalClientId, competencia } },
+    create: { portalClientId, competencia }, update: {},
+  });
+  const valores = {};
+  for (const { tributo, total } of linhas) {
+    const anterior = circular.acrescimos?.[tributo];
+    const documentos = (itens || []).filter(it => CODIGO_TRIBUTO[onlyDigits(it.codigo).slice(0, 4)] === tributo);
+    if (!documentos.length && Number(anterior?.principal) === total) continue;
+    const encargo = campo => documentos.length
+      ? documentos.reduce((s, item) => round2(s + round2(item[campo])), 0)
+      : anterior?.[campo] ?? 0;
+    valores[tributo] = { principal: total, juros: encargo('juros'), multa: encargo('multa') };
+  }
+  if (Object.keys(valores).length) await gravarAcrescimoCircular({ client: tx, portalClientId, competencia, valores });
+}
 
 /**
  * Cria/atualiza a guia LP (composição = principal por código) e gera a provisão por tributo.
@@ -76,13 +99,7 @@ export async function provisionarLpDaDeclaracao({portalClientId, competencia, cn
         status:'PENDING',emailStatus:null,paymentStatus:'OPEN',valor:principalTotal,valorOriginal:principalTotal,extracted}});
     const provisao=await generateProvisionsFromGuide({guideId:guide.id,tx,autorizarEscrita:db=>autorizarEscritaLp(db,portalClientId)});
     if (provisao?.skipped!=='MES_FECHADO') {
-      const valores={};
-      for(const c of composicao){const t=c.tributo||CODIGO_TRIBUTO[c.codigo];if(TRIBUTOS_PROVISAO_LP.includes(t))valores[t]={principal:c.total,juros:0,multa:0};}
-      if(Object.keys(valores).length){
-        await tx.companyMonthlyCircular.upsert({where:{portalClientId_competencia:{portalClientId,competencia}},create:{portalClientId,competencia},update:{}});
-        // Não apaga encargos documentais já conhecidos numa recaptura da declaração.
-        if (!anterior?.pdfBytes?.length) await gravarAcrescimoCircular({client:tx,portalClientId,competencia,valores});
-      }
+      await gravarCircularLp(tx, portalClientId, competencia, decl.debitos);
     }
     const atual=await tx.guide.findUnique({where:{id:guide.id}});
     return {ok:true,guideId:guide.id,guideStatus:atual.status,principalTotal,composicao,provisao,warnings:avisosLp(atual)};
@@ -118,10 +135,10 @@ async function aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, e
       pdfBytes:darf.pdfBuffer,hash,status:'PROCESSED',emailStatus:g.status==='PENDING'?'PENDING':g.emailStatus,
       extracted:{...g.extracted,numeroDocumento:darf.numeroDocumento,darfComposicao:darf.composicao},
     }),{esperado:g});
-    const valores={};
-    for(const it of darf.composicao?.itens||[]){const t=CODIGO_TRIBUTO[onlyDigits(it.codigo).slice(0,4)];if(t)valores[t]={principal:it.principal,juros:it.juros,multa:it.multa};}
-    if(Object.keys(valores).length && !await isMonthClosed(portalClientId,competencia,tx))
-      await gravarAcrescimoCircular({client:tx,portalClientId,competencia,valores});
+    if (g.extracted?.declaracaoLp && !await isMonthClosed(portalClientId, competencia, tx)) {
+      const decl = await conferirDeclaracaoLp(g.extracted.declaracaoLp, g);
+      await gravarCircularLp(tx, portalClientId, competencia, decl.debitos, darf.composicao?.itens);
+    }
     return atual;
   },{isolationLevel:'ReadCommitted'});
 }
@@ -192,12 +209,9 @@ export async function capturarLpDaCompetencia({ portalClientId, competencia }) {
   }
 
   // Reconciliação (alerta, não bloqueia): calculado (notas × presunção) × débito da DCTFWeb.
-  const CODIGO_TRIB = { "8109": "PIS", "2172": "COFINS", "2089": "IRPJ", "2372": "CSLL" };
-  const debitosDctfweb = {};
-  for (const d of decl.debitos || []) {
-    const t = CODIGO_TRIB[String(d.codigoReceita).replace(/\D+/g, "").slice(0, 4)];
-    if (t) debitosDctfweb[t] = d.debitoApurado;
-  }
+  const debitosDctfweb = debitosPorTributo(decl.debitos
+    .filter(d => TRIBUTOS_PROVISAO_LP.includes(d.tributo))
+    .map(d => ({ tributo: d.tributo, total: d.debitoApurado })));
   const reconciliacao = await reconciliarLp({ portalClientId, competencia, debitosDctfweb }).catch(() => null);
 
   return { ok: true, cabecalho: decl.cabecalho, debitos: decl.debitos, totais: decl.totais, provisao, reconciliacao, warnings:provisao.warnings || [] };
