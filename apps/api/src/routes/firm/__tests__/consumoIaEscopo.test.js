@@ -57,8 +57,8 @@ import { consumoIaDoMes } from "../../../application/assistente/GuardaIaService.
 const MINHA = "portal-minha";
 const OUTRA = "portal-de-outro-escritorio";
 
-const STAFF = { id: "user-staff", role: "staff", accountType: "FIRM", email: "staff@escritorio.com" };
-const CONTADOR = { id: "user-contador", role: "contador", accountType: "FIRM", email: "contador@escritorio.com" };
+const STAFF = { id: "user-staff", role: "staff", accountType: "FIRM", status: "active", email: "staff@escritorio.com" };
+const CONTADOR = { id: "user-contador", role: "contador", accountType: "FIRM", status: "active", email: "contador@escritorio.com" };
 
 function montarApp(usuario) {
   const app = express();

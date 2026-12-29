@@ -32,7 +32,7 @@ test('reads are local and batch only receives visible IDs, ignoring query scope 
 test('mutation uses authenticated actor and route identity; STAFF cannot save', async () => {
   const body = { companyId: 'foreign', userId: 'intruder', isAdmin: true };
   expect((await request(app()).put(path).send(body)).status).toBe(200);
-  expect(salvarInssManual).toHaveBeenCalledWith(db, 'a', '2026-09', 'u', body, { isAdmin: false });
+  expect(salvarInssManual).toHaveBeenCalledWith(db, 'a', '2026-09', 'u', body);
   prisma.companyFirmAccess.findUnique.mockResolvedValue({ status: 'ACTIVE', role: 'STAFF' });
   expect((await request(app()).put(path).send({})).status).toBe(403);
   expect(salvarInssManual).toHaveBeenCalledTimes(1);

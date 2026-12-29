@@ -12,7 +12,7 @@ function fixture() {
   const portais = membros.map(e => ({ id: e.portalClientId, companyId: e.companyId, cnpj: e.cnpj }));
   return {
     $queryRaw: jest.fn(async () => []),
-    user: { findUnique: jest.fn(async () => ({ status: 'active', role: 'contador', accountType: 'FIRM' })) },
+    user: { findUnique: jest.fn(async () => ({ status: 'active', role: 'assistente', accountType: 'FIRM' })) },
     companyFirmAccess: { findMany: jest.fn(async () => membros.map(e => ({ companyId: e.portalClientId, status: 'ACTIVE', role: 'ACCOUNTANT' }))) },
     portalClient: { findUnique: jest.fn(async () => portais[0]), findMany: jest.fn(async () => portais) },
     company: { findMany: jest.fn(async () => membros.map(e => ({ id: e.companyId, cnpj: e.cnpj }))) },
