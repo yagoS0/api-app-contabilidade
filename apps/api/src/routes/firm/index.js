@@ -3,7 +3,7 @@ import { dasMensal } from '../../modules/fiscal/publicPgdas.js';
 import { randomUUID } from 'node:crypto';
 import { avaliarAcessoEmpresaEscritorio } from '../../modules/identity/public.js';
 import { guiaCancelada, STATUS_GUIA_CANCELADA } from '../../modules/guides/domain/classificacaoDocumento.js';
-import { coordenarEnvioDas, cancelarEnvioDasNaTransacao, revisaoCancelamentoEnvioDas, exigirSemEnvioDasPendente } from '../../composition/envioDas.js';
+import { exigirUsuarioEnvioManual, exigirAcessoEnvioManual, coordenarEnvioDas, cancelarEnvioDasNaTransacao, revisaoCancelamentoEnvioDas, exigirSemEnvioDasPendente } from '../../composition/envioDas.js';
 import { conferirDasManual } from '../../composition/conferenciaManualDas.js';
 import { lerDownloadDocumentoPgdas, fonteDocumentoPgdas, conferirDisponibilidadePgdas, restringirEntregaPgdas } from '../../composition/documentosPgdas.js';
 import { autorizarLeituraGrupo } from '../../composition/grupoEstabelecimentosPgdas.js';
@@ -205,7 +205,7 @@ import { capturePgdasGuideForCompany } from "../../application/fiscal/serpro/Cap
 import { registrarRecalculoGuia } from "../../application/guides/RegistroRecalculoGuia.js";
 import { syncSerproInssForCompany, probeConsultarDeclaracaoCompleta, probeEmitirDarfDctfweb } from "../../application/fiscal/serpro/SerproDctfwebService.js";
 import { SERPRO_DCTFWEB_LP_PROBE_ENABLED, INTEGRACAO_SERPRO_DCTFWEB_LP } from "../../config.js";
-import { capturarLpDaCompetencia, reemitirDarfLp } from "../../application/fiscal/lp/LucroPresumidoProvisaoService.js";
+import { capturarLpDaCompetencia, reemitirDarfLp, prepararRecuperacaoDarfLp } from "../../application/fiscal/lp/LucroPresumidoProvisaoService.js";
 import { capturarParcelaGuideForCompany } from "../../application/fiscal/serpro/CaptureSerproParcelaService.js";
 import { getStoredProcurationProjection, SerproProcurationService, PROCURATION_ATTEMPT_PREFIX, projetarProcuracaoSalva } from "../../application/fiscal/serpro/SerproProcurationService.js";
 // Q40: confirmação de pagamento (PAGTOWEB) + SITFIS.
@@ -574,13 +574,22 @@ async function attachSerproStatusToCompaniesList(data) {
   });
 }
 
-async function getGuideWithFirmAccess({ guideId, user }) {
+async function getGuideWithFirmAccess({ guideId, user, envio = false, companyId }) {
   const guide = await prisma.guide.findUnique({
     where: { id: String(guideId) },
   });
   if (!guide) return { guide: null, error: "not_found", status: 404 };
   if (!guide.portalClientId) return { guide: null, error: "guide_has_no_company", status: 400 };
 
+  if (envio) {
+    if (companyId && companyId !== guide.portalClientId) return { guide:null, status:403, error:'forbidden' };
+    try { await exigirAcessoEnvioManual(prisma, user?.id, guide.portalClientId); }
+    catch (err) {
+      if (err.status === 403) return { guide:null, status:403, error:'forbidden' };
+      throw err;
+    }
+    return { guide, error:null, status:200 };
+  }
   const access = await prisma.companyFirmAccess.findUnique({
     where: {
       companyId_userId: {
@@ -3137,7 +3146,9 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           where: { sourceGuideId: guide.id, tipo: { in: ['PROVISAO', 'BAIXA'] } },
           select: { id: true, tipo: true, status: true, statusPagamento: true, baixas: { select: { id: true }, take: 1 } },
         });
-        if (derivadas.some(e => e.tipo === 'BAIXA' || e.status === 'EXPORTADO' || e.statusPagamento === 'PAGO' || e.baixas?.length))
+        const preservarLp = String(guide.sourceFileId || '').startsWith('serpro:dctfweb:lp:') && Boolean(guide.extracted?.declaracaoLp);
+        if ((preservarLp && (guide.paymentStatus === 'PAID' || guide.baixada || guide.paymentConfirmedAt || guide.comprovantePdfFileId || guide.clienteConfirmouEm || guide.extracted?.comprovante || derivadas.some(e=>e.statusPagamento==='PARCIAL')))
+            || derivadas.some(e => e.tipo === 'BAIXA' || e.status === 'EXPORTADO' || e.statusPagamento === 'PAGO' || e.baixas?.length))
           throw Object.assign(new Error('Há lançamento pago/baixado/exportado vinculado a esta guia. Desfaça a baixa antes de excluir.'), { code: 'GUIA_COM_LANCAMENTO', status: 409 });
         const canceladaEm = new Date().toISOString();
         await cancelarEnvioDasNaTransacao({ portalClientId: guide.portalClientId, competencia: guide.competencia,
@@ -3146,12 +3157,13 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         const codigoTributo = { '8109': 'PIS', '2172': 'COFINS', '2089': 'IRPJ', '2372': 'CSLL' };
         const composicao = Array.isArray(guide.extracted?.composicao) ? guide.extracted.composicao : [];
         const tributos = new Set(composicao.map(c => c?.tributo || codigoTributo[String(c?.codigo || '')]).filter(Boolean));
-        const provisoesHistoricas = derivadas.length ? await tx.accountingEntry.findMany({where:{id:{in:derivadas.map(e=>e.id)},sourceGuideId:guide.id},include:{lines:true}}) : [];
-        for (const e of derivadas) {
+        const remover = preservarLp ? [] : derivadas;
+        const provisoesHistoricas = remover.length ? await tx.accountingEntry.findMany({where:{id:{in:derivadas.map(e=>e.id)},sourceGuideId:guide.id},include:{lines:true}}) : [];
+        for (const e of remover) {
           await tx.accountingEntryLine.deleteMany({ where: { entryId: e.id } });
           await tx.accountingEntry.delete({ where: { id: e.id } });
         }
-        if (tributos.size && guide.competencia) {
+        if (!preservarLp && tributos.size && guide.competencia) {
           const where = { portalClientId_competencia: { portalClientId: guide.portalClientId, competencia: guide.competencia } };
           const circ = await tx.companyMonthlyCircular.findUnique({ where, select: { acrescimos: true } });
           if (circ?.acrescimos && typeof circ.acrescimos === 'object') {
@@ -3165,11 +3177,13 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         const changed = await tx.guide.updateMany({ where: { id: guide.id, portalClientId: guide.portalClientId, updatedAt: guide.updatedAt },
           data: { status: STATUS_GUIA_CANCELADA, hash: null, sourceFileId: null, extracted: { ...(guide.extracted || {}), cancelamentoGuia: prova } } });
         if (changed.count !== 1) throw Object.assign(new Error('Esta guia foi alterada durante a operação. Atualize a página e tente novamente.'), { code: 'GUIA_ALTERADA', status: 409 });
+        const preparacaoLpId = preservarLp ? await prepararRecuperacaoDarfLp(tx, guide, derivadas) : null;
         await tx.appSetting.create({ data: { key: 'guia_cancelamento_operacional:' + guide.id,
           value: { evento: 'GUIA_CANCELADA', guideId: guide.id, portalClientId: guide.portalClientId,
-            competencia: guide.competencia, hash: guide.hash, ...prova, provisoesRemovidas: derivadas.map(e => e.id),
+            competencia: guide.competencia, hash: guide.hash, ...prova, provisoesRemovidas: remover.map(e => e.id),
+            ...(preservarLp ? {preparacaoLpId, provisoesPreservadas:derivadas.map(e=>e.id)} : {}),
             provisoesHistoricas: JSON.parse(JSON.stringify(provisoesHistoricas)) } } });
-        return { ok: true, guideId: guide.id, cancelamentoConfirmado: true, provisoesRemovidas: derivadas.length };
+        return { ok: true, guideId: guide.id, cancelamentoConfirmado: true, provisoesRemovidas: remover.length };
       }, { isolationLevel: 'Serializable' });
       return res.json(result);
     } catch (err) {
@@ -3925,6 +3939,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       }
       try {
         // eslint-disable-next-line no-await-in-loop
+        await exigirAcessoEnvioManual(prisma, req.auth.user.id, portalClientId);
         const r = await sendCompanyGuidesEmail({ portalClientId, competencia,
           ...(it?.mesVencimento ? { mesVencimento: it.mesVencimento, selectedGuideIds: it.guideIds, assinatura: it.assinatura } : {}) });
         results.push({ portalClientId, competencia, ok: true, ...r });
@@ -4481,7 +4496,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
 
   const resendGuideHandler = async (req, res) => {
       const { guideId } = req.params || {};
-      const scoped = await getGuideWithFirmAccess({ guideId, user: req.auth.user });
+      const scoped = await getGuideWithFirmAccess({ guideId, user: req.auth.user, envio:true, companyId:req.params.companyId });
       if (!scoped.guide) return res.status(scoped.status).json({ error: scoped.error });
       const guide = scoped.guide;
       if (req.operationsGuard) await req.operationsGuard.beforeDispatch({ guide, canal: 'EMAIL' });
@@ -4515,7 +4530,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       // Q10.2: reenvio é SÍNCRONO — não depende do worker rodar em background.
       // Permite ao contador clicar "Reenviar" e ter feedback imediato (SENT ou ERROR).
       try {
-        const result = await runGuideEmailWorkerSelected({ guideIds: [updated.id], ...(req.operationsGuard ? { operationsGuard: req.operationsGuard } : {}) });
+        const result = await runGuideEmailWorkerSelected({ guideIds: [updated.id], pedidoDireto: { autorId:req.auth.user.id, guias:[guide] }, ...(req.operationsGuard ? { operationsGuard: req.operationsGuard } : {}) });
         if (result?.skipped) {
           return res.json({
             ok: true,
@@ -4541,7 +4556,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           guideId: updated.id,
           // ⚠ Em SKIPPED a guia não foi tocada: devolver o estado ANTERIOR, nunca "SKIPPED", que
           // não é valor de `emailStatus` e viraria estado inventado na tela.
-          emailStatus: semEmail ? (updated.emailStatus || null) : (item?.status || null),
+          emailStatus: item?.status === "SKIPPED" ? (updated.emailStatus || null) : (item?.status || null),
           sent,
           envio: sent
             ? { feito: true }
@@ -4577,7 +4592,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         return res.status(403).json({ error: "forbidden_admin_or_contador_only" });
       }
       const { guideId } = req.params || {};
-      const scoped = await getGuideWithFirmAccess({ guideId, user: req.auth.user });
+      const scoped = await getGuideWithFirmAccess({ guideId, user: req.auth.user, envio:true, companyId:req.params.companyId });
       if (!scoped.guide) return res.status(scoped.status).json({ error: scoped.error });
       const guide = scoped.guide;
       if (guide.status !== "PROCESSED") {
@@ -4593,7 +4608,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       const userId = req.auth?.user?.id || null;
       if (req.operationsGuard) await req.operationsGuard.beforeDispatch({ guide, canal: 'EMAIL' });
       // 1) marca esta guia como liberada ao cliente (no-op se já liberada)
-      const lib = await liberarGuiaCliente({ guideId: guide.id, userId });
+      const lib = await liberarGuiaCliente({ guideId: guide.id, userId, selecionada: guide });
       // 2) envia SÓ esta guia por e-mail — síncrono, feedback imediato ao contador
       //
       // ⚠ A LIBERAÇÃO E O E-MAIL SÃO DUAS COISAS, E PODEM TERMINAR DIFERENTE. A guia fica liberada
@@ -4602,7 +4617,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       // reportar sucesso sobre metade do trabalho.
       const prefixo = "Guia liberada ao cliente, mas ";
       try {
-        const result = await runGuideEmailWorkerSelected({ guideIds: [guide.id], ...(req.operationsGuard ? { operationsGuard: req.operationsGuard } : {}) });
+        const result = await runGuideEmailWorkerSelected({ guideIds: [guide.id], pedidoDireto: { autorId:req.auth.user.id, guias:[guide] }, ...(req.operationsGuard ? { operationsGuard: req.operationsGuard } : {}) });
         if (result?.skipped) {
           // ⚠ Aqui dizia "ficará em fila". NÃO EXISTE FILA (Q55: o laço automático foi removido e
           // nada drena `emailNextRetryAt`). O contador lia a promessa, fechava a tela, e a guia
@@ -4661,7 +4676,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     }
     const items = raw.map(i => ({ guideId: String(i.guideId || ""), rotulo: String(i.rotulo || "Guia").slice(0, 120), reenviarConfirmado: i.reenviarConfirmado === true }));
     for (const item of items) {
-      const scoped = await getGuideWithFirmAccess({ guideId: item.guideId, user: req.auth.user });
+      const scoped = await getGuideWithFirmAccess({ guideId: item.guideId, user: req.auth.user, envio:true, companyId });
       if (!scoped.guide || scoped.guide.portalClientId !== companyId) return res.status(404).json({ ok: false, message: "Guia não encontrada nesta empresa." });
     }
     const whatsappRequested = req.body?.whatsappRequested === true;
@@ -4714,17 +4729,10 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       });
       if (!portal?.id) return res.status(404).json({ error: "portal_company_not_found" });
 
-      const access = await prisma.companyFirmAccess.findUnique({
-        where: {
-          companyId_userId: {
-            companyId: portalCompanyId,
-            userId: String(req.auth.user.id),
-          },
-        },
-      });
-      const appRole = String(req.auth.user.role || "").toLowerCase();
-      if (!access && !["admin", "contador"].includes(appRole)) {
-        return res.status(403).json({ error: "forbidden" });
+      try { await exigirAcessoEnvioManual(prisma, req.auth.user.id, portalCompanyId); }
+      catch (err) {
+        if (err.status === 403) return res.status(403).json({error:'forbidden'});
+        throw err;
       }
 
       // ⚠ Só destinatário CADASTRADO (05/09/2026) — a cascata saiu do caminho da guia.
@@ -5470,10 +5478,26 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     }
   );
 
+  async function carteiraEnvioManual(req, res, next) {
+    let user;
+    try { user = await exigirUsuarioEnvioManual(prisma, req.auth.user.id); }
+    catch (err) {
+      if (err.status === 403) return res.status(403).json({error:'forbidden'});
+      throw err;
+    }
+    const empresas = user.role === 'admin' ? null : await prisma.companyFirmAccess.findMany({
+      where: { userId:user.id, status:'ACTIVE', role:{in:['ACCOUNTANT','FIRM_ADMIN']} },
+      select: {companyId:true},
+    });
+    req.pedidoEnvio = { autorId:user.id, adminLike:user.role === 'admin', empresas:empresas?.map(v=>v.companyId) };
+    return next();
+  }
+
   router.post(
     "/guides/emails/send-pending",
-    requireAccountType("FIRM"),
+    requireAccountType("FIRM"), contextoPedidoManualEnvio, carteiraEnvioManual,
     async (req, res) => {
+      const pedidoDireto = req.pedidoEnvio;
       const body = req.body || {};
       const batchSize = Math.min(Math.max(Number(body.batchSize) || 50, 1), 100);
       const maxBatches = Math.min(Math.max(Number(body.maxBatches) || 50, 1), 500);
@@ -5492,7 +5516,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
 
       for (let i = 0; i < maxBatches; i += 1) {
         // eslint-disable-next-line no-await-in-loop
-        const batch = await runGuideEmailWorkerOnce({ batchSize, ignorarGuideIds: [...ignoradas] });
+        const batch = await runGuideEmailWorkerOnce({ batchSize, pedidoDireto, ignorarGuideIds: [...ignoradas] });
         if (batch?.skipped && batch?.reason === "lock_active") {
           return res.status(409).json({
             ok: false,
@@ -5560,35 +5584,20 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     if (!guideIds.length) {
       return res.status(400).json({ ok: false, error: "guide_ids_required" });
     }
-    const appRole = String(req.auth.user.role || "").toLowerCase();
-    const isAdminLike = ["admin", "contador"].includes(appRole);
-    if (!isAdminLike) {
-      const guides = await prisma.guide.findMany({
-        where: { id: { in: guideIds } },
-        select: { id: true, portalClientId: true },
-      });
-      const guideMap = new Map(guides.map((item) => [item.id, item]));
-      for (const guideId of guideIds) {
-        const guide = guideMap.get(guideId);
-        if (!guide?.portalClientId) {
-          return res.status(403).json({ ok: false, error: "forbidden" });
-        }
-        // eslint-disable-next-line no-await-in-loop
-        const access = await prisma.companyFirmAccess.findUnique({
-          where: {
-            companyId_userId: {
-              companyId: String(guide.portalClientId),
-              userId: String(req.auth.user.id),
-            },
-          },
-          select: { status: true },
-        });
-        if (!access || access.status !== "ACTIVE") {
-          return res.status(403).json({ ok: false, error: "forbidden" });
-        }
-      }
+    const guias = await prisma.guide.findMany({
+      where: { id: { in: guideIds } },
+      select: { id:true,portalClientId:true,competencia:true,tipo:true,hash:true },
+    });
+    if (guias.length !== guideIds.length) return res.status(403).json({ok:false,error:'forbidden'});
+    const autorId = req.auth.user.id;
+    try {
+      for (const companyId of new Set(guias.map(g => g.portalClientId)))
+        await exigirAcessoEnvioManual(prisma, autorId, companyId);
+    } catch (err) {
+      if (err.status === 403) return res.status(403).json({ok:false,error:'forbidden'});
+      throw err;
     }
-    const result = await runGuideEmailWorkerSelected({ guideIds });
+    const result = await runGuideEmailWorkerSelected({ guideIds, pedidoDireto: { autorId, guias } });
     if (result?.skipped && result?.reason === "lock_active") {
       return res.status(409).json({
         ok: false,
@@ -5607,7 +5616,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     });
   });
 
-  router.post("/guides/emails/run-scheduled", requireAccountType("FIRM"), async (req, res) => {
+  router.post("/guides/emails/run-scheduled", requireAccountType("FIRM"), contextoPedidoManualEnvio, carteiraEnvioManual, async (req, res) => {
     const dryRun =
       String(req.query?.dryRun || "").toLowerCase() === "1" ||
       String(req.query?.dryRun || "").toLowerCase() === "true" ||
@@ -5619,12 +5628,13 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       100,
       Math.max(1, Number(req.body?.maxFilesPerCompany || req.query?.maxFilesPerCompany || 15))
     );
+    const { autorId, adminLike, empresas } = req.pedidoEnvio;
     const companies = await listEligiblePortalCompaniesForUser({
-      userId: String(req.auth.user.id),
-      adminLike: isAdminLikeUser(req.auth.user),
+      userId:autorId, adminLike, companyIds:empresas,
     });
     const result = await runScheduledGuideEmailDispatch({
       companies,
+      conferirAcesso: companyId => exigirAcessoEnvioManual(prisma, autorId, companyId),
       referenceDay: today,
       dryRun,
       maxFilesPerCompany,

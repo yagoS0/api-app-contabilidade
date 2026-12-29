@@ -155,9 +155,10 @@ export async function resolveCompanyNotificationEmail(portalCompanyId) {
   return ownerEmail || null;
 }
 
-export async function listEligiblePortalCompaniesForUser({ userId, adminLike }) {
-  if (adminLike) {
+export async function listEligiblePortalCompaniesForUser({ userId, adminLike, companyIds }) {
+  if (adminLike || Array.isArray(companyIds)) {
     return prisma.portalClient.findMany({
+      ...(adminLike ? {} : { where: { id: { in: companyIds } } }),
       select: { id: true, razao: true, cnpj: true },
       orderBy: { razao: "asc" },
     });
@@ -176,6 +177,7 @@ export async function runScheduledGuideEmailDispatch({
   referenceDay,
   dryRun = false,
   maxFilesPerCompany = 15,
+  conferirAcesso,
 }) {
   const locked = await acquireScheduleLock();
   if (!locked) {
@@ -191,6 +193,13 @@ export async function runScheduledGuideEmailDispatch({
     const today = Number(referenceDay);
     const results = [];
     for (const company of companies) {
+      if (conferirAcesso) {
+        try { await conferirAcesso(company.id); }
+        catch (err) {
+          if (err.status === 403) continue;
+          throw err;
+        }
+      }
       // eslint-disable-next-line no-await-in-loop
       const schedule = await getCompanyGuideEmailSchedule(company.id);
       const isEligible = schedule.days.includes(today);
@@ -269,6 +278,16 @@ export async function runScheduledGuideEmailDispatch({
       }
     }
 
+    // Uma revogação durante a montagem ou o envio também retira os dados da resposta.
+    if (conferirAcesso) {
+      for (let i = results.length - 1; i >= 0; i--) {
+        try { await conferirAcesso(results[i].companyId); }
+        catch (err) {
+          if (err.status !== 403) throw err;
+          results.splice(i, 1);
+        }
+      }
+    }
     const eligibleCompanies = results.filter((item) => item.eligible).length;
     const failedCompanies = results.filter((item) => item.status === "error").length;
     const sentCompanies = results.filter(
@@ -290,7 +309,7 @@ export async function runScheduledGuideEmailDispatch({
       skipped: false,
       dryRun,
       referenceDay: today,
-      totalCompanies: companies.length,
+      totalCompanies: conferirAcesso ? results.length : companies.length,
       eligibleCompanies,
       sentCompanies,
       nothingToSend,

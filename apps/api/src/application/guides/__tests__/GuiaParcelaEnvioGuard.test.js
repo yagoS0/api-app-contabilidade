@@ -44,16 +44,16 @@ test.each(["individual", "competencia"])("liberação %s impede exposição ao p
 });
 
  test("conflito durante liberação em competência reverte o lote e não envia e-mail", async () => {
-  const rows = ["a", "b"].map(id => ({ ...guia, id, updatedAt: new Date("2026-09-01Z"), liberadaCliente: false }));
+  const rows = ["a", "b"].map(id => ({ ...guia, id, hash:id, competencia:"2026-09", updatedAt: new Date("2026-09-01Z"), liberadaCliente: false }));
   prisma.guide.findMany.mockResolvedValue(rows);
   prisma.guide.findFirst.mockResolvedValue(guia);
   const gravadas = [];
-  prisma.$transaction.mockImplementation(async fn => { try { return await fn({ guide: { updateMany: async query => {
+  prisma.$transaction.mockImplementation(async fn => { try { return await fn({ user:{findUnique:async()=>({id:"u",role:"admin",status:"active",accountType:"FIRM"})}, guide: { updateMany: async query => {
     expect(query.where.updatedAt).toEqual(rows[0].updatedAt);
     if (query.where.id === "b") return { count: 0 };
     gravadas.push(query.where.id); return { count: 1 };
   } } }); } catch (e) { gravadas.length = 0; throw e; } });
-  await expect(liberarGuiasCliente({ portalClientId: "c", competencia: "2026-09" })).rejects.toMatchObject({ code: "CONFERENCIA_DIVERGENTE" });
+  await expect(liberarGuiasCliente({ portalClientId: "c", competencia: "2026-09", userId:"u" })).rejects.toMatchObject({ code: "CONFERENCIA_DIVERGENTE" });
   expect(gravadas).toEqual([]);
  });
 

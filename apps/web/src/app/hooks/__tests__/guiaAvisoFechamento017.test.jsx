@@ -184,3 +184,69 @@ test.each(['upload', 'identify'])('017 recusa de %s não vira sucesso nem aviso 
   expect(screen.getByRole('alert')).toHaveTextContent(retorno.message);
   expect(h.api.getCompanyGuides).not.toHaveBeenCalled();
 });
+
+test('LP67 diferença de pagamento permanece pendente na captura individual e no lote', async () => {
+  const message = 'Pagamento preservado. Confira a diferença.';
+  const result = { debitos: [], warnings: [{ ...warning(), code: 'LP_DIFERENCA_PAGAMENTO', message }],
+    reconciliacao: { alerta: false, reconciliacao: { PIS: { status: 'ok' }, COFINS: { status: 'ok' } } } };
+  const h = montar({ ok: true, result });
+  await h.preparar();
+  await act(async () => { await h.atual().workspace.handleCaptureSerproLp('A', { competencia: '2026-08' }); });
+  expect(screen.getByRole('status')).toHaveTextContent('Empresa Alfa · 2026-08: ' + message);
+  expect(screen.getByRole('status')).not.toHaveClass('success-text');
+  let retorno;
+  await act(async () => { retorno = await h.atual().workspace.runSerproOp('presumido', 'A', '2026-08'); });
+  expect(retorno.ok).toBe(false);
+  expect(retorno.message).toContain(message);
+});
+
+test('LP67 fechamento mantém todas as competências vinculadas à mesma empresa', async () => {
+  const h = montar({ ok: true, result: { debitos: [], warnings: [warning(), warning('2026-09')] } });
+  await h.preparar();
+  await act(async () => { await h.atual().workspace.handleCaptureSerproLp('A', { competencia: '2026-08' }); });
+  for (const mes of ['08','09']) expect(screen.getByRole('status')).toHaveTextContent('Empresa Alfa · 2026-' + mes + ': ' + aviso);
+});
+
+test('LP67 não exibe diferença de pagamento de outra competência', async () => {
+  const message = 'Dados de outro período';
+  const h = montar({ ok: true, result: { debitos: [], warnings: [{ ...warning('2026-09'), code: 'LP_DIFERENCA_PAGAMENTO', message }] } });
+  await h.preparar();
+  let retorno;
+  await act(async () => { retorno = await h.atual().workspace.runSerproOp('presumido', 'A', '2026-08'); });
+  expect(retorno.ok).toBe(false);
+  expect(retorno.message).not.toContain(message);
+});
+
+test.each([
+  ['LP_ORDEM_DECLARACAO_INDEFINIDA', 'Não foi possível identificar a declaração vigente.'],
+  ['LP_DARF_ENVIADO_SUBSTITUIDO', 'A declaração foi retificada. Atualize o DARF já enviado.'],
+  ['LP_LANCAMENTO_MANUAL', 'Lançamento manual preservado.'],
+  ['LP_VINCULO_NAO_COMPROVADO', 'Confira o vínculo da provisão.'],
+])('LP71 aviso %s chega ao contador sem anunciar sucesso no lote', async (code, message) => {
+  const result = { debitos: [], warnings: [{ ...warning(), code, message }] };
+  if (code === 'LP_ORDEM_DECLARACAO_INDEFINIDA') result.skipped = 'ordem_indefinida';
+  const h = montar({ ok: true, result });
+  await h.preparar();
+  let individual;
+  await act(async () => { individual = await h.atual().workspace.handleCaptureSerproLp('A', { competencia: '2026-08' }); });
+  if (result.skipped) expect(individual).toMatchObject({ ok: false, message: expect.stringContaining(message), tentativaEnviada: true });
+  expect(screen.getByRole('status')).toHaveTextContent(message);
+  expect(screen.getByRole('status')).not.toHaveTextContent(/não havia débito/);
+  let retorno;
+  await act(async () => { retorno = await h.atual().workspace.runSerproOp('presumido', 'A', '2026-08'); });
+  expect(retorno.ok).toBe(false);
+  expect(retorno.message).toContain(message);
+  if (result.skipped) expect(retorno.message).not.toMatch(/capturado|reconciliad/i);
+});
+
+test('LP71 novo DARF recusado preserva a indicação de atualização do documento enviado', async () => {
+  const mensagens = ['Atualize o DARF já enviado.', 'Documento inválido. A guia permanece indisponível.'];
+  const warnings = ['LP_DARF_ENVIADO_SUBSTITUIDO', 'LP_DARF_DOCUMENTO_INVALIDO']
+    .map((code, i) => ({ ...warning(), code, message: mensagens[i] }));
+  const h = montar({ ok: true, result: { debitos: [], warnings } });
+  await h.preparar();
+  let resposta;
+  await act(async () => { resposta = await h.atual().workspace.runSerproOp('presumido', 'A', '2026-08'); });
+  expect(resposta.ok).toBe(false);
+  for (const msg of mensagens) expect(resposta.message).toContain(msg);
+});

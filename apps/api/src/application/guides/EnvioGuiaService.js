@@ -81,7 +81,7 @@ export async function registrarEnvio({ guideId, canal, destino, reenviar = false
   if (typeof tx.$transaction === "function") return tx.$transaction(client => registrarEnvio({ guideId, canal, destino, reenviar, tx: client }));
   const guiaFiscal = await tx.guide.findFirst({where:{id:String(guideId)}});
   if (dasMensal(guiaFiscal)) { await coordenarEnvioDas(tx,[guiaFiscal]); await exigirEnvioDasNaoCancelado(await tx.guide.findUnique({where:{id:guiaFiscal.id}}),tx); await exigirCustodiaDasVigente(guiaFiscal,tx); }
-  await travarGuiaArrecadatoria(tx, guideId);
+  exigirDarfDisponivel(await travarGuiaArrecadatoria(tx, guideId));
   // ⚠ A CHAVE INCLUI O DESTINO desde 05/09/2026: mandar a mesma guia para OUTRO telefone não é
   // repetir, é outro destinatário. `destino` nulo é a linha LEGADA (ver `linhaLegadoDoEmail`).
   const alvo = destino || null;
@@ -138,7 +138,7 @@ export async function marcarEnviando(envioId, tx = prisma) {
     if (!envioAtual) return { reservado: false, tentativaId: null };
     const guiaFiscal = await client.guide.findFirst({where:{id:envioAtual.guideId}});
     if (dasMensal(guiaFiscal)) { await coordenarEnvioDas(client,[guiaFiscal]); await exigirEnvioDasNaoCancelado(await client.guide.findUnique({where:{id:guiaFiscal.id}}),client); await exigirCustodiaDasVigente(guiaFiscal,client); }
-    await travarGuiaArrecadatoria(client, envioAtual.guideId);
+    exigirDarfDisponivel(await travarGuiaArrecadatoria(client, envioAtual.guideId));
     const tentativaId = randomUUID();
     const r = await client.envioGuia.updateMany({
       where: { id: String(envioId), status: "pendente" },
@@ -383,4 +383,11 @@ export async function enviosPorGuia(guideIds) {
     mapa.get(e.guideId).push(e);
   }
   return mapa;
+}
+
+// Revalidar com a trava de linha já obtida, inclusive para tentativas antigas.
+function exigirDarfDisponivel(guia) {
+  if (String(guia?.sourceFileId || '').startsWith('serpro:dctfweb:lp:') &&
+      (guia.status !== 'PROCESSED' || guia.extracted?.ordemDeclaracaoLpPendente || !guia.hash))
+    throw Object.assign(new Error('DARF ainda indisponível.'), {code:'GUIA_DOCUMENTO_INVALIDO',status:409});
 }

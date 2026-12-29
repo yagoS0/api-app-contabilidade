@@ -11,8 +11,15 @@ import { exigirCustodiaDasVigente } from './custodiaSn.js';
 const erro = (code, message, details) => Object.assign(new Error(message), { code, status: 409, details });
 export const revisaoCancelamentoEnvioDas = guia => createHash('sha256').update(JSON.stringify([guia.id, revisaoConferenciaDas(guia)])).digest('hex');
 export const envioDasCancelado = guia => dasMensal(guia) && Boolean(guia.extracted?.cancelamentoEnvioDas?.revisaoDocumento);
+function exigirOrdemLp(guia) {
+  if (guia.extracted?.ordemDeclaracaoLpPendente)
+    throw erro('LP_ORDEM_DECLARACAO_INDEFINIDA','Não foi possível identificar a declaração vigente.');
+  if (guia.sourceFileId?.startsWith('serpro:dctfweb:lp:') && guia.status !== 'PROCESSED')
+    throw erro('GUIA_ALTERADA','O documento mudou antes do envio.');
+}
 export async function exigirEnvioDasNaoCancelado(guia, db) {
   exigirGuiaAtiva(guia);
+  exigirOrdemLp(guia);
   if (!envioDasCancelado(guia) && !guia.extracted?.novaReferenciaGuia) return;
   const pedido = pedidoManualEnvioAtual();
   const cancelamento = guia.extracted.cancelamentoEnvioDas || {id:guia.extracted.novaReferenciaGuia.criadaEm,canceladoEm:guia.extracted.novaReferenciaGuia.criadaEm};
@@ -29,10 +36,40 @@ export async function coordenarEnvioDas(tx, guias) {
   const scopes = [...new Map(guias.filter(dasMensal).map(g => [JSON.stringify([g.portalClientId,g.competencia]), g])).entries()].sort(([a],[b]) => a.localeCompare(b));
   for (const [, guia] of scopes) await coordenarEscopoLocal(tx, guia);
 }
-export async function conferirEnvioDasAntesEfeito(guia, db) {
+// Mesmo papel de escrita do reenvio manual após cancelamento. Releitura do
+// usuário e do vínculo no servidor, inclusive se o pedido já entrou na fila.
+export async function exigirUsuarioEnvioManual(db, userId) {
+  const negar = () => Object.assign(new Error('Acesso à empresa não confirmado.'), { code:'forbidden', status:403 });
+  if (!userId) throw negar();
+  const user = await db.user.findUnique({where:{id:userId}, select:{id:true,role:true,status:true,accountType:true}});
+  if (user?.id !== userId || user.status !== 'active' || user.accountType !== 'FIRM'
+      || !['admin','contador'].includes(user.role)) throw negar();
+  return user;
+}
+export async function exigirAcessoEnvioManual(db, userId, companyId) {
+  const user = await exigirUsuarioEnvioManual(db,userId);
+  const negar = () => Object.assign(new Error('Acesso à empresa não confirmado.'), { code:'forbidden', status:403 });
+  if (!companyId) throw negar();
+  const link = user.role === 'admin' ? null : await db.companyFirmAccess.findUnique({
+    where:{companyId_userId:{companyId,userId}}, select:{role:true,status:true},
+  });
+  if (!avaliarAcessoEmpresaEscritorio({user,link,minRole:'ACCOUNTANT'}).access) throw negar();
+}
+
+export async function conferirEnvioDasAntesEfeito(guia, db, pedidoDireto = null) {
   const atual = await db.guide.findUnique({where:{id:guia.id}});
   if (!atual || atual.portalClientId !== guia.portalClientId || atual.hash !== guia.hash) throw erro('GUIA_ALTERADA', 'O documento mudou antes do envio.');
   exigirGuiaAtiva(atual);
+  exigirOrdemLp(atual);
+  const pedido = pedidoDireto || pedidoManualEnvioAtual();
+  if (pedido) {
+    if ((pedidoDireto && (atual.emailStatus !== 'SENDING' || atual.emailAttempts !== guia.emailAttempts
+        || await db.envioGuia.findFirst({where:{guideId:guia.id,status:{in:['enviando','indeterminado']}}})))
+        || atual.status !== 'PROCESSED' || atual.competencia !== guia.competencia || atual.tipo !== guia.tipo
+        || atual.paymentStatus === 'PAID' || atual.clienteConfirmouEm || atual.baixada
+        || atual.extracted?.conferenciaDocumentoPendente || !atual.hash)
+      throw erro('GUIA_ALTERADA', 'A guia não está mais disponível para envio.');
+  }
   if (inssSerproMensal(atual) || inssSerproMensal(guia)) {
     if (!inssSerproMensal(atual) || atual.competencia !== guia.competencia || !atual.hash)
       throw erro('GUIA_ALTERADA', 'O documento mudou antes do envio.');
@@ -40,6 +77,7 @@ export async function conferirEnvioDasAntesEfeito(guia, db) {
   }
   await exigirEnvioDasNaoCancelado(atual,db);
   await exigirCustodiaDasVigente(guia, db);
+  if (pedido) await exigirAcessoEnvioManual(db, pedido.autorId, atual.portalClientId);
 }
 const cicloKey = ({portalClientId,competencia}) => `envio_guias_ciclo:${portalClientId}:${competencia}`;
 function canalDoPreviewConcluido(row, item, canal, envios) {

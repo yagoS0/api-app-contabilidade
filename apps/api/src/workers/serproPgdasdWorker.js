@@ -226,7 +226,9 @@ async function executarPgdasd(options = {}) {
                 const cap = await capturarLpDaCompetencia({ portalClientId: company.id, competencia });
                 results.push({
                   companyId: company.id, razao: company.razao, cnpj: company.cnpj, email: company.email,
-                  competencia, status: "lp_captured", debitos: cap.debitos?.length || 0,
+                  competencia, status: cap.skipped === 'ordem_indefinida' ? 'error' : 'lp_captured',
+                  ...(cap.skipped === 'ordem_indefinida' ? {error:cap.warnings[0].code, reason:cap.warnings[0].message, retryable:false} : {}), debitos: cap.debitos?.length || 0,
+                  ...(cap.warnings?.length ? {warnings:cap.warnings} : {}),
                 });
               } catch (err) {
                 const naoTransmitida = err?.code === "SERPRO_DCTFWEB_LP_NAO_TRANSMITIDA";

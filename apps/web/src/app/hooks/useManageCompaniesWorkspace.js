@@ -1,3 +1,4 @@
+import { avisosDeclaracaoLp } from '../../features/guides/lib/avisosDeclaracaoLp';
 import { resultadoExtrato, resultadoPagamento, resultadoDocumento } from "../../features/fiscal/serpro/lib/consultaResultado";
 import { useEffect, useRef, useState } from "react";
 import { detalhesDaConfirmacaoDoResponsavel } from "../../lib/portal/responsavelCompartilhado";
@@ -572,10 +573,13 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
       if (stillCurrent() && typeof onPgdasSynced === "function") {
         try { await onPgdasSynced(companyId, payload?.result || null); } catch { /* best-effort */ }
       }
-      if (stillCurrent()) feedback.setMessage(mensagemDaGuia(payload.result, qtd
+      const aviso = mensagemDaGuia(payload.result, qtd
         ? `Tributos do Presumido buscados: ${qtd} débito(s) na competência; confira as provisões.`
-        : "Consulta feita, mas não havia débito nesta competência.", companyId));
-      return { ...payload.result, tentativaEnviada: payload.result.reutilizado !== true, resultadoIncerto: false };
+        : "Consulta feita, mas não havia débito nesta competência.", companyId, competencia);
+      const indefinida = payload.result.skipped === "ordem_indefinida" || payload.result.warnings?.some(item => item?.code === "LP_ORDEM_DECLARACAO_INDEFINIDA");
+      const message = indefinida && (aviso.texto || "Não foi possível identificar a declaração vigente.");
+      if (stillCurrent()) feedback.setMessage(indefinida && !aviso.texto ? message : aviso);
+      return { ...payload.result, ...(indefinida ? { ok: false, message } : {}), tentativaEnviada: payload.result.reutilizado !== true, resultadoIncerto: false };
     } catch (err) {
       if (stillCurrent()) feedback.setError(err?.message || "Falha ao buscar os tributos do Presumido.");
       return { ok: false, message: err?.message || "Falha ao buscar os tributos do Presumido.", tentativaEnviada: true, resultadoIncerto: true };
@@ -656,6 +660,10 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
           const r = await api.captureSerproLp(companyId, { competencia });
           if (r?.ok === false) return { ok: false, message: r?.message || "DCTFWeb não transmitida" };
           if (!Array.isArray(r?.result?.debitos)) return { ok: false, message: "Resposta sem confirmação. Confira os tributos antes de repetir." };
+          if (r.result.skipped === "ordem_indefinida" || r.result.warnings?.some(item => item?.code === "LP_ORDEM_DECLARACAO_INDEFINIDA")) {
+            const aviso = mensagemDaGuia(r.result, "", companyId, competencia);
+            return { ok: false, message: aviso.texto || "Não foi possível identificar a declaração vigente." };
+          }
           const tot = r?.result?.totais?.principal;
           const reconciliacao = r.result.reconciliacao;
           const itens = reconciliacao?.reconciliacao;
@@ -666,8 +674,9 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
             ? ". Divergência entre cálculo e DCTFWeb. Confira a reconciliação e as provisões."
             : confirmada ? ". Valores reconciliados; confira as provisões."
             : ". Reconciliação não confirmada. Confira a reconciliação e as provisões.") };
-          const mensagem = mensagemDaGuia(r.result, resultado.message, companyId);
-          return { ...resultado, message: typeof mensagem === "string" ? mensagem : `${resultado.message} ${mensagem.texto}` };
+          const mensagem = mensagemDaGuia(r.result, resultado.message, companyId, competencia);
+          if (typeof mensagem === "string") return resultado;
+          return { ok: false, message: confirmada ? mensagem.texto : `${resultado.message} ${mensagem.texto}` };
         }
         case "pagamento": {
           // Q40/Q43: confirma pagamento das guias OPEN (via PAGTOWEB). competencia é opcional.
@@ -1059,8 +1068,8 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
     }
   }
 
-  function mensagemDaGuia(result, sucesso, companyId) {
-    const avisos = (Array.isArray(result?.warnings) ? result.warnings : []).filter(item => item?.code === "MES_FECHADO");
+  function mensagemDaGuia(result, sucesso, companyId, competenciaLp) {
+    const avisos = competenciaLp ? avisosDeclaracaoLp(result, companyId, competenciaLp) : (Array.isArray(result?.warnings) ? result.warnings : []).filter(item => item?.code === "MES_FECHADO");
     if (!avisos.length) return sucesso;
     const empresa = companiesState.companies.find(item => item.companyId === companyId);
     const texto = avisos.map(item => {

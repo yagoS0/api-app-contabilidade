@@ -4,6 +4,14 @@ Recuperação, identificação, armazenamento e entrega. Diferencie documento, t
 
 Entrada para localizar o fluxo na candidata — `apps/api/src/application/guides`. Confirme a implementação e os consumidores no SHA de trabalho.
 
+Na consulta da declaração completa do Lucro Presumido, `apps/api/src/application/fiscal/serpro/SerproDctfwebService.js` distingue ausência explícita de transmissão de resposta incompleta e exige um PDF inequívoco. `fiscal/lp/provaDeclaracaoLp.js` confere integridade, identidade de todos os cabeçalhos e estrutura dos débitos antes de agregar. A captura, a provisão e a conferência anterior ao DARF compartilham essa prova. A declaração não comprova guia ou pagamento.
+
+Escopo verificado em texto extraível do relatório DCTFWeb, com campos e valores em linhas distintas, inclusive continuação de página. A forma de tributação, quando informada, deve identificar inequivocamente o Presumido. Uma página ilegível ou identidade ambígua impede a atualização.
+
+A retificação comprovada no Lucro Presumido aguarda o envio em curso, invalida internamente o DARF anterior e preserva a guia como vínculo dos pagamentos. O histórico privado registra a substituição na mesma transação da provisão. O aviso de DARF já enviado acompanha a consulta. Um novo PDF precisa corresponder à empresa e ao período, sem reutilizar digest ou número superado, inclusive após exclusão e recuperação. A leitura do arquivo ativo confere a versão atual e seu digest.
+
+A ordem declaratória sem prova mantém a última declaração válida, suspende a entrega e informa “Não foi possível identificar a declaração vigente.”. A ação de consultar continua disponível. A data de importação não ordena declarações.
+
 Para vigência consulte apuracao. Para provisão consulte contabilidade. Para documentos do cliente consulte portal.
 
 [Regras](REGRAS.md) · [Módulo](README.md)

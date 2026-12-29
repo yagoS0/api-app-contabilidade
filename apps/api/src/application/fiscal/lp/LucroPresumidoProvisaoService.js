@@ -1,10 +1,19 @@
+import { registrarSubstituicaoLp, travarDocumentoLp, exigirOrdemLp, avisoOrdemLp } from './revisaoDeclaracaoLp.js';
 import { conferirDeclaracaoLp, composicaoDeclaracaoLp, erroDeclaracaoLp, composicaoProvisaoLp, TRIBUTOS_PROVISAO_LP } from './provaDeclaracaoLp.js';
 import { autorizarEscritaLp } from './autorizarEscritaLp.js';
-import { bloquearFechamentoContabil, isMonthClosed, AVISO_GUIA_MES_FECHADO } from '../../accounting/fechamentoContabil.js';
-import { atualizarGuiaComEvidencia, exigirSnapshotGuia } from '../../guides/atualizarGuiaComEvidencia.js';
-import { validarDocumentoIdentificacao } from '../../guides/validarDocumentoIdentificacao.js';
-const avisosLp = guia => guia?.extracted?.contabilizacaoPendente?.motivo === 'MES_FECHADO'
-  ? (guia.extracted.contabilizacaoPendente.competencias || [guia.competencia]).map(competencia=>({code:'MES_FECHADO',message:AVISO_GUIA_MES_FECHADO,companyId:guia.portalClientId,competencia,guideId:guia.id})) : [];
+import { bloquearFechamentoContabil, isMonthClosed, avisosCompetenciaEncerrada, AVISO_GUIA_MES_FECHADO } from '../../accounting/fechamentoContabil.js';
+import { atualizarGuiaComEvidencia, exigirSnapshotGuia, erroGuiaAlterada } from '../../guides/atualizarGuiaComEvidencia.js';
+import { externaDaGuia } from '../../guides/EntregaExternaGuiaService.js';
+import { createHash } from 'node:crypto';
+import { validarDocumentoIdentificacao, identidadeDarf } from '../../guides/validarDocumentoIdentificacao.js';
+function avisosFechamentoLp(guia) {
+  const pendente = guia.extracted?.contabilizacaoPendente;
+  if (guia.status !== 'PENDING' || pendente?.motivo !== 'MES_FECHADO') return avisosCompetenciaEncerrada(guia);
+  return pendente.competencias.map(competencia => ({
+    code:'MES_FECHADO',message:AVISO_GUIA_MES_FECHADO.replace('A guia foi salva', 'A declaração foi salva'),companyId:guia.portalClientId,competencia,guideId:guia.id,
+    declaracaoSemDarf:true,
+  }));
+}
 function conferirIdentidadeLp(g, portalClientId, competencia, cnpj) {
   if (!g || g.portalClientId!==portalClientId || g.competencia!==competencia || g.tipo!=='OUTRA' || g.source!=='SERPRO'
       || g.cnpj!==onlyDigits(cnpj) || !['PENDING','PROCESSED'].includes(g.status)) throw erroDeclaracaoLp();
@@ -22,55 +31,77 @@ function conferirIdentidadeLp(g, portalClientId, competencia, cnpj) {
 
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import { exigirRegimeLp } from './exigirRegimeLp.js';
-import { generateProvisionsFromGuide } from "../../accounting/GuideToProvisionService.js";
-import { gravarAcrescimoCircular } from "../circularAcrescimos.js";
+import { generateProvisionsFromGuide, transferirProvaContabilLp } from "../../accounting/GuideToProvisionService.js";
+import { gravarCircularLp } from './circularDeclaracaoLp.js';
 import { consultarDeclaracaoCompletaLp, emitirDarfDctfweb } from "../serpro/SerproDctfwebService.js";
 import { debitosPorTributo } from './lib/apuracaoPresumido.js';
 import { reconciliarLp } from "./LucroPresumidoCalculoService.js";
 import { composicaoSomentePrevidenciaria } from "../serpro/parseArrecadacao.js";
 
-// Código de receita → chave do tributo na circular.acrescimos.
-const CODIGO_TRIBUTO = { "8109": "PIS", "2172": "COFINS", "2089": "IRPJ", "2372": "CSLL" };
-
 const onlyDigits = (v) => String(v || "").replace(/\D+/g, "");
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-// O DARF pode refletir apenas o saldo. Somente a declaração comprova o principal.
-// Sem novo DARF, ou para tributo ausente dele, mantemos os encargos já conhecidos.
-async function gravarCircularLp(tx, portalClientId, competencia, debitos, itens = []) {
-  const linhas = composicaoProvisaoLp(debitos);
-  if (!linhas.length) return;
-  const circular = await tx.companyMonthlyCircular.upsert({
-    where: { portalClientId_competencia: { portalClientId, competencia } },
-    create: { portalClientId, competencia }, update: {},
-  });
-  const valores = {};
-  for (const { tributo, total } of linhas) {
-    const anterior = circular.acrescimos?.[tributo];
-    const documentos = (itens || []).filter(it => CODIGO_TRIBUTO[onlyDigits(it.codigo).slice(0, 4)] === tributo);
-    if (!documentos.length && Number(anterior?.principal) === total) continue;
-    const encargo = campo => documentos.length
-      ? documentos.reduce((s, item) => round2(s + round2(item[campo])), 0)
-      : anterior?.[campo] ?? 0;
-    valores[tributo] = { principal: total, juros: encargo('juros'), multa: encargo('multa') };
-  }
-  if (Object.keys(valores).length) await gravarAcrescimoCircular({ client: tx, portalClientId, competencia, valores });
+const chaveLp = (cnpj, competencia) => `serpro:dctfweb:lp:${onlyDigits(cnpj)}:${competencia}`;
+
+// Somente o histórico transacional conserva o artefato substituído. A identidade
+// da guia não muda, pois as baixas e os pagamentos continuam vinculados a ela.
+function identidadeDocumentoLp(guia) {
+  const hashes = new Set(guia.extracted?.documentosDeclaracaoLp?.hashes || []);
+  if (guia.hash) hashes.add(guia.hash);
+  if (guia.pdfBytes?.length) hashes.add(createHash('sha256').update(guia.pdfBytes).digest('hex'));
+  const numeros = new Set(guia.extracted?.documentosDeclaracaoLp?.numeros || []);
+  const numero = onlyDigits(guia.extracted?.numeroDocumento);
+  if (numero) numeros.add(numero);
+  return {hashes:[...hashes],numeros:[...numeros]};
 }
 
-/**
- * Cria/atualiza a guia LP (composição = principal por código) e gera a provisão por tributo.
- *
- * @param {Object} opts
- * @param {string} opts.portalClientId
- * @param {string} opts.competencia  YYYY-MM
- * @param {string} opts.cnpj
- * @param {Array}  opts.debitos      saída de parseDctfwebDeclaracao().debitos
- *                                   ({ codigoReceita, tributo, descricao, debitoApurado })
- * @param {string|Date|null} [opts.vencimento]
- * @param {number|null} [opts.darfTotal]  total do DARF (com juros/multa), se já emitido — só p/ guide.valor
- * @param {string|null} [opts.numeroRecibo]
- */
-export async function provisionarLpDaDeclaracao({portalClientId, competencia, cnpj, evidencia}) {
+function invalidarDocumentoLp(extracted, anterior) {
+  const info = identidadeDocumentoLp(anterior);
+  const numeros = new Set(extracted.numerosSuperadosLp || []);
+  for (const numero of info.numeros) numeros.add(numero);
+  delete extracted.documentosDeclaracaoLp;
+  extracted.numerosSuperadosLp = [...numeros];
+  extracted.darfsSuperadosLp = [...new Set([...(extracted.darfsSuperadosLp || []), ...info.hashes])];
+}
+
+function retirarDarfLp(anterior, extracted) {
+  invalidarDocumentoLp(extracted, anterior);
+  for (const campo of ['numeroDocumento','darfComposicao','linhaDigitavel','hash','uploadHash']) delete extracted[campo];
+  return {
+    status:'PENDING', pdfBytes:null, hash:null, vencimento:null, sourcePath:null,
+    driveFinalFileId:null, storageKey:null, storageProvider:null, storageUrl:null,
+    linhaDigitavel:null, linhaDigitavelLidaEm:null, linhaDigitavelMotivo:null, linhaDigitavelValorLidoCentavos:null,
+    liberadaCliente:false, liberadaEm:null, liberadaPor:null, emailStatus:null, emailSentAt:null,
+    emailLastError:null, emailNextRetryAt:null, emailAttempts:0,
+  };
+}
+
+async function darfEntregueLp(tx, guia) {
+  if (guia.emailSentAt || guia.emailStatus === 'SENT' || guia.liberadaEm || guia.extracted?.entregaComprovadaLp) return true;
+  const externa = await externaDaGuia(guia, tx);
+  if (externa && externa.arquivoHash === guia.hash) return true;
+  // A situação atual de um reenvio não apaga uma tentativa anterior aceita.
+  // Registros legados sem digest mantêm o resultado terminal do canal.
+  const sucesso = ['enviado','entregue','lido'];
+  const tentativa = {status:{in:sucesso},arquivoSha256:{not:null}};
+  const hash = guia.hash || (guia.pdfBytes?.length ? createHash('sha256').update(guia.pdfBytes).digest('hex') : null);
+  return Boolean(await tx.envioGuia.findFirst({
+    where:{guideId:guia.id,canal:{not:'EXTERNO'},OR:[
+      ...(hash ? [{historicoTentativas:{some:{status:{in:sucesso},arquivoSha256:hash}}}] : []),
+      {status:{in:sucesso},historicoTentativas:{none:tentativa}},
+    ]},
+    select:{id:true},
+  }));
+}
+
+function avisosDocumentoLp(guia) {
+  if (!guia.extracted?.darfEnviadoSubstituidoLp || guia.emailStatus === 'SENT') return [];
+  return [{code:'LP_DARF_ENVIADO_SUBSTITUIDO', message:'A declaração foi retificada. Atualize o DARF já enviado.',
+    guideId:guia.id, companyId:guia.portalClientId, competencia:guia.competencia}];
+}
+
+// Uma consulta em andamento não pode sobrescrever uma exclusão, retificação ou pagamento concorrente.
+export async function provisionarLpDaDeclaracao({portalClientId, competencia, cnpj, evidencia, esperada}) {
   const pc=await exigirRegimeLp(prisma,portalClientId);
   if (onlyDigits(pc.cnpj)!==onlyDigits(cnpj)) throw erroDeclaracaoLp();
   const decl=await conferirDeclaracaoLp(evidencia,{cnpj,competencia});
@@ -80,29 +111,64 @@ export async function provisionarLpDaDeclaracao({portalClientId, competencia, cn
     await bloquearFechamentoContabil(tx,portalClientId);
     const atualPc=await exigirRegimeLp(tx,portalClientId);
     if (onlyDigits(atualPc.cnpj)!==onlyDigits(cnpj)) throw erroDeclaracaoLp();
-    if (!composicao.length) return {ok:true,skipped:'sem_debitos',provisao:null,warnings:[]};
-    if (composicaoSomentePrevidenciaria(composicao)) return {ok:true,skipped:'somente_previdenciario',provisao:null,warnings:[]};
+    const sourceFileId = chaveLp(cnpj, competencia);
+    const anterior = await tx.guide.findUnique({where:{sourceFileId}});
+    if (esperada) exigirSnapshotGuia(anterior, esperada);
+    if (esperada === null && anterior) throw erroGuiaAlterada();
+    const skipped = !composicao.length ? 'sem_debitos'
+      : composicaoSomentePrevidenciaria(composicao) ? 'somente_previdenciario' : null;
+    // Uma primeira consulta sem DARF LP não cria guia. Em uma retificação,
+    // o conjunto vazio ainda precisa reconciliar a declaração anterior.
+    if (skipped && !anterior) return {ok:true,skipped,provisao:null,warnings:[]};
     const principalTotal=round2(composicao.reduce((s,c)=>s+c.total,0));
-    const sourceFileId=`serpro:dctfweb:lp:${onlyDigits(cnpj)}:${competencia}`;
-    const anterior=await tx.guide.findUnique({where:{sourceFileId}});
     if (anterior) conferirIdentidadeLp(anterior,portalClientId,competencia,cnpj);
-    // Uma declaração diferente não torna o DARF anterior correspondente por presunção.
-    if (anterior?.pdfBytes?.length && anterior.extracted?.declaracaoLp?.sha256!==evidencia.sha256) {
-      const comprovada=await conferirDeclaracaoLp(anterior.extracted?.declaracaoLp,{cnpj,competencia});
-      if (comprovada.cabecalho.numeroRecibo!==decl.cabecalho.numeroRecibo || JSON.stringify(comprovada.debitos)!==JSON.stringify(decl.debitos)) throw erroDeclaracaoLp();
-      evidencia=anterior.extracted.declaracaoLp;
+    if (anterior && anterior.extracted?.declaracaoLp?.sha256 !== evidencia.sha256)
+      await travarDocumentoLp(tx, anterior);
+    const substituida = await registrarSubstituicaoLp(tx, anterior, decl, evidencia);
+    if (substituida === null || (!substituida && anterior?.extracted?.ordemDeclaracaoLpPendente)) {
+      // Preservar a versão comprovada e os fatos de pagamento. A preparação
+      // bloqueia também filas antigas e leituras que não selecionam extracted.
+      if (!anterior.extracted.ordemDeclaracaoLpPendente) {
+        const entregaComprovadaLp = await darfEntregueLp(tx, anterior);
+        await atualizarGuiaComEvidencia(tx, anterior.id, () => ({
+          status:'PENDING', liberadaCliente:false, emailNextRetryAt:null,
+          extracted:{...anterior.extracted, ordemDeclaracaoLpPendente:true, entregaComprovadaLp},
+        }), {esperado:anterior});
+      }
+      return {ok:true, skipped:'ordem_indefinida', guideId:anterior.id, guideStatus:'PENDING',
+        provisao:null, warnings:[avisoOrdemLp(anterior)]};
     }
+    if (!substituida && anterior?.extracted?.declaracaoLp) evidencia = anterior.extracted.declaracaoLp;
     const extracted={...anterior?.extracted,integrationSource:'SERPRO_DCTFWEB_LP',sistema:'DCTFWEB',servico:'CONSDECCOMPLETA33',
       numeroRecibo:decl.cabecalho.numeroRecibo,principalTotal,composicao,declaracaoLp:evidencia};
-    const guide=anterior ? await atualizarGuiaComEvidencia(tx,anterior.id,()=>({extracted}),{esperado:anterior})
+    delete extracted.contabilizacaoPendente;
+    delete extracted.ordemDeclaracaoLpPendente;
+    const retirar = substituida && (anterior.status==='PROCESSED' || anterior.hash || anterior.pdfBytes?.length || anterior.storageKey || anterior.storageUrl || anterior.driveFinalFileId || anterior.extracted.numeroDocumento || anterior.extracted.documentosDeclaracaoLp);
+    if (retirar) {
+      if (await darfEntregueLp(tx, anterior)) extracted.darfEnviadoSubstituidoLp = true;
+      delete extracted.entregaComprovadaLp;
+    }
+    // Referência de comparação somente. O valor pago vem da baixa ou comprovante.
+    if (anterior && (anterior.paymentStatus === 'PAID' || anterior.baixada || anterior.paymentConfirmedAt
+        || anterior.clienteConfirmouEm || anterior.comprovantePdfFileId || anterior.extracted?.comprovante)) {
+      if (!extracted.referenciaPagamentoLp) {
+        const prova = await conferirDeclaracaoLp(anterior.extracted?.declaracaoLp, anterior);
+        extracted.referenciaPagamentoLp = composicaoProvisaoLp(prova.debitos);
+      }
+    } else delete extracted.referenciaPagamentoLp;
+    const guide=anterior ? await atualizarGuiaComEvidencia(tx,anterior.id,()=>({
+      extracted,...(retirar ? retirarDarfLp(anterior,extracted) : {}),
+      ...(retirar || anterior.status==='PENDING' ? {valor:principalTotal} : {}),
+    }),{esperado:anterior})
       : await tx.guide.create({data:{portalClientId,competencia,cnpj:onlyDigits(cnpj),tipo:'OUTRA',source:'SERPRO',sourceFileId,
         status:'PENDING',emailStatus:null,paymentStatus:'OPEN',valor:principalTotal,valorOriginal:principalTotal,extracted}});
-    const provisao=await generateProvisionsFromGuide({guideId:guide.id,tx,autorizarEscrita:db=>autorizarEscritaLp(db,portalClientId)});
-    if (provisao?.skipped!=='MES_FECHADO') {
-      await gravarCircularLp(tx, portalClientId, competencia, decl.debitos);
-    }
+    const provisao = await generateProvisionsFromGuide({
+      guideId:guide.id, tx, autorizarEscrita:db=>autorizarEscritaLp(db,portalClientId),
+      ...(substituida ? {tributosAnterioresLp:anterior.extracted.composicao?.map(c=>c.tributo)} : {}),
+    });
+    if (provisao?.ok === false) throw erroDeclaracaoLp();
     const atual=await tx.guide.findUnique({where:{id:guide.id}});
-    return {ok:true,guideId:guide.id,guideStatus:atual.status,principalTotal,composicao,provisao,warnings:avisosLp(atual)};
+    return {ok:true,...(skipped ? {skipped} : {}),guideId:guide.id,guideStatus:atual.status,versaoDeclaracao:evidencia.sha256,principalTotal,composicao,provisao,warnings:[...avisosFechamentoLp(atual), ...avisosDocumentoLp(atual), ...(provisao.warnings || [])]};
   },{isolationLevel:'ReadCommitted'});
 }
 /**
@@ -121,7 +187,16 @@ export async function provisionarLpDaDeclaracao({portalClientId, competencia, cn
  * que permite comparar depois quanto de acréscimo entrou.
  */
 async function aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, esperado, contatoId }) {
-  const hash=await validarDocumentoIdentificacao({},darf.pdfBuffer);
+  const erroDarf = () => Object.assign(new Error('DARF incompatível com a declaração vigente.'),{code:'LP_DARF_DOCUMENTO_INVALIDO',status:409});
+  const hash = await validarDocumentoIdentificacao({}, darf.pdfBuffer, {conferirTexto:texto => {
+    const identidade = identidadeDarf(texto);
+    const numero = onlyDigits(darf.numeroDocumento);
+    const campos = [...texto.matchAll(/n[uú]mero\s+do\s+documento\s*:?\s*(\S*)/gi)];
+    if (!identidade.cnpj || identidade.cnpj !== darf.cnpj || identidade.competencia !== competencia
+        || numero.length < 6 || !/^[0-9.\-/]+$/.test(String(darf.numeroDocumento).trim()) || !campos.length
+        || campos.some(([,v]) => !/^[0-9.\-/]+$/.test(v) || onlyDigits(v) !== numero))
+      throw erroDeclaracaoLp();
+  }});
   return prisma.$transaction(async tx=>{
     await bloquearFechamentoContabil(tx,portalClientId);
     const g=await tx.guide.findUnique({where:{id:guideId}});
@@ -129,13 +204,18 @@ async function aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, e
     conferirIdentidadeLp(g,portalClientId,competencia,pc.cnpj);
     if(esperado) exigirSnapshotGuia(g,esperado);
     await autorizarEscritaLp(tx,portalClientId,{guia:g,contatoId});
-    if(darf.cnpj!==onlyDigits(pc.cnpj) || darf.competencia!==competencia) throw erroDeclaracaoLp();
+    exigirOrdemLp(g);
+    const numero = onlyDigits(darf.numeroDocumento);
+    if (g.extracted?.darfsSuperadosLp?.includes(hash)
+        || (g.extracted?.numerosSuperadosLp?.length && (!numero || g.extracted.numerosSuperadosLp.includes(numero)))) throw erroDarf();
+    if (g.status === 'PROCESSED' && g.hash !== hash) await travarDocumentoLp(tx, g);
+    if(darf.cnpj!==onlyDigits(pc.cnpj) || darf.competencia!==competencia) throw erroDarf();
     const atual=await atualizarGuiaComEvidencia(tx,guideId,()=>({
       valor:darf.valor??g.valor,...(darf.vencimento?{vencimento:new Date(darf.vencimento)}:{}),
       pdfBytes:darf.pdfBuffer,hash,status:'PROCESSED',emailStatus:g.status==='PENDING'?'PENDING':g.emailStatus,
-      extracted:{...g.extracted,numeroDocumento:darf.numeroDocumento,darfComposicao:darf.composicao},
+      extracted:{...g.extracted,documentosDeclaracaoLp:identidadeDocumentoLp(g),numeroDocumento:darf.numeroDocumento,darfComposicao:darf.composicao},
     }),{esperado:g});
-    if (g.extracted?.declaracaoLp && !await isMonthClosed(portalClientId, competencia, tx)) {
+    if (g.extracted?.declaracaoLp && !g.extracted.contabilizacaoPendente && !await isMonthClosed(portalClientId, competencia, tx)) {
       const decl = await conferirDeclaracaoLp(g.extracted.declaracaoLp, g);
       await gravarCircularLp(tx, portalClientId, competencia, decl.debitos, darf.composicao?.itens);
     }
@@ -168,6 +248,12 @@ export async function reemitirDarfLp({ portalClientId, competencia, guideId, con
   const esperado=await prisma.guide.findUnique({where:{id:guideId}});
   conferirIdentidadeLp(esperado,portalClientId,competencia,pc.cnpj);
   await autorizarEscritaLp(prisma,portalClientId,{guia:esperado,contatoId});
+  exigirOrdemLp(esperado);
+  if (esperado.extracted?.declaracaoLp) {
+    const decl = await conferirDeclaracaoLp(esperado.extracted.declaracaoLp, esperado);
+    const composicao = composicaoDeclaracaoLp(decl.debitos);
+    if (!composicao.length || composicaoSomentePrevidenciaria(composicao)) throw erroDeclaracaoLp();
+  }
   const darf = await emitirDarfDctfweb({ contribuinteCnpj: pc.cnpj, competencia });
   await aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, esperado, contatoId });
   return {
@@ -183,29 +269,50 @@ export async function reemitirDarfLp({ portalClientId, competencia, guideId, con
 export async function capturarLpDaCompetencia({ portalClientId, competencia }) {
   const pc = await exigirRegimeLp(prisma, portalClientId);
   await autorizarEscritaLp(prisma,portalClientId);
+  const esperada = await prisma.guide.findUnique({where:{sourceFileId:chaveLp(pc.cnpj, competencia)}});
   const decl = await consultarDeclaracaoCompletaLp({ contribuinteCnpj: pc.cnpj, competencia });
   const provisao = await provisionarLpDaDeclaracao({
     portalClientId,
     competencia,
     cnpj: pc.cnpj,
     evidencia: decl.evidencia,
-    numeroRecibo: decl.cabecalho?.numeroRecibo,
+    esperada,
   });
+
+  if (provisao.skipped === 'ordem_indefinida') {
+    return {ok:true, skipped:provisao.skipped, debitos:[], provisao, reconciliacao:null, warnings:provisao.warnings};
+  }
 
   // Emite o DARF (guia a pagar) — dá o nº do documento (p/ confirmar pagamento via PAGTOWEB)
   // e os juros/multa REAIS (a declaração traz só o principal). Best-effort: se não emitir
   // (ex.: nada a pagar / já pago), a provisão já foi feita e o fluxo segue.
   let darf = null;
+  function avisarDocumentoInvalido() {
+    if (provisao.guideStatus === 'PENDING') provisao.warnings.push({
+      code:'LP_DARF_DOCUMENTO_INVALIDO',
+      message:'Declaração válida. O DARF não pôde ser validado e está indisponível.',
+      guideId:provisao.guideId, companyId:portalClientId, competencia,
+    });
+  }
   const esperado=provisao?.guideId ? await prisma.guide.findUnique({where:{id:provisao.guideId}}) : null;
-  if (provisao?.guideId) {
+  if (provisao?.guideId && !provisao.skipped) {
+    if (!esperado || esperado.extracted?.declaracaoLp?.sha256 !== provisao.versaoDeclaracao) throw erroGuiaAlterada();
     await autorizarEscritaLp(prisma,portalClientId);
     try {
       darf = await emitirDarfDctfweb({ contribuinteCnpj: pc.cnpj, competencia });
-    } catch { /* ignore */ }
+    } catch (err) {
+      if (err.code === 'GUIA_DOCUMENTO_INVALIDO') avisarDocumentoInvalido();
+    }
   }
   if (darf && provisao?.guideId) {
-    const atual=await aplicarDarfNaGuia({ portalClientId, competencia, guideId: provisao.guideId, darf, esperado });
-    provisao.guideStatus=atual.status;provisao.warnings=avisosLp(atual);
+    try {
+      const atual=await aplicarDarfNaGuia({ portalClientId, competencia, guideId: provisao.guideId, darf, esperado });
+      provisao.guideStatus=atual.status;
+      provisao.warnings=[...avisosFechamentoLp(atual), ...avisosDocumentoLp(atual), ...(provisao.provisao.warnings || [])];
+    } catch (err) {
+      if (provisao.guideStatus !== 'PENDING' || !['GUIA_DOCUMENTO_INVALIDO','LP_DARF_DOCUMENTO_INVALIDO'].includes(err.code)) throw err;
+      avisarDocumentoInvalido();
+    }
   }
 
   // Reconciliação (alerta, não bloqueia): calculado (notas × presunção) × débito da DCTFWeb.
@@ -215,4 +322,36 @@ export async function capturarLpDaCompetencia({ portalClientId, competencia }) {
   const reconciliacao = await reconciliarLp({ portalClientId, competencia, debitosDctfweb }).catch(() => null);
 
   return { ok: true, cabecalho: decl.cabecalho, debitos: decl.debitos, totais: decl.totais, provisao, reconciliacao, warnings:provisao.warnings || [] };
+}
+
+// A rota já autorizou e travou a guia, recusou baixa, pagamento, exportação e
+// fechamento e gravou a versão CANCELLED. A declaração não foi excluída.
+export async function prepararRecuperacaoDarfLp(tx, anterior, derivadas) {
+  const { portalClientId, competencia, cnpj, sourceFileId, extracted } = anterior;
+  conferirIdentidadeLp(anterior, portalClientId, competencia, cnpj);
+  const pc = await tx.portalClient.findUnique({ where: { id: portalClientId }, select: { cnpj: true } });
+  if (onlyDigits(pc?.cnpj) !== cnpj || sourceFileId !== `serpro:dctfweb:lp:${cnpj}:${competencia}`
+      || anterior.status !== 'PROCESSED' || anterior.parcelamentoId) throw erroDeclaracaoLp();
+  const decl = await conferirDeclaracaoLp(extracted.declaracaoLp, anterior);
+  const composicao = composicaoDeclaracaoLp(decl.debitos);
+  const principalTotal = round2(composicao.reduce((s, c) => s + c.total, 0));
+  const nova = await tx.guide.create({ data: {
+    portalClientId, competencia, cnpj, sourceFileId, source:'SERPRO', tipo:'OUTRA',
+    status:'PENDING', emailStatus:null, valor:principalTotal, valorOriginal:anterior.valorOriginal,
+    extracted:{
+      integrationSource:'SERPRO_DCTFWEB_LP', sistema:'DCTFWEB', servico:'CONSDECCOMPLETA33',
+      declaracaoLp:extracted.declaracaoLp, numeroRecibo:decl.cabecalho.numeroRecibo, composicao, principalTotal,
+      documentosDeclaracaoLp:identidadeDocumentoLp(anterior), entregaComprovadaLp:await darfEntregueLp(tx, anterior),
+      numerosSuperadosLp:extracted.numerosSuperadosLp, darfsSuperadosLp:extracted.darfsSuperadosLp, darfEnviadoSubstituidoLp:extracted.darfEnviadoSubstituidoLp,
+      guiaAnteriorLp:anterior.id, contabilizacaoPendente:extracted.contabilizacaoPendente,
+    },
+  } });
+  const movidas = await tx.accountingEntry.updateMany({
+    where:{id:{in:derivadas.map(e=>e.id)},sourceGuideId:anterior.id,portalClientId,competencia,tipo:'PROVISAO',
+      status:{not:'EXPORTADO'},statusPagamento:{not:'PAGO'},baixas:{none:{}}},
+    data:{sourceGuideId:nova.id},
+  });
+  if (movidas.count !== derivadas.length) throw erroGuiaAlterada();
+  await transferirProvaContabilLp(tx, anterior, nova);
+  return nova.id;
 }

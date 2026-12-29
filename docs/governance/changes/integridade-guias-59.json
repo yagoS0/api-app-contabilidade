@@ -7,26 +7,28 @@
     "directory": "C:/Users/yagoa/Documents/ChatGPT/ALTAN/output/governanca2-335/lote33/017-correcoes",
     "ui": "ui-inss5.json:38/38 em duas suítes atuais; 15 casos das duas suítes de tabela preservados por ausência de delta. Parecer58 focal favorável. Proprietário confirmou aviso completo e legível na fixture sintética. lp-ui1.json com 19/19, incluindo dois casos LP. Não somar execuções sobrepostas. CI 52317180990 falhou na verificação de ordem em mensagensSemFila. Ramos de recusa e sucesso separados sem mudança operacional. ci59-web1.json 23/23, incluindo os 19 casos da suíte de aviso."
   },
-  "operationalImpact": "Autorização empresarial também na primeira inclusão; identidade CNPJ e documento íntegro antes de promoção; fechamento contábil conserva guarda/envio e bloqueia efeitos contábeis automáticos com aviso explícito. Decisão DECISAO-LP-FOCAL59.md aprovada. Provisão individual do principal pela declaração DCTFWeb comprovada antes do DARF. Envio e download exigem PDF íntegro correspondente. Recuperação sem duplicação ou presunção de pagamento.",
-  "rollback": "Preservar histórico e índice ativo de parcelas; não restaurar índiceglobal/code8f presumidamentecompatível. Nenhuma migração produtiva neste lote; rollback deve manter ACL,identidade,custódia eguardascontábeis. O armazenamento externo não participa do rollback PostgreSQL. Essa limitação não demonstra exposição.",
+  "operationalImpact": "Autorização empresarial também na primeira inclusão; identidade CNPJ e documento íntegro antes de promoção; fechamento contábil conserva guarda/envio e bloqueia efeitos contábeis automáticos com aviso explícito. Decisão DECISAO-LP-FOCAL59.md aprovada. Provisão individual do principal pela declaração DCTFWeb comprovada antes do DARF. Envio e download exigem PDF íntegro correspondente. Recuperação sem duplicação ou presunção de pagamento. A seção 43.13 rege o ciclo de retificação LP, a preservação do pagamento e a rejeição integral de documentos inconsistentes. A seção 43.14 rege a substituição interna do DARF, suspensão diante de ordem incerta e avisos da Circular. A entrega preserva as permissões existentes e revalida vínculo, identidade e elegibilidade.",
+  "rollback": "Preservar histórico e índice ativo de parcelas; não restaurar índiceglobal/code8f presumidamentecompatível. Nenhuma migração produtiva neste lote; rollback deve manter ACL,identidade,custódia eguardascontábeis. O armazenamento externo não participa do rollback PostgreSQL. Essa limitação não demonstra exposição. Preservar provas de declaração, histórico, pagamentos e fechamento. Reavaliar compatibilidade de registros antes de reverter a aplicação.",
   "rules": [
     "43.8",
     "43.9",
     "43.10",
     "43.11",
-    "43.12"
+    "43.12",
+    "43.13",
+    "43.14"
   ],
   "budget": {
-    "accumulatedRemoteConsumed": 45,
-    "phaseRemoteConsumed": 17,
-    "ownLimit": 59,
-    "ownConsumed": 59,
+    "ownConsumed": 71,
+    "ownLimit": 71,
+    "phaseRemoteConsumed": 20,
     "phaseRemoteLimit": 35,
+    "accumulatedRemoteConsumed": 48,
     "accumulatedRemoteLimit": 63
   },
   "authorization": "AUTORIZACAO-CORRECAO017-59-35-63.md",
   "risk": "high",
-  "status": "correction_018_official_019_pending",
+  "status": "correction_020_official_021_pending",
   "scenarios": [
     "UGI01",
     "UGI02",
@@ -49,7 +51,31 @@
     "LP59-05",
     "LP59-06",
     "LP59-07",
-    "LP59-08"
+    "LP59-08",
+    "LP67-01",
+    "LP67-02",
+    "LP67-03",
+    "LP67-04",
+    "LP67-05",
+    "LP67-06",
+    "LP67-07",
+    "LP67-08",
+    "LP67-09",
+    "LP67-10",
+    "LP67-11",
+    "LP67-12",
+    "LP71-01",
+    "LP71-02",
+    "LP71-03",
+    "LP71-04",
+    "LP71-05",
+    "LP71-06",
+    "LP71-07",
+    "LP71-08",
+    "LP71-09",
+    "RE71-01",
+    "RE71-02",
+    "RE71-03"
   ],
   "id": "integridade-guias-59",
   "owners": {
@@ -67,7 +93,11 @@
     "accounting",
     "communication",
     "portal",
-    "web"
+    "web",
+    "operations",
+    "commercial",
+    "documentation",
+    "governance"
   ],
   "base": "fb73072aff02a84ab565b7dff61798409f8cee35",
   "consumers": [
@@ -150,5 +180,99 @@
       "review": "pareceres62-63-v2.json. Revisões técnica e de segurança favoráveis ao delta focal. CI da nova candidata e julgamento oficial pendentes."
     },
     "limits": "Publicação limitada ao envio para a branch do PR335 após validação local favorável. Oficial019 suspensa para apresentação dos resultados. Sem merge na main, deploy ou atos fiscais."
+  },
+  "summary": "Correção dos dois P1 de Lucro Presumido após a Oficial020. Reconciliar declaração vigente, provisão e Circular e validar identidade integral antes de agregar. Avisos nos fluxos individual, em lote e na contabilização após reabertura. Retificação após DARF, proteção de lançamentos, ordem incerta e controle de autorização na entrega individual e em lote.",
+  "tests": [
+    "lp57.postgres.test.js e provaLp57.test.js (PG sintético, PDFs sintéticos e transporte simulado)",
+    "OperationsInssReenvio66.postgres.test.js e isolamentoCarteira66.postgres.test.js (8/8)",
+    "guiaAvisoFechamento017.test.jsx, OperationsGuideActions.test.jsx e duas regressões (72/72)",
+    "guiasPendentesContabilizacao.test.jsx e duas regressões (29/29)",
+    "LP71 em lp57.postgres.test.js e lancamentosProtegidos70.postgres.test.js",
+    "Circular em circularPagamentoEfetivo.test.js e renderCircularTab.test.jsx e retornos individuais e em lote em guiaAvisoFechamento017.test.jsx",
+    "RE71 com guiaEmailDestinatariosExecucao.test.js e OperationsInssReenvio66.postgres.test.js"
+  ],
+  "humanDecisions": [
+    "Seção 43.13 aprovada na retomada do PR335 após a Oficial020. As decisões materiais pendentes não se presumem autorizadas.",
+    "Focal71 substitui as pendências do Focal67 segundo 43.14. Sem cancelamento fiscal ou reabertura automática."
+  ],
+  "correction020": {
+    "base": "f0a582a035696c74a07d6e520d9fcecd2f5eeae5",
+    "reference": "736ae29cc630a4bdc12d401d311d90614e5371e753b53766f23819058f736088",
+    "rules": [
+      "2",
+      "5",
+      "7",
+      "21",
+      "22",
+      "25",
+      "39",
+      "42",
+      "43.10",
+      "43.11",
+      "43.12",
+      "43.13"
+    ],
+    "owners": [
+      "LP64",
+      "Identidade65",
+      "QA66",
+      "Revisão independente67",
+      "Coordenador para regras, integração e avisos web"
+    ],
+    "budget": {
+      "ownConsumed": 67,
+      "ownLimit": 67,
+      "phaseRemoteConsumed": 20,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 48,
+      "accumulatedRemoteLimit": 63
+    },
+    "evidence": {
+      "directory": "output/governanca2-335/lote33/020-correcoes",
+      "baseline": [
+        "lp64-baseline.log",
+        "identidade65-baseline.log",
+        "identidade65-resposta-baseline.log"
+      ],
+      "impact": "impacto67-v2.json preserva as 72 obrigações e 16 complementos de segurança. Os 46 casos anteriores mantêm seus limites. contratos-f0a582a0.json indexa asserções da base, sem transportar passes automaticamente.",
+      "web": "web67.json",
+      "qa": "qa66-provas.json",
+      "migration": "migracoes67.json compara 10 SQLs ao histórico sintético. Nenhuma migração nova.",
+      "local": "resultados67.json, 404/404 em 25 suítes distintas. O cenário de retificação pós-DARF comprova o bloqueio remanescente.",
+      "review": "parecer67.json e delta67-v2.json. Favorável apenas ao recorte pré-DARF. Sem autorização técnica de push.",
+      "identity": "identidade65-manifesto-v6.json. Cópia isolada dos bytes do PDF da declaração e DARF.",
+      "cycle": "lp64-manifesto.json. Cobertura de reabertura manual, proteção de pagamentos e exportação, concorrência e rollback."
+    },
+    "limits": "Sem novas chamadas remotas, Oficial021, alteração de governança, merge, deploy ou atos reais. Cobertura oficial 0/72. Os controles históricos das rotas diretas de reenvio ficam fora da prova de autorização em Operações."
+  },
+  "correction071": {
+    "base": "f0a582a035696c74a07d6e520d9fcecd2f5eeae5",
+    "reference": "456bf480cb4a3835204a459f13bf1c814533d3ab125500ae1a632448ba950518",
+    "rules": [
+      "43.13",
+      "43.14"
+    ],
+    "owners": [
+      "lp68",
+      "reenvio69",
+      "contabil70",
+      "revisao71 independente",
+      "Coordenação, rota anual e interface"
+    ],
+    "budget": {
+      "ownConsumed": 71,
+      "ownLimit": 71,
+      "phaseRemoteConsumed": 20,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 48,
+      "accumulatedRemoteLimit": 63
+    },
+    "limits": "Push restrito à branch do PR335 após validação e revisão favoráveis. Sem Oficial021, mudança de governança, merge, deploy ou atos reais. 72 obrigações e 16 complementos preservados. As provas locais não conferem aprovação oficial.",
+    "evidence": {
+      "aggregate": "4ffbe70b03e91650ead5bb131801b8d16eba6f27d7657e21cd633714eda3ad71",
+      "review": "feeafe7742c2e62d48d5ee7cf5977f4a9bc2e57de434fc36beac279dfa4e02b6",
+      "impact": "64b8664317bf16720930304329cfdbf6bf8619047a08dc85ad7cb5f3771f1c19",
+      "priorResults": "e52393813695ef55ff508ce711cee137a051e856bf5f5d64ed0fff0137a3e0c1"
+    }
   }
 }

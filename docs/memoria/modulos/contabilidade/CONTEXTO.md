@@ -2,7 +2,15 @@
 
 Provisão, baixa, conciliação e fechamento. Separe documento, obrigação e pagamento.
 
-Entrada para localizar o fluxo na candidata — `apps/api/src/application/accounting`. Confirme a implementação e os consumidores no SHA de trabalho.
+No Lucro Presumido, `fiscal/lp/LucroPresumidoProvisaoService.js` coordena a prova, o histórico da versão substituída e a preparação documental. `accounting/GuideToProvisionService.js` reconcilia provisões com o principal por tributo e chama `fiscal/lp/circularDeclaracaoLp.js` na mesma transação. A origem é `apps/api/src/application`.
+
+`GuiasPendentesContabilizacaoService.js` permite contabilizar a declaração comprovada depois de reabertura expressa, mesmo sem DARF. A autorização, o regime e a identidade são revalidados. Pagamento, baixa, exportação e entrega documental continuam independentes. A exclusão do DARF conserva a guia cancelada e vincula as provisões à preparação da mesma declaração.
+
+Em competência aberta, somente o rascunho automático com vínculo e partidas comprovados é reconciliado. A referência interna em AppSetting relaciona empresa, competência, guia, recibo, resumo do PDF, principais e assinaturas das partidas emitidas na mesma transação. A troca da guia transfere o vínculo sem recertificar edições. Preserve e sinalize lançamentos manuais, alterados, sem prova (inclusive legados), exportados e pagamentos ou baixas, inclusive parciais.
+
+A leitura anual por `diagnosticarCircularesLp` projeta os principais comprovados da declaração e avisos, inclusive quando o mês fechado impede alterar lançamentos. Ordem incerta conserva o último estado válido e bloqueia nova contabilização. Falha de integridade impede a projeção declaratória.
+
+A rota anual de Circular limita a consulta ao cliente e às competências pedidas e expõe apenas o comprovante da origem LP no campo extraído, sem o conteúdo da declaração. Na divergência, a tela diferencia principal declarado, lançamento protegido e pagamento.
 
 Para origem ou substituição documental consulte guias. Para projeções consulte operacoes.
 

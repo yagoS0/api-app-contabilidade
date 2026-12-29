@@ -4,5 +4,19 @@
 |---|---|
 | Excluir DAS e recuperar novamente | Criar outra referência sem repetir o envio antigo |
 | Cancelar só a entrega | Preservar a conferência válida e impedir a execução da fila cancelada |
+| LP com cabeçalhos divergentes em CNPJ, período, recibo, transmissão, retificada ou regimes informados | Recusar integralmente antes de agregar débitos |
+| LP com cabeçalho coincidente ou continuação de página | Preservar todos os débitos válidos |
+| LP com documentos conflitantes, anexo nulo, bloco truncado ou resposta incompleta | Erro sem confundir com declaração ainda não transmitida |
+| LP com envio em curso ou resultado incerto | Aguardar conclusão ou cancelamento antes da substituição |
+| LP retificado com DARF enviado ou pagamento | Preservar evidência e pagamento, avisar sobre a atualização e impedir acesso ativo à versão antiga |
+| Ordem declaratória ambígua | Preservar declaração e provisões, suspender entrega e reemissão até prova da sucessão |
+| PDF divergente, número reciclado ou digest superado mesmo após recuperação | Manter preparação indisponível e informar o impedimento |
+| Erro de gravação da Circular após emissão | Reverter a substituição, preservando o DARF e as provisões anteriores |
+
+Para retificação pós-DARF, consultar os casos LP68 em `apps/api/src/application/fiscal/lp/__tests__/lp57.postgres.test.js`.
+
+Em LP71, rejeitar regime explícito incompatível ou misto antes da agregação, mesmo em página única. Exigir número no PDF do DARF e correspondência com o retorno. Verificar aviso após entrega externa e êxito anterior seguido de falha para o mesmo documento.
+
+Cenários LP65 verificados com PDFs sintéticos e transporte simulado em `apps/api/src/application/fiscal/lp/__tests__/provaLp57.test.js`. A prova local não cobre leiautes externos inéditos.
 
 Exemplos para orientar a seleção de testes, sem atestado de execução. [Regras](REGRAS.md) · [Módulo](README.md)

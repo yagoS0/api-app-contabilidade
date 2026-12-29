@@ -4,5 +4,16 @@
 |---|---|
 | Competência encerrada | Preservar lançamentos e apresentar aviso ao salvar guia válida |
 | DARF chega após provisão declaratória | Não duplicar o principal |
+| LP67-01 a 05 | Repetir a captura sem duplicar. Reconciliar inclusão, ajuste e remoção parcial ou total com a Circular, inclusive apenas IRRF, previdenciário ou sem movimento |
+| LP67-06 e 07 | Preservar pagamento integral, parcial e baixa. Avisar divergência. Fechado não altera lançamentos. Após reabertura conferir novamente autorização, regime e empresa |
+| LP67-08 e 09 | Recusar identidades divergentes, consulta incompleta e versão regressiva sem escritas parciais |
+| LP67-10 a 12 | Cancelar apenas o documento, preservar histórico e recuperar uma única vez. Serializar concorrência e reverter a transação se a Circular falhar |
+| LP70-01 a 06 | Alterar conta, valor, histórico, origem, vínculo ou confirmação. Retificar, repetir e remover. Preservar a partida, avisar e reconciliar o outro tributo |
+| LP70-07 e 08 | Em mês fechado conferir principal vigente e divergência sem alterar partidas. Recusar projeção com PDF adulterado |
+| LP70-09 a 11 | Preservar avulsa coexistente e atualizar automática comprovada. Preservar legado sem referência. Na ordem incerta manter principal e recusar reprocessamento |
+
+Em `apps/api/src/application/fiscal/lp/__tests__`, executar `lp57.postgres.test.js` e `lancamentosProtegidos70.postgres.test.js` no PostgreSQL sintético do piloto e `provaLp57.test.js` para a identidade. Complementar com `accounting/__tests__/guiasPendentesContabilizacao.test.js`. Resultados do incremento no registro da Oficial020.
+
+Verificar em `circularPagamentoEfetivo.test.js` o isolamento anual e a ausência de conteúdo documental no campo extraído. Em `renderCircularTab.test.jsx`, conferir os valores vigentes, a preservação de pagamentos e os avisos. Em `guiaAvisoFechamento017.test.jsx`, exigir retorno de falha e aviso quando a ordem é incerta, inclusive na consulta individual.
 
 Exemplos para orientar a seleção de testes, sem atestado de execução. [Regras](REGRAS.md) · [Módulo](README.md)

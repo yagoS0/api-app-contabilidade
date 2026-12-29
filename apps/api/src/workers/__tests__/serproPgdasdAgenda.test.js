@@ -266,3 +266,16 @@ test.each([false, true])('DAS com bytes, pendência de custódia/reserva (%s), a
   } });
   expect(syncPgdasByCompetencia).not.toHaveBeenCalled();
 });
+
+test('LP68 agenda informa ordem indefinida sem registrar emissão', async () => {
+  const { getSerproRuntimeSettings } = require('../../application/fiscal/serpro/SerproRuntimeSettings.js');
+  const { capturarLpDaCompetencia } = require('../../application/fiscal/lp/LucroPresumidoProvisaoService.js');
+  getSerproRuntimeSettings.mockResolvedValueOnce({ enabled:true, rotinas:{ presumido:{enabled:true} } });
+  prisma.company.findMany.mockResolvedValue([{ id:'legacy', regimeTributario:'LUCRO_PRESUMIDO' }]);
+  const aviso = {code:'LP_ORDEM_DECLARACAO_INDEFINIDA',message:'Não foi possível identificar a declaração vigente.'};
+  capturarLpDaCompetencia.mockResolvedValueOnce({ok:true,skipped:'ordem_indefinida',warnings:[aviso],debitos:[]});
+  const resultado = await runSerproPgdasdWorkerOnce({ routines:['presumido'], competencia:'2026-08' });
+  expect(resultado.results).toEqual([expect.objectContaining({
+    status:'error', retryable:false, error:aviso.code, reason:aviso.message, warnings:[aviso],
+  })]);
+});

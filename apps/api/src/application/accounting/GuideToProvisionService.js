@@ -1,4 +1,8 @@
-import { conferirDeclaracaoLp, composicaoProvisaoLp } from '../fiscal/lp/provaDeclaracaoLp.js';
+import { createHash } from 'node:crypto';
+import { hashSnapshot } from './AuditoriaContabilService.js';
+import { exigirRegimeLp } from '../fiscal/lp/exigirRegimeLp.js';
+import { gravarCircularLp, avisosDiferencaLp } from '../fiscal/lp/circularDeclaracaoLp.js';
+import { conferirDeclaracaoLp, composicaoProvisaoLp, TRIBUTOS_PROVISAO_LP as tributosLp, erroDeclaracaoLp } from '../fiscal/lp/provaDeclaracaoLp.js';
 import { bloquearFechamentoContabil, isMonthClosed } from './fechamentoContabil.js';
 import { travarGuiaArrecadatoria } from '../guides/lib/documentoNaoArrecadatorio.js';
 // Gera AccountingEntry (tipo=PROVISAO) a partir de uma Guide processada.
@@ -136,19 +140,173 @@ export function subtiposDaGuiaNaCircular(guide) {
   return [...new Set(eventos.map((e) => EVENT_TO_SUBTIPO[e]).filter(Boolean))];
 }
 
+const eventosLp = tributosLp.map(t => NOME_TRIBUTO_TO_EVENT[t]);
+const incluirPartidas = { baixas:{select:{id:true},take:1}, lines:{orderBy:{ordem:'asc'}} };
+const chaveLp = (id, mes) => 'lp:provisao:' + encodeURIComponent(id) + ':' + mes;
+const centavos = valor => Math.round(Number(valor)*100);
+const principalEntry = e => e.lines.reduce((s,l) => s + (l.tipo === 'D' ? centavos(l.valor) : 0),0);
+const principaisLp = linhas => Object.fromEntries(tributosLp.map(t => [t,linhas.find(l => l.eventType === NOME_TRIBUTO_TO_EVENT[t])?.valor || 0]));
+
+// O hash cobre os valores, contas, descrição e identidade das partidas emitidas.
+// Pagamento e exportação são fatos separados, verificados a cada operação.
+function assinaturaLp(e) {
+  const {updatedAt, statusPagamento, status, sourceGuideId, baixas, ...partida} = e;
+  return hashSnapshot(partida);
+}
+
+function pertenceLp(prova, guia) {
+  return prova?.guia === guia.id && prova.empresa === guia.portalClientId &&
+    prova.cnpj === guia.cnpj && prova.competencia === guia.competencia;
+}
+
+function partidasDoPeriodo(id, meses) {
+  return { portalClientId:id, competencia:{in:meses}, tipo:'PROVISAO',
+    OR:[{eventType:{in:eventosLp}}, {subtipo:{in:tributosLp}}] };
+}
+
+async function guardarProvaLp(ctx, guia, linhas, protecao, acoes) {
+  const key = chaveLp(guia.portalClientId, guia.competencia);
+  const assinaturas = {...protecao.assinaturas};
+  const geradas = acoes.filter(a => a.action === 'created' || a.action === 'updated');
+  if (geradas.length) {
+    const registros = await ctx.accountingEntry.findMany({
+      where:{id:{in:geradas.map(x=>x.entryId)},sourceGuideId:guia.id,portalClientId:guia.portalClientId},
+      include:incluirPartidas,
+    });
+    if (registros.length !== geradas.length) throw erroDeclaracaoLp();
+    for (const e of registros) assinaturas[e.eventType] = {id:e.id,hash:assinaturaLp(e)};
+  }
+  for (const a of acoes) if (a.action === 'removed_orphan') delete assinaturas[a.eventType];
+  const value = {empresa:guia.portalClientId, competencia:guia.competencia, guia:guia.id, cnpj:guia.cnpj,
+    recibo:guia.extracted.numeroRecibo, digest:guia.extracted.declaracaoLp.sha256,
+    principais:principaisLp(linhas), assinaturas};
+  if (hashSnapshot(protecao.prova) !== hashSnapshot(value)) {
+    await ctx.appSetting.upsert({where:{key},create:{key,value},update:{value}});
+  }
+}
+
+// A exclusão documental move as mesmas partidas. Não certificar outra vez uma
+// linha que possa ter sido alterada pelo contador desde a provisão.
+export async function transferirProvaContabilLp(tx, anterior, nova) {
+  const key = chaveLp(anterior.portalClientId, anterior.competencia);
+  const prova = (await tx.appSetting.findUnique({where:{key}}))?.value;
+  if (!prova) return;
+  if (!pertenceLp(prova, anterior) || nova.portalClientId !== anterior.portalClientId ||
+      nova.cnpj !== anterior.cnpj || nova.competencia !== anterior.competencia ||
+      nova.extracted?.declaracaoLp?.sha256 !== prova.digest) throw erroDeclaracaoLp();
+  await tx.appSetting.update({where:{key},data:{value:{...prova,guia:nova.id}}});
+}
+
+function protecoesLp(anteriores, linhas, guide, prova, leitura = false) {
+  const assinaturas = pertenceLp(prova,guide) ? prova.assinaturas || {} : {};
+  const entradasLpAnteriores = [];
+  const avisos = new Set(), protegidos = new Set(), encontrados = new Set();
+  const referencia = guide.extracted.referenciaPagamentoLp;
+  const anterioresPagos = new Map((referencia || []).map(l => [NOME_TRIBUTO_TO_EVENT[l.tributo],centavos(l.total)]));
+  const valores = new Map(linhas.map(l => [l.eventType, centavos(l.valor)]));
+  if (referencia && (valores.size !== anterioresPagos.size || [...valores].some(([k,v])=>anterioresPagos.get(k)!==v))) {
+    avisos.add('LP_DIFERENCA_PAGAMENTO');
+  }
+  for (const e of anteriores) {
+    const evento = eventosLp.includes(e.eventType) ? e.eventType : NOME_TRIBUTO_TO_EVENT[e.subtipo];
+    if (!eventosLp.includes(evento) || e.tipo === 'BAIXA') continue;
+    const mesmaGuia = e.sourceGuideId === guide.id && e.portalClientId === guide.portalClientId && e.competencia === guide.competencia;
+    const esperada = assinaturas[evento];
+    const vinculada = mesmaGuia && esperada?.id === e.id;
+    const manual = e.origem === 'MANUAL' || e.status === 'CONFIRMADO' ||
+      (vinculada && esperada.hash !== assinaturaLp(e));
+    const pago = anterioresPagos.has(evento) || ['PAGO','PARCIAL'].includes(e.statusPagamento) || e.baixas.length > 0;
+    const exportado = e.status === 'EXPORTADO';
+    if (vinculada) entradasLpAnteriores.push(evento);
+    if (!vinculada || manual || pago || exportado || e.status !== 'RASCUNHO') {
+      // Uma partida avulsa é preservada e avisada, mas não impede a
+      // atualização de outra provisão automática com vínculo comprovado.
+      const outraAutomatica = !mesmaGuia && esperada && anteriores.some(outra =>
+        outra.id === esperada.id && outra.sourceGuideId === guide.id &&
+        outra.eventType === evento && outra.tipo === 'PROVISAO');
+      if (!outraAutomatica) protegidos.add(evento);
+      if (!vinculada) avisos.add('LP_VINCULO_NAO_COMPROVADO');
+      if (manual) avisos.add('LP_LANCAMENTO_MANUAL');
+      if (principalEntry(e) !== valores.get(evento)) {
+        if (pago) avisos.add('LP_DIFERENCA_PAGAMENTO');
+        if (exportado) avisos.add('LP_DIFERENCA_EXPORTACAO');
+      }
+    }
+    if (leitura && (encontrados.has(evento) || principalEntry(e) !== valores.get(evento))) avisos.add('LP_DIVERGENCIA_CONTABIL');
+    encontrados.add(evento);
+  }
+  for (const [evento,registro] of Object.entries(assinaturas)) {
+    if (!anteriores.some(e=>e.id === registro.id && e.eventType === evento && e.tipo === 'PROVISAO')) {
+      protegidos.add(evento);
+      avisos.add('LP_VINCULO_NAO_COMPROVADO');
+    }
+  }
+  if (leitura && [...valores.keys()].some(k=>!encontrados.has(k))) avisos.add('LP_DIVERGENCIA_CONTABIL');
+  return { protegidos, entradasLpAnteriores, assinaturas, prova, avisos:[...avisos] };
+}
+
+// Leitura anual batelada. Apenas totais e avisos saem deste domínio.
+// A composição foi conferida na escrita, vinculada ao recibo e ao PDF por digest.
+export async function diagnosticarCircularesLp(client, {portalClientId, competencias}) {
+  if (!portalClientId || !competencias?.length) return {};
+  const guias = await client.guide.findMany({
+    where:{portalClientId,competencia:{in:competencias},status:{in:['PENDING','PROCESSED']},
+      tipo:'OUTRA', source:'SERPRO',sourceFileId:{startsWith:'serpro:dctfweb:lp:'}},
+    select:{id:true,portalClientId:true,competencia:true,cnpj:true,sourceFileId:true,extracted:true},
+  });
+  if (!guias.length) return {};
+  let empresa;
+  try { empresa = await exigirRegimeLp(client, portalClientId); }
+  catch (e) {
+    if (e.code === 'REGIME_INVALIDO_LP' || e.code === 'PORTAL_COMPANY_NOT_FOUND') return {};
+    throw e;
+  }
+  const cnpj = String(empresa?.cnpj || '').replace(/\D/g,'');
+  const meses = guias.map(g=>g.competencia);
+  const provas = await client.appSetting.findMany({where:{key:{in:meses.map(m=>chaveLp(portalClientId,m))}}});
+  const partidas = await client.accountingEntry.findMany({where:partidasDoPeriodo(portalClientId,meses),include:incluirPartidas});
+  const mapa = {};
+  for (const g of guias) {
+    const mes = g.competencia;
+    const prova = provas.find(p=>p.key === chaveLp(portalClientId,mes))?.value;
+    const pdf = g.extracted?.declaracaoLp;
+    const bytes = typeof pdf?.pdfBase64 === 'string' ? Buffer.from(pdf.pdfBase64,'base64') : null;
+    if (!/^\d{14}$/.test(cnpj) || mapa[mes] || g.cnpj !== cnpj || g.sourceFileId !== 'serpro:dctfweb:lp:'+cnpj+':'+mes ||
+        !pertenceLp(prova,g) || prova.recibo !== g.extracted?.numeroRecibo || !prova.principais ||
+        tributosLp.some(t=>!Number.isFinite(prova.principais[t]) || prova.principais[t]<0) ||
+        !bytes?.length || bytes.toString('base64') !== pdf.pdfBase64 || pdf.sha256 !== prova.digest ||
+        createHash('sha256').update(bytes).digest('hex') !== prova.digest) {
+      mapa[mes] = {principais:null,warnings:avisosDiferencaLp(g,['LP_DECLARACAO_NAO_COMPROVADA'])};
+      continue;
+    }
+    const linhas = tributosLp.filter(t=>prova.principais[t]>0).map(t=>({eventType:NOME_TRIBUTO_TO_EVENT[t],valor:prova.principais[t]}));
+    const {avisos} = protecoesLp(partidas.filter(e=>e.competencia===mes),linhas,g,prova,true);
+    if (g.extracted.ordemDeclaracaoLpPendente) avisos.push('LP_ORDEM_DECLARACAO_INDEFINIDA');
+    if (g.extracted.contabilizacaoPendente?.motivo === 'MES_FECHADO') avisos.push('MES_FECHADO');
+    mapa[mes] = {principais:principaisLp(linhas),warnings:avisosDiferencaLp(g,avisos)};
+  }
+  return mapa;
+}
+
 /**
  * Gera AccountingEntry(s) a partir de uma Guide.
  * Idempotente: usa upsert por unique (sourceGuideId, eventType).
  * Best-effort: chamadores devem envolver com try/catch (não derrubar fluxo principal).
  */
-export async function generateProvisionsFromGuide({ guideId, tx = null, autorizarEscrita }) {
+export async function generateProvisionsFromGuide({ guideId, tx = null, autorizarEscrita, tributosAnterioresLp = [] }) {
   const client = tx || prisma;
   const guide = await client.guide.findUnique({ where: { id: String(guideId) } });
   if (!guide) return { ok: false, reason: "guide_not_found" };
   let declaracaoLp = null;
-  if (String(guide.sourceFileId || '').startsWith('serpro:dctfweb:lp:')) {
+  if (guide.extracted?.declaracaoLp || String(guide.sourceFileId || '').startsWith('serpro:dctfweb:lp:')) {
+    if (guide.source !== 'SERPRO' || guide.tipo !== 'OUTRA' || guide.parcelamentoId
+        || guide.sourceFileId !== `serpro:dctfweb:lp:${guide.cnpj}:${guide.competencia}`) throw erroDeclaracaoLp();
     if (!['PENDING','PROCESSED'].includes(guide.status)) return {ok:false,reason:'not_processed'};
+    if (guide.extracted?.ordemDeclaracaoLpPendente) {
+      throw Object.assign(new Error('Não foi possível identificar a declaração vigente.'),{code:'LP_ORDEM_DECLARACAO_INDEFINIDA',status:409});
+    }
     declaracaoLp = await conferirDeclaracaoLp(guide.extracted?.declaracaoLp, guide);
+    if (guide.extracted.numeroRecibo !== declaracaoLp.cabecalho.numeroRecibo) throw erroDeclaracaoLp();
   }
   if (guide.status !== 'PROCESSED' && !declaracaoLp) return { ok: false, reason: 'not_processed' };
   if (!guide.portalClientId) return { ok: false, reason: "no_company" };
@@ -184,13 +342,14 @@ export async function generateProvisionsFromGuide({ guideId, tx = null, autoriza
         denominacao: null,
       }] : []);
 
-  if (linhas.length === 0) return { ok: true, skipped: "no_value", entries: [] };
+  // Na retificação LP o conjunto vazio também precisa passar pelo fechamento e remover os eventos órfãos.
+  if (!declaracaoLp && linhas.length === 0) return { ok: true, skipped: "no_value", entries: [] };
 
   // Q11.3: data de provisão = último dia do mês ANTERIOR ao vencimento.
   // Ex: guia vence 03/06/2026 → provisão lançada 31/05/2026.
   // Fallback (sem vencimento): último dia da competência.
   const defaultDate = (() => {
-    if (guide.vencimento) {
+    if (guide.vencimento && !declaracaoLp) {
       const d = new Date(guide.vencimento);
       if (!Number.isNaN(d.getTime())) {
         return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 0, 23, 59, 59, 999));
@@ -210,7 +369,8 @@ export async function generateProvisionsFromGuide({ guideId, tx = null, autoriza
   //
   // ⚠ SERPRO e MANUAL seguem exatamente como antes. Procedência AUSENTE também: há guias pagas
   // anteriores à coluna, e tratá-las como "cliente" mudaria contabilidade já fechada.
-  const isPaid = pagamentoAlcancaOContabil(guide);
+  const isPaid = !declaracaoLp && pagamentoAlcancaOContabil(guide);
+  let protecao;
   const origem = String(guide.source || "").toUpperCase() === "SERPRO" ? "SERPRO" : "UPLOAD";
   const loteImportacao = `GUIDE-${String(guide.id).slice(0, 8)}`;
 
@@ -218,7 +378,27 @@ export async function generateProvisionsFromGuide({ guideId, tx = null, autoriza
   async function run(ctx) {
     await bloquearFechamentoContabil(ctx, guide.portalClientId);
     await autorizarEscrita?.(ctx, guide);
-    const anteriores = await ctx.accountingEntry.findMany({where:{sourceGuideId:guide.id},select:{competencia:true,data:true}});
+    if (declaracaoLp) {
+      const empresa = await exigirRegimeLp(ctx, guide.portalClientId);
+      if (String(empresa?.cnpj || '').replace(/\D/g, '') !== guide.cnpj) throw erroDeclaracaoLp();
+    }
+    if (declaracaoLp) {
+      // Trave antes de comparar as partidas. Uma edição ou baixa simultânea
+      // não pode entrar entre a conferência e a atualização do principal.
+      await ctx.$queryRaw`SELECT id FROM "accounting_entries"
+        WHERE "sourceGuideId" = ${guide.id} ORDER BY id FOR UPDATE`;
+    }
+    const anteriores = await ctx.accountingEntry.findMany({
+      where:{sourceGuideId:guide.id}, ...(declaracaoLp ? {include:incluirPartidas} : {select:{competencia:true,data:true}}),
+    });
+    if (declaracaoLp) {
+      const externas = await ctx.accountingEntry.findMany({
+        where:{...partidasDoPeriodo(guide.portalClientId,[guide.competencia]),
+          AND:[{OR:[{sourceGuideId:null},{sourceGuideId:{not:guide.id}}]}]}, include:incluirPartidas,
+      });
+      const prova = await ctx.appSetting.findUnique({where:{key:chaveLp(guide.portalClientId,guide.competencia)}});
+      protecao = protecoesLp([...anteriores,...externas], linhas, guide, prova?.value);
+    }
     const competencias = new Set([guide.competencia, defaultDate.toISOString().slice(0,7), ...anteriores.flatMap(e=>[e.competencia,e.data && new Date(e.data).toISOString().slice(0,7)])].filter(Boolean));
     const encerradas = [];
     for (const competencia of competencias) if (await isMonthClosed(guide.portalClientId, competencia, ctx)) encerradas.push(competencia);
@@ -227,12 +407,14 @@ export async function generateProvisionsFromGuide({ guideId, tx = null, autoriza
       const marcada = await ctx.guide.updateMany({where:{id:guide.id,portalClientId:guide.portalClientId,updatedAt:guide.updatedAt},
         data:{extracted:{...atual.extracted,contabilizacaoPendente:{motivo:'MES_FECHADO',competencias:encerradas,em:new Date().toISOString()}}}});
       if (marcada.count !== 1) throw Object.assign(new Error('Guia alterada.'),{code:'GUIA_ALTERADA',status:409});
+      if (declaracaoLp) await guardarProvaLp(ctx,guide,linhas,protecao,[]);
       return null;
     }
     const atual = await travarGuiaArrecadatoria(ctx, guide.id, guide.portalClientId);
-    if (String(atual.updatedAt) !== String(guide.updatedAt)) throw Object.assign(new Error("Guia alterada."), { code: "GUIA_ALTERADA", status: 409 });
+    if (Number(new Date(atual.updatedAt)) !== Number(new Date(guide.updatedAt))) throw Object.assign(new Error("Guia alterada."), { code: "GUIA_ALTERADA", status: 409 });
     const created = [];
     for (const l of linhas) {
+      if (protecao?.protegidos.has(l.eventType)) continue;
       const subtipo = EVENT_TO_SUBTIPO[l.eventType] || "OUTROS_TRIBUTOS";
       // ⚠ O histórico usa o TRIBUTO; o subtipo continua sendo a linha da Circular. Antes o texto
       // saía do subtipo, e PIS e COFINS — que compartilham a linha de propósito — apareciam os dois
@@ -341,12 +523,13 @@ export async function generateProvisionsFromGuide({ guideId, tx = null, autoriza
     // (ex.: LP antes vinha lumpado como DARF_OUTROS; agora diferenciado em DARF_PIS/COFINS/...).
     // Sem isso, uma re-captura deixaria a provisão antiga órfã e dobraria o valor. Só remove as
     // SEGURAS: não exportadas, não pagas e sem baixa vinculada (nunca mexe em algo já contabilizado).
-    const eventTypesAtuais = linhas.map((l) => l.eventType);
+    const eventTypesAtuais = [...linhas.map(l => l.eventType), ...(protecao?.protegidos || [])];
     const orfas = await ctx.accountingEntry.findMany({
       where: {
         sourceGuideId: guide.id,
         tipo: "PROVISAO",
-        eventType: { notIn: eventTypesAtuais, ...(declaracaoLp ? {in:['DARF_PIS','DARF_COFINS','DARF_IRPJ','DARF_CSLL']} : {}) },
+        eventType: { notIn: eventTypesAtuais, ...(declaracaoLp ? {in:eventosLp} : {}) },
+        ...(declaracaoLp ? { id:{in:Object.values(protecao.assinaturas).map(x=>x.id)} } : {}),
         status: { not: "EXPORTADO" },
         statusPagamento: { not: "PAGO" },
         baixas: { none: {} },
@@ -358,9 +541,17 @@ export async function generateProvisionsFromGuide({ guideId, tx = null, autoriza
       await ctx.accountingEntry.delete({ where: { id: o.id } });
       created.push({ entryId: o.id, eventType: o.eventType, action: "removed_orphan" });
     }
+    if (declaracaoLp) {
+      const anterioresLp = protecao.entradasLpAnteriores.map(evento => evento.slice(5));
+      await gravarCircularLp(ctx, guide.portalClientId, guide.competencia, declaracaoLp.debitos,
+        guide.extracted.darfComposicao?.itens, [...anterioresLp,...tributosAnterioresLp]);
+      await guardarProvaLp(ctx,guide,linhas,protecao,created);
+    }
     return created;
   }
 
   const entries = tx ? await run(tx) : await prisma.$transaction((t) => run(t));
-  return entries === null ? {ok:true, skipped:"MES_FECHADO", entries:[]} : { ok: true, entries };
+  const result = entries === null ? {ok:true, skipped:"MES_FECHADO", entries:[]} : { ok: true, entries };
+  if (protecao?.avisos.length) result.warnings = avisosDiferencaLp(guide, protecao.avisos);
+  return result;
 }

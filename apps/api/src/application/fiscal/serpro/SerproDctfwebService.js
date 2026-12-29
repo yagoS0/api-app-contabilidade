@@ -1,4 +1,4 @@
-import { evidenciaDeclaracaoLp, conferirDeclaracaoLp } from '../lp/provaDeclaracaoLp.js';
+import { evidenciaDeclaracaoLp, conferirDeclaracaoLp, erroDeclaracaoLp } from '../lp/provaDeclaracaoLp.js';
 import { validarDocumentoIdentificacao, identidadeDarf, exigirIdentidadeInss, exigirVinculoInss } from '../../guides/validarDocumentoIdentificacao.js';
 import { bloquearCicloFiscal } from '../AutomacaoCicloFiscalService.js';
 import { bloquearPoliticaEmpresa } from './CompanySerproPolicy.js';
@@ -249,7 +249,7 @@ export async function probeConsultarDeclaracaoCompleta({
 /**
  * Módulo Fiscal M2 — consulta a Declaração Completa DCTFWeb (Lucro Presumido) e devolve os
  * débitos parseados (principal por código). /Consultar (leitura, sem ato fiscal).
- * Sem PDF na resposta = declaração ainda não transmitida por terceiros → estado NORMAL (erro tratável).
+ * Apenas ausência explícita de transmissão é tratável. Resposta incompleta não comprova ausência.
  */
 export async function consultarDeclaracaoCompletaLp({ contribuinteCnpj, competencia }) {
   const runtime = await getResolvedSerproCredentials();
@@ -286,14 +286,51 @@ export async function consultarDeclaracaoCompletaLp({ contribuinteCnpj, competen
   );
 
   const envelope = res?.data ?? res ?? null;
-  const pdf = extractPdfBase64(envelope);
-  if (!pdf) {
+  if (res?.status != null && !(Number(res.status) >= 200 && Number(res.status) < 300)) throw erroDeclaracaoLp();
+
+  // A resposta pode conter "dados" serializado e cópias do mesmo PDF.
+  // Buscar só o primeiro documento ocultaria uma segunda declaração.
+  const documentos = new Set();
+  let ausente = false;
+  let anexos = 0;
+  function conferirResposta(valor, chave = '') {
+    // Campos de metadados (nomeArquivo, tipoDocumento etc.) não anunciam anexos.
+    const documental = /^(?:pdfs?|arquivos?|documentos?|arquivoPdf|documentoPdf|pdfBase64|arquivoBase64|documentoBase64)$/i.test(chave);
+    const antes = anexos;
+    if (Array.isArray(valor)) {
+      for (const item of valor) conferirResposta(item, chave);
+    } else if (valor && typeof valor === 'object') {
+      for (const [nome, item] of Object.entries(valor)) conferirResposta(item, nome);
+    } else if (typeof valor === 'string') {
+      const texto = valor.trim();
+      if (texto.startsWith('{') || texto.startsWith('[')) {
+        const dados = parseNestedJsonString(texto);
+        if (!dados) throw erroDeclaracaoLp();
+        conferirResposta(dados, chave);
+      } else if (/^(?:declara[cç][aã]o|DCTFWeb) (?:ainda )?n[aã]o transmitida\.?$/i.test(texto)) {
+        ausente = true;
+      } else if (texto.startsWith('JVBER') || documental) {
+        const base64 = texto.replace(/\s/g, '');
+        const canonico = Buffer.from(base64, 'base64').toString('base64');
+        if (!canonico.startsWith('JVBER') || (base64 !== canonico && base64 !== canonico.replace(/=+$/, ''))) {
+          throw erroDeclaracaoLp();
+        }
+        documentos.add(canonico);
+        anexos++;
+      }
+    }
+    if (documental && anexos === antes) throw erroDeclaracaoLp();
+  }
+  conferirResposta(envelope);
+  if (ausente && !documentos.size) {
     const err = new Error("dctfweb_declaracao_nao_transmitida");
     err.code = "SERPRO_DCTFWEB_LP_NAO_TRANSMITIDA";
     err.mensagens = envelope && typeof envelope === "object" ? envelope.mensagens : null;
     throw err;
   }
-  const evidencia = evidenciaDeclaracaoLp(Buffer.from(String(pdf), 'base64'));
+  if (ausente || documentos.size !== 1) throw erroDeclaracaoLp();
+  const [pdf] = documentos;
+  const evidencia = evidenciaDeclaracaoLp(Buffer.from(pdf, 'base64'));
   const parsed = await conferirDeclaracaoLp(evidencia, {cnpj,competencia:normalized});
   return { ...parsed, competencia: normalized, cnpj, evidencia };
 }
@@ -321,7 +358,8 @@ export async function emitirDarfDctfweb({ contribuinteCnpj, competencia, categor
     contribuinte: { numero: cnpj, tipo: 2 },
     pedidoDados: { idSistema: SERPRO_DCTFWEB_SYSTEM, idServico: SERPRO_DCTFWEB_SERVICE_GUIDE, versaoSistema: "1.0", dados: JSON.stringify({ categoria, anoPA: year, mesPA: month }) },
   });
-  const mapped = await parsePdfResponse(res); // { pdfBuffer, numeroDocumento, composicao, parsed:{inssTotal,inssVencimento} }
+  const mapped = await parsePdfResponse(res);
+  conferirPdfUnico(res, mapped.pdfBuffer);
   return {
     valor: mapped.parsed?.inssTotal ?? null,
     vencimento: mapped.parsed?.inssVencimento ?? null,
@@ -423,7 +461,8 @@ async function parsePdfResponse(response) {
   }
 
   const pdfParse = (await import("pdf-parse")).default;
-  const pdfData = await pdfParse(pdfBuffer);
+  // Isole os bytes do DARF do restante do pool usado pelo Buffer de origem.
+  const pdfData = await pdfParse(Uint8Array.from(pdfBuffer));
   const rawText = String(pdfData?.text || "");
 
   const amountCandidates = [

@@ -1235,3 +1235,40 @@ A guia somente poderá ser disponibilizada para envio ou download com PDF válid
 Cenários LP59-01–LP59-08: declaração completa comprovada permite provisão do principal por tributo antes do DARF; consulta incompleta/identidade divergente/mero marcador não permite; guia sem PDF íntegro correspondente permanece indisponível para envio e download; recuperação posterior do DARF preserva provisões sem duplicar; principal separado de juros/multa; competência fechada preserva lançamentos e comunica impedimento pelo aviso existente; autorização/revogação/isolamento/competência/identidade revalidados antes dos efeitos; declaração/documento não alteram pagamento por presunção. Reutilizar provas válidas e complementar apenas cenários afetados com revisão independente.
 
 Escopo restrito à preservação do comportamento LP no incremento59. Sem ampliação dos módulos Contabilização/Circular, arquitetura, configurações ou infraestrutura novas. Retomar mesmas atribuições57/58/59; orçamento59/35/63 inalterado, consumo59/17/45 e saldo18remotas. AtualizaçãoPR335, CI autenticada e oficial018 após validação continuam autorizadas. PR337 pausado; merge, deploy e atos reais bloqueados. Registro de decisão não declara implementação ou aprovação técnica. Referência: docs/coordination/DECISAO-LP-FOCAL59.md.
+
+### 43.13. Lucro Presumido — declaração vigente e retificação automática — decisão de 29/12/2026
+
+Complemento de 43.12 aprovado pelo proprietário na retomada do PR335 após a Oficial020. Em competência aberta, a declaração vigente comprovada determina o principal das provisões e os valores da Circular. Na primeira captura, provisionar os débitos elegíveis. Na retificação, reconciliar automaticamente a composição por empresa, competência e tributo, sem exigir exclusão manual da declaração anterior. Incluir o tributo novo, ajustar o principal alterado e reverter a provisão do tributo removido, inclusive quando não restar tributo elegível. Retirar também o principal superado da Circular. Preservar a soma dos débitos do mesmo tributo e a distinção entre principal, juros e multa. Não atingir outros tributos.
+
+Declaração, guia e pagamento são fatos distintos. Preservar integralmente o pagamento realizado, inclusive parcial, e sinalizar diferenças para conferência. A exclusão ou recuperação documental não equivale a cancelar a declaração ou a baixa. Em competência fechada emitir aviso, preservar os lançamentos e não reabrir automaticamente. A reconsulta e a repetição não duplicam lançamentos. Preservar histórico, rastreabilidade e isolamento por empresa e competência.
+
+Antes de agregar débitos, conferir todos os cabeçalhos do documento, CNPJ, competência e identidade declaratória. Recusar o documento inteiro se houver divergência, ambiguidade ou incompletude. Em consulta incompleta informar erro e preservar o último estado válido. Não admitir gravações parciais na guia, na provisão ou na Circular. Revalidar a autorização e a versão vigente antes dos efeitos concorrentes. Uma falha intermediária não pode deixar a reconciliação parcialmente aplicada.
+
+Cenários aprovados para validação
+
+- LP67-01 a LP67-03 — primeira captura, repetição idempotente e retificação com inclusão e ajuste por tributo.
+- LP67-04 e LP67-05 — remoção parcial e total dos elegíveis, com conferência cruzada da provisão e da Circular.
+- LP67-06 e LP67-07 — pagamento integral e parcial preservados com aviso de divergência, e mês fechado sem reabertura.
+- LP67-08 e LP67-09 — cabeçalhos repetidos consistentes, CNPJ, competência ou identidade divergentes, documento truncado e resposta incompleta sem efeitos.
+- LP67-10 a LP67-12 — exclusão e recuperação documental, concorrência de versões e reversão integral após falha intermediária.
+
+A aprovação dos cenários não certifica sua execução. Manter os controles de 2, 5, 21, 42, 43.10, 43.11 e 43.12.
+
+### 43.14. Retificação do Lucro Presumido após emissão, lançamentos protegidos e reenvio — decisão de 29/12/2026
+
+O proprietário aprovou este complemento de 43.13 na retomada do Focal67 do PR335. A declaração vigente comprovada determina o principal por tributo mesmo após a emissão de um DARF. Se houver envio em andamento, aguardar conclusão ou cancelamento antes de aplicar a substituição. Confirmada a retificação, impedir novos envios do DARF anterior, preservar sua versão e seu histórico e sinalizar a necessidade de atualização quando já enviado. Não cancelar perante a Receita. Somente liberar novo DARF com validação documental. A exclusão manual do documento anterior não é pré-requisito.
+
+Atualizar automaticamente as provisões automáticas vinculadas em competência aberta e reconciliar a Circular com a declaração vigente. Preservar lançamentos manuais, alterados pelo contador ou sem vínculo comprovado, sinalizando a divergência. Em competência fechada preservar os lançamentos e emitir aviso, sem reabertura automática. Respeitar as proteções de exportação e baixa. Preservar pagamentos integrais e parciais e apresentar diferenças. A Circular distingue o principal declarado dos fatos contábeis e de pagamento preservados, inclusive em caso de divergência.
+
+Prevalece a ordem oficial comprovada pela Receita. Se ela não puder ser determinada, conservar a última declaração válida conhecida, suspender o envio da guia de vigência incerta e informar “Não foi possível identificar a declaração vigente.” Permitir nova consulta ou conferência documental pelo contador pelos caminhos autorizados. Não usar a data de importação como desempate. Dados incompletos ou identidade inconsistente não substituem a prova válida.
+
+Nos reenvios individual e em lote aplicar os controles de autorização já vigentes. Conferir identidade do usuário, permissão de envio, vínculo empresarial aplicável, isolamento, elegibilidade e documento no servidor, inclusive imediatamente antes do envio. A seleção anterior de uma guia não substitui a verificação atual. Preservar histórico de tentativas.
+
+Cenários de validação
+
+- LP71-01 a LP71-03 — retificação antes e depois de envio, concorrência com envio, invalidação interna e recuperação de DARF validado sem entrega da versão superada.
+- LP71-04 a LP71-06 — proteção de pagamentos e lançamentos manuais, alterados ou sem vínculo, competência fechada e indicação na Circular.
+- LP71-07 a LP71-09 — precedência comprovada, empate sem prova com suspensão e aviso, nova consulta, repetição e reversão integral na falha.
+- RE71-01 a RE71-03 — reenvio individual e em lote, permissão e vínculo revogados, documento divergente, falha isolada e verificação final sem transporte real.
+
+Essas decisões não autorizam ação fiscal, comunicação externa, publicação ou alteração da governança.

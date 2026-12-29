@@ -33,7 +33,18 @@ export async function getGuidePdfBuffer(guide, { autorId, historico = false } = 
     guide = guiaParaLeituraHistorica(atual);
     hashHistorico = guide.hash;
   }
-  if (String(guide.sourceFileId || '').startsWith('serpro:dctfweb:lp:') && guide.status !== 'PROCESSED') throw Object.assign(new Error('DARF ainda indisponível.'),{code:'GUIA_DOCUMENTO_INVALIDO',status:409});
+  const lp = String(guide.sourceFileId || '').startsWith('serpro:dctfweb:lp:');
+  if (lp && !hashHistorico) {
+    if (guide.status !== 'PROCESSED' || !guide.id || !guide.hash) throw Object.assign(new Error('DARF ainda indisponível.'),{code:'GUIA_DOCUMENTO_INVALIDO',status:409});
+    // Um objeto carregado antes da retificação não prova que este DARF ainda
+    // é a versão ativa. Nem o storage externo dispensa a leitura de vigência.
+    const atual = await prisma.guide.findUnique({where:{id:guide.id}});
+    if (!atual || atual.portalClientId !== guide.portalClientId || atual.sourceFileId !== guide.sourceFileId
+        || atual.competencia !== guide.competencia || atual.status !== 'PROCESSED'
+        || atual.extracted?.ordemDeclaracaoLpPendente || atual.hash !== guide.hash)
+      throw Object.assign(new Error('A guia mudou.'),{code:'GUIA_ALTERADA',status:409});
+    guide = atual;
+  }
   if(!guide.source || (!guide.tipo && !['UPLOAD','LOCAL'].includes(guide.source)))throw Object.assign(new Error('Identidade do documento não comprovada.'),{code:'GUIA_CONTEXTO_INCOMPLETO'});
   exigirGuiaArrecadatoria(guide);
   try { exigirCustodiaDas(guide); }
@@ -45,6 +56,8 @@ export async function getGuidePdfBuffer(guide, { autorId, historico = false } = 
     ? (Buffer.isBuffer(guide.pdfBytes) ? guide.pdfBytes : Buffer.from(guide.pdfBytes))
     : guide.storageKey ? await GuideStorageService.create().downloadBuffer({ key: guide.storageKey }) : null;
   if (bytes) {
+    if (lp && !hashHistorico && createHash('sha256').update(bytes).digest('hex') !== guide.hash)
+      throw Object.assign(new Error('DARF incompatível.'), {code:'GUIA_DOCUMENTO_INVALIDO',status:409});
     if (hashHistorico && createHash('sha256').update(bytes).digest('hex') !== hashHistorico)
       throw Object.assign(new Error('Documento histórico incompatível.'), {code:'GUIA_HISTORICO_INCOMPLETO',status:409});
     await exigirDocumentoInss(guide, prisma, { bytes });

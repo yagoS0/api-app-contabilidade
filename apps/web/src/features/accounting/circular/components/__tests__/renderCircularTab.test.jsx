@@ -806,3 +806,28 @@ test('matriz anual continua renderizando provisão manual sem registro mensal', 
   expect(screen.getAllByRole('button', { name: 'R$ 123,00' }).length).toBeGreaterThan(0);
   expect(screen.queryByText(/circular_nao_encontrada/)).not.toBeInTheDocument();
 });
+test.each([
+  ['LP_DIVERGENCIA_CONTABIL', 'Valores contábeis preservados.', 'Principal declarado'],
+  ['LP_ORDEM_DECLARACAO_INDEFINIDA', 'Não foi possível identificar a declaração vigente.', 'Última declaração comprovada'],
+])('LP71 mostra %s sem substituir o valor contábil ou inferir pagamento', (code, message, titulo) => {
+  const item = provisao({ subtipo: 'PIS', valor: 300 });
+  const warnings = [{ code, message, companyId: 'c1', competencia: COMP }];
+  renderTab([item], { companyRegime: 'PRESUMIDO', circularData: {
+    provisoes: [item], receitas: {}, acrescimos: {}, extrato: {},
+    declaracoesLp: { [COMP]: { principais: { PIS: 140, COFINS: 0 }, warnings } },
+  } });
+  expect(screen.getByText(message)).toBeVisible();
+  expect(screen.getByText(titulo, { exact: false })).toHaveTextContent('PIS R$ 140,00 · COFINS R$ 0,00');
+  expect(screen.getByRole('table')).toHaveTextContent('300,00');
+  expect(screen.getByRole('table')).not.toHaveTextContent('Valor pago: R$ 140,00');
+});
+
+test('LP71 recusa aviso e principal de outra empresa na Circular', () => {
+  const warnings = [{ code: 'LP_LANCAMENTO_MANUAL', message: 'Outra empresa', companyId: 'c2', competencia: COMP }];
+  renderTab([], { companyRegime: 'PRESUMIDO', circularData: {
+    provisoes: [], receitas: {}, acrescimos: {}, extrato: {},
+    declaracoesLp: { [COMP]: { principais: { PIS: 999 }, warnings } },
+  } });
+  expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível confirmar');
+  expect(screen.queryByText(/Outra empresa|999,00/)).toBeNull();
+});

@@ -4,6 +4,7 @@ import { listarConfirmacoesPagamento, lerConfirmacaoPagamento, tentarBaixaConfir
 import { salvarComposicaoExistente, candidatosComposicao, enriquecerOrigens, composicaoHabilitada, ComposicaoError } from '../../application/accounting/parcelamento/ComposicaoParcelamentoService.js';
 import { sinalizarPendenciaFechamento, projetarPendenciasContabeis, pagamentosDisponiveis } from '@contabilidade/shared/pendencias-contabeis';
 import { Router } from "express";
+import { diagnosticarCircularesLp } from "../../application/accounting/GuideToProvisionService.js";
 import { listarGuiasPendentesContabilizacao, contabilizarGuiaPendente } from "../../application/accounting/GuiasPendentesContabilizacaoService.js";
 import { periodoLancamentos } from "../../application/accounting/lib/periodoLancamentos.js";
 import { sinalizarRecalculosNosLancamentos } from "../../application/guides/RegistroRecalculoGuia.js";
@@ -547,7 +548,7 @@ export function createAccountingEntriesRouter({ log }) {
   });
   router.post("/guias-pendentes-contabilizacao/:guideId/contabilizar", requireFirmCompanyAccess({ minRole: "ACCOUNTANT" }), async (req, res) => {
     try {
-      return res.json(await contabilizarGuiaPendente({ portalClientId: String(req.params.companyId), guideId: String(req.params.guideId), updatedAt: req.body?.updatedAt }));
+      return res.json(await contabilizarGuiaPendente({ portalClientId: String(req.params.companyId), userId:req.auth?.user?.id, guideId: String(req.params.guideId), updatedAt: req.body?.updatedAt }));
     } catch (err) { log.error({ err }, "Falha ao contabilizar guia pendente"); return res.status(err.status || 500).json({ error: err.code || "internal_error", message: err.status ? err.message : "Não foi possível contabilizar a guia. Atualize a lista antes de tentar novamente." }); }
   });
   const upload = multer({
@@ -1192,6 +1193,12 @@ export function createAccountingEntriesRouter({ log }) {
       provisoes: await sinalizarRecalculosNosLancamentos(prisma, portalClientId, [
         ...provisoes.map((p) => {
           const response = enrichDasProvisao(entryToResponse(p));
+          // A matriz consome os valores e as baixas. A evidência da declaração
+          // continua privada no documento que fundamentou a provisão.
+          if (response.sourceGuide?.extracted?.declaracaoLp) {
+            const { comprovante } = response.sourceGuide.extracted;
+            response.sourceGuide = { ...response.sourceGuide, extracted: comprovante ? { comprovante } : {} };
+          }
           const guide = p.eventType === "DAS_SIMPLES" ? simplesGuideByComp.get(p.competencia) || p.sourceGuide : p.sourceGuide;
           // Comprovante da guia consolidada não é o pagamento de CADA tributo (PIS/COFINS etc).
           const pagamentoEfetivo = guide && ["SIMPLES", "INSS"].includes(guide.tipo) ? resolverPagamentoGuia({ guia: guide, portalClientId,
@@ -1227,7 +1234,17 @@ export function createAccountingEntriesRouter({ log }) {
   router.get("/entries/circular", requireFirmCompanyAccess(), async (req, res) => {
     const rawYear = parseInt(String(req.query.year || ''), 10);
     const year = rawYear >= 2000 && rawYear <= 2100 ? rawYear : new Date().getUTCFullYear();
-    try { return res.json(await carregarCircular(String(req.params.companyId), year)); }
+    try {
+      const portalClientId = String(req.params.companyId);
+      const competencias = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`);
+      const [circular, declaracoesLp] = await Promise.all([
+        carregarCircular(portalClientId, year),
+        diagnosticarCircularesLp(prisma, { portalClientId, competencias }),
+      ]);
+      // A projeção declaratória não substitui os lançamentos nem os totais efetivamente pagos.
+      if (Object.keys(declaracoesLp).length) circular.declaracoesLp = declaracoesLp;
+      return res.json(circular);
+    }
     catch (err) { log.error({err}, 'Falha ao carregar Circular'); return res.status(500).json({error:'circular_indisponivel',message:'Não foi possível carregar a Circular. Tente novamente.'}); }
   });
 
