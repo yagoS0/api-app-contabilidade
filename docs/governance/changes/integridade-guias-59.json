@@ -273,6 +273,12 @@
       "review": "feeafe7742c2e62d48d5ee7cf5977f4a9bc2e57de434fc36beac279dfa4e02b6",
       "impact": "64b8664317bf16720930304329cfdbf6bf8619047a08dc85ad7cb5f3771f1c19",
       "priorResults": "e52393813695ef55ff508ce711cee137a051e856bf5f5d64ed0fff0137a3e0c1"
+    },
+    "ciFollowUp": {
+      "base": "83bce89319727ee40011fb737a2a6d22c6ec17af",
+      "run": 52553755037,
+      "scope": "Somente teste. O simulador Prisma em lote33BaselineEmail.test.js executa o callback de liberação e verifica empresa, hash e autor em send-task. Sem impacto operacional. Parecer focal mantido após 10/10 locais.",
+      "evidence": "2196d224460945a04a024696b2b5da5089e08499b9105f66ad63491a0187680c"
     }
   }
 }

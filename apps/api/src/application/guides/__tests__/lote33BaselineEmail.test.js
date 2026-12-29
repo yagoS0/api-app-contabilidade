@@ -5,8 +5,9 @@ import {revisaoConferenciaDas} from '../../../modules/fiscal/publicPgdas.js';
 // Executa serviços, worker e rotas reais. Somente banco, PDF e transporte são substituídos.
 jest.mock("../../../infrastructure/db/prisma.js", () => {
   const models = {};
-  return { prisma: new Proxy({}, { get(_target, model) {
+  return { prisma: new Proxy({}, { get(_target, model, receiver) {
     if (typeof model === "symbol") return undefined;
+    if (model === '$transaction') return async run => run(receiver);
     if(model==='$queryRaw') return async()=>[{value:{v:1,revision:1}}];
     if (!models[model]) models[model] = new Proxy({}, { get(target, method) {
       if (typeof method === "symbol") return undefined;
@@ -132,5 +133,11 @@ test('008-P1: reabertura durante autenticação impede efeito externo do email c
  mockSend.mockImplementation(async payload=>{expect(pedidoManualEnvioAtual().cancelamentos.get('g1')).toBe('cancelamento-anterior');await payload.beforeDispatch();return {id:'synthetic-accepted'};});
  const result=await request(app).post(url).send({...body,autorId:'forged',aceitoEm:'2099-01-01'});
  expect(result.status).toBe(200);expect(mockSend).toHaveBeenCalledTimes(1);
+ if (url.endsWith('/send-task')) {
+   expect(prisma.guide.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+     where: expect.objectContaining({ id: g.id, portalClientId: 'emp1', hash: g.hash, liberadaCliente: false }),
+     data: expect.objectContaining({ liberadaCliente: true, liberadaPor: 'u1' }),
+   }));
+ }
  expect(guias[0].extracted.cancelamentoEnvioDas.id).toBe('cancelamento-anterior');
  });
