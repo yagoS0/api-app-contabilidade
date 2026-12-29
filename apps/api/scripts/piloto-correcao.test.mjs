@@ -167,7 +167,7 @@ await router.link((id, parent) => load(id.startsWith('.') ? path.posix.join(path
 await router.evaluate();
 const app = express();
 app.use(express.json());
-app.use((req,res,next) => { if (req.headers['x-fixture-user']) req.auth = {user:{id:'u',role:state.role}}; next(); });
+app.use((req,res,next) => { if (req.headers['x-fixture-user']) req.auth = {user:{id:'u',role:state.role,status:'active',accountType:'FIRM'}}; next(); });
 app.use('/firm',router.namespace.createCorrigirValorGuiaRouter());
 const url = '/firm/companies/A/guides/g/corrigir-valor';
 const preview = (endpoint=url) => request(app).get(endpoint).set('x-fixture-user','u').query({valor:'125.25'});
@@ -324,7 +324,7 @@ test('administrador global dispensa vínculo e continua sujeito à empresa da gu
   state.link = null;
   await preview().expect(200);
   await preview(url.replace('/A/', '/B/')).expect(404, {error:'guia_nao_encontrada', message:'Guia não encontrada.'});
-  assert.deepEqual(state.accessChecks, []);
+  assert.deepEqual(state.accessChecks, [{companyId:'A',userId:'u'}, {companyId:'B',userId:'u'}]);
 });
 
 test('autorização HTTP precede a validação de valor em GET e POST', async () => {

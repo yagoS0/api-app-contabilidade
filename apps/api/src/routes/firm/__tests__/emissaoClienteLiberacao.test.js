@@ -56,10 +56,9 @@ import { prisma as prismaMock } from "../../../infrastructure/db/prisma.js";
 const PORTAL_ID = "portal-1";
 const COMPANY_LEGACY_ID = "company-legacy-1";
 const CNPJ = "11222333000181";
-// ⚠ `role: "admin"` (e não "contador") porque `requireFirmCompanyAccess` só curto-circuita para
-// admin — "contador" cai no `CompanyFirmAccess` como qualquer outro. É o mesmo usuário das demais
+// Mestre ativo no escritório único.
 // suítes de rota do escritório.
-const CONTADOR = { id: "user-firm-1", role: "admin", accountType: "FIRM", email: "contador@escritorio.com" };
+const CONTADOR = { id: "user-firm-1", role: "admin", status: "active", accountType: "FIRM", email: "contador@escritorio.com" };
 
 function montarApp(user = CONTADOR) {
   const app = express();

@@ -92,10 +92,12 @@ test('010 replay terminal revalida acesso sem repetir efeitos contábeis ou canc
   expect(cancelarEnvioDasNaTransacao).toHaveBeenCalledTimes(1);
   expect(prisma.accountingEntry.delete).toHaveBeenCalledTimes(1);
   expect(audits).toHaveLength(1);
+  prisma.user.findUnique.mockResolvedValue({...user,role:'assistente'});
   prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
   expect((await cancel()).status).toBe(403);
 });
 test.each(['revogado', 'inativo'])('010 acesso %s impede cancelamento mesmo com corpo forjado', async scenario => {
+  prisma.user.findUnique.mockResolvedValue({...user,role:'assistente'});
   if (scenario === 'revogado') prisma.companyFirmAccess.findUnique.mockResolvedValue({ status: 'REMOVED', role: 'ACCOUNTANT' });
   else prisma.user.findUnique.mockResolvedValue({ ...user, status: 'inactive' });
   expect((await cancel()).status).toBe(403);

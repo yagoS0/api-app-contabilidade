@@ -48,7 +48,7 @@ for (const first of ['correcao', 'fechamento']) {
       t.after(() => client.$disconnect());
       const company = await client.portalClient.create({data:{cnpj:randomUUID(),razao:'Teste local de fechamento'}});
       const companyId = company.id;
-      const user = {id:randomUUID(), role:'admin'};
+      const user = {id:randomUUID(), role:'admin', status:'active', accountType:'FIRM'};
       await client.companyMonthlyCircular.create({data:{portalClientId:companyId,competencia:periodo,
         ...Object.fromEntries(Object.values(CHECKLIST_FECHAMENTO).map(item=>[item.campo,true]))}});
       const guide = await client.guide.create({data:{portalClientId:companyId,competencia:periodo,tipo:'OUTRA',

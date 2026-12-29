@@ -34,7 +34,7 @@ function montar([, arquivo, metodo, rota], guia) {
   const access = () => middleware;
   const a = express();
   a.use(express.json());
-  a.use((req, _res, next) => { req.auth = { user: { id: 'u', role: 'admin' } }; next(); });
+  a.use((req, _res, next) => { req.auth = { user: { id: 'u', role: 'admin', status:'active', accountType:'FIRM' } }; next(); });
   const args = ['router','prisma','getGuidePdfBuffer','requireClientCompanyAccess','requireFirmCompanyAccess','requireAccountType','STATUS_DOCUMENTO','normalizeCompetencia','normalizeGuideType','atualizarGuiaComEvidencia'];
   // This suite isolates the real document reader; identity/ACL are exercised by guidesIdentidade016.
   new Function(...args,'autorizarIdentificacaoGuia','exigirPrimeiraIdentificacao','confirmarIdentificacaoGuia', source.slice(start, end))(a,db,leitor,access,access,access,STATUS_DOCUMENTO,normalizeCompetencia,normalizeGuideType,atualizar,async()=>{},()=>{},atualizar);

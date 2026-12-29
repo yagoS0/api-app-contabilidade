@@ -69,7 +69,7 @@ const CNPJ = "11222333000181";
 
 // `admin` passa direto pelo `requireFirmCompanyAccess` (curto-circuito) e satisfaz o gate
 // `["admin", "contador"]` da própria rota.
-const USUARIO_LOGADO = { id: "user-firm-1", role: "admin", accountType: "FIRM", email: "admin@escritorio.com" };
+const USUARIO_LOGADO = { id: "user-firm-1", role: "admin", status: "active", accountType: "FIRM", email: "admin@escritorio.com" };
 
 function montarApp() {
   const app = express();

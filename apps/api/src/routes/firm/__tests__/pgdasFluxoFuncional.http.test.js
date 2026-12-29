@@ -43,7 +43,7 @@ import { createApuracaoV2Router } from '../apuracaoV2.js';
 import { manualTasks, createManualTaskService } from '../../../application/tasks/ManualTaskService.js';
 import { SerproHttpClient } from '../../../application/fiscal/serpro/SerproHttpClient.js';
 
-const user = { id: 'u', role: 'contador', accountType: 'FIRM', status: 'active' };
+const user = { id: 'u', role: 'assistente', accountType: 'FIRM', status: 'active' };
 const base = '/firm/companies/p/fechamento/2026-11';
 const indice = { status: 200, dados: { periodo: { periodoApuracao: 202611, operacoes: [{ indiceDeclaracao: { numeroDeclaracao: 'EXTERNA-FICTICIA' } }] } } };
 const negativo = { status: 200, dados: '', mensagens: [{ codigo: '[Aviso-PGDASD-MSG_ISN_027]', texto: 'Fixture sem declaração.' }] };

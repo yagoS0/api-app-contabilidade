@@ -49,13 +49,15 @@ const PORTAL_ID = "portal-1";
 const COMPANY_LEGACY_ID = "company-legacy-1";
 const CNPJ = "11222333000181";
 
-const USUARIO_LOGADO = { id: "user-firm-1", role: "admin", accountType: "FIRM", email: "admin@escritorio.com" };
+const USUARIO_LOGADO = { id: "user-firm-1", role: "admin", status: "active", accountType: "FIRM", email: "admin@escritorio.com" };
 
 function montarApp(user = USUARIO_LOGADO) {
   const app = express();
   app.use(express.json());
   app.locals.ensureAuthorized = async (req) => {
-    req.auth = { user: { ...user } };
+    req.auth = { user: req.originalUrl.startsWith('/client/') && user === USUARIO_LOGADO
+      ? {id:'owner-sintetico',role:'user',status:'active',accountType:'CLIENT'}
+      : { ...user } };
     return true;
   };
   const log = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
@@ -103,6 +105,7 @@ function prepararBanco({ titular = null, partners = [] } = {}) {
   prismaMock.partner.create.mockImplementation(async ({ data }) => { const p={id:'new-test',...data}; banco.company.partners.push(p); return p; });
   prismaMock.partner.update.mockImplementation(async ({ where,data }) => { const p=banco.company.partners.find(p=>p.id===where.id); Object.assign(p,data); return p; });
   prismaMock.partner.delete.mockImplementation(async ({ where }) => { const p=banco.company.partners.find(p=>p.id===where.id); banco.company.partners=banco.company.partners.filter(p=>p.id!==where.id); return p; });
+  prismaMock.companyClientUser.findUnique.mockResolvedValue({role:'OWNER',status:'ACTIVE'});
   prismaMock.companyClientUser.findFirst.mockResolvedValue(null);
   prismaMock.guide.findMany.mockResolvedValue([]);
 }

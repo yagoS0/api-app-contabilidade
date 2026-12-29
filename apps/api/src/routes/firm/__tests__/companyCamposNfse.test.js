@@ -66,7 +66,7 @@ const PORTAL_ID = "portal-1";
 const COMPANY_LEGACY_ID = "company-legacy-1";
 const CNPJ = "11222333000181";
 
-const USUARIO_LOGADO = { id: "user-firm-1", role: "admin", accountType: "FIRM", email: "admin@escritorio.com" };
+const USUARIO_LOGADO = { id: "user-firm-1", role: "admin", status: "active", accountType: "FIRM", email: "admin@escritorio.com" };
 
 function montarApp() {
   const app = express();

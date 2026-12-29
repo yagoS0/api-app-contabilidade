@@ -8,12 +8,12 @@ import { consultarDocumentosPgdas, recuperarDocumentosPgdas } from '../../../mod
 
 const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.skip;
 let db; let outra;
-async function fixture() {
+async function fixture(role = 'contador') {
   const id = randomUUID(); const cnpj = BigInt(`0x${id.replaceAll('-', '').slice(0, 11)}`).toString().padStart(14, '0');
   const client = await db.client.create({ data: { name: 'SYNTHETIC DOCUMENT FLOW', login: id, email: `${id}@example.test`, passwordHash: 'not-a-login' } });
   const company = await db.company.create({ data: { clientId: client.id, razaoSocial: 'SYNTHETIC DOCUMENT FLOW', cnpj, atividades: [] } });
   const portal = await db.portalClient.create({ data: { companyId: company.id, razao: company.razaoSocial, cnpj } });
-  const user = await db.user.create({ data: { email: `${randomUUID()}@example.test`, passwordHash: 'not-a-login', role: 'contador', accountType: 'FIRM', status: 'active' } });
+  const user = await db.user.create({ data: { email: `${randomUUID()}@example.test`, passwordHash: 'not-a-login', role, accountType: 'FIRM', status: 'active' } });
   await db.companyFirmAccess.create({ data: { companyId: portal.id, userId: user.id, role: 'ACCOUNTANT', status: 'ACTIVE' } });
   const entrada = { portalClientId: portal.id, competencia: '2026-11', confirmCompetencia: '2026-11' };
   const registro = { ...entrada, cnpj, numeroDeclaracao: `SYNTHETIC-${id}`, atorId: user.id };
@@ -77,7 +77,7 @@ suite('documentos PGDAS: PostgreSQL16, ACL real e evidência durável sintética
     expect((await f.portas.ler(f.entrada)).consulta).toBeNull();
   });
   test('revogação em outra conexão depois do índice impede gravação e documentos', async () => {
-    const f = await fixture(); const indice = f.portas.consultarIndice.getMockImplementation();
+    const f = await fixture('assistente'); const indice = f.portas.consultarIndice.getMockImplementation();
     f.portas.consultarIndice.mockImplementation(async () => {
       await outra.companyFirmAccess.update({ where: { companyId_userId: { companyId: f.portal.id, userId: f.user.id } }, data: { status: 'REVOKED' } });
       return indice();
@@ -86,7 +86,7 @@ suite('documentos PGDAS: PostgreSQL16, ACL real e evidência durável sintética
     expect(f.portas.recuperarExtrato).not.toHaveBeenCalled(); expect((await f.portas.ler(f.entrada)).consulta).toBeNull();
   });
   test('leitura e persistência isolam empresa, PA e CNPJ; acesso sem vínculo é negado', async () => {
-    const a = await fixture(); const b = await fixture(); await criarRegistroIndiceDocumentalPgdas(db)(a.registro);
+    const a = await fixture('assistente'); const b = await fixture(); await criarRegistroIndiceDocumentalPgdas(db)(a.registro);
     expect((await b.portas.ler(b.entrada)).consulta).toBeNull();
     expect((await a.portas.ler({ ...a.entrada, competencia: '2026-10' })).consulta).toBeNull();
     await expect(autorizarLeituraConciliacaoDas445(b.portal.id, { user: a.user })).rejects.toMatchObject({ status: 403 });

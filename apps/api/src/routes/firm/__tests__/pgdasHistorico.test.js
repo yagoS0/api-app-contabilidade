@@ -46,8 +46,8 @@ test.each(['STAFF','ACCOUNTANT','FIRM_ADMIN'])('vínculo ativo %s permite leitur
  expect(download).toHaveBeenCalledWith({key:chavePdf});
 });
 test('admin global lê sem vínculo; ausência de autenticação recusa antes dos dados',async()=>{
- authUser={id:'admin',role:'admin'};accessDb.companyFirmAccess.findUnique.mockResolvedValue(null);
- expect((await request(app).get('/companies/a/pgdas/2026-09/historico')).status).toBe(200);expect(accessDb.companyFirmAccess.findUnique).not.toHaveBeenCalled();
+ authUser={id:'admin',role:'admin',accountType:'FIRM',status:'active'};accessDb.companyFirmAccess.findUnique.mockResolvedValue(null);
+ expect((await request(app).get('/companies/a/pgdas/2026-09/historico')).status).toBe(200);expect(accessDb.companyFirmAccess.findUnique).toHaveBeenCalled();
  db.appSetting.findMany.mockClear();authUser=null;
  expect((await request(app).get('/companies/a/pgdas/2026-09/historico')).status).toBe(401);
  expect((await request(app).get('/companies/a/pgdas/2026-09/historico/'+'a'.repeat(64)+'/pdf')).status).toBe(401);expect(db.appSetting.findMany).not.toHaveBeenCalled();expect(download).not.toHaveBeenCalled();

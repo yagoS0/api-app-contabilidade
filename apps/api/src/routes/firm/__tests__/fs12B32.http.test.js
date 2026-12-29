@@ -6,7 +6,7 @@ jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: new Proxy({},
 jest.mock('../../../application/fiscal/serpro/SerproHttpClient.js', () => ({ SerproHttpClient: jest.fn(() => { throw Error('FORBIDDEN_FISCAL_TRANSPORT'); }) }));
 import { createApuracaoV2Router } from '../apuracaoV2.js';
 import { SerproHttpClient } from '../../../application/fiscal/serpro/SerproHttpClient.js';
-const user = { id: 'u', role: 'contador', status: 'active', accountType: 'FIRM' };
+const user = { id: 'u', role: 'assistente', status: 'active', accountType: 'FIRM' };
 function app(session = user) {
   const a = express(); a.use(express.json());
   a.use((req, _res, next) => { if (session) req.auth = { user: session }; next(); });

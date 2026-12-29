@@ -19,7 +19,7 @@ const log = { info() {}, warn() {}, error() {}, debug() {} };
 const app = express();
 app.use(express.json());
 // Somente a identidade de teste é injetada. Middleware de acesso, rota e transações são reais.
-app.use((req, _res, next) => { req.auth = { user: { role: "admin" } }; next(); });
+app.use((req, _res, next) => { req.auth = { user: { id: "ofx-admin-sintetico", role: "admin", status: "active", accountType: "FIRM" } }; next(); });
 app.use("/companies/:companyId", createAccountingEntriesRouter({ log }));
 const empresas = [];
 const arquivos = [];
