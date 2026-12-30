@@ -55,7 +55,7 @@ test("mês aberto continua gerando as provisões da guia", async () => {
 });
 
 test("reupload em mês fechado preserva confirmação e comprovante sem atualizar contabilidade", async () => {
-  const anterior = { id: "guia", portalClientId: "empresa", updatedAt: new Date(), paymentStatus: "PAID", extracted: { comprovante: { origem: "teste" } } };
+  const anterior = { id: "guia", portalClientId: "empresa", competencia: parsed.competencia, hash: require("../GuideService.js").hashPdf(pdf), updatedAt: new Date(), paymentStatus: "PAID", extracted: { comprovante: { origem: "teste" } } };
   prisma.guide.findFirst.mockResolvedValue(anterior);
   prisma.guide.findUnique.mockResolvedValue(anterior);
   await upload();
@@ -229,4 +229,14 @@ test('upload incompleto de empresa identificada com conta inativa não cria pend
   const result = await processUploadedGuides({ files: [{ buffer: pdf, originalname: 'incompleta.pdf' }], autorId: 'contador' });
   expect(result.results[0]).toMatchObject({ status: 'ERROR', code: 'forbidden' });
   expect(prisma.guide.create).not.toHaveBeenCalled();
+});
+
+test('recaptura não transfere pagamento anterior para outro PDF de INSS', async () => {
+  isMonthClosed.mockResolvedValue(false);
+  prisma.guide.findUnique.mockResolvedValue({ id:'paga', portalClientId:'empresa', tipo:'INSS', status:'PROCESSED',
+    competencia:parsed.competencia, hash:'anterior', paymentStatus:'PAID', updatedAt:new Date() });
+  await expect(createOrUpdateGuideFromProcessing({ existingGuideId:'paga', portalClientId:'empresa',
+    parsed:{...parsed,tipo:'INSS'}, source:'SERPRO', pdfBytes:pdf, hash:'novo', status:'PROCESSED', extracted:{} }))
+    .rejects.toMatchObject({code:'GUIA_ALTERADA',status:409});
+  expect(prisma.guide.updateMany).not.toHaveBeenCalled();
 });

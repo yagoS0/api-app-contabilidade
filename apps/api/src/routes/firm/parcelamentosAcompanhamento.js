@@ -1,3 +1,4 @@
+import { autorizarPagamentoEmpresa } from '../../application/guides/autorizarPagamentoEmpresa.js';
 import { listarFormasIndicacoes, salvarFormaIndicacao } from '../../application/accounting/parcelamento/IndicacaoFormaPagamentoService.js';
 import { Router } from "express";
 import { vincularGuiaParcelamento } from "../../application/accounting/parcelamento/GuiaAvulsaParcelamentoService.js";
@@ -63,6 +64,7 @@ export function createParcelamentosAcompanhamentoRouter({ log } = {}) {
   }));
   router.get(`${base}/parcelas/:parcelaId/documento`, acesso, handle(req => obterDocumentoParcela({ portalClientId: req.params.companyId, parcelaId: req.params.parcelaId })));
   router.post(`${base}/parcelas/:parcelaId/conferir-documento`, acesso, handle(req => conferirDocumentoParcela({ portalClientId: req.params.companyId, parcelaId: req.params.parcelaId, usuarioId: req.auth?.user?.id, dados: req.body })));
-  router.post(`${base}/parcelas/:parcelaId/consultar-pagamento`, acesso, handle(req => confirmarPagamentoParcela({ portalClientId: req.params.companyId, parcelaId: req.params.parcelaId, force: true })));
+  router.post(`${base}/parcelas/:parcelaId/consultar-pagamento`, acesso, handle(req => confirmarPagamentoParcela({ portalClientId: req.params.companyId, parcelaId: req.params.parcelaId, force: true,
+    assertActive: tx => autorizarPagamentoEmpresa(req.params.companyId, req.auth.user.id, tx) })));
   return router;
 }

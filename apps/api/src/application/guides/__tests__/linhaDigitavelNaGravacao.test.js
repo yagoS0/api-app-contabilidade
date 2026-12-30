@@ -127,10 +127,10 @@ describe("o funil grava a linha digitável", () => {
   test("recaptura conserva comprovante e não escreve sobre status, data ou autoria do pagamento", async () => {
     const { prisma } = require("../../../infrastructure/db/prisma.js");
     const comprovante = { total: 3000, principal: 3000, juros: 0, multa: 0, confiavel: true };
-    const anterior = { id: "g1", updatedAt: new Date("2026-09-01"), extracted: { comprovante, recalculoGuia: { guiaId: "g1" } } };
+    const anterior = { id: "g1", competencia: "2026-06", hash: "mesmo-pdf", updatedAt: new Date("2026-09-01"), extracted: { numeroDocumento: "novo", comprovante, recalculoGuia: { guiaId: "g1" } } };
     // Uma leitura do CAS e uma da resposta; e-mail só é lido no modo PRESERVE.
     prisma.guide.findUnique.mockResolvedValueOnce(anterior).mockResolvedValueOnce(anterior);
-    await chamar({ existingGuideId: "g1", extracted: { numeroDocumento: "novo" }, paymentStatus: "OPEN" });
+    await chamar({ existingGuideId: "g1", hash: "mesmo-pdf", extracted: { numeroDocumento: "novo" }, paymentStatus: "OPEN" });
     const data = mockAtualizados[0];
     expect(data.extracted).toMatchObject({ comprovante, numeroDocumento: "novo", recalculoGuia: { guiaId: "g1" } });
     for (const campo of ["paymentStatus", "paymentStatusSource", "paymentConfirmedAt", "paymentConfirmedByUserId", "valorOriginal", "baixada", "lancamentoId"]) expect(data).not.toHaveProperty(campo);

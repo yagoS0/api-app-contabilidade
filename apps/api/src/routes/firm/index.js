@@ -90,6 +90,7 @@ import { createCorrigirCompetenciaGuiaRouter } from "./corrigirCompetenciaGuia.j
 import { createGestaoParcelamentoRouter } from "./gestaoParcelamento.js";
 import { createWhatsappConversasRouter } from "./whatsappConversas.js";
 import { createWhatsappComunicadosRouter } from "./whatsappComunicados.js";
+import { exigirAcessoGuia, autorizarPagamentoEmpresa } from '../../application/guides/autorizarPagamentoEmpresa.js';
 import { empresasVisiveis, vinculoCarteira, filtroEmpresas, listarCarteira } from "./empresasVisiveis.js";
 import { mesclarAtividades } from "../../application/company/atividadesDaEmpresa.js";
 import {
@@ -609,21 +610,6 @@ function sanitizeFirmRole(role) {
 // Seção43.9: ambas as operações exigem o papel efetivo do vínculo, inclusive do admin.
 async function exigirAcessoVazioEmpresa(portalClientId, userId, db = prisma) {
   return exigirAcessoGuia(portalClientId, userId, db, 'ACCOUNTANT');
-}
-
-async function exigirAcessoGuia(portalClientId, userId, db = prisma, minRole = null) {
-  if (db !== prisma) {
-    await db.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR SHARE`;
-    await db.$queryRaw`SELECT "companyId" FROM "CompanyFirmAccess" WHERE "companyId" = ${portalClientId} AND "userId" = ${userId} FOR SHARE`;
-  }
-  const [user, link] = await Promise.all([
-    db.user.findUnique({ where: { id: userId } }),
-    db.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId: portalClientId, userId } } }),
-  ]);
-  const access = avaliarAcessoEmpresaEscritorio({ user, link, minRole });
-  if (user?.status !== 'active' || user.accountType !== 'FIRM'
-      || (minRole && !['admin', 'contador'].includes(String(user.role).toLowerCase())) || access.error)
-    throw Object.assign(new Error('Acesso à empresa não confirmado.'), { code: 'forbidden', status: 403 });
 }
 
 async function autorizarIdentificacaoGuia(db, guide, userId, destino) {
@@ -2479,7 +2465,8 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       if (!companyIds.length) return res.status(403).json({error:'forbidden'});
       const result = await runSerproPaymentConfirmationWorkerOnce({
         competencia, companyIds,
-        authorizeCompany: id => exigirAcessoGuia(id, req.auth.user.id, prisma, 'ACCOUNTANT'),
+        userId: req.auth.user.id,
+        authorizeCompany: (id, tx) => autorizarPagamentoEmpresa(id, req.auth.user.id, tx),
       });
       return res.json({ ok: true, result });
     } catch (err) {
@@ -4167,15 +4154,16 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         const { buscarPagamentoDaGuia } = await import("../../application/fiscal/serpro/buscarPagamentoDaGuia.js");
         const resultado = await buscarPagamentoDaGuia({
           guideId: scoped.guide.id, userId: req.auth.user.id, logger: log,
-          assertActive: async () => {
-            await exigirAcessoGuia(scoped.guide.portalClientId, req.auth.user.id);
-            const atual = await prisma.guide.findUnique({ where: { id: scoped.guide.id } });
+          guiaEsperada: scoped.guide,
+          assertActive: async (tx = prisma) => {
+            await autorizarPagamentoEmpresa(scoped.guide.portalClientId, req.auth.user.id, tx, null, scoped.guide);
+            const atual = await tx.guide.findUnique({ where: { id: scoped.guide.id } });
             exigirSnapshotGuia(atual, scoped.guide);
           },
         });
         return res.json(resultado);
       } catch (err) {
-        if ([403,409].includes(err.status)) return res.status(err.status).json({ error: err.code });
+        if ([403,409].includes(err.status)) return res.status(err.status).json({ error: err.code, message: err.status === 409 ? MENSAGEM_GUIA_ALTERADA : undefined });
         log.error({ err: err?.message, guideId: scoped.guide.id }, "Falha ao buscar pagamento (PAGTOWEB)");
         const { diagnosticoConsultaPagamento } = await import("../../application/fiscal/serpro/diagnosticoConsultaPagamento.js");
         const diagnostico = diagnosticoConsultaPagamento(err);
@@ -4193,6 +4181,23 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       if (!scoped.guide) return res.status(scoped.status).json({ error: scoped.error });
       if (scoped.guide.status !== "PROCESSED") {
         return res.status(400).json({ error: "guide_not_processed" });
+      }
+
+      const { updatedAt, hash } = req.body || {};
+      if (updatedAt !== scoped.guide.updatedAt?.toISOString() || hash !== (scoped.guide.hash ?? null)) {
+        return res.status(409).json({ error: 'GUIA_ALTERADA', message: 'Esta guia foi atualizada. Recarregue a página e confira o documento antes de confirmar o pagamento.' });
+      }
+      if (scoped.guide.baixada && scoped.guide.paymentStatus !== 'PAID') {
+        return res.status(409).json({ error: 'GUIA_ALTERADA', message: 'Já existe uma baixa vinculada. Confira o documento e o pagamento anterior.' });
+      }
+      if (scoped.guide.paymentStatus === 'PAID') {
+        return res.json({ ok: true, guide: toGuideResponse(scoped.guide, { publico: PUBLICO.ESCRITORIO }) });
+      }
+      try {
+        await autorizarPagamentoEmpresa(scoped.guide.portalClientId, req.auth.user.id, prisma, null, scoped.guide);
+      } catch (err) {
+        if ([403,409].includes(err.status)) return res.status(err.status).json({error:err.code,message:err.message});
+        throw err;
       }
 
       // Busca o COMPROVANTE no SERPRO (PAGTOWEB) pra usar a DATA e os VALORES reais do pagamento
@@ -4221,7 +4226,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           comprovanteAviso = "Guia sem número de documento — não dá pra buscar o comprovante.";
         }
       } catch (err) {
-        if (err.status === 409) return res.status(409).json({ error: err.code });
+        if (err.status === 409) return res.status(409).json({ error: err.code, message: MENSAGEM_GUIA_ALTERADA });
         comprovanteAviso = `Não foi possível consultar o comprovante: ${err?.message || err}`;
         log.warn({ err: err?.message, guideId: scoped.guide.id }, "PAGTOWEB: consulta falhou (segue com confirmação manual)");
       }
@@ -4249,7 +4254,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       let updated;
       try {
         updated = await prisma.$transaction(async tx => {
-          await exigirAcessoGuia(scoped.guide.portalClientId, req.auth.user.id, tx);
+          await autorizarPagamentoEmpresa(scoped.guide.portalClientId, req.auth.user.id, tx, null, scoped.guide);
           return markGuidePaidManual({
             db: tx, esperado: scoped.guide,
             guideId: scoped.guide.id,
@@ -4260,7 +4265,7 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           });
         });
       } catch (error) {
-        if (error.status === 403 || error.status === 409) return res.status(error.status).json({ error: error.code });
+        if (error.status === 403 || error.status === 409) return res.status(error.status).json({ error: error.code, message: error.status === 409 ? MENSAGEM_GUIA_ALTERADA : undefined });
         throw error;
       }
 
@@ -5013,6 +5018,10 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
       }
       try {
         const result = await runPaymentConfirmationOnce({
+          authorizeCompany: (id, tx) => {
+            if (id !== portalCompanyId) throw Object.assign(new Error('Acesso negado.'), {status:403,code:'forbidden'});
+            return autorizarPagamentoEmpresa(id, req.auth.user.id, tx);
+          },
           portalClientId: portalCompanyId,
           competencia,
           userId: req.auth?.user?.id || null,
@@ -5020,6 +5029,8 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         });
         return res.json({ ok: true, result });
       } catch (err) {
+        if (err.status === 403) return res.status(403).json({ error: 'forbidden' });
+        if (err.status === 409) return res.status(409).json({ error: err.code, message: MENSAGEM_GUIA_ALTERADA });
         const code = err?.code || "SERPRO_PAYMENT_CONFIRMATION_FAILED";
         const message = err?.message || "Falha ao confirmar pagamento no SERPRO.";
         if (code === "SERPRO_PAGTOWEB_DISABLED") {

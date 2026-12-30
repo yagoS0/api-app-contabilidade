@@ -861,7 +861,7 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
     return executarEnvioGuias([{ guideId, rotulo: "Guia", reenviarConfirmado: true }], { reenvio: true });
   }
 
-  async function handleConfirmGuidePayment(guideId) {
+  async function handleConfirmGuidePayment(guideId, versao) {
     const telaOrigem = telaAtual.current;
     const vigente = () => telaAtual.current === telaOrigem;
     if (!guideId) {
@@ -871,7 +871,7 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
     guidesState.setConfirmingGuideId(guideId);
     feedback.clearFeedback();
     try {
-      const res = await api.confirmGuidePayment(guideId);
+      const res = await api.confirmGuidePayment(guideId, versao);
       // ⚠ O RELOAD VEM PRIMEIRO. `loadGuides` abre com `feedback.clearFeedback()`, e enquanto ele
       // rodava DEPOIS todas as mensagens abaixo eram apagadas antes de aparecer — inclusive as que
       // pedem uma ação do contador ("Lance a baixa na Circular", "nenhuma provisão correspondente

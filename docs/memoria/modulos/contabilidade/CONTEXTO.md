@@ -17,3 +17,5 @@ Para origem ou substituição documental consulte guias. Para projeções consul
 [Regras](REGRAS.md) · [Módulo](README.md)
 
 Na LP, circularDeclaracaoLp confere composição, PDF e vínculo de cada item antes de lançar acréscimos. O DARF pode representar saldo parcial. A declaração continua sendo a prova do principal.
+
+Focal92 · A baixa de INSS e a marcação da guia compartilham a transação. A baixa de provisão preserva o lançamento quando a atualização posterior da guia é recusada. EstornoBaixaService confere a versão sob trava antes de desfazer a baixa. O histórico do pagamento de DARF substituído permanece separado da confirmação do PDF vigente.

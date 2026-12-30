@@ -26,3 +26,9 @@ LP75 · Em parseDctfwebDeclaracao.test.js, provaLp57.test.js e arrecadacaoLp75.t
 AE82-02/03 · OperationsAcessoEmpresarial80.postgres.test.js cobre documento, troca de empresa, revogação durante consulta e recusa de confirmação por ID. Conferir também exclusão e substituição sob troca de vínculo.
 
 AE86-01/02 e AE82 · Conferir leitura por mestre sem atribuição e revogação do assistente antes de pagamento ou download.
+
+PG92-01 a 03 · PagamentoEmpresarial90.postgres.test.js usa conexões independentes e transporte simulado. lp57.postgres.test.js confere histórico e documento substituto. pagamentoAutomatico.test.js cobre agenda e recusas isoladas. valorDaParcelaNaLista.test.js exige versão compatível para exibir comprovantes do WhatsApp.
+
+- PG92-01 · Revogar acesso entre consulta e gravação e comprovar ausência de confirmação. No lote preservar empresas autorizadas.
+- PG92-02 · Substituir ou excluir o documento em outra conexão, inclusive trocando o PDF no mesmo ID. Preservar o histórico, sem atribuir pagamento à nova versão.
+- PG92-03 · Disputar a confirmação, repetir a solicitação e simular falha antes do commit. Conferir rollback, recuperação e isolamento.

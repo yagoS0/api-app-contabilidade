@@ -16,6 +16,7 @@ import { generateEntriesFromCircular, FONTE_VALOR_EXTRATO } from "../../accounti
 // automático de afirmar algo que o caminho manual recusaria.
 import { marcarSemFaturamento } from "../../accounting/semFaturamento.js";
 import { normalizeCompetencia } from "../../guides/guideContract.js";
+import { autorizarPagamentoEmpresa, autorizarPagamentoAgendado } from "../../guides/autorizarPagamentoEmpresa.js";
 import { markGuideOpenBySerpro, markGuidePaidBySerpro } from "../../guides/GuidePaymentStatusService.js";
 import { capturePgdasGuideForCompany } from "./CaptureSerproGuidesService.js";
 import { getResolvedSerproCredentials } from "./SerproRuntimeSettings.js";
@@ -299,8 +300,14 @@ async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCn
   const numeroDocumento = getGuideNumeroDocumento(guide);
   if (!numeroDocumento || numeroDocumento !== String(dasIndex.numeroDocumento || "").trim()) return guide;
   const esperado={portalClientId,competencia,numeroDocumento,numeroDeclaracao:String(numeroDeclaracao),hash:guide.hash,updatedAt:guide.updatedAt,pgdasDeclaracaoFileId:atual.pgdasDeclaracaoFileId};
-  if(dasIndex?.dasPago)await markGuidePaidBySerpro({guideId:guide.id,esperado});
-  else await markGuideOpenBySerpro({guideId:guide.id,esperado});
+  const { userId } = contextoSerproAtual();
+  const pagamento = {
+    guideId: guide.id, esperado, guiaEsperada: { ...guide, portalClient: empresaEsperada },
+    assertActive: userId ? tx => autorizarPagamentoEmpresa(portalClientId, userId, tx)
+      : tx => autorizarPagamentoAgendado(tx, portalClientId, 'das', competencia),
+  };
+  if (dasIndex.dasPago) await markGuidePaidBySerpro(pagamento);
+  else await markGuideOpenBySerpro(pagamento);
   return prisma.guide.findUnique({where:{id:guide.id}});
 }
 

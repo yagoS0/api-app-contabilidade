@@ -539,6 +539,8 @@ it('botão de pagamento executa diretamente, sem portal nem modelo',async()=>{
  const id='altan.payment.confirm.11111111-1111-4111-8111-111111111111';
  const guiaPagamento={id:'g1',paymentStatus:'OPEN',baixada:false,updatedAt:AGORA};
  client.appSetting={findUnique:jest.fn(async({where})=>where.key===id?({value:{versaoPagamento:versaoPagamentoGuia(guiaPagamento),companyId:'pc1',guideId:'g1',contatoId:'ct1',telefone:entrada.conversa.telefoneE164,expiraEm:'2026-10-01'}}):null),update:jest.fn(),upsert:jest.fn(),create:jest.fn()};
+ client.$queryRaw=jest.fn(async()=>[{id:'ct1'}]);
+ client.user.findUnique.mockResolvedValue({id:'u1',status:'active',accountType:'CLIENT'});
  client.contatoWhatsapp.findFirst=jest.fn(async()=>({id:'ct1',userId:'u1'}));
  client.guide={findFirst:jest.fn(async()=>guiaPagamento),updateMany:jest.fn(async()=>({count:1}))};
  client.$transaction=fn=>fn(client);

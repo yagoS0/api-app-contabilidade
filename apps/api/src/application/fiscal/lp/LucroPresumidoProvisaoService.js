@@ -1,4 +1,4 @@
-import { registrarSubstituicaoLp, travarDocumentoLp, exigirOrdemLp, avisoOrdemLp } from './revisaoDeclaracaoLp.js';
+import { separarPagamentoDarfLp, registrarSubstituicaoLp, travarDocumentoLp, exigirOrdemLp, avisoOrdemLp } from './revisaoDeclaracaoLp.js';
 import { conferirDeclaracaoLp, composicaoDeclaracaoLp, erroDeclaracaoLp, composicaoProvisaoLp, TRIBUTOS_PROVISAO_LP } from './provaDeclaracaoLp.js';
 import { autorizarEscritaLp } from './autorizarEscritaLp.js';
 import { bloquearFechamentoContabil, isMonthClosed, avisosCompetenciaEncerrada, AVISO_GUIA_MES_FECHADO } from '../../accounting/fechamentoContabil.js';
@@ -154,7 +154,7 @@ export async function provisionarLpDaDeclaracao({portalClientId, competencia, cn
         const prova = await conferirDeclaracaoLp(anterior.extracted?.declaracaoLp, anterior);
         extracted.referenciaPagamentoLp = composicaoProvisaoLp(prova.debitos);
       }
-    } else delete extracted.referenciaPagamentoLp;
+    } else if (!extracted.pagamentoAnteriorLp) delete extracted.referenciaPagamentoLp;
     const guide=anterior ? await atualizarGuiaComEvidencia(tx,anterior.id,()=>({
       extracted,...(retirar ? retirarDarfLp(anterior,extracted) : {}),
       ...(retirar || anterior.status==='PENDING' ? {valor:principalTotal} : {}),
@@ -202,10 +202,17 @@ async function aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, e
     if(darf.cnpj!==onlyDigits(pc.cnpj) || darf.competencia!==competencia) throw erroDarfLp();
     const decl = g.extracted?.declaracaoLp ? await conferirDeclaracaoLp(g.extracted.declaracaoLp, g) : null;
     const encargos = conferirEncargosLp(decl?.debitos ?? [], composicao);
+    const pagamento = await separarPagamentoDarfLp(tx, g, hash, numero);
+    const dados = { ...g.extracted };
+    if (pagamento.paymentStatus === 'OPEN') {
+      delete dados.comprovante;
+      dados.pagamentoAnteriorLp = true;
+    }
     const atual=await atualizarGuiaComEvidencia(tx,guideId,()=>({
+      ...pagamento,
       valor:darf.valor??g.valor,...(darf.vencimento?{vencimento:new Date(darf.vencimento)}:{}),
       pdfBytes:darf.pdfBuffer,hash,status:'PROCESSED',emailStatus:g.status==='PENDING'?'PENDING':g.emailStatus,
-      extracted:{...g.extracted,documentosDeclaracaoLp:identidadeDocumentoLp(g),numeroDocumento:darf.numeroDocumento,darfComposicao:composicao},
+      extracted:{...dados,documentosDeclaracaoLp:identidadeDocumentoLp(g),numeroDocumento:darf.numeroDocumento,darfComposicao:composicao},
     }),{esperado:g});
     if (decl && !g.extracted.contabilizacaoPendente && !await isMonthClosed(portalClientId, competencia, tx)) {
       await gravarCircularLp(tx, portalClientId, competencia, decl.debitos, encargos);

@@ -1342,7 +1342,7 @@ export function CompanyGuidesTable({
                   <Button
                     variant="secondary" size="sm"
                     disabled={!selectedGuide?.canConfirmPayment || !!confirmingGuideId}
-                    onClick={() => selectedGuideId && onConfirmGuidePayment(selectedGuideId)}
+                    onClick={() => selectedGuideId && onConfirmGuidePayment(selectedGuideId, { updatedAt: selectedGuide.updatedAt, hash: selectedGuide.hash ?? null })}
                   >
                     {confirmingGuideId === selectedGuideId ? "..." : "Confirmar pagamento"}
                   </Button>

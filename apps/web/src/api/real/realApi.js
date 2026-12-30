@@ -622,8 +622,8 @@ export function createRealApi() {
     async resendGuideEmail(guideId) {
       return request(`/firm/guides/${guideId}/resend-email`, { method: "POST" });
     },
-    async confirmGuidePayment(guideId) {
-      return request(`/firm/guides/${guideId}/confirm-payment`, { method: "POST" });
+    async confirmGuidePayment(guideId, versao) {
+      return request(`/firm/guides/${guideId}/confirm-payment`, { method: "POST", body: JSON.stringify(versao) });
     },
     async recalculateGuide(guideId) {
       return background.request(`/firm/guides/${guideId}/recalculate`, { method: "POST" });

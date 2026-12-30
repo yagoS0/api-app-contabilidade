@@ -24,6 +24,9 @@ jest.mock("../../../middlewares/requireFirmCompanyAccess.js", () => ({
 
 jest.mock("../../../infrastructure/db/prisma.js", () => {
   const tx = {
+    $queryRaw: jest.fn(async () => [{status:'ATIVA'}]),
+    user: { findUnique: jest.fn(async () => ({status:'active', accountType:'FIRM',role:'contador'})) },
+    companyFirmAccess: { findUnique: jest.fn(async () => null) },
     appSetting: { findUnique: jest.fn(async () => null) },
     accountingEntry: {
       create: jest.fn(async () => ({ id: "espelho1", historico: "ESTORNO x", competencia: "2026-09" })),
@@ -116,6 +119,7 @@ const BAIXA_DE_PARCELA = {
 };
 
 const GUIA_DA_PARCELA = {
+  updatedAt: new Date(),
   id: "g1",
   paymentStatusSource: "MANUAL",
   paymentStatus: "PAID",
@@ -145,6 +149,7 @@ beforeEach(() => {
     args?.where?.id?.notIn ? [] : [{ ...BAIXA_DE_PARCELA }]
   ));
   __tx.accountingEntry.findFirst.mockResolvedValue(null);
+  __tx.guide.findUnique = jest.fn(async () => ({ ...GUIA_DA_PARCELA }));
   __tx.guide.findFirst.mockResolvedValue({ ...GUIA_DA_PARCELA });
   __tx.guide.findMany.mockResolvedValue([{ ...GUIA_DA_PARCELA }]);
   __tx.parcelamento.findFirst.mockResolvedValue({ id: "parc1", status: "ATIVO", numParcelas: 60 });
@@ -301,6 +306,7 @@ describe("POST /entries/:entryId/estorno — a guia volta à fila", () => {
     __tx.accountingEntry.findMany.mockImplementation(async (args) => (
       args?.where?.id?.notIn ? [] : [{ ...BAIXA_DE_PARCELA }]
     ));
+    __tx.guide.findUnique.mockResolvedValue({ ...GUIA_DA_PARCELA, paymentStatusSource: "SERPRO" });
     __tx.guide.findFirst.mockResolvedValue({ ...GUIA_DA_PARCELA, paymentStatusSource: "SERPRO" });
     __tx.guide.findMany.mockResolvedValue([{ ...GUIA_DA_PARCELA }]);
     __tx.parcelamento.findFirst.mockResolvedValue({ id: "parc1", status: "ATIVO", numParcelas: 60 });
@@ -499,4 +505,20 @@ describe("POST /entries/:entryId/estorno — provisão de abertura", () => {
     });
     expect(__tx.guide.update).toHaveBeenCalledTimes(1);
   });
+});
+
+test('estorno revalida o usuário antes de tocar na baixa', async () => {
+  __tx.user.findUnique.mockResolvedValueOnce({ status: 'inactive', accountType: 'FIRM', role: 'contador' });
+  const res = await estornar({ motivo: 'Correção de lançamento em duplicidade' });
+  expect(res.status).toBe(403);
+  expect(__tx.guide.update).not.toHaveBeenCalled();
+  expect(__tx.accountingEntry.deleteMany).not.toHaveBeenCalled();
+});
+test('estorno não apaga pagamento confirmado após a leitura', async () => {
+  __tx.guide.findUnique.mockResolvedValueOnce({ ...GUIA_DA_PARCELA, paymentStatusSource: 'SERPRO' });
+  const res = await estornar({ motivo: 'Correção de lançamento em duplicidade' });
+  expect(res.status).toBe(409);
+  expect(res.body.error).toBe('GUIA_ALTERADA');
+  expect(__tx.guide.update).not.toHaveBeenCalled();
+  expect(__tx.accountingEntry.deleteMany).not.toHaveBeenCalled();
 });

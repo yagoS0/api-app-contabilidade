@@ -1,4 +1,4 @@
-import { versaoPagamentoGuia } from './ConfirmacaoPagamentoClienteService.js';
+import { versaoConfirmacaoCliente, versaoPagamentoGuia } from './ConfirmacaoPagamentoClienteService.js';
 import { randomUUID } from 'node:crypto';
 import { chaveOrigemRecalculo } from '../solicitacoes/SolicitacoesOrigemWhatsappService.js';
 import { canGuideRecalculate, especieDoRecalculo, ESPECIE_RECALCULO, traduzirRecusaParaCliente } from './lib/recalculoDaGuia.js';
@@ -127,7 +127,7 @@ export async function recalcularGuiaWhatsapp({ id, conversa, mensagem, client, c
       } });
     const botaoConfirmacao = 'altan.payment.confirm.' + randomUUID();
     await client.appSetting.create({ data: { key: botaoConfirmacao, value: { companyId: token.companyId, guideId: nova.id,
-      versaoPagamento: versaoPagamentoGuia(nova), competencia: nova.competencia || null, hash: nova.hash || null, contatoId: token.contatoId, telefone: token.telefone,
+      versaoPagamento: versaoConfirmacaoCliente(nova), competencia: nova.competencia || null, hash: nova.hash || null, contatoId: token.contatoId, telefone: token.telefone,
       expiraEm: new Date(agora.getTime() + 7 * 86400000).toISOString() } } });
     const codigo = { status: 'ENVIADO', formato: pagamento.somenteDocumento ? 'PDF_SEM_CODIGO' : 'PDF_E_CODIGO_NA_MESMA_MENSAGEM' };
     const textoConfirmacao = `${identificacao} — ${nova.competencia}\nQuando pagar esta guia, toque em Confirmar pagamento para informar a data.`;

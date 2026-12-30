@@ -21,12 +21,21 @@ export const tipoGuiaDesconhecido = guide => !guide.tipo || (guide.status !== 'P
   && (guide.extracted?.identificacaoTipoPendente === true || (Array.isArray(guide.errors) && guide.errors.some(e=> /parser|parse/i.test(String(e.reason || e.code || ''))))));
 export function exigirSnapshotGuia(atual, esperado) {
   const campos = ['id', 'portalClientId', 'tipo', 'competencia', 'status', 'parcelamentoId', 'numeroParcela'];
-  if (!atual || campos.some(k => (atual[k] ?? null) !== (esperado[k] ?? null))
+  for (const key of ['hash', 'sourceFileId', 'driveFinalFileId', 'cnpj', 'paymentStatus',
+    'paymentStatusSource', 'comprovantePdfFileId', 'baixada', 'lancamentoId']) {
+    if (Object.hasOwn(esperado, key)) campos.push(key);
+  }
+  const numero = guia => guia?.extracted?.numeroDocumento ?? guia?.extracted?.numeroDoc ?? guia?.extracted?.numeroDas ?? null;
+  const instante = valor => valor == null ? null : new Date(valor).getTime();
+  if (!atual || (Object.hasOwn(esperado, 'extracted') && numero(atual) !== numero(esperado))
+      || ['clienteConfirmouEm', 'paymentConfirmedAt'].some(k => Object.hasOwn(esperado,k) && instante(atual[k]) !== instante(esperado[k]))
+      || campos.some(k => (atual[k] ?? null) !== (esperado[k] ?? null))
       || Number(new Date(atual.updatedAt)) !== Number(new Date(esperado.updatedAt))) throw erroGuiaAlterada();
 }
 export async function atualizarGuiaComEvidencia(db, guideId, construirDados, { include, includeAtual, esperado, autorizar } = {}) {
   for (let tentativa = 0; tentativa < 4; tentativa += 1) {
     const atual = await db.guide.findUnique({ where: { id: String(guideId) }, ...(includeAtual ? { include: includeAtual } : {}) });
+    if (!atual && esperado) throw erroGuiaAlterada();
     if (!atual) throw Object.assign(new Error("Guia não encontrada."), { code: "guide_not_found" });
     if (esperado) exigirSnapshotGuia(atual, esperado);
     if (autorizar) await autorizar(atual);

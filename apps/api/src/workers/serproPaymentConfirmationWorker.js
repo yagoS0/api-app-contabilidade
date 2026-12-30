@@ -25,13 +25,14 @@ async function executarPagamento(options = {}) {
 
     const startedAt = Date.now();
     const summary = await runPaymentConfirmationOnce({
+      userId: options.userId,
       companyIds: options.companyIds,
       authorizeCompany: options.authorizeCompany,
       portalClientId: options.portalClientId || null,
       competencia: options.competencia || null,
       scheduledAt: options.scheduledAt || null,
       logger: log,
-      assertActive: () => { lease.assertActive(); options.assertActive?.(); },
+      assertActive: async tx => { lease.assertActive(); await options.assertActive?.(tx); },
     });
 
     const result = { skipped: false, durationMs: Date.now() - startedAt, ...summary };

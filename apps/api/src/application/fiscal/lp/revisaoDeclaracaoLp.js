@@ -49,6 +49,34 @@ function substitui(anterior, atual) {
   return true;
 }
 
+function pagamentoDocumentoLp(guia) {
+  const { paymentStatus, paymentStatusSource, paymentConfirmedAt, paymentConfirmedByUserId,
+    clienteConfirmouEm, clienteConfirmouPorUserId, comprovantePdfFileId, baixada, dataBaixa, lancamentoId } = guia;
+  return { paymentStatus, paymentStatusSource, paymentConfirmedAt, paymentConfirmedByUserId,
+    clienteConfirmouEm, clienteConfirmouPorUserId, comprovantePdfFileId, baixada, dataBaixa, lancamentoId,
+    comprovante: guia.extracted?.comprovante };
+}
+
+// A baixa contábil permanece ligada à referência. A confirmação documental é da versão anterior.
+export async function separarPagamentoDarfLp(tx, guia, hash, numero) {
+  const anterior = guia.extracted || {};
+  if (guia.hash === hash && String(anterior.numeroDocumento || '') === numero) return {};
+  if (!(guia.paymentStatus === 'PAID' || guia.paymentConfirmedAt || guia.clienteConfirmouEm
+    || guia.baixada || guia.comprovantePdfFileId || anterior.comprovante)) return {};
+  const evento = { evento: 'LP_PAGAMENTO_DOCUMENTO_ANTERIOR', autorId: contextoSerproAtual().userId || null,
+    portalClientId: guia.portalClientId, competencia: guia.competencia, guideId: guia.id,
+    updatedAt: guia.updatedAt, hash: guia.hash || anterior.darfsSuperadosLp?.at(-1),
+    numeroDocumento: anterior.numeroDocumento || anterior.numerosSuperadosLp?.at(-1),
+    pagamento: pagamentoDocumentoLp(guia), novoHash: hash, novoNumero: numero };
+  await tx.appSetting.create({ data: {
+    key: `lp_pagamento_historico:${guia.id}:${hash}`,
+    value: JSON.parse(JSON.stringify(evento)),
+  } });
+  return { paymentStatus: 'OPEN', paymentStatusSource: null, paymentConfirmedAt: null,
+    paymentConfirmedByUserId: null, clienteConfirmouEm: null, clienteConfirmouPorUserId: null,
+    comprovantePdfFileId: null, serproLastCheckResult: null, serproLastCheckedAt: null, serproLastSeenAt: null };
+}
+
 // Registro privado e apensado na transação da substituição. Nada deste
 // histórico entra no DTO da guia, no retorno da captura ou na configuração.
 export async function registrarSubstituicaoLp(tx, guia, atual, evidencia) {
@@ -75,6 +103,7 @@ export async function registrarSubstituicaoLp(tx, guia, atual, evidencia) {
     reciboAtual:atual.cabecalho.numeroRecibo, sha256Atual:evidencia.sha256,
     lancamentos, acrescimos:circular?.acrescimos,
     documentoAnterior: {
+      pagamento: pagamentoDocumentoLp(guia),
       hash:guia.hash, pdfBase64:guia.pdfBytes?.length ? Buffer.from(guia.pdfBytes).toString('base64') : null,
       storageProvider:guia.storageProvider, storageKey:guia.storageKey, storageUrl:guia.storageUrl,
       driveFinalFileId:guia.driveFinalFileId, sourcePath:guia.sourcePath,

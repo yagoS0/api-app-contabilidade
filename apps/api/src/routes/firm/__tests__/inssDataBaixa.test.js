@@ -4,7 +4,14 @@ jest.mock("../../../middlewares/requireFirmCompanyAccess.js", () => ({
     next();
   },
 }));
-jest.mock("../../../infrastructure/db/prisma.js", () => ({ prisma: { guide: { findFirst: jest.fn() } } }));
+jest.mock("../../../infrastructure/db/prisma.js", () => {
+  const guide = { findFirst: jest.fn(), updateMany: jest.fn(async () => ({ count: 1 })) };
+  guide.findUnique = guide.findFirst;
+  const tx = { guide, $queryRaw: jest.fn(async () => [{status:'ATIVA'}]),
+    user: { findUnique: jest.fn(async () => ({status:'active', accountType:'FIRM',role:'contador'})) },
+    companyFirmAccess: { findUnique: jest.fn(async () => null) }, };
+  return { prisma: { guide, $transaction: fn => fn(tx) } };
+});
 jest.mock("../../../application/accounting/InssPagamentoService.js", () => ({
   gerarPagamentoInssFromGuide: jest.fn(async () => ({ ok: true })),
 }));
@@ -30,7 +37,7 @@ const baixar = data => request(app).post("/companies/empresa/guides/guia/inss-ba
 
 beforeEach(() => {
   jest.clearAllMocks();
-  prisma.guide.findFirst.mockResolvedValue({ id: "guia", tipo: "INSS" });
+  prisma.guide.findFirst.mockResolvedValue({ id: "guia", tipo: "INSS", updatedAt:new Date(), portalClientId:"empresa", status:"PROCESSED" });
 });
 
 test("data impossível não vira março nem chama baixa ou confirmação", async () => {
@@ -45,6 +52,6 @@ test.each(["2026-07-01", "2024-02-29"])("data válida %s permanece no mesmo dia 
   const r = await baixar(data);
   expect(r.status).toBe(201);
   const esperada = new Date(`${data}T00:00:00.000Z`);
-  expect(gerarPagamentoInssFromGuide).toHaveBeenCalledWith(expect.objectContaining({ portalClientId: "empresa", guideId: "guia", dataPagamento: esperada }));
-  expect(markGuidePaidManual).toHaveBeenCalledWith({ guideId: "guia", userId: "contador", pagoEm: esperada });
+  expect(gerarPagamentoInssFromGuide).toHaveBeenCalledWith(expect.objectContaining({ portalClientId: "empresa", guideId: "guia", dataPagamento: esperada }), expect.objectContaining({ guide: prisma.guide }));
+  expect(markGuidePaidManual).toHaveBeenCalledWith({ db: gerarPagamentoInssFromGuide.mock.calls[0][1], guideId: "guia", userId: "contador", pagoEm: esperada });
 });

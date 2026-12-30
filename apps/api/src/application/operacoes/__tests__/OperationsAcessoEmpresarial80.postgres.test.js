@@ -99,6 +99,7 @@ async function doc(u,p,g,status){
 let A,B,a,b,g,h,staff,admin;
 const guides=[];
 const current=g=>db.guide.findUnique({where:one(g)});
+const versao=async g=>{const {updatedAt,hash}=await current(g);return {updatedAt,hash};};
 async function actor(role){
   return db.user.create({data:{email:randomUUID()+'@example.test',passwordHash:'SYNTHETIC',role,status:'active',accountType:'FIRM'}});
 }
@@ -243,7 +244,7 @@ test('Revogação de STAFF deve impedir confirmação manual por ID, consulta e 
   await db.guide.update({where:one(x),data:{extracted:{numeroDocumento:'QA78-SINTETICO'}}});
   await setLink(staff,A,{status:'REMOVED'});
   await doc(staff,A,x,403);
-  const res=await client(staff).post('/firm/guides/'+x.id+'/confirm-payment').send({});
+  const res=await client(staff).post('/firm/guides/'+x.id+'/confirm-payment').send(await versao(x));
   const now=await current(x);
   const actual={status:res.status,payment:now.paymentStatus,byStaff:now.paymentConfirmedByUserId===staff.id,simulatedCalls:mockPagto.mock.calls.length,returnedGuide:res.text.includes(x.id)};
 
@@ -255,7 +256,7 @@ test('Revogação após consulta impede gravação e retorno de dados', async()=
   await db.guide.update({where:one(x),data:{extracted:{numeroDocumento:'SINTETICO'}}});
   await setLink(staff,A,{status:'ACTIVE'});
   mockPagto.mockImplementationOnce(async()=>{await setLink(staff,A,{status:'REMOVED'});return {pago:false}});
-  const res=await client(staff).post('/firm/guides/'+x.id+'/confirm-payment').send({});
+  const res=await client(staff).post('/firm/guides/'+x.id+'/confirm-payment').send(await versao(x));
   expect(mockPagto).toHaveBeenCalledTimes(1);
   expect(res.status).toBe(403);
   expect(res.text).not.toContain(x.id);
@@ -263,7 +264,7 @@ test('Revogação após consulta impede gravação e retorno de dados', async()=
 });
 test('Confirmação por contador vinculado preserva o outro documento',async()=>{
   const x=await guide(B);
-  await client(b).post('/firm/guides/'+x.id+'/confirm-payment').send({}).expect(200);
+  await client(b).post('/firm/guides/'+x.id+'/confirm-payment').send(await versao(x)).expect(200);
   expect((await current(x)).paymentStatus).toBe('PAID');
   expect((await current(g)).paymentStatus).toBe('OPEN');
 });

@@ -464,7 +464,11 @@ suite('LP57 declaração comprovada e documento independente',()=>{
   expect(prova).toHaveLength(1);
   expect(prova[0].value.documentoAnterior.pdfBase64).toBe(pdfBuffer.toString('base64'));
   await criar();
-  expect(await lerGuia(guideId)).toMatchObject({...pago,status:'PROCESSED'});
+  expect(prova[0].value.documentoAnterior.pagamento).toMatchObject({...pago,paymentConfirmedAt:pago.paymentConfirmedAt.toISOString()});
+  expect(await lerGuia(guideId)).toMatchObject({paymentStatus:'OPEN',paymentConfirmedAt:null,paymentStatusSource:null,status:'PROCESSED'});
+  const historico=await db.appSetting.findMany({where:{key:{startsWith:'lp_pagamento_historico:'+guideId+':'}}});
+  expect(historico).toHaveLength(1);
+  expect(historico[0].value.pagamento).toMatchObject({...pago,paymentConfirmedAt:pago.paymentConfirmedAt.toISOString()});
  });
  test('LP68 falha da Circular após emissão reverte histórico, DARF e provisão',async()=>{
   const {guideId}=await criar();

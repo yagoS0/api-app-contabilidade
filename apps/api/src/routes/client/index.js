@@ -1428,7 +1428,7 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
           guideId: guide.id, companyId: String(companyId), userId: req.auth?.user?.id, pagoEm,
           reconfirmaConfirmacaoId: req.body?.reconfirmaConfirmacaoId, expectedVersion: req.body?.versaoPagamento, eventId: String(req.body?.eventoId || `portal:${req.auth?.user?.id}:${guide.id}:${req.body?.versaoPagamento}`),
         });
-        return res.json({ ...resultado, guide: toGuideResponse(resultado.guide, { publico: PUBLICO.CLIENTE }) });
+        return res.json({ ...resultado, guide: resultado.guide ? toGuideResponse(resultado.guide, { publico: PUBLICO.CLIENTE }) : null });
       } catch (err) {
         const codigos = ['RECONFIRMACAO_INDISPONIVEL', 'CONFIRMACAO_SUBSTITUIDA', 'ACESSO_REVOGADO', 'GUIA_ALTERADA', 'GUIA_JA_CONFIRMADA', 'GUIA_INDISPONIVEL', 'CONFIRMACAO_INVALIDA'];
         return res.status(codigos.includes(err.code) ? 409 : 500).json({ ok: false, error: err.code || 'confirmacao_indisponivel',

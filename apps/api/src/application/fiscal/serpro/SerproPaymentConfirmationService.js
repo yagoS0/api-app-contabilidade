@@ -1,3 +1,6 @@
+import { autorizarPagamentoAgendado } from '../../guides/autorizarPagamentoEmpresa.js';
+import { randomUUID } from 'node:crypto';
+import { erroGuiaAlterada, exigirSnapshotGuia } from '../../guides/atualizarGuiaComEvidencia.js';
 import { consultarDisponibilidadePgdas } from '../../../composition/documentosPgdas.js';
 import { comAutomacaoEmpresa } from '../automacaoCicloFiscalContext.js';
 import { exigirGuiaArrecadatoria } from '../../guides/lib/documentoNaoArrecadatorio.js';
@@ -39,26 +42,35 @@ function maskCnpj(cnpj) {
  * - não pago → marca OPEN (mantém em aberto).
  * Idempotente: guia já PAID → skip. Guia sem numeroDocumento → skip.
  */
+function acessoNegado() {
+  return Object.assign(new Error('Acesso negado.'), { status: 403, code: 'forbidden' });
+}
+
 export async function confirmarPagamentoGuia(input) {
+  if (input.userId && typeof input.assertActive !== 'function') throw acessoNegado();
   if (!input.scheduledAt) return confirmarPagamentoGuiaInterna(input);
   await input.assertActive?.();
   const g = await prisma.guide.findUnique({ where: { id: String(input.guideId) } });
+  if (input.guiaEsperada) exigirSnapshotGuia(g, input.guiaEsperada);
   if (!g) return { ok: false, skipped: 'guide_not_found' };
   if (g.baixada || g.clienteConfirmouEm || g.paymentStatus === 'PAID') return { ok: true, skipped: 'already_paid', pago: true };
   const recusa = elegibilidadeVencimentoAutomatico(g.vencimento);
   if (recusa) return { ok: true, skipped: recusa, guideId: g.id };
   const p = g.parcelamentoId ? await prisma.parcela.findFirst({ where: { guiaId: g.id, portalClientId: g.portalClientId }, select: { id: true } }) : null;
-  return executarConsultaAutomatica({ guideId: g.id, parcelaId: p?.id, companyId: g.portalClientId, scheduledAt: input.scheduledAt }, () => confirmarPagamentoGuiaInterna(input));
+  return executarConsultaAutomatica({ guideId: g.id, parcelaId: p?.id, companyId: g.portalClientId, scheduledAt: input.scheduledAt }, () => confirmarPagamentoGuiaInterna({ ...input, guiaEsperada: g }));
 }
 
-async function confirmarPagamentoGuiaInterna({ guideId, userId = null, logger = null, assertActive = () => {}, scheduledAt = null }) {
+async function confirmarPagamentoGuiaInterna({ guideId, guiaEsperada, userId = null, logger = null, assertActive = () => {}, scheduledAt = null }) {
   await assertActive();
   const guide = await prisma.guide.findUnique({
     where: { id: String(guideId) },
     include: { portalClient: { select: { id: true, cnpj: true } } },
   });
+  if (guiaEsperada) exigirSnapshotGuia(guide, guiaEsperada);
   if (!guide) return { ok: false, skipped: "guide_not_found" };
   exigirGuiaArrecadatoria(guide);
+  if (guide.status !== 'PROCESSED' || guide.extracted?.ordemDeclaracaoLpPendente
+      || (guide.cnpj && guide.portalClient?.cnpj && guide.cnpj.replace(/\D/g,'') !== guide.portalClient.cnpj.replace(/\D/g,''))) throw erroGuiaAlterada();
   const conferirDeclaracaoCliente = !scheduledAt && guide.paymentStatusSource === "CLIENTE" && !guide.baixada;
   if (!conferirDeclaracaoCliente && (isGuidePaid(guide) || guide.clienteConfirmouEm || guide.baixada)) return {
     ok: true, skipped: "already_paid", guideId: guide.id, pago: isGuidePaid(guide),
@@ -78,7 +90,7 @@ async function confirmarPagamentoGuiaInterna({ guideId, userId = null, logger = 
   if (guide.parcelamentoId) {
     const parcela = await prisma.parcela.findFirst({ where: { guiaId: guide.id, portalClientId: guide.portalClientId }, select: { id: true } });
     if (!parcela) return { ok: true, skipped: "identificacao_incompleta", guideId: guide.id };
-    return confirmarPagamentoParcela({ parcelaId: parcela.id, portalClientId: guide.portalClientId, logger, assertActive, scheduledAt });
+    return confirmarPagamentoParcela({ guiaEsperada: guide, parcelaId: parcela.id, portalClientId: guide.portalClientId, logger, assertActive, scheduledAt });
   }
 
   // Q46: DAS (Simples) — sinal de pago AUTORITATIVO vem do `dasPago` (CONSDECLARACAO13), não do PAGTOWEB.
@@ -109,15 +121,13 @@ async function confirmarPagamentoGuiaInterna({ guideId, userId = null, logger = 
     // continua `OPEN` — o estado em que já estava —, e o registro passa a DIZER que nada foi
     // localizado, em vez de gravar `"FOUND"` sobre uma busca que não achou nada.
     await assertActive();
-    await markGuideOpenBySerpro({ guideId: guide.id, checkResult: CHECK_RESULT_NAO_LOCALIZADO });
+    await markGuideOpenBySerpro({ guideId: guide.id, checkResult: CHECK_RESULT_NAO_LOCALIZADO, guiaEsperada: guide, assertActive });
     await registrarNegativaAutomatica({ guideId: guide.id, scheduledAt });
     return { ok: true, pago: false, negativaConfirmada: true, guideId: guide.id, mensagem: result.mensagem };
   }
 
   await assertActive();
-  const comprovantePdfFileId = await salvarComprovante({ guide, result, logger });
-  await assertActive();
-  await markGuidePaidByComprovante({ guideId: guide.id, comprovantePdfFileId, comprovante: result?.comprovante });
+  const comprovantePdfFileId = await registrarPagamento({ guide, result, assertActive, logger });
   // Consulta confirma a guia. A baixa exige revisão e lançamento pelo contador.
   return { ok: true, pago: true, guideId: guide.id, comprovantePdfFileId, comprovante: result?.comprovante || null,
     origem: "SERPRO", baixa: null };
@@ -156,31 +166,40 @@ async function confirmarPagamentoDas({ guide, contribuinteCnpj, userId, logger, 
   }
   if (dasPago !== true) {
     await assertActive();
-    await markGuideOpenBySerpro({ guideId: guide.id, esperado });
+    await markGuideOpenBySerpro({ guideId: guide.id, esperado, guiaEsperada: guide, assertActive });
     await registrarNegativaAutomatica({ guideId: guide.id, scheduledAt });
     return { ok: true, pago: false, negativaConfirmada: true, guideId: guide.id, mensagem: "DAS ainda não consta pago na Receita." };
   }
 
   // DAS pago (autoritativo). Busca o comprovante via PAGTOWEB se ligado + número disponível (best-effort).
-  let comprovantePdfFileId = null;
-  let comprovante = null;
+  let result;
   if (!scheduledAt && INTEGRACAO_SERPRO_PAGTOWEB && numeroDocumento) {
+    await assertActive();
     try {
-      await assertActive();
-      const result = await confirmarPagamento({ contribuinteCnpj, numeroDocumento, logger });
-      if (result?.pago) comprovante = result.comprovante || null;
-      if (result?.pago && result.comprovantePdfBuffer?.length) {
-        await assertActive();
-        comprovantePdfFileId = await salvarComprovante({ guide, result, logger });
-      }
+      const resposta = await confirmarPagamento({ contribuinteCnpj, numeroDocumento, logger });
+      if (resposta?.pago) result = resposta;
     } catch (err) {
       logger?.warn?.({ code: err?.code, guideId: guide.id }, "PAGTOWEB: comprovante do DAS não obtido (segue como pago)");
     }
   }
   await assertActive();
-  await markGuidePaidByComprovante({ guideId: guide.id, comprovantePdfFileId, comprovante, esperado });
+  const comprovante = result?.comprovante || null;
+  const comprovantePdfFileId = await registrarPagamento({ guide, result, esperado, assertActive, logger });
   // DAS não gera baixa contábil automática (o contador dá baixa se quiser); a Circular reflete o pago (Q45).
   return { ok: true, pago: true, guideId: guide.id, comprovantePdfFileId, comprovante, origem: "SERPRO", baixa: null };
+}
+
+// O storage só é chamado após travar e conferir a autorização e a revisão da guia.
+async function registrarPagamento({ guide, result, esperado, assertActive, logger }) {
+  let pdf = null;
+  await markGuidePaidByComprovante({
+    guideId: guide.id, guiaEsperada: guide, comprovante: result?.comprovante, esperado, assertActive,
+    guardarComprovante: async () => {
+      pdf = await salvarComprovante({ guide, result, logger });
+      return pdf;
+    },
+  });
+  return pdf;
 }
 
 /** Salva o comprovante (PDF) do PAGTOWEB no storage e devolve o fileId (ou null). Best-effort. */
@@ -188,7 +207,7 @@ async function salvarComprovante({ guide, result, logger }) {
   if (!result?.comprovantePdfBuffer?.length) return null;
   try {
     const storage = GuideStorageService.create();
-    const key = `serpro/comprovante/${guide.portalClientId || "sem-empresa"}/${guide.competencia || "sem-comp"}/${Date.now()}.pdf`;
+    const key = `serpro/comprovante/${guide.portalClientId || "sem-empresa"}/${guide.competencia || "sem-comp"}/${randomUUID()}.pdf`;
     const uploaded = await storage.upload({ key, buffer: result.comprovantePdfBuffer, contentType: "application/pdf" });
     return uploaded.key;
   } catch (err) {
@@ -197,10 +216,21 @@ async function salvarComprovante({ guide, result, logger }) {
   }
 }
 
-export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany, portalClientId = null, competencia = null, userId = null, logger = null, assertActive = () => {}, scheduledAt = null } = {}) {
+export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany: autorizarUsuario, portalClientId = null, competencia = null, userId = null, logger = null, assertActive = () => {}, scheduledAt = null } = {}) {
   // Rotina `pagamento`: quando roda em lote (cron ou "confirmar agora"), só as empresas
   // marcadas na página Rotinas. Com `portalClientId` explícito o filtro NÃO se aplica —
   // é o botão por empresa, escolha direta do contador.
+  if (userId && typeof autorizarUsuario !== 'function') throw acessoNegado();
+  const authorizeCompany = portalClientId && !scheduledAt ? autorizarUsuario : async (id, tx) => {
+    await autorizarUsuario?.(id, tx);
+    if (tx && scheduledAt) return autorizarPagamentoAgendado(tx, id, 'pagamento');
+    if (tx) {
+      const [rotina] = await tx.$queryRaw`SELECT id FROM company_rotinas WHERE "portalClientId" = ${id}
+        AND rotina = 'pagamento' AND enabled = true FOR SHARE`;
+      if (!rotina) throw acessoNegado();
+    }
+  };
+  if (portalClientId) await authorizeCompany?.(portalClientId);
   let filtroRotina = null;
   if (!portalClientId) {
     const ids = await idsComRotinaAtiva("pagamento");
@@ -214,7 +244,7 @@ export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany,
   // confirmação de pagamento, que é o trabalho de verdade desta rotina.
   try {
     const rec = { atualizadas: 0 };
-    for (const id of (authorizeCompany ? filtroRotina.portalClientId.in : [portalClientId])) {
+    for (const id of (authorizeCompany && !portalClientId ? filtroRotina.portalClientId.in : [portalClientId])) {
       await authorizeCompany?.(id);
       rec.atualizadas += (await recalcularEstadosParcelasEmAberto({ portalClientId: id })).atualizadas;
     }
@@ -251,7 +281,9 @@ export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany,
   while (true) {
     await assertActive();
     const page = await prisma.guide.findMany({ where: { ...where, ...(cursor ? { id: { gt: cursor } } : {}) },
-      select: { id: true, updatedAt:true, tipo: true, competencia: true, extracted: true, portalClientId: true, portalClient: { select: { razao: true } } },
+      select: { id: true, updatedAt: true, tipo: true, competencia: true, extracted: true, portalClientId: true,
+        status: true, parcelamentoId: true, numeroParcela: true, hash: true, paymentStatus: true, baixada: true,
+        cnpj: true, paymentStatusSource: true, clienteConfirmouEm: true, comprovantePdfFileId: true, portalClient: { select: { razao: true } } },
       orderBy: { id: "asc" }, take: 500 });
     guides.push(...page);
     if (page.length < 500) break;
@@ -262,29 +294,30 @@ export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany,
   let firstError = null; // Q43: 1º código de erro — para o chamador sinalizar falha (não reportar OK falso)
   for (const g of guides) {
     await assertActive();
-    await authorizeCompany?.(g.portalClientId);
     const contexto = { companyId: g.portalClientId, razao: g.portalClient?.razao || null, competencia: g.competencia, tipo: g.tipo };
-    // Q46: o DAS (SIMPLES) confirma pelo `dasPago` (índice PGDAS-D) — não depende do numeroDocumento
-    // da guia. Só pré-filtramos as NÃO-Simples sem número (INSS precisa do nº do DARF pro PAGTOWEB).
-    const tipoUpper = String(g.tipo || "").toUpperCase();
-    if (tipoUpper !== "SIMPLES" && !getGuideNumeroDocumento(g)) {
-      results.push({ ...contexto, guideId: g.id, status: "sem_numero_documento" });
-      continue;
-    }
     try {
-      // eslint-disable-next-line no-await-in-loop
-      const r = await comAutomacaoEmpresa(g.portalClientId, () => confirmarPagamentoGuia({ guideId: g.id, userId, logger, scheduledAt,
-        assertActive: authorizeCompany ? async () => {
-          await assertActive();
-          await authorizeCompany(g.portalClientId);
-          const atual = await prisma.guide.findUnique({where:{id:g.id},select:{portalClientId:true,updatedAt:true}});
-          if (atual?.portalClientId !== g.portalClientId || +atual.updatedAt !== +g.updatedAt)
-            throw Object.assign(new Error('Guia alterada'), {status:409,code:'GUIA_ALTERADA'});
-        } : assertActive }));
+      await authorizeCompany?.(g.portalClientId);
+      if (String(g.tipo || "").toUpperCase() !== "SIMPLES" && !getGuideNumeroDocumento(g)) {
+        results.push({ ...contexto, guideId: g.id, status: "sem_numero_documento" });
+        continue;
+      }
+      const r = await comAutomacaoEmpresa(g.portalClientId, () => confirmarPagamentoGuia({
+        guideId: g.id, guiaEsperada: g, userId, logger, scheduledAt,
+        assertActive: async tx => {
+          await assertActive(tx);
+          await authorizeCompany?.(g.portalClientId, tx);
+        },
+      }));
       const aviso = null; // Avisos são exclusivos da agenda diária de WhatsApp.
       results.push({ ...contexto, guideId: g.id, status: r.skipped || (r.pago ? "paid" : "open"), ...(aviso ? { aviso } : {}) });
     } catch (err) {
-      if (authorizeCompany && [403,409].includes(err.status)) throw err;
+      if (authorizeCompany && [403,409].includes(err.status)) {
+        if (portalClientId) throw err;
+        const error = err.status === 403 ? 'forbidden' : 'GUIA_ALTERADA';
+        firstError ||= error;
+        results.push({ companyId: g.portalClientId, guideId: g.id, status: 'error', error });
+        continue;
+      }
       const code = err?.code || "CONSULTA_FALHOU";
       if (!firstError) firstError = code;
       results.push({ ...contexto, guideId: g.id, status: "error", error: code, diagnostico: diagnosticoConsultaPagamento(err) });
@@ -292,7 +325,7 @@ export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany,
   }
 
   const parcelas = INTEGRACAO_SERPRO_PARCELAMENTO
-    ? await confirmarPagamentosParcelasEmLote({ authorizeCompany, portalClientIds: portalClientId ? [portalClientId] : filtroRotina?.portalClientId.in, logger, assertActive, scheduledAt })
+    ? await confirmarPagamentosParcelasEmLote({ porEmpresa: Boolean(portalClientId), authorizeCompany, portalClientIds: portalClientId ? [portalClientId] : filtroRotina?.portalClientId.in, logger, assertActive, scheduledAt })
     : { total: 0, results: [], skipped: "integracao_parcelamento_desabilitada" };
   results.push(...parcelas.results);
   firstError ||= parcelas.results.find(r => r.status === "error")?.error || null;

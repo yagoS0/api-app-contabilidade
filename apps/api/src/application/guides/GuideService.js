@@ -5,9 +5,10 @@ import { disponibilidadeEnvioDas, dasMensal } from '../../modules/fiscal/publicP
 import { impedimentoFiscalDas } from '../../modules/fiscal/domain/referenciaDeclaratoriaDas.js';
 import { buildPgdasGuidePayload } from '../../modules/fiscal/domain/interpretacaoDas.js';
 import { STATUS_DOCUMENTO, exigirGuiaArrecadatoria } from './lib/documentoNaoArrecadatorio.js';
-import { reconfirmacaoPagamentoTx, listarConfirmacoesPagamento, resumoConfirmacaoPagamento, versaoPagamentoGuia } from './ConfirmacaoPagamentoClienteService.js';
+import { mesmaRevisaoConfirmada, reconfirmacaoPagamentoTx, listarConfirmacoesPagamento, resumoConfirmacaoPagamento, versaoConfirmacaoCliente, versaoPagamentoGuia } from './ConfirmacaoPagamentoClienteService.js';
 import crypto from "node:crypto";
-import { tipoGuiaDesconhecido, atualizarGuiaComEvidencia, preservarProvasGuia } from "./atualizarGuiaComEvidencia.js";
+import { getGuideNumeroDocumento } from "./guideContract.js";
+import { erroGuiaAlterada, tipoGuiaDesconhecido, atualizarGuiaComEvidencia, preservarProvasGuia } from "./atualizarGuiaComEvidencia.js";
 import { prisma } from "../../infrastructure/db/prisma.js";
 import {
   enviosPorGuia,
@@ -297,7 +298,7 @@ export async function listGuidesByCompany({
   const enviosPorId = paraOEscritorio ? await enviosPorGuia(items.map((g) => g.id)) : new Map();
   const comprovantes = paraOEscritorio && items.length ? await prisma.arquivoWhatsapp.findMany({
     where: { portalClientId: String(portalClientId), comprovanteGuiaId: { in: items.map(g => g.id) } },
-    select: { id: true, comprovanteGuiaId: true, nomeArquivo: true, estado: true, dataPagamentoDeclarada: true },
+    select: { id: true, analiseComprovante: true, comprovanteGuiaId: true, nomeArquivo: true, estado: true, dataPagamentoDeclarada: true },
     orderBy: [{ recebidoEm: "desc" }, { id: "desc" }],
   }) : [];
   const confirmacoes = items.some(g => g.paymentStatusSource === 'CLIENTE')
@@ -305,8 +306,10 @@ export async function listGuidesByCompany({
   confirmacoes.sort((a, b) => String(b.confirmadoEm).localeCompare(String(a.confirmadoEm)));
   const itensComEnvio = await Promise.all(items.map(async (g) => ({ ...g,
     reconfirmacaoPagamento: await reconfirmacaoPagamentoTx(prisma, g, confirmacoes),
-    confirmacaoCliente: resumoConfirmacaoPagamento(confirmacoes.find(c => c.guideId === g.id && c.estadoBaixa !== 'SUBSTITUIDA')), envios: enviosPorId.get(g.id) || [],
-    comprovantesCliente: comprovantes.filter(a => a.comprovanteGuiaId === g.id),
+    confirmacaoCliente: resumoConfirmacaoPagamento(confirmacoes.find(c => c.estadoBaixa !== 'SUBSTITUIDA' && mesmaRevisaoConfirmada(g, c))), envios: enviosPorId.get(g.id) || [],
+    comprovantesCliente: comprovantes
+      .filter(a => a.comprovanteGuiaId === g.id && a.analiseComprovante?.versaoPagamento === versaoConfirmacaoCliente(g, g.versaoPagamento))
+      .map(({ analiseComprovante, ...arquivo }) => arquivo),
   })));
 
   return { items: itensComEnvio, total, page: pageNum, limit: take };
@@ -389,7 +392,9 @@ export function toGuideResponse(item, { publico = PUBLICO.CLIENTE } = {}) {
   return {
     guideId: item.id,
     ...(publico === PUBLICO.ESCRITORIO ? { envioDas: item.envioDas || null, hash: item.hash || null, updatedAt: item.updatedAt?.toISOString?.() || null } : {}),
-    versaoPagamento: item.versaoPagamento || versaoPagamentoGuia(item),
+    versaoPagamento: publico === PUBLICO.CLIENTE
+      ? versaoConfirmacaoCliente(item, item.versaoPagamento)
+      : item.versaoPagamento || versaoPagamentoGuia(item),
     confirmacaoCliente: item.confirmacaoCliente || null,
     reconfirmacaoPagamento: item.reconfirmacaoPagamento || null,
     companyId: item.portalClientId,
@@ -877,6 +882,12 @@ export async function createOrUpdateGuideFromProcessing({
       if ((anterior.portalClientId && anterior.portalClientId !== data.portalClientId)
           || (anterior.tipo !== data.tipo && !tipoGuiaDesconhecido(anterior)))
         throw Object.assign(new Error('A identidade da guia não pode ser alterada. Exclua e importe novamente.'),{code:'GUIA_IDENTIDADE_IMUTAVEL',status:409});
+      // Uma recaptura genérica não possui o histórico de substituição da LP.
+      // Conservar a confirmação somente quando o documento permanece o mesmo.
+      if ((anterior.paymentStatus === 'PAID' || anterior.baixada || anterior.clienteConfirmouEm
+        || anterior.paymentConfirmedAt || anterior.comprovantePdfFileId || anterior.extracted?.comprovante)
+        && (!anterior.hash || anterior.hash !== data.hash || anterior.competencia !== data.competencia
+          || getGuideNumeroDocumento(anterior) !== getGuideNumeroDocumento(data))) throw erroGuiaAlterada();
       // Judge the current source on every CAS attempt, even when the requested
       // destination is DARF/another type and does not enter the monthly branch.
       exigirIdentidadeDaReferenciaDas(anterior, { ...data, numeroParcela: parsed?.numeroParcela });

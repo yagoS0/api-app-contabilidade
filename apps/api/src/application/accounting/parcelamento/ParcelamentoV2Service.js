@@ -991,7 +991,7 @@ function lerComposicaoDeclarada(raw) {
  * @throws {Error} code "MES_FECHADO" · "CONFERENCIA_OBRIGATORIA" · "CONFERENCIA_DIVERGENTE"
  */
 async function gerarPagamentoParcela({
-  portalClientId, guideId, dataPagamento, userId, classificacaoComprovante = null,
+  assertActive, portalClientId, guideId, dataPagamento, userId, classificacaoComprovante = null,
   composicaoDeclarada = null, origem = "MANUAL", exigirContas = false,
 }, client, transaction) {
   const guide = await client.guide.findFirst({
@@ -1128,6 +1128,7 @@ async function gerarPagamentoParcela({
   const { contaPorPapel, historicoPorPapel } = mapasDaConfigPagamento(parcelamento.configPagamento);
 
   return transaction(async (tx) => {
+    await assertActive?.(tx);
     // ⚠ A GUIA É RESERVADA ANTES DE QUALQUER LANÇAMENTO — e é isto que impede a baixa DUPLICADA.
     //
     // As duas verificações lá em cima (`guide.lancamentoId` e `baixaExistente`) são
@@ -1285,7 +1286,7 @@ export function gerarPagamentoParcelaFromGuideTx(tx, args) { return gerarPagamen
  * @throws {Error} code `MES_FECHADO` · `CONFERENCIA_OBRIGATORIA` · `CONFERENCIA_DIVERGENTE`
  */
 export async function gerarPagamentoParcelaManual({
-  portalClientId, parcelaId, dataPagamento, valorJuros, valorMulta, totalConferido, userId,
+  assertActive, portalClientId, parcelaId, dataPagamento, valorJuros, valorMulta, totalConferido, userId,
 }) {
   void userId; // reservado p/ auditoria futura (o mesmo TODO que `gerarPagamentoInssFromGuide` tem)
 
@@ -1392,6 +1393,7 @@ export async function gerarPagamentoParcelaManual({
   };
 
   return prisma.$transaction(async (tx) => {
+    await assertActive?.(tx);
     // ⚠ A PARCELA É RESERVADA ANTES DE QUALQUER LANÇAMENTO — e é ela, não a guia, o recurso a
     // reservar neste caminho.
     //

@@ -1,4 +1,4 @@
-import { reconfirmacaoPagamentoTx, lerConfirmacaoPagamento, registrarConfirmacaoTx, tentarBaixaConfirmacao, versaoPagamentoGuia } from './ConfirmacaoPagamentoClienteService.js';
+import { conflitoConfirmacao, reconfirmacaoPagamentoTx, lerConfirmacaoPagamento, registrarConfirmacaoTx, tentarBaixaConfirmacao, travarAcessoPagamentoCliente, versaoConfirmacaoCliente } from './ConfirmacaoPagamentoClienteService.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { lerDataDoPagamentoInformada, FRASE_DA_RECUSA } from './lib/dataDoPagamento.js';
 import { calendarioAvisosGuia } from './calendarioAvisosGuia.js';
@@ -27,6 +27,33 @@ export function lerDataWhatsapp(texto, agora) {
  const hoje=['year','month','day'].map(k=>partes.find(p=>p.type===k).value).join('-');
  return lerDataDoPagamentoInformada(m ? m[3]+'-'+m[2]+'-'+m[1] : /^hoje$/i.test(t)?hoje:t,{hoje:new Date(hoje+'T12:00:00Z')});
 }
+async function travarDestinatario(tx, conversa, mensagem, v, conferirAcesso) {
+  const [destinatario] = await tx.$queryRaw`SELECT c.id FROM contatos_whatsapp c
+    JOIN conversas_whatsapp cv ON cv."portalClientId" = c."portalClientId" AND cv."telefoneE164" = c."telefoneE164"
+    WHERE c.id = ${v.contatoId} AND c."portalClientId" = ${v.companyId} AND c."telefoneE164" = ${v.telefone}
+      AND c.ativo AND c."optInEm" IS NOT NULL AND cv.id = ${conversa.id}
+      AND cv."escopoVerificado" AND cv."excluidaEm" IS NULL
+      AND (cv."vinculoNumeroId" IS NULL OR cv."vinculoNumeroId" = c."vinculoNumeroId")
+    FOR SHARE OF c, cv`;
+  if (!destinatario) return null;
+  if (conversa.vinculoNumeroId) {
+    const [vigente] = await tx.$queryRaw`SELECT v.id FROM vinculos_numero_interlocutor v
+      JOIN interlocutores_comunicacao i ON i.id = v."interlocutorId"
+      WHERE v.id = ${conversa.vinculoNumeroId}
+      AND v."encerrouEm" IS NULL AND i.estado = 'ATIVO' FOR SHARE OF v, i`;
+    if (!vigente) return null;
+  }
+  if (conversa.atendimentoId) {
+    await tx.$queryRaw`SELECT id FROM atendimentos_responsaveis_whatsapp WHERE id = ${conversa.atendimentoId} FOR SHARE`;
+    await tx.$queryRaw`SELECT "mensagemId" FROM resolucoes_contexto_whatsapp WHERE "mensagemId" = ${mensagem.id} FOR SHARE`;
+  }
+  const contato = await tx.contatoWhatsapp.findFirst({ where: { id: v.contatoId,
+    portalClientId: v.companyId, telefoneE164: v.telefone, ativo: true, optInEm: { not: null } } });
+  if (!contato) return null;
+  await travarAcessoPagamentoCliente(tx, v.companyId, contato.userId);
+  await conferirAcesso(tx);
+  return contato;
+}
 export async function confirmarPagamentoWhatsapp({ id, conversa, mensagem, client, conferirAcesso, agora = new Date() }) {
  const clique=String(id||'').startsWith(PREFIXO_PAGAMENTO);
  const resposta = respostaDoBotao(id);
@@ -38,26 +65,34 @@ export async function confirmarPagamentoWhatsapp({ id, conversa, mensagem, clien
  if(!clique&&(!fluxo||fluxo.companyId!==conversa.portalClientId)) return cliqueResposta?{texto:RECUSA}:null;
  await conferirAcesso();
  for(let tentativa=0;tentativa<3;tentativa++){
+  let assertActive;
   try{const resultado = await client.$transaction(async tx=>{
    const reciboKey='pagamento_resposta:'+mensagem.id;
    const recibo=await tx.appSetting.findUnique({where:{key:reciboKey}});
-   if(recibo?.value?.companyId===conversa.portalClientId&&recibo.value.conversaId===conversa.id) return recibo.value.resultado;
+   const repetida = recibo?.value;
+   if (repetida && (repetida.companyId !== conversa.portalClientId || repetida.conversaId !== conversa.id
+     || !repetida.token || (clique && repetida.token !== id))) return { texto: RECUSA };
    const fluxoKey=chaveFluxoPagamento(conversa);
    const ativo=clique?null:await fluxoPagamentoAtual(tx,conversa,agora);
-   if(!clique&&(!ativo||ativo.token!==fluxo.token)) return {texto:'A confirmação mudou. Clique novamente na guia desejada.'};
-   if(resposta && (ativo.token!==PREFIXO_PAGAMENTO+resposta[1] || ativo.nonce!==resposta[3]
+   if(!clique&&(!ativo||ativo.token!==fluxo.token||(repetida && repetida.token!==ativo.token))) return {texto:'A confirmação mudou. Clique novamente na guia desejada.'};
+   if(!repetida && resposta && (ativo.token!==PREFIXO_PAGAMENTO+resposta[1] || ativo.nonce!==resposta[3]
      || (resposta[2]==='no_proof' ? ativo.etapa!=='COMPROVANTE' : ativo.etapa!=='DATA')))return {texto:'Este botão pertence a uma etapa anterior. Use os botões da mensagem mais recente da guia.'};
-   const token=clique?id:ativo.token;
+   const token=repetida?.token || (clique?id:ativo.token);
    const registro=await tx.appSetting.findUnique({where:{key:token}}),v=registro?.value;
    if(!v||v.companyId!==conversa.portalClientId||v.telefone!==conversa.telefoneE164||!(Date.parse(v.expiraEm)>agora.getTime()))return {texto:RECUSA};
-   const contato=await tx.contatoWhatsapp.findFirst({where:{id:v.contatoId,portalClientId:v.companyId,telefoneE164:v.telefone,ativo:true,optInEm:{not:null}}});
-   if(!contato)return {texto:RECUSA};
+   const contato = await travarDestinatario(tx, conversa, mensagem, v, conferirAcesso);
+   if (!contato) return {texto:RECUSA};
+   assertActive = async db => {
+     const atual = await travarDestinatario(db, conversa, mensagem, v, conferirAcesso);
+     if (!atual || atual.userId !== contato.userId) throw Object.assign(new Error(RECUSA), { code: 'ACESSO_REVOGADO' });
+   };
+   await tx.$queryRaw`SELECT id FROM "Guide" WHERE id = ${v.guideId} AND "portalClientId" = ${v.companyId} FOR UPDATE`;
    const guia=await tx.guide.findFirst({where:{id:v.guideId,portalClientId:v.companyId,liberadaCliente:true,status:'PROCESSED'}});
    if(!v.versaoPagamento||!guia)return {texto:RECUSA};
-   if(v.versaoPagamento!==versaoPagamentoGuia(guia)) {
+   if(v.versaoPagamento!==versaoConfirmacaoCliente(guia)) {
     const elegivel=clique?await reconfirmacaoPagamentoTx(tx,guia):null;
     const anterior=elegivel?await lerConfirmacaoPagamento(tx,v.companyId,elegivel.confirmacaoAnteriorId):null;
-    if(!elegivel||anterior.versaoGuia!==v.versaoPagamento)return {texto:RECUSA};
+    if(!elegivel||(anterior?.documento?.versaoConfirmada || anterior?.versaoGuia)!==v.versaoPagamento)return {texto:'Esta guia foi atualizada. Confira a nova versão. '+RECUSA};
     const novo=PREFIXO_PAGAMENTO+randomUUID();
     await tx.appSetting.create({data:{key:novo,value:{...v,confirmadoEm:null,dataInformada:null,mensagemId:null,
       competencia:guia.competencia||null,hash:guia.hash||null,versaoPagamento:elegivel.versaoPagamento,
@@ -69,10 +104,10 @@ export async function confirmarPagamentoWhatsapp({ id, conversa, mensagem, clien
    const reconfirmacao=v.reconfirmaConfirmacaoId?await reconfirmacaoPagamentoTx(tx,guia):null;
    const podeReconfirmar=reconfirmacao?.confirmacaoAnteriorId===v.reconfirmaConfirmacaoId && Boolean(v.reconfirmaConfirmacaoId);
    if(v.reconfirmaConfirmacaoId&&!podeReconfirmar&&!v.confirmadoEm)return {texto:'Esta confirmação já mudou. Consulte o registro atual da guia; não é necessário pagar novamente.'};
+   if (repetida) return repetida.resultado;
    let etapaAtual=ativo;
    const salvarFluxo=async etapa=>{const value={token,companyId:v.companyId,etapa,nonce:randomUUID(),conversaId:conversa.id,expiraEm:v.expiraEm,versaoGuia:v.versaoPagamento};await tx.appSetting.upsert({where:{key:fluxoKey},create:{key:fluxoKey,value},update:{value}});etapaAtual=value;};
-   const responder=async (texto,botoes=botoesDoFluxo(etapaAtual),confirmacaoId=null)=>{const resultado={texto,...(botoes.length?{botoes}:{}),...(confirmacaoId?{confirmacaoId}:{})};await tx.appSetting.create({data:{key:reciboKey,value:{companyId:v.companyId,conversaId:conversa.id,resultado}}});return resultado;};
-   await conferirAcesso();
+   const responder=async (texto,botoes=botoesDoFluxo(etapaAtual),confirmacaoId=null)=>{const resultado={texto,...(botoes.length?{botoes}:{}),...(confirmacaoId?{confirmacaoId}:{})};await tx.appSetting.create({data:{key:reciboKey,value:{companyId:v.companyId,conversaId:conversa.id,token,resultado}}});return resultado;};
    if(clique){
     if(v.confirmadoEm){await salvarFluxo('COMPROVANTE');return responder('O pagamento já foi informado. Envie o comprovante em PDF ou foto, ou toque em Sem comprovante.');}
     if(!podeReconfirmar&&(guia.paymentStatus==='PAID'||guia.baixada||guia.clienteConfirmouEm))return responder('O pagamento desta guia já está registrado.');
@@ -109,7 +144,7 @@ export async function confirmarPagamentoWhatsapp({ id, conversa, mensagem, clien
     const atribuir=arquivo && !arquivo.portalClientId && origem?.telefoneE164===conversa.telefoneE164 && (origem.canalId||'principal')===(conversa.canalId||'principal');
     if(!arquivo||(arquivo.portalClientId!==v.companyId&&!atribuir))return responder('Ainda não consegui vincular o arquivo à empresa. Reenvie o comprovante nesta conversa.');
     if(arquivo.mimeType&&!['application/pdf','image/png','image/jpeg'].includes(arquivo.mimeType))return responder('Envie o comprovante em PDF, JPG ou PNG.');
-    const vinculo=await tx.arquivoWhatsapp.updateMany({where:{id:arquivo.id,portalClientId:atribuir?null:v.companyId,OR:[{comprovanteGuiaId:null},{comprovanteGuiaId:guia.id}]},data:{portalClientId:v.companyId,comprovanteGuiaId:guia.id,dataPagamentoDeclarada:new Date(v.dataInformada),analiseComprovante:{status:'AGUARDANDO_ARQUIVO',guiaTipo:guia.tipo,competencia:guia.competencia,confiavel:false,contatoId:contato.id,mensagemId:mensagem.id}}});
+    const vinculo=await tx.arquivoWhatsapp.updateMany({where:{id:arquivo.id,portalClientId:atribuir?null:v.companyId,OR:[{comprovanteGuiaId:null},{comprovanteGuiaId:guia.id,analiseComprovante:{path:['versaoPagamento'],equals:v.versaoPagamento}}]},data:{portalClientId:v.companyId,comprovanteGuiaId:guia.id,dataPagamentoDeclarada:new Date(v.dataInformada),analiseComprovante:{versaoPagamento:v.versaoPagamento,status:'AGUARDANDO_ARQUIVO',guiaTipo:guia.tipo,competencia:guia.competencia,confiavel:false,contatoId:contato.id,mensagemId:mensagem.id}}});
     if(vinculo.count!==1)return responder('Este arquivo já está vinculado a outra guia. Envie o comprovante correto.');
     await salvarFluxo(null);
     return responder('Comprovante recebido para esta guia. O escritório conferirá o documento e a data; seu pagamento continua registrado como informado por você.');
@@ -117,11 +152,11 @@ export async function confirmarPagamentoWhatsapp({ id, conversa, mensagem, clien
    return responder('Envie o comprovante em PDF ou foto, ou toque em Sem comprovante para concluir.');
   },{isolationLevel:'Serializable',timeout:15000});
   if (resultado?.confirmacaoId) {
-    const baixa = await tentarBaixaConfirmacao({ companyId: conversa.portalClientId, confirmacaoId: resultado.confirmacaoId,
+    const baixa = await tentarBaixaConfirmacao({ companyId: conversa.portalClientId, confirmacaoId: resultado.confirmacaoId, assertActive,
       actor: { canal: 'WHATSAPP', conversaId: conversa.id, mensagemId: mensagem.id } }, client);
     return { ...resultado, texto: resultado.texto + ' ' + baixa.aviso, confirmacao: baixa.confirmacao };
   }
   return resultado;
-  }catch(e){if(['RECONFIRMACAO_INDISPONIVEL','CONFIRMACAO_SUBSTITUIDA','GUIA_ALTERADA','GUIA_JA_CONFIRMADA'].includes(e.code))return {texto:RECUSA};if(!['P2034','P2002'].includes(e.code)||tentativa===2)throw e;}
+  }catch(e){if(['ACESSO_REVOGADO','RECONFIRMACAO_INDISPONIVEL','CONFIRMACAO_SUBSTITUIDA','GUIA_ALTERADA','GUIA_JA_CONFIRMADA'].includes(e.code))return {texto:RECUSA};if(!conflitoConfirmacao(e)||tentativa===2)throw e;}
  }
 }

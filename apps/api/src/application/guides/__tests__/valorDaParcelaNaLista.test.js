@@ -119,11 +119,16 @@ describe("⚠⚠ o CLIENTE vê quanto PAGAR; o escritório vê o extrato", () =>
 test("comprovantes do escritório são consultados por empresa e guias da página, sem conteúdo", async () => {
   comBanco([DAS], 1437.15);
   const arquivo = { id: "a1", comprovanteGuiaId: DAS.id, estado: "DISPONIVEL", nomeArquivo: "recibo.pdf" };
-  __db.arquivoWhatsapp.findMany.mockResolvedValueOnce([arquivo]);
+  const { versaoConfirmacaoCliente } = require('../ConfirmacaoPagamentoClienteService.js');
+  __db.arquivoWhatsapp.findMany.mockResolvedValueOnce([
+    { ...arquivo, analiseComprovante: { versaoPagamento: versaoConfirmacaoCliente(DAS), contatoId: 'privado' } },
+    { ...arquivo, id: 'antigo', analiseComprovante: { versaoPagamento: 'outra-versao' } },
+    { ...arquivo, id: 'sem-prova' },
+  ]);
   const { items } = await ler(PUBLICO.ESCRITORIO);
   expect(__db.arquivoWhatsapp.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
     where: { portalClientId: "pc-1", comprovanteGuiaId: { in: [DAS.id] } },
-    select: { id: true, comprovanteGuiaId: true, nomeArquivo: true, estado: true, dataPagamentoDeclarada: true },
+    select: { id: true, analiseComprovante: true, comprovanteGuiaId: true, nomeArquivo: true, estado: true, dataPagamentoDeclarada: true },
   }));
   expect(toGuideResponse(items[0], { publico: PUBLICO.ESCRITORIO }).comprovantesCliente).toEqual([arquivo]);
   expect(toGuideResponse(items[0])).not.toHaveProperty("comprovantesCliente");

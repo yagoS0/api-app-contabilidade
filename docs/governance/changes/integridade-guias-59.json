@@ -20,7 +20,11 @@
     "43.15",
     "44",
     "44.2",
-    "44.3"
+    "44.3",
+    "5",
+    "21",
+    "39",
+    "42"
   ],
   "budget": {
     "ownConsumed": 86,
@@ -377,5 +381,38 @@
         "method": "Por suíte, preservando casos não reexecutados nas repetições nominais de FS12, cancelamento e pg2. Sem crédito para filtros ou processos interrompidos."
       }
     }
+  },
+  "correction092": {
+    "base": "5cf4419e5b74ba26e6d87cecdb3601e7a76c29ba",
+    "scope": "Oficial022. Autorização vigente e documento exato na confirmação de pagamento. Sem mudanças de governança.",
+    "reference": "11ead84c6082f28458a83a65f764592dd3c54376a273002b3e8c3b630f12f616",
+    "authorization": "Proprietário autorizou 88 a 92, commit e push no PR335 após revisão e revalidação favoráveis. Oficial023, merge, deploy e atos reais não autorizados.",
+    "budget": {
+      "ownConsumed": 92,
+      "ownLimit": 92,
+      "phaseRemoteConsumed": 22,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 50,
+      "accumulatedRemoteLimit": 63
+    },
+    "owners": {
+      "coordination": "/root",
+      "serpro": "/root/serpro89",
+      "postgres": "/root/qa90",
+      "portal": "/root/portal91",
+      "review": "/root/revisao92"
+    },
+    "consumers": [
+      "PAGTOWEB e índice PGDAS",
+      "Confirmação manual, consulta empresarial, lote e agenda",
+      "Baixa e estorno",
+      "Portal, WhatsApp, comprovantes e tela de Guias",
+      "Retificação e reemissão do DARF LP e recaptura INSS"
+    ],
+    "tests": "PG92-01 a 03. Falhas reproduzidas na base com PostgreSQL16. 828 aprovações em 54 suítes no consolidado local por suíte. OperationsGuideResend.postgres e coerenciaComercialP0 executados localmente com as guardas de destino. Sem crédito por skip.",
+    "review": "Parecer independente técnico e de segurança favorável condicionado à revalidação local. Aprovações oficiais seguem pendentes.",
+    "limitations": "Falha no commit após upload pode deixar objeto sem vínculo. Documento antigo sem identidade suficiente requer nova conferência.",
+    "rollback": "Reverter o incremento coordenado de cliente e API, preservar lançamentos e histórico privado, revalidar antes de liberar qualquer versão.",
+    "operationalImpact": "Correção de conformidade com 21 (R25 e T23), 42 e 44.3. Preservar a confirmação histórica sem atribuir quitação ao novo documento. Revalidar o acesso na gravação. Nenhuma mudança de política ou de perfil."
   }
 }

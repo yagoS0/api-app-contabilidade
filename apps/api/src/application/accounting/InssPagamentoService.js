@@ -318,5 +318,7 @@ async function gerarPagamentoInss({ portalClientId, guideId, dataPagamento, hist
   });
 }
 
-export function gerarPagamentoInssFromGuide(args) { return gerarPagamentoInss(args, prisma, fn => prisma.$transaction(fn)); }
+export function gerarPagamentoInssFromGuide(args, tx) {
+  return tx ? gerarPagamentoInss(args, tx, fn => fn(tx)) : gerarPagamentoInss(args, prisma, fn => prisma.$transaction(fn));
+}
 export function gerarPagamentoInssFromGuideTx(tx, args) { return gerarPagamentoInss({ ...args, exigirContas: true }, tx, fn => fn(tx)); }

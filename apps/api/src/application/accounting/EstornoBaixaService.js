@@ -1,3 +1,4 @@
+import { exigirSnapshotGuia } from '../guides/atualizarGuiaComEvidencia.js';
 // ESTORNO DA BAIXA — a transição administrativa, com motivo, auditoria e contra-lançamento.
 //
 // ════════════════════════════════════════════════════════════════════════════════════════════
@@ -240,7 +241,7 @@ async function carregarParcelaDaBaixa(client, { portalClientId, entry }) {
  * rescisão). É esta função que alimenta essa tela — e é o `totalEstornado` daqui que a execução
  * exige de volta como conferência.
  */
-export async function previewEstorno({ portalClientId, entryId, agora = new Date() }) {
+export async function previewEstorno({ portalClientId, entryId, agora = new Date() }, observarGuia) {
   const entry = await prisma.accountingEntry.findFirst({
     where: { id: entryId, portalClientId },
     select: SELECT_LANCAMENTO,
@@ -288,12 +289,14 @@ export async function previewEstorno({ portalClientId, entryId, agora = new Date
     ? await prisma.guide.findFirst({
       where: { id: entry.sourceGuideId, portalClientId },
       select: {
+        updatedAt:true, hash:true, extracted:true, status:true, portalClientId:true,
         id: true, tipo: true, competencia: true, valor: true, vencimento: true,
         numeroParcela: true, parcelamentoId: true, parcelaEstado: true,
         paymentStatus: true, paymentStatusSource: true, lancamentoId: true, baixada: true,
       },
     })
     : null;
+  observarGuia?.(guide);
 
   const estadoNovo = guide ? estadoAposEstorno({ estadoAtual: guide.parcelaEstado }) : null;
   const pagamentoSeraDesfeito = Boolean(guide) && String(guide.paymentStatusSource || "").toUpperCase() === "MANUAL";
@@ -541,7 +544,7 @@ export const REVERSORES = Object.freeze({
  *   de bater com o total que está prestes a sair.
  */
 export async function executarEstorno({
-  portalClientId, entryId, motivo, userId, totalConferido = null, agora = new Date(),
+  portalClientId, entryId, motivo, userId, assertActive, totalConferido = null, agora = new Date(),
 }) {
   const motivoLimpo = String(motivo || "").trim();
   if (motivoLimpo.length < MOTIVO_MIN) {
@@ -554,7 +557,8 @@ export async function executarEstorno({
     );
   }
 
-  const preview = await previewEstorno({ portalClientId, entryId, agora });
+  let esperada;
+  const preview = await previewEstorno({ portalClientId, entryId, agora }, guia => { esperada = guia; });
   if (preview.bloqueios.length) {
     const b = preview.bloqueios[0];
     throw new EstornoRecusado(b.code, b.message, { competencia: b.competencia });
@@ -573,6 +577,11 @@ export async function executarEstorno({
   const ids = preview.lancamentos.map((l) => l.id);
 
   return prisma.$transaction(async (tx) => {
+    await assertActive?.(tx);
+    if (esperada) {
+      await tx.$queryRaw`SELECT id FROM "Guide" WHERE id = ${esperada.id} FOR UPDATE`;
+      exigirSnapshotGuia(await tx.guide.findUnique({ where: { id: esperada.id } }), esperada);
+    }
     const lote = await tx.accountingEntry.findMany({
       where: { id: { in: ids }, portalClientId },
       select: SELECT_LANCAMENTO,

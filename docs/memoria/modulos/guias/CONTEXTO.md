@@ -17,3 +17,5 @@ Para vigência consulte apuracao. Para provisão consulte contabilidade. Para do
 [Regras](REGRAS.md) · [Módulo](README.md)
 
 No fluxo LP, parseDctfwebDeclaracao confronta nome e código antes de somar. parseArrecadacaoComposicao com estritoLp confere as colunas da guia. Não reutilizar a heurística de leitura de outros documentos para atribuir encargos.
+
+Focal92 · SerproPaymentConfirmationService carrega a versão antes da consulta. GuidePaymentStatusService revalida o documento sob trava. autorizarPagamentoEmpresa reaplica o acesso ou a rotina na transação. A tela do escritório envia updatedAt e hash na confirmação manual. No LP, revisaoDeclaracaoLp guarda a confirmação anterior em histórico privado ao trocar o DARF. Recaptura genérica sem identidade equivalente recusa substituir guia paga.

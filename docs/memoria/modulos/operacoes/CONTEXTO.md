@@ -11,3 +11,5 @@ O reenvio manual usa o autor autenticado e a autorização empresarial vigente d
 Para documento consulte guias. Para efeito no cálculo consulte apuracao. Para pendências de escrituração consulte contabilidade.
 
 [Regras](REGRAS.md) · [Módulo](README.md)
+
+Focal92 · A consulta empresarial e o lote revalidam a autorização na gravação. SerproPaymentConfirmationService distingue recusa por empresa de falha isolada do lote. A agenda depende também da autorização vigente da rotina.

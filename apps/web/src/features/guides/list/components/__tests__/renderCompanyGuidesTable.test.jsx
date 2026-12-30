@@ -57,7 +57,7 @@ function guiaDoDas(over = {}) {
 
 function guiaDaParcela(over = {}) {
   return guiaDoDas({
-    guideId: "g-parc",
+    guideId: "g-parc", updatedAt: "2026-12-29T15:00:00.000Z", hash: "pdf-parcela",
     parcelamentoId: "p1",
     parcelamentoTipo: "PARCSN",
     parcelamentoNumero: "1234567",
@@ -242,7 +242,7 @@ describe("As outras ações da barra seguem valendo para a parcela", () => {
     const btn = screen.getByRole("button", { name: "Confirmar pagamento" });
     expect(btn).toBeEnabled();
     fireEvent.click(btn);
-    expect(props.onConfirmGuidePayment).toHaveBeenCalledWith("g-parc");
+    expect(props.onConfirmGuidePayment).toHaveBeenCalledWith("g-parc", { updatedAt: "2026-12-29T15:00:00.000Z", hash: "pdf-parcela" });
   });
 
   it("Liberar ao cliente envia o PDF DESTA linha — numa parcela, o DAS da parcela", () => {
