@@ -1,3 +1,4 @@
+import { protegerRecalculo } from '../../guides/protegerRecalculo.js';
 import { separarPagamentoDarfLp, registrarSubstituicaoLp, travarDocumentoLp, exigirOrdemLp, avisoOrdemLp } from './revisaoDeclaracaoLp.js';
 import { conferirDeclaracaoLp, composicaoDeclaracaoLp, erroDeclaracaoLp, composicaoProvisaoLp, TRIBUTOS_PROVISAO_LP } from './provaDeclaracaoLp.js';
 import { autorizarEscritaLp } from './autorizarEscritaLp.js';
@@ -185,7 +186,7 @@ export async function provisionarLpDaDeclaracao({portalClientId, competencia, cn
  * ⚠ `valorOriginal` NÃO é tocado, aqui nem lá: ele guarda o principal da PRIMEIRA captura, e é o
  * que permite comparar depois quanto de acréscimo entrou.
  */
-async function aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, esperado, contatoId }) {
+async function aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, esperado, contatoId, recalculo }) {
   const { hash, composicao } = await conferirDocumentoDarfLp(darf);
   return prisma.$transaction(async tx=>{
     await bloquearFechamentoContabil(tx,portalClientId);
@@ -193,6 +194,7 @@ async function aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, e
     const pc=await exigirRegimeLp(tx,portalClientId);
     conferirIdentidadeLp(g,portalClientId,competencia,pc.cnpj);
     if(esperado) exigirSnapshotGuia(g,esperado);
+    if (recalculo) await protegerRecalculo(tx, g, recalculo);
     await autorizarEscritaLp(tx,portalClientId,{guia:g,contatoId});
     exigirOrdemLp(g);
     const numero = onlyDigits(darf.numeroDocumento);
@@ -236,7 +238,7 @@ async function aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, e
  * o que ela diz é `leituraDosAcrescimos` — que tem três respostas, e nunca chama ilegível de
  * "sem acréscimos".
  */
-export async function reemitirDarfLp({ portalClientId, competencia, guideId, contatoId }) {
+export async function reemitirDarfLp({ portalClientId, competencia, guideId, contatoId, recalculo }) {
   const pc = await exigirRegimeLp(prisma, portalClientId);
   if (!pc?.cnpj) {
     const e = new Error("portal_company_not_found");
@@ -247,13 +249,15 @@ export async function reemitirDarfLp({ portalClientId, competencia, guideId, con
   conferirIdentidadeLp(esperado,portalClientId,competencia,pc.cnpj);
   await autorizarEscritaLp(prisma,portalClientId,{guia:esperado,contatoId});
   exigirOrdemLp(esperado);
+  if (recalculo) await protegerRecalculo(prisma, esperado, recalculo);
   if (esperado.extracted?.declaracaoLp) {
     const decl = await conferirDeclaracaoLp(esperado.extracted.declaracaoLp, esperado);
     const composicao = composicaoDeclaracaoLp(decl.debitos);
     if (!composicao.length || composicaoSomentePrevidenciaria(composicao)) throw erroDeclaracaoLp();
   }
   const darf = await emitirDarfDctfweb({ contribuinteCnpj: pc.cnpj, competencia });
-  await aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, esperado, contatoId });
+  const emitida = await aplicarDarfNaGuia({ portalClientId, competencia, guideId, darf, esperado, contatoId, recalculo });
+  if (recalculo) recalculo.emitida = emitida;
   return {
     guideId,
     valor: darf.valor,

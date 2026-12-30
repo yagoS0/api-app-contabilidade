@@ -9,3 +9,5 @@ Valide a redação, a vigência e o estado de aprovação na [fonte oficial](../
 29/12/2026 · [43.14](../../../../REGRAS_OPERACIONAIS.md) · Atualizar a provisão automática vinculada e distinguir principal declarado de lançamentos protegidos, baixas e pagamentos na Circular.
 
 29/12/2026 · [43.15](../../../../REGRAS_OPERACIONAIS.md) · Principal, multa e juros por tributo com revalidação do PDF no reprocessamento. Recusar documento ambíguo sem substituir dados válidos.
+
+Focal99 · 29/12/2026 · [44.4](../../../../REGRAS_OPERACIONAIS.md) · Confirmação manual autorizada sem comprovante, estorno auditado e proteção de pagamentos integrais ou parciais. Mantida a baixa automática R25 com conferência posterior.

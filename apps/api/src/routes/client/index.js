@@ -1344,14 +1344,16 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
         // um ADMIN do escritório, e o cliente não é um.
         const contexto = { origem: "cliente:recalcular", userId: req.auth?.user?.id, forcar: false };
 
+        const recalculo = { apresentada: guide, canal: 'portal', userId: req.auth.user.id };
         if (especie === ESPECIE_RECALCULO.DARF_PRESUMIDO) {
           const darf = await comContextoSerpro(contexto, () => reemitirDarfLp({
             portalClientId: String(companyId),
             competencia: guide.competencia,
             guideId: guide.id,
+            recalculo,
           }));
-          await registrarRecalculoGuia(prisma, { guiaAnterior: guide, guiaId: guide.id, especie, userId: req.auth?.user?.id });
-          await markGuideOpenBySerpro({ guideId: guide.id });
+          await registrarRecalculoGuia(prisma, { recalculo, guiaAnterior: guide, guiaId: guide.id, especie, userId: req.auth?.user?.id });
+          await markGuideOpenBySerpro({ recalculo, guideId: guide.id });
           const atualizada = await prisma.guide.findUnique({ where: { id: guide.id } });
           return res.json({
             ok: true,
@@ -1367,16 +1369,21 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
           portalClientId: String(companyId),
           competencia: guide.competencia,
           existingGuideId: guide.id,
+          recalculo,
           serviceId: SERPRO_PGDASD_SERVICE_COBRANCA,
         }));
-        await registrarRecalculoGuia(prisma, { guiaAnterior: guide, guiaId: result.guide.guideId, especie, userId: req.auth?.user?.id });
-        await markGuideOpenBySerpro({ guideId: result.guide.guideId });
+        await registrarRecalculoGuia(prisma, { recalculo, guiaAnterior: guide, guiaId: result.guide.guideId, especie, userId: req.auth?.user?.id });
+        await markGuideOpenBySerpro({ recalculo, guideId: result.guide.guideId });
         const atualizada = await prisma.guide.findUnique({ where: { id: result.guide.guideId } });
         return res.json({
           ok: true,
           guide: toGuideResponse(atualizada, { publico: PUBLICO.CLIENTE }),
         });
       } catch (err) {
+        if (err.code === 'ACESSO_REVOGADO' || err.code === 'forbidden')
+          return res.status(403).json({ ok: false, error: 'forbidden', message: 'Acesso à guia não confirmado.' });
+        if (['GUIA_COM_PAGAMENTO', 'GUIA_ALTERADA'].includes(err.code))
+          return res.status(409).json({ ok: false, error: err.code, message: 'Confira a guia e os pagamentos antes de recalcular.' });
         const recusa = traduzirRecusaParaCliente(err);
         // ⚠ Duas famílias, dois status, porque são consertos diferentes para quem está na tela:
         // as travas de ritmo/orçamento são NOSSAS (429, "espere ou fale com o contador"); o resto é

@@ -559,8 +559,8 @@ function circularParaRespostaInss(circular) {
   return dados;
 }
 
-export async function syncSerproInssForCompany({ portalClientId, competencia, contratanteCnpj, emailStatusOverride, atualizar = false }) {
-  if (atualizar && !contextoSerproAtual().atualizar) return comContextoSerpro({ ...contextoSerproAtual(), atualizar: true }, () => syncSerproInssForCompany({ portalClientId, competencia, contratanteCnpj, emailStatusOverride, atualizar }));
+export async function syncSerproInssForCompany({ portalClientId, competencia, contratanteCnpj, emailStatusOverride, atualizar = false, recalculo }) {
+  if (atualizar && !contextoSerproAtual().atualizar) return comContextoSerpro({ ...contextoSerproAtual(), atualizar: true }, () => syncSerproInssForCompany({ portalClientId, competencia, contratanteCnpj, emailStatusOverride, atualizar, recalculo }));
   const normalizedCompanyId = String(portalClientId || "").trim();
   const normalizedCompetencia = normalizeCompetencia(competencia);
   if (!normalizedCompanyId) {
@@ -585,6 +585,12 @@ export async function syncSerproInssForCompany({ portalClientId, competencia, co
   }
 
   await autorizarCustodiaInss(prisma, normalizedCompanyId);
+  const validarRecalculo = async (db, guia) => {
+    if (!recalculo) return;
+    const { protegerRecalculo } = await import('../../guides/protegerRecalculo.js');
+    await protegerRecalculo(db, guia, recalculo);
+  };
+  if (recalculo) await validarRecalculo(prisma, recalculo.apresentada);
   if (!contextoSerproAtual().atualizar) {
     const salva = await reutilizarGuia({ portalClientId: normalizedCompanyId, cnpj: portalClient.cnpj, competencia: normalizedCompetencia, tipo: "INSS" });
     if (salva) {
@@ -708,12 +714,8 @@ export async function syncSerproInssForCompany({ portalClientId, competencia, co
   }
 
   const inssSourceFileId = `serpro:dctfweb:${onlyDigits(portalClient.cnpj)}:${normalizedCompetencia}`;
-  const existingInssGuide = await tx.guide.findFirst({
-    where: { sourceFileId: inssSourceFileId },
-    select: { id: true, portalClientId: true, cnpj: true, competencia: true, source: true, tipo: true, status: true,
-      parcelamentoId: true, numeroParcela: true, updatedAt: true,
-      paymentStatus: true, paymentStatusSource: true, paymentConfirmedAt: true },
-  });
+  const existingInssGuide = await tx.guide.findFirst({ where: { sourceFileId: inssSourceFileId } });
+  await validarRecalculo(tx, existingInssGuide);
   if (existingInssGuide) exigirVinculoInss(existingInssGuide, {
     portalClientId: normalizedCompanyId, cnpj: portalClient.cnpj, competencia: normalizedCompetencia,
   });
@@ -795,7 +797,10 @@ export async function syncSerproInssForCompany({ portalClientId, competencia, co
 
   const guide = await createOrUpdateGuideFromProcessing({
     transactionClient:tx,
-    autorizarEscrita: db=>autorizarCustodiaInss(db, normalizedCompanyId),
+    autorizarEscrita: async (db, atual) => {
+      await autorizarCustodiaInss(db, normalizedCompanyId);
+      await validarRecalculo(db, atual);
+    },
     existingGuideId: existingInssGuide?.id || null,
     snapshotEsperado: existingInssGuide,
     portalClientId: portalClient.id,
@@ -838,6 +843,7 @@ export async function syncSerproInssForCompany({ portalClientId, competencia, co
   });
 
 
+  if (recalculo) recalculo.emitida = guide;
   if (guide.status !== 'PROCESSED') throw Object.assign(new Error('O PDF da guia não pôde ser validado.'), {code:'GUIA_DOCUMENTO_INVALIDO',status:409});
   return {
     company: { id: portalClient.id, razao: portalClient.razao, cnpj: portalClient.cnpj },

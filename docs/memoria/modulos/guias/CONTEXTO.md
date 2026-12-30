@@ -21,3 +21,7 @@ Para vigência consulte apuracao. Para provisão consulte contabilidade. Para do
 No fluxo LP, parseDctfwebDeclaracao confronta nome e código antes de somar. parseArrecadacaoComposicao com estritoLp confere as colunas da guia. Não reutilizar a heurística de leitura de outros documentos para atribuir encargos.
 
 Focal92 · SerproPaymentConfirmationService carrega a versão antes da consulta. GuidePaymentStatusService revalida o documento sob trava. autorizarPagamentoEmpresa reaplica o acesso ou a rotina na transação. A tela do escritório envia updatedAt e hash na confirmação manual. No LP, revisaoDeclaracaoLp guarda a confirmação anterior em histórico privado ao trocar o DARF. Recaptura genérica sem identidade equivalente recusa substituir guia paga.
+
+Focal99 · SerproPaymentConfirmationService transmite a competência às parcelas. SerproPagtoWebService exige correspondência com a guia em conferirComprovante. protegerRecalculo confere autorização e versão também após a emissão. O estorno manual utiliza EstornoBaixaService.
+
+PAGTOWEB confronta composicao e composicaoTotais do INSS, darfComposicao da LP e a classificação TRIBUTOS_PGDAS exposta por publicPgdas.js no DAS mensal. Para o DAS a quitação depende do índice oficial, independentemente da recuperação opcional do comprovante.

@@ -15,7 +15,18 @@ export function lerRegistroRecalculo(guide) {
   };
 }
 
-export async function registrarRecalculoGuia(client, { guiaAnterior, guiaId, especie, userId, agora = new Date() }) {
+export async function registrarRecalculoGuia(client, { guiaAnterior, guiaId, especie, userId, agora = new Date(), recalculo }) {
+  if (recalculo) {
+    const { protegerRecalculo } = await import('./protegerRecalculo.js');
+    const resultado = await client.$transaction(async tx => {
+      const guia = await tx.guide.findUnique({ where: { id: guiaId } });
+      await protegerRecalculo(tx, guia, { ...recalculo, apresentada: recalculo.emitida });
+      const registro = await registrarRecalculoGuia(tx, { guiaAnterior, guiaId, especie, userId, agora });
+      return { registro, atual: await tx.guide.findUnique({ where: { id: guiaId } }) };
+    }, { isolationLevel: 'Serializable' });
+    recalculo.emitida = resultado.atual;
+    return resultado.registro;
+  }
   if (!guiaAnterior?.portalClientId || !guiaId) throw new Error("recalculo_sem_vinculo_da_guia");
   for (let tentativa = 0; tentativa < 4; tentativa += 1) {
     const atual = await client.guide.findFirst({

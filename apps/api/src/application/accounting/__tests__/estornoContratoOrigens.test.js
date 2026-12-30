@@ -24,6 +24,7 @@
 
 jest.mock("../../../infrastructure/db/prisma.js", () => {
   const tx = {
+    appSetting: { findUnique: jest.fn(async () => null) },
     $queryRaw: jest.fn(async () => []),
     accountingEntry: {
       create: jest.fn(async ({ data }) => ({ id: `espelho-${data.estornoDeEntryId}`, historico: data.historico, competencia: data.competencia })),
@@ -47,6 +48,7 @@ jest.mock("../../../infrastructure/db/prisma.js", () => {
   return {
     __tx: tx,
     prisma: {
+      appSetting: tx.appSetting,
       accountingEntry: { findFirst: jest.fn(async () => null), findMany: jest.fn(async () => []) },
       guide: { findFirst: jest.fn(async () => null) },
       parcela: { findMany: jest.fn(async () => []) },

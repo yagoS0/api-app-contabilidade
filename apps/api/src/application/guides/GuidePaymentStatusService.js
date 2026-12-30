@@ -1,3 +1,4 @@
+import { registrarConfirmacaoManual } from './lib/confirmacaoManual.js';
 import { confirmarPagamentoCliente } from './ConfirmacaoPagamentoClienteService.js';
 import { atualizarGuiaComEvidencia, exigirSnapshotGuia, erroGuiaAlterada } from "./atualizarGuiaComEvidencia.js";
 import { prisma } from "../../infrastructure/db/prisma.js";
@@ -127,7 +128,8 @@ async function updateGuidePaymentStatus(guideId, data) {
  *
  * @param {{guideId: string, userId: string, pagoEm?: Date|null}} p
  */
-export async function markGuidePaidManual({ db = prisma, esperado, guideId, userId, pagoEm = null, comprovante = null, preservarBaixa = false }) {
+export async function markGuidePaidManual({ db = prisma, esperado, guideId, userId, pagoEm = null, comprovante = null, preservarBaixa = false, provisaoId }) {
+  if (db === prisma || !userId) throw erroGuiaAlterada();
   const data = {
     paymentStatus: "PAID",
     paymentStatusSource: "MANUAL",
@@ -135,16 +137,22 @@ export async function markGuidePaidManual({ db = prisma, esperado, guideId, user
     paymentConfirmedByUserId: String(userId),
     serproLastCheckResult: "MANUAL_CONFIRMED",
   };
-  if (esperado) {
-    await db.$queryRaw`SELECT id FROM "Guide" WHERE id = ${guideId} FOR UPDATE`;
-  }
-  if (comprovante || preservarBaixa) {
-    return atualizarGuiaComEvidencia(db, guideId, anterior => ({
-      ...(preservarBaixa && anterior.baixada ? {} : data),
-      ...(comprovante ? { extracted: { ...(anterior.extracted || {}), comprovante: comprovanteParaRegistro(comprovante) } } : {}),
-    }), { esperado, include: { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } } });
-  }
-  return atualizarGuiaComEvidencia(db, guideId, () => data, { esperado, include: { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } } });
+  await db.$queryRaw`SELECT id FROM "Guide" WHERE id = ${guideId} FOR UPDATE`;
+  let anterior;
+  const guia = await atualizarGuiaComEvidencia(db, guideId, atual => {
+    if (atual.status !== 'PROCESSED' || atual.extracted?.ordemDeclaracaoLpPendente
+        || (atual.paymentStatus === 'PAID' && atual.paymentStatusSource !== 'CLIENTE')
+        || (preservarBaixa && (atual.baixada || atual.lancamentoId))) throw erroGuiaAlterada();
+    anterior = atual;
+    return {
+      ...data,
+      ...(comprovante ? { extracted: { ...(atual.extracted || {}), comprovante: comprovanteParaRegistro(comprovante) } } : {}),
+    };
+  }, { esperado, include: { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } } });
+  await registrarConfirmacaoManual(db, anterior, guia, {
+    userId, origem: preservarBaixa ? 'GUIA' : 'BAIXA', provisaoId,
+  });
+  return guia;
 }
 
 // R25: o relato e a baixa real ficam vinculados; PAID sozinho não converte legados.
@@ -155,14 +163,22 @@ export async function markGuidePaidByCliente({ guideId, companyId, userId, pagoE
 
 export async function markGuidePaidBySerpro({ guideId, esperado, guiaEsperada, assertActive }) {
   const now = new Date();
-  return atualizarPagamentoDaDeclaracao(guideId, atual => atual.baixada || atual.paymentStatus === "PAID" || atual.clienteConfirmouEm ? { serproLastCheckedAt: now } : ({
-    paymentStatus: "PAID",
-    paymentStatusSource: "SERPRO",
-    serproLastCheckedAt: now,
-    serproLastCheckResult: "NOT_FOUND",
-    paymentConfirmedAt: null,
-    paymentConfirmedByUserId: null,
-  }), esperado, { guiaEsperada, assertActive });
+  return atualizarPagamentoDaDeclaracao(guideId, atual => {
+    // O índice positivo da declaração é prova independente. Uma baixa ou
+    // confirmação manual anterior conserva a data e a autoria originais.
+    if (atual.paymentStatus === 'PAID' && atual.paymentStatusSource === 'MANUAL') {
+      return { paymentStatusSource: 'SERPRO', serproLastCheckedAt: now };
+    }
+    if (atual.baixada || atual.paymentStatus === 'PAID' || atual.clienteConfirmouEm) return { serproLastCheckedAt: now };
+    return {
+      paymentStatus: 'PAID',
+      paymentStatusSource: 'SERPRO',
+      serproLastCheckedAt: now,
+      serproLastCheckResult: 'NOT_FOUND',
+      paymentConfirmedAt: null,
+      paymentConfirmedByUserId: null,
+    };
+  }, esperado, { guiaEsperada, assertActive });
 }
 
 // Q40: pagamento confirmado pelo comprovante oficial (PAGTOWEB/COMPARRECADACAO).
@@ -212,7 +228,18 @@ export async function markGuideOverdueBySerpro({ guideId }) {
  * distinção fica no REGISTRO — o `paymentStatus` continua `OPEN`, que é o estado em que a guia já
  * estava, e nada aqui marca inadimplência.
  */
-export async function markGuideOpenBySerpro({ guideId, checkResult = "FOUND", esperado, guiaEsperada, assertActive }) {
+export async function markGuideOpenBySerpro({ guideId, checkResult = "FOUND", esperado, guiaEsperada, assertActive, recalculo }) {
+  if (recalculo) {
+    const { protegerRecalculo } = await import('./protegerRecalculo.js');
+    const agora = new Date();
+    return prisma.$transaction(tx => atualizarGuiaComEvidencia(tx, guideId, () => ({
+      paymentStatus: 'OPEN', paymentStatusSource: 'SERPRO', serproLastCheckedAt: agora,
+      serproLastSeenAt: agora, serproLastCheckResult: checkResult,
+    }), {
+      esperado: recalculo.emitida,
+      autorizar: guia => protegerRecalculo(tx, guia, { ...recalculo, apresentada: recalculo.emitida }),
+    }), { isolationLevel: 'Serializable' });
+  }
   const now = new Date();
   return atualizarPagamentoDaDeclaracao(guideId, atual => atual.baixada || atual.paymentStatus === "PAID" || atual.clienteConfirmouEm ? { serproLastCheckedAt: now } : {
     paymentStatus: "OPEN",

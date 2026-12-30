@@ -1305,3 +1305,20 @@ Cenários de aceite
 - AE82-03 · Revogar durante a consulta de pagamento. Não gravar a confirmação nem retornar o documento. Em exclusão ou substituição, rejeitar mudança de empresa ou versão e preservar o estado anterior.
 - AE82-04 · Revogar entre reserva e despacho em reenvio individual, lote e agenda. Recusar sem transporte ou exposição de dados, preservando a tentativa anterior. Lote com outra operação autorizada prossegue para ela.
 - AE82-05 · Conferir documento, permissão e autorização na execução, inclusive por canal. Repetição não duplica efeitos. Não atribuir ao usuário uma seleção diferente daquela que confirmou.
+
+### 44.4. Confirmação, estorno e recálculo de guias — Focal99, 29/12/2026
+
+Decisão do proprietário para os caminhos de pagamento do PR 335. Complementa 5, 8, 21, 26, 42, 43.10, 43.14, 44.2 e 44.3.
+
+- Limitar a consulta e a gravação à empresa, obrigação, competência, parcela e versão documental selecionadas. Conferir autorização vigente e identidade na gravação sob proteção transacional. A seleção mensal vale também para o processamento em lote e a atualização de estados das parcelas.
+- Contador e assistente autorizado podem confirmar manualmente sem anexar comprovante. Preservar autor, instante, origem, estado e versão. Manter R25 no Portal e no WhatsApp com baixa automática da declaração explícita e autenticada do cliente, log e conferência posterior. Um anexo isolado não equivale a essa declaração.
+- Para confirmação automática baseada em comprovante, comprovar integridade, contribuinte, documento, obrigação, período e correspondência financeira conforme a fonte. Divergência, ambiguidade ou leitura incompleta exigem conferência. Preservar a possibilidade de confirmação manual e a autoridade das fontes oficiais independentes.
+- Qualquer pagamento confirmado, integral ou parcial, bloqueia o recálculo da guia correspondente. Preservar baixas e histórico em substituição, retificação, exclusão e recuperação. A confirmação nunca acompanha outro documento automaticamente.
+- O contador autorizado pode desfazer uma confirmação manual equivocada pelo fluxo de estorno. Registrar motivo, responsável, data e hora, estado anterior e vínculo com a confirmação original. Preservar o histórico, pagamentos bancários e provas oficiais independentes. O recálculo só volta a ser elegível sem pagamento confirmado remanescente e satisfeitas as demais condições.
+
+Cenários de regressão
+
+- PG99-01 · Selecionar outubro e manter novembro intacto. Disputar atualização de estado com baixa em outra conexão e com revogação.
+- PG99-02 · Recusar PDF inválido, de outro contribuinte, documento, competência, tributo ou valor. Manter a ação manual autorizada e a R25.
+- PG99-03 · Confirmar sem anexo e estornar com motivo. Conferir autoria, repetição, falha transacional, isolamento e bloqueio por evidência oficial.
+- PG99-04 · Baixa parcial na provisão de DAS sem vínculo direto impede recálculo. Estornar um dos pagamentos e testar o saldo remanescente. Substituição ou pagamento concorrente impede reabertura tardia.

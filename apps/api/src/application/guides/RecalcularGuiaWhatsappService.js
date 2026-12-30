@@ -16,20 +16,21 @@ export async function recalcularGuiaNoServico(guia, contato, client) {
   const { registrarRecalculoGuia } = await import('./RegistroRecalculoGuia.js');
   const { markGuideOpenBySerpro } = await import('./GuidePaymentStatusService.js');
   const especie = especieDoRecalculo(guia);
+  const recalculo = { apresentada: guia, canal: 'whatsapp', contatoId: contato.id, telefone: contato.telefoneE164, userId: contato.userId };
   let id = guia.id;
   await comContextoSerpro({ origem: 'whatsapp:recalcular', userId: contato.userId || null, forcar: false }, async () => {
     if (especie === ESPECIE_RECALCULO.DARF_PRESUMIDO) {
       const { reemitirDarfLp } = await import('../fiscal/lp/LucroPresumidoProvisaoService.js');
-      await reemitirDarfLp({ portalClientId: guia.portalClientId, competencia: guia.competencia, guideId: guia.id, contatoId: contato.id });
+      await reemitirDarfLp({ portalClientId: guia.portalClientId, competencia: guia.competencia, guideId: guia.id, recalculo, contatoId: contato.id });
     } else {
       const { capturePgdasGuideForCompany } = await import('../fiscal/serpro/CaptureSerproGuidesService.js');
       const { SERPRO_PGDASD_SERVICE_COBRANCA } = await import('../fiscal/serpro/SerproPgdasdService.js');
-      const r = await capturePgdasGuideForCompany({ portalClientId: guia.portalClientId, competencia: guia.competencia, existingGuideId: guia.id, serviceId: SERPRO_PGDASD_SERVICE_COBRANCA });
+      const r = await capturePgdasGuideForCompany({ portalClientId: guia.portalClientId, competencia: guia.competencia, existingGuideId: guia.id, recalculo, serviceId: SERPRO_PGDASD_SERVICE_COBRANCA });
       id = r.guide.guideId;
     }
   });
-  await registrarRecalculoGuia(client, { guiaAnterior: guia, guiaId: id, especie, userId: contato.userId });
-  await markGuideOpenBySerpro({ guideId: id });
+  await registrarRecalculoGuia(client, { recalculo, guiaAnterior: guia, guiaId: id, especie, userId: contato.userId });
+  await markGuideOpenBySerpro({ recalculo, guideId: id });
   return client.guide.findFirst({ where: { id, portalClientId: guia.portalClientId, competencia: guia.competencia } });
 }
 

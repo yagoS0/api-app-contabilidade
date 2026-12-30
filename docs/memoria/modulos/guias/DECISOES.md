@@ -15,3 +15,11 @@ Valide a redação, a vigência e o estado de aprovação na [fonte oficial](../
 29/12/2026 · [44.3](../../../../REGRAS_OPERACIONAIS.md) · Escritório único. Mestre e contador ativos alcançam todas as empresas atuais e futuras dentro das permissões funcionais. Assistente requer atribuição ativa e cliente requer vínculo ativo de cliente. Cadastro por permissão funcional e gestão de usuários e atribuições pelo mestre.
 
 29/12/2026 · [44.3](../../../../REGRAS_OPERACIONAIS.md) · Focal92. O proprietário vinculou a confirmação à versão exata e à autorização vigente na gravação. A preservação histórica do pagamento anterior não quita o documento substituto.
+
+Focal99 · 29/12/2026 · [44.4](../../../../REGRAS_OPERACIONAIS.md) · Confirmação manual autorizada sem comprovante, estorno auditado e proteção de pagamentos integrais ou parciais. Mantida a baixa automática R25 com conferência posterior.
+
+### Focal100 · 29/12/2026 · Desfazer confirmação
+
+O proprietário aprovou o conceito do modal para desfazer uma confirmação manual da guia, conforme [44.4](../../../../REGRAS_OPERACIONAIS.md). Mostrar empresa, identificação da guia, tributo, competência, valor, confirmação original, data e responsável. Exigir motivo e avisar que a ação não cancela pagamentos bancários. Ações **Cancelar** e **Desfazer confirmação**.
+
+O desenho e a implementação visual ficam para outra rodada. A rota de estorno de confirmação manual é distinta da ação **Desfazer baixa** da Circular. A aprovação conceitual preserva as permissões e regras operacionais vigentes.

@@ -32,3 +32,7 @@ PG92-01 a 03 · PagamentoEmpresarial90.postgres.test.js usa conexões independen
 - PG92-01 · Revogar acesso entre consulta e gravação e comprovar ausência de confirmação. No lote preservar empresas autorizadas.
 - PG92-02 · Substituir ou excluir o documento em outra conexão, inclusive trocando o PDF no mesmo ID. Preservar o histórico, sem atribuir pagamento à nova versão.
 - PG92-03 · Disputar a confirmação, repetir a solicitação e simular falha antes do commit. Conferir rollback, recuperação e isolamento.
+
+Focal99 · PG99-01 a PG99-04 · Ver [44.4](../../../../REGRAS_OPERACIONAIS.md), PagamentoEmpresarial90.postgres.test.js, recalculoEstadoParcela96.test.js e pagtoWebNegativa.test.js. Conferir revogação, concorrência, versão, estorno, saldo parcial e preservação da R25.
+
+PG99-02 · pagtoWebNegativa.test.js cobre mesmo total com códigos previdenciários distintos e troca de encargos, além de documento mensal do Simples com código e denominação coerentes ou conflitantes. A prova sintética não homologa o formato real.

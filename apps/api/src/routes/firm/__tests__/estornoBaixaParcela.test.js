@@ -49,6 +49,7 @@ jest.mock("../../../infrastructure/db/prisma.js", () => {
   return {
     __tx: tx,
     prisma: {
+      appSetting: tx.appSetting,
       accountingEntry: {
         findFirst: jest.fn(async () => null),
         findMany: jest.fn(async () => []),

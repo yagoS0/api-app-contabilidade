@@ -1,3 +1,4 @@
+import { protegerRecalculo } from '../../guides/protegerRecalculo.js';
 import { consultarDisponibilidadePgdas } from '../../../composition/documentosPgdas.js';
 import { whereDasSalvo, selecionarDasDisponivel } from './pgdasDocumentos.js';
 import { custodiaDasConfere } from '../../../modules/fiscal/publicPgdas.js';
@@ -74,6 +75,7 @@ export async function capturePgdasGuideForCompany({
   competencia,
   contratanteCnpj,
   existingGuideId = null,
+  recalculo,
   autorIdRecuperacao,
   serviceId = null,
   dataConsolidacao,
@@ -84,7 +86,7 @@ export async function capturePgdasGuideForCompany({
   validacaoDocumental = null,
 }) {
   if ((atualizar || existingGuideId || dataConsolidacao) && !contextoSerproAtual().atualizar) {
-    return comContextoSerpro({ ...contextoSerproAtual(), atualizar: true }, () => capturePgdasGuideForCompany({ portalClientId, competencia, contratanteCnpj, existingGuideId, autorIdRecuperacao, serviceId, dataConsolidacao, emailStatusOverride, atualizar, somenteDocumentos, somenteRecuperacaoLocal, validacaoDocumental }));
+    return comContextoSerpro({ ...contextoSerproAtual(), atualizar: true }, () => capturePgdasGuideForCompany({ portalClientId, competencia, contratanteCnpj, existingGuideId, recalculo, autorIdRecuperacao, serviceId, dataConsolidacao, emailStatusOverride, atualizar, somenteDocumentos, somenteRecuperacaoLocal, validacaoDocumental }));
   }
   const normalizedCompanyId = String(portalClientId || "").trim();
   const normalizedCompetencia = normalizeCompetencia(competencia);
@@ -120,6 +122,7 @@ export async function capturePgdasGuideForCompany({
     if (!anterior || anterior.portalClientId !== normalizedCompanyId || anterior.competencia !== normalizedCompetencia
       || anterior.tipo !== 'SIMPLES' || anterior.parcelamentoId || anterior.numeroParcela)
       throw Object.assign(new Error('Referência de recálculo incompatível.'), { code: 'GUIDE_CNPJ_MISMATCH', status: 409 });
+    if (recalculo) await protegerRecalculo(prisma, anterior, recalculo);
     referenciaAtual = anterior;
   }
   const cancelada=await prisma.guide.findFirst({where:{portalClientId:normalizedCompanyId,competencia:normalizedCompetencia,tipo:'SIMPLES',parcelamentoId:null,numeroParcela:null,parcela:null,status:'CANCELLED'},orderBy:{updatedAt:'desc'}});
@@ -274,6 +277,7 @@ export async function capturePgdasGuideForCompany({
 
   const { guide: preparada, now } = await persistirDocumentoDasComGuias({
     existingGuideId,
+    ...(recalculo && { snapshotEsperado: referenciaAtual, autorizarEscrita: (tx, guia) => protegerRecalculo(tx, guia, recalculo) }),
     autorIdRecuperacao: autorInclusao,
     portalClient,
     mapped,
@@ -289,6 +293,11 @@ export async function capturePgdasGuideForCompany({
   await registrarCustodiaDasPgdas({portalClientId:normalizedCompanyId,competencia:normalizedCompetencia,
     numeroDeclaracao:validacaoDocumental.numeroDeclaracao,cnpj:portalClient.cnpj,autorId:contextoSerproAtual().userId},preparada);
   const guide=await prisma.guide.findUnique({where:{id:preparada.id}});
+  if (recalculo) {
+    if (!guide?.hash || guide.hash !== preparada.hash || guide.id !== referenciaAtual.id)
+      throw Object.assign(new Error('A guia mudou durante o recálculo.'), { code: 'GUIA_ALTERADA', status: 409 });
+    recalculo.emitida = guide;
+  }
   const { circular, accounting } = await contabilizarDasCapturadoComLegado({
     portalClient,
     normalizedCompetencia,

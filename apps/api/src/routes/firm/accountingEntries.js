@@ -3374,7 +3374,13 @@ export function createAccountingEntriesRouter({ log }) {
         try {
           await prisma.$transaction(async tx => {
             await autorizarPagamentoEmpresa(portalClientId, req.auth.user.id, tx);
-            await markGuidePaidManual({ db: tx, esperado: guia, guideId: guia.id, userId: req.auth.user.id, pagoEm: data });
+            // A baixa já foi gravada. Um estorno concorrente não pode deixar
+            // uma confirmação nova sem a provisão paga que lhe deu origem.
+            const [paga] = await tx.$queryRaw`SELECT id FROM accounting_entries
+              WHERE id = ${entryId} AND "portalClientId" = ${portalClientId}
+              AND "statusPagamento" = 'PAGO' FOR UPDATE`;
+            if (!paga || result.novoStatus !== 'PAGO') throw Object.assign(new Error('Baixa alterada.'), { code: 'GUIA_ALTERADA' });
+            await markGuidePaidManual({ db: tx, esperado: guia, guideId: guia.id, userId: req.auth.user.id, pagoEm: data, provisaoId: entryId });
           });
         } catch (err) {
           avisoGuia = 'Baixa lançada. A guia não foi marcada como paga. Atualize a página e confira o documento.';

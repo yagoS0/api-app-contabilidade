@@ -105,7 +105,7 @@ async function confirmarPagamentoGuiaInterna({ guideId, guiaEsperada, userId = n
   let result;
   try {
     await assertActive();
-    result = await confirmarPagamento({ contribuinteCnpj, numeroDocumento, logger });
+    result = await confirmarPagamento({ contribuinteCnpj, numeroDocumento, guide, logger });
   } catch (err) {
     if ([403,409].includes(err.status)) throw err;
     logger?.warn?.(
@@ -176,7 +176,7 @@ async function confirmarPagamentoDas({ guide, contribuinteCnpj, userId, logger, 
   if (!scheduledAt && INTEGRACAO_SERPRO_PAGTOWEB && numeroDocumento) {
     await assertActive();
     try {
-      const resposta = await confirmarPagamento({ contribuinteCnpj, numeroDocumento, logger });
+      const resposta = await confirmarPagamento({ contribuinteCnpj, numeroDocumento, guide, logger });
       if (resposta?.pago) result = resposta;
     } catch (err) {
       logger?.warn?.({ code: err?.code, guideId: guide.id }, "PAGTOWEB: comprovante do DAS não obtido (segue como pago)");
@@ -242,16 +242,24 @@ export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany:
   // ela, parcela ingerida antes do vencimento ficava `PREVISTA` para sempre.
   // ⚠ Best-effort: é atualização de rótulo, não ato fiscal. Falhar aqui não pode impedir a
   // confirmação de pagamento, que é o trabalho de verdade desta rotina.
-  try {
-    const rec = { atualizadas: 0 };
-    for (const id of (authorizeCompany && !portalClientId ? filtroRotina.portalClientId.in : [portalClientId])) {
+  const rec = { atualizadas: 0 };
+  for (const id of (portalClientId ? [portalClientId] : filtroRotina.portalClientId.in)) {
+    try {
       await authorizeCompany?.(id);
-      rec.atualizadas += (await recalcularEstadosParcelasEmAberto({ portalClientId: id })).atualizadas;
+      const resultado = await recalcularEstadosParcelasEmAberto({
+        portalClientId: id, competencia,
+        assertActive: async tx => {
+          await assertActive(tx);
+          await authorizeCompany?.(id, tx);
+        },
+      });
+      rec.atualizadas += resultado.atualizadas;
+    } catch (err) {
+      if (portalClientId && [403, 409].includes(err.status)) throw err;
+      logger?.warn?.({ err: err?.message }, "parcelas: recálculo de estado falhou (segue com a confirmação)");
     }
-    if (rec.atualizadas) logger?.info?.(rec, "parcelas: estado recalculado contra o calendário");
-  } catch (err) {
-    logger?.warn?.({ err: err?.message }, "parcelas: recálculo de estado falhou (segue com a confirmação)");
   }
+  if (rec.atualizadas) logger?.info?.(rec, "parcelas: estado recalculado contra o calendário");
 
   const where = {
     source: "SERPRO",
@@ -325,7 +333,7 @@ export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany:
   }
 
   const parcelas = INTEGRACAO_SERPRO_PARCELAMENTO
-    ? await confirmarPagamentosParcelasEmLote({ porEmpresa: Boolean(portalClientId), authorizeCompany, portalClientIds: portalClientId ? [portalClientId] : filtroRotina?.portalClientId.in, logger, assertActive, scheduledAt })
+    ? await confirmarPagamentosParcelasEmLote({ competencia, porEmpresa: Boolean(portalClientId), authorizeCompany, portalClientIds: portalClientId ? [portalClientId] : filtroRotina?.portalClientId.in, logger, assertActive, scheduledAt })
     : { total: 0, results: [], skipped: "integracao_parcelamento_desabilitada" };
   results.push(...parcelas.results);
   firstError ||= parcelas.results.find(r => r.status === "error")?.error || null;

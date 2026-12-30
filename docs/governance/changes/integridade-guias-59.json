@@ -429,5 +429,16 @@
     "tests": "25/25 no piloto de VM após integração. Memória seletiva validada. Reutilizar 828 resultados locais do Focal92 conforme impacto. Revalidar CI na árvore integrada.",
     "rollback": "Reverter isoladamente a adequação do teste se necessário. Preservar acervo, regras operacionais e memória de ambos os trabalhos.",
     "limits": "72 obrigações e 16 complementos mantidos. Sem Oficial023. Diagnóstico do PDF somente em leitura."
+  },
+  "correction099": {
+    "base": "1c06d98a46b3eb197e3590dbd4bb47ad38dfd507",
+    "reference": "e1ccef9fb332f8d04654f206b67394aa6c71b7afa09041c15f573b1f8e3ddb98",
+    "review": "Revisão 99 desfavorável à árvore 43940b0e. Ajuste posterior de composição de INSS e classificação do DAS via publicPgdas.js, 6 falhas reproduzidas e 128 testes aprovados. Requer nova revisão antes de commit e push.",
+    "scope": "Oficial023. Guias e Fiscal conferem comprovante e versão. Parcelamento limita competência e serializa a mudança de estado. Contabilidade grava estornos manuais vinculados.",
+    "consumers": "Rotas firm, cliente, assistência WhatsApp, processamento em lote e agendado. Manter R25, carteira 44.3 e dados da versão anterior.",
+    "operationalImpact": "44.4 e PG99-01 a PG99-04. POST de estorno de confirmação manual com motivo e versão, sem interface nova. Sem migração.",
+    "tests": "PagamentoEmpresarial90.postgres, pagtoWebNegativa, recalculoEstadoParcela96, regressões de estorno e canais. Dados sintéticos.",
+    "limits": "72 obrigações, 16 complementos. Sem Oficial024. Armazenamento privado e retenção a comprovar antes de publicar. Sem limpeza.",
+    "rollback": "Reverter incremento de forma coordenada, preservando eventos de auditoria e pagamentos. Não habilitar operações afetadas sem nova validação."
   }
 }

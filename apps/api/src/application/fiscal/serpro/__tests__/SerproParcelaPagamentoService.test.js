@@ -157,3 +157,46 @@ test('revogação na transação da parcela impede a alteração do pagamento', 
   expect(prisma.parcela.updateMany).toHaveBeenCalledTimes(1);
   expect(prisma.parcela.updateMany.mock.calls[0][0].data).not.toHaveProperty('pagamentoStatus');
 });
+
+test("competência mensal limita a seleção no banco antes da consulta, inclusive para parcelas sem guia", async () => {
+  const p = item({ competencia: "2026-09" });
+  prisma.parcela.findMany.mockResolvedValueOnce([p]).mockResolvedValueOnce([]);
+  prisma.parcela.findFirst.mockResolvedValue(p);
+  await confirmarPagamentosParcelasEmLote({ portalClientIds: ["empresa"], competencia: "2026-09" });
+  expect(prisma.parcela.findMany.mock.calls[0][0].where).toMatchObject({
+    competencia: "2026-09", anoMesParcela: { equals: "202609", lte: "202609" },
+  });
+  expect(consultar).toHaveBeenCalledTimes(1);
+});
+
+test("retificação do mês da guia entre seleção e leitura recusa a consulta paga", async () => {
+  const p = item({ competencia: "2026-09", guiaId: "g",
+    guia: { id: "g", updatedAt: revisao, portalClientId: "empresa", parcelamentoId: "contrato", competencia: "2026-08" } });
+  prisma.parcela.findMany.mockResolvedValueOnce([p]).mockResolvedValueOnce([]);
+  prisma.parcela.findFirst.mockResolvedValue(p);
+  await expect(confirmarPagamentosParcelasEmLote({ portalClientIds: ["empresa"], porEmpresa: true,
+    authorizeCompany: jest.fn(), competencia: "2026-09" })).rejects.toMatchObject({status: 409});
+  expect(consultar).not.toHaveBeenCalled();
+  expect(prisma.parcela.updateMany).not.toHaveBeenCalled();
+});
+
+test("retorno sem pagamento não libera recálculo nem apaga indício de pagamento parcial", async () => {
+  const p = item({ pagamentoStatus: "DIVERGENTE", pagamentoErro: "PAGAMENTO_PARCIAL", pagamentoEvidencia: { valorPago: 35 } });
+  prisma.parcela.findFirst.mockResolvedValue(p);
+  consultar.mockResolvedValue({ raw: { ...raw, dados: { ...raw.dados, dataPagamento: null, valorPagoArrecadacao: null } } });
+  const r = await confirmarPagamentoParcela({ portalClientId: "empresa", parcelaId: "p" });
+  expect(r).toMatchObject({ pago: false, motivo: "PAGAMENTO_PARCIAL", status: "DIVERGENTE" });
+  for (const [{ data }] of prisma.parcela.updateMany.mock.calls) {
+    expect(data.pagamentoErro).toBe("PAGAMENTO_PARCIAL");
+    expect(data).not.toHaveProperty("pagamentoEvidencia");
+  }
+});
+
+test("quitação posterior mantém prova do pagamento parcial", async () => {
+  const anterior = { valorPago: 35 };
+  prisma.parcela.findFirst.mockResolvedValue(item({ pagamentoStatus: "DIVERGENTE", pagamentoErro: "PAGAMENTO_PARCIAL", pagamentoEvidencia: anterior }));
+  await confirmarPagamentoParcela({ portalClientId: "empresa", parcelaId: "p" });
+  expect(prisma.parcela.updateMany.mock.calls.at(-1)[0].data).toMatchObject({
+    pagamentoStatus: "CONFIRMADO", pagamentoErro: null, pagamentoEvidencia: { parcialAnterior: anterior },
+  });
+});

@@ -1,3 +1,4 @@
+import { EstornoRecusado, estornarConfirmacaoManual } from '../../application/accounting/EstornoBaixaService.js';
 import { validarDocumentoIdentificacao } from '../../application/guides/validarDocumentoIdentificacao.js';
 import { dasMensal } from '../../modules/fiscal/publicPgdas.js';
 import { randomUUID } from 'node:crypto';
@@ -4172,6 +4173,28 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     }, "Consultar pagamento da guia")
   );
 
+  router.post('/guides/:guideId/confirm-payment/estorno', requireAccountType('FIRM'), async (req, res) => {
+    const { guide, status, error } = await getGuideWithFirmAccess({ guideId: req.params.guideId, user: req.auth.user });
+    if (!guide) return res.status(status).json({ error });
+    const userId = req.auth.user.id;
+    try {
+      await autorizarPagamentoEmpresa(guide.portalClientId, userId, prisma, 'ACCOUNTANT', guide);
+      const { motivo, updatedAt, hash } = req.body || {};
+      if (updatedAt !== guide.updatedAt?.toISOString() || hash !== (guide.hash ?? null))
+        return res.status(409).json({ error: 'GUIA_ALTERADA', message: MENSAGEM_GUIA_ALTERADA });
+      const result = await estornarConfirmacaoManual({
+        guia: guide, motivo, userId,
+        assertActive: tx => autorizarPagamentoEmpresa(guide.portalClientId, userId, tx, 'ACCOUNTANT', guide),
+      });
+      return res.json(result);
+    } catch (err) {
+      if (err instanceof EstornoRecusado)
+        return res.status(err.code === 'MOTIVO_OBRIGATORIO' ? 400 : 409).json({ error: err.code, message: err.message });
+      if ([403,409].includes(err.status)) return res.status(err.status).json({ error: err.code, message: err.message });
+      throw err;
+    }
+  });
+
   router.post(
     "/guides/:guideId/confirm-payment",
     requireAccountType("FIRM"),
@@ -4216,18 +4239,19 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           if (!current.guide) return res.status(current.status).json({ error: current.error });
           exigirSnapshotGuia(current.guide, scoped.guide);
           const r = await confirmarPagamento({
+            guide: scoped.guide,
             contribuinteCnpj: scoped.guide.cnpj,
             numeroDocumento: numeroDoc,
             logger: log,
           });
           if (r?.pago && r?.comprovante) comprovante = r.comprovante;
-          else if (!r?.pago) comprovanteAviso = r?.mensagem || "Comprovante não localizado no SERPRO.";
+          else if (!r?.pago) comprovanteAviso = "Comprovante não localizado no SERPRO.";
         } else {
           comprovanteAviso = "Guia sem número de documento — não dá pra buscar o comprovante.";
         }
       } catch (err) {
         if (err.status === 409) return res.status(409).json({ error: err.code, message: MENSAGEM_GUIA_ALTERADA });
-        comprovanteAviso = `Não foi possível consultar o comprovante: ${err?.message || err}`;
+        comprovanteAviso = "Não foi possível validar o comprovante. Confira o pagamento manualmente.";
         log.warn({ err: err?.message, guideId: scoped.guide.id }, "PAGTOWEB: consulta falhou (segue com confirmação manual)");
       }
 
@@ -4354,14 +4378,16 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         // ⚠⚠ A DARF DO PRESUMIDO ENTROU (decisão do dono, 27/08/2026) e tem OUTRO caminho: uma
         // chamada só (`GERARGUIA31`), sem reconsultar a declaração — recalcular pede a GUIA de
         // novo, e a apuração declarada não mudou.
+        const recalculo = { apresentada: scoped.guide, canal: 'escritorio', userId: req.auth.user.id };
         if (especie === ESPECIE_RECALCULO.DARF_PRESUMIDO) {
           const darf = await comContextoSerpro(contexto, () => reemitirDarfLp({
             portalClientId: scoped.guide.portalClientId,
             competencia: scoped.guide.competencia,
             guideId: scoped.guide.id,
+            recalculo,
           }));
-          await registrarRecalculoGuia(prisma, { guiaAnterior: scoped.guide, guiaId: scoped.guide.id, especie, userId: req.auth?.user?.id });
-          await markGuideOpenBySerpro({ guideId: scoped.guide.id });
+          await registrarRecalculoGuia(prisma, { recalculo, guiaAnterior: scoped.guide, guiaId: scoped.guide.id, especie, userId: req.auth?.user?.id });
+          await markGuideOpenBySerpro({ recalculo, guideId: scoped.guide.id });
           const emailResult = await reenviarGuiaRecalculada(req, scoped.guide.id, scoped.guide.portalClientId);
           if (emailResult?.results?.[0]?.code === 'forbidden') return res.status(403).json({error:'forbidden'});
           return res.json({
@@ -4385,10 +4411,11 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           portalClientId: scoped.guide.portalClientId,
           competencia: scoped.guide.competencia,
           existingGuideId: scoped.guide.id,
+          recalculo,
           serviceId,
         }));
-        await registrarRecalculoGuia(prisma, { guiaAnterior: scoped.guide, guiaId: result.guide.guideId, especie, userId: req.auth?.user?.id });
-        await markGuideOpenBySerpro({ guideId: result.guide.guideId });
+        await registrarRecalculoGuia(prisma, { recalculo, guiaAnterior: scoped.guide, guiaId: result.guide.guideId, especie, userId: req.auth?.user?.id });
+        await markGuideOpenBySerpro({ recalculo, guideId: result.guide.guideId });
 
         const emailResult = await reenviarGuiaRecalculada(req, result.guide.guideId, scoped.guide.portalClientId);
         if (emailResult?.results?.[0]?.code === 'forbidden') return res.status(403).json({error:'forbidden'});
@@ -4401,6 +4428,8 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           emailDispatch: emailResult,
         });
       } catch (err) {
+        if ([403, 409].includes(err.status) && ['forbidden','GUIA_COM_PAGAMENTO','GUIA_ALTERADA'].includes(err.code))
+          return res.status(err.status).json({ ok: false, error: err.code, message: err.message });
         const code = err?.code || "SERPRO_PGDASD_RECALCULATE_FAILED";
         const message = err?.message || "Falha ao recalcular guia PGDAS-D no SERPRO.";
         if (code === 'REGIME_INVALIDO_LP') return res.status(409).json({ ok: false, error: code, message, apuracao: err.apuracao });
@@ -4813,7 +4842,6 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
         // com juros/multa, mesmo que o cliente tenha pago no prazo). Bloqueia antes de sincronizar.
         const existingInss = await prisma.guide.findFirst({
           where: { portalClientId: portalCompanyId, tipo: "INSS", competencia, status: "PROCESSED" },
-          select: { id: true, portalClientId: true, competencia: true, valor: true, paymentStatus: true },
         });
         if (existingInss && isGuidePaid(existingInss)) {
           return res.status(409).json({
@@ -4823,21 +4851,26 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
           });
         }
 
+        const recalculo = existingInss && req.body?.atualizar === true
+          ? { apresentada: existingInss, canal: 'inss', userId: req.auth.user.id } : null;
         const result = await comContextoSerpro({ origem: "firm_captura_inss", userId: req.auth?.user?.id }, () => syncSerproInssForCompany({
           portalClientId: portalCompanyId,
           competencia,
           atualizar: req.body?.atualizar === true,
+          ...(recalculo && { recalculo }),
           contratanteCnpj: contratanteCnpj || undefined,
         }));
 
         if (req.body?.atualizar === true && existingInss && result?.guide?.guideId && result?.inss?.status === "EMITTED") {
-          await registrarRecalculoGuia(prisma, { guiaAnterior: existingInss, guiaId: result.guide.guideId, especie: "INSS", userId: req.auth?.user?.id });
+          await registrarRecalculoGuia(prisma, { recalculo, guiaAnterior: existingInss, guiaId: result.guide.guideId, especie: "INSS", userId: req.auth?.user?.id });
         }
 
         // Auto-send REMOVIDO. Guia INSS fica em emailStatus=PENDING aguardando
         // envio em lote via página `Envio de e-mails em lote`.
         return res.json({ ok: true, result, emailDispatch: null });
       } catch (err) {
+        if ([403, 409].includes(err.status) && ['forbidden','GUIA_COM_PAGAMENTO','GUIA_ALTERADA'].includes(err.code))
+          return res.status(err.status).json({ ok: false, error: err.code, message: err.message });
         const code = err?.code || "SERPRO_DCTFWEB_SYNC_FAILED";
         const message = err?.message || "Falha ao sincronizar INSS no SERPRO.";
 

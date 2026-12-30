@@ -1,3 +1,7 @@
+import { markGuideOpenBySerpro } from '../../guides/GuidePaymentStatusService.js';
+import { registrarRecalculoGuia } from '../../guides/RegistroRecalculoGuia.js';
+import { protegerRecalculo } from '../../guides/protegerRecalculo.js';
+import { recalcularEstadosParcelasEmAberto } from '../../accounting/parcelamento/ParcelamentoV2Service.js';
 import request from 'supertest';
 import express from 'express';
 import { randomUUID, createHash } from 'node:crypto';
@@ -245,6 +249,94 @@ suite('AE82-03 · PAGTOWEB por empresa com duas conexões', () => {
     });
     await confirmarManual(empresa, g).expect(409);
     expect(mockConsulta).toHaveBeenCalledTimes(1);
+    expect(await current(g)).toEqual(substituta);
+  });
+  test('F99 baixa parcial de DAS sem sourceGuideId bloqueia recálculo até o último pagamento ser estornado', async () => {
+    const empresa = await criarEmpresaFiscalDas(db);
+    const g = await guia(empresa, 'SIMPLES');
+    const entrada = { portalClientId: empresa.id, competencia, data: new Date(), historico: 'F99',
+      tipo: 'PROVISAO', statusPagamento: 'PARCIAL', subtipo: 'DAS' };
+    const parcial = await peer.accountingEntry.create({data: entrada});
+    const integral = await peer.accountingEntry.create({data: {...entrada, statusPagamento:'PAGO', sourceGuideId:g.id}});
+    const validar = () => db.$transaction(tx => protegerRecalculo(tx, g, {
+      apresentada:g, canal:'escritorio', userId:empresa.fixtureActor,
+    }));
+    await expect(validar()).rejects.toMatchObject({code:'GUIA_COM_PAGAMENTO'});
+    await peer.accountingEntry.update({where:one(integral),data:{statusPagamento:'ABERTO'}});
+    await expect(validar()).rejects.toMatchObject({code:'GUIA_COM_PAGAMENTO'});
+    await peer.accountingEntry.update({where:one(parcial),data:{statusPagamento:'ABERTO'}});
+    await expect(validar()).resolves.toBeUndefined();
+    expect(await current(g)).toEqual(g);
+  });
+
+  test('F99 baixa em outra conexão entre seleção e escrita preserva parcela e não toca outro mês', async () => {
+    const empresa = await criarEmpresaFiscalDas(db);
+    const portalClientId = empresa.id;
+    const acordo = await db.parcelamento.create({data:{portalClientId, label:'F99',kind:'SIMPLES'}});
+    async function incluir(mes, numeroParcela) {
+      const g = await guia(empresa,'SIMPLES');
+      const campos = {portalClientId, parcelamentoId:acordo.id, competencia:mes, anoMesParcela:mes.replace('-',''), numeroParcela};
+      await db.guide.update({where:one(g),data:{...campos,parcelaEstado:'PREVISTA'}});
+      await db.parcela.create({data:{...campos,guiaId:g.id}});
+      return g;
+    }
+    const g = await incluir(competencia,1);
+    const outra = await incluir('2026-11',2);
+    const antes = await current(outra);
+    const args = {portalClientId,competencia,agora:new Date('2026-12-01')};
+    const assertActive = jest.fn(async () => {
+      await peer.guide.update({where:one(g),data:{parcelaEstado:'PAGA_A_CONFERIR'}});
+    });
+    await expect(recalcularEstadosParcelasEmAberto({...args,assertActive})).resolves.toMatchObject({atualizadas:0});
+    expect(assertActive).toHaveBeenCalledTimes(1);
+    expect((await current(g)).parcelaEstado).toBe('PAGA_A_CONFERIR');
+    expect(await current(outra)).toEqual(antes);
+    await expect(recalcularEstadosParcelasEmAberto({...args,competencia:'2026-11'})).resolves.toMatchObject({atualizadas:1});
+  });
+
+  test('F99 confirmação manual sem arquivo e estorno justificado preservam autoria e impedem repetição', async () => {
+    const empresa = await criarEmpresaFiscalDas(db);
+    const g = await guia(empresa);
+    mockConsulta.mockResolvedValue({pago:false});
+    await confirmarManual(empresa, g).expect(200);
+    const paga = await current(g);
+    expect(paga).toMatchObject({paymentStatus:'PAID',paymentStatusSource:'MANUAL',paymentConfirmedByUserId:empresa.fixtureActor});
+    const estornar = motivo => client(empresa.fixtureActor).post('/firm/guides/' + g.id + '/confirm-payment/estorno')
+      .send({updatedAt:paga.updatedAt,hash:paga.hash,motivo});
+    await estornar('').expect(400);
+    expect(await current(g)).toEqual(paga);
+    await estornar('Engano na confirmação').expect(200);
+    const restaurada = await current(g);
+    expect(restaurada.paymentStatus).toBe('OPEN');
+    await estornar('Engano na confirmação').expect(409);
+    expect(await current(g)).toEqual(restaurada);
+    const eventos = await db.appSetting.findMany({where:{key:{startsWith:'contabil:manual:guia:'+empresa.id+':'+g.id+':'}}});
+    expect(eventos.filter(e=>e.key.includes(':estorno:'))).toHaveLength(1);
+    expect(eventos.filter(e=>e.key.includes(':confirmacao:'))).toHaveLength(1);
+  });
+  test('F99 pagamento posterior à emissão impede reabertura tardia e estorno de prova independente', async () => {
+    const empresa = await criarEmpresaFiscalDas(db);
+    const g = await guia(empresa, 'SIMPLES');
+    const recalculo = { apresentada:g, emitida:g, canal:'escritorio', userId:empresa.fixtureActor };
+    await registrarRecalculoGuia(db, { recalculo, guiaAnterior:g, guiaId:g.id, especie:'DAS_SIMPLES', userId:empresa.fixtureActor });
+    const paga = await peer.guide.update({where:one(g),data:{paymentStatus:'PAID',paymentStatusSource:'SERPRO',paymentConfirmedAt:new Date()}});
+    await expect(markGuideOpenBySerpro({guideId:g.id,recalculo})).rejects.toMatchObject({status:409});
+    await client(empresa.fixtureActor).post('/firm/guides/' + g.id + '/confirm-payment/estorno')
+      .send({updatedAt:paga.updatedAt,hash:paga.hash,motivo:'Solicitação indevida'}).expect(409);
+    expect(await current(g)).toEqual(paga);
+  });
+
+  test('F99 permissão revogada e documento substituído não permitem o registro posterior', async () => {
+    const empresa = await criarEmpresaFiscalDas(db);
+    const g = await guia(empresa, 'SIMPLES');
+    const recalculo = { apresentada:g, emitida:g, canal:'escritorio', userId:empresa.fixtureActor };
+    const salvar = () => registrarRecalculoGuia(db, { recalculo, guiaAnterior:g, guiaId:g.id, especie:'DAS_SIMPLES', userId:empresa.fixtureActor });
+    await peer.user.update({where:{id:empresa.fixtureActor},data:{status:'inactive'}});
+    await expect(salvar()).rejects.toMatchObject({status:403});
+    expect(await current(g)).toEqual(g);
+    await peer.user.update({where:{id:empresa.fixtureActor},data:{status:'active'}});
+    const substituta = await peer.guide.update({where:one(g),data:{hash:hash(bytes())}});
+    await expect(salvar()).rejects.toMatchObject({status:409});
     expect(await current(g)).toEqual(substituta);
   });
 });

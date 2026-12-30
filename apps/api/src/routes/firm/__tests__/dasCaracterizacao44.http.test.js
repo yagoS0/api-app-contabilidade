@@ -81,7 +81,7 @@ test.each([['OVERDUE', 'GERARDASCOBRANCA17', true], ['OPEN', 'GERARDAS12', false
   const result = await request(app('admin')).post(recalcPath).send({ portalClientId: 'other' });
   expect(result.status).toBe(200);
   expect(result.body).toEqual({ ok: true, especie: 'DAS_SIMPLES', vencida, result: { guide: { guideId: 'g1' }, accounting: { ok: true } }, emailDispatch: { sent: 1 } });
-  expect(capturePgdasGuideForCompany).toHaveBeenCalledWith({ portalClientId: 'a', competencia: '2026-10', existingGuideId: 'g1', serviceId });
+  expect(capturePgdasGuideForCompany).toHaveBeenCalledWith({ portalClientId: 'a', competencia: '2026-10', existingGuideId: 'g1', recalculo: { apresentada: expect.objectContaining({id:'g1'}), canal:'escritorio',userId:'u1' }, serviceId });
   expect(capturedContext).toMatchObject({ origem: 'guias:recalcular', userId: 'u1' });
   expect(registrarRecalculoGuia.mock.invocationCallOrder[0]).toBeLessThan(markGuideOpenBySerpro.mock.invocationCallOrder[0]);
   expect(markGuideOpenBySerpro.mock.invocationCallOrder[0]).toBeLessThan(runGuideEmailWorkerSelected.mock.invocationCallOrder[0]);
