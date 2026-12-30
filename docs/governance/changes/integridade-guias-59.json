@@ -414,5 +414,20 @@
     "limitations": "Falha no commit após upload pode deixar objeto sem vínculo. Documento antigo sem identidade suficiente requer nova conferência.",
     "rollback": "Reverter o incremento coordenado de cliente e API, preservar lançamentos e histórico privado, revalidar antes de liberar qualquer versão.",
     "operationalImpact": "Correção de conformidade com 21 (R25 e T23), 42 e 44.3. Preservar a confirmação histórica sem atribuir quitação ao novo documento. Revalidar o acesso na gravação. Nenhuma mudança de política ou de perfil."
+  },
+  "correction094": {
+    "base": "3cc8a2c095fc8d85357b364f86ce2de33efc240c",
+    "main": "22b037ab71ae54789b6a7971c040a455a31dbb01",
+    "pr": 335,
+    "scope": "Reconciliação documental do PR340 e atualização dos nomes exportados nas simulações da VM do piloto. Sem impacto operacional. Preservados o produto, as asserções, o controlador e os vínculos de design.",
+    "rules": [
+      "39",
+      "42",
+      "44.2",
+      "44.3"
+    ],
+    "tests": "25/25 no piloto de VM após integração. Memória seletiva validada. Reutilizar 828 resultados locais do Focal92 conforme impacto. Revalidar CI na árvore integrada.",
+    "rollback": "Reverter isoladamente a adequação do teste se necessário. Preservar acervo, regras operacionais e memória de ambos os trabalhos.",
+    "limits": "72 obrigações e 16 complementos mantidos. Sem Oficial023. Diagnóstico do PDF somente em leitura."
   }
 }

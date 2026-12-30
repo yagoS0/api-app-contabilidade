@@ -126,10 +126,10 @@ const doubles = new Map([
 ]);
 // Os demais imports de GuideService não fazem parte da leitura documental.
 for (const [id, names] of Object.entries({
-  'application/guides/ConfirmacaoPagamentoClienteService.js': ['reconfirmacaoPagamentoTx','listarConfirmacoesPagamento','resumoConfirmacaoPagamento','versaoPagamentoGuia'],
+  'application/guides/ConfirmacaoPagamentoClienteService.js': ['mesmaRevisaoConfirmada','versaoConfirmacaoCliente','reconfirmacaoPagamentoTx','listarConfirmacoesPagamento','resumoConfirmacaoPagamento','versaoPagamentoGuia'],
   'application/guides/EnvioGuiaService.js': ['enviosPorGuia','foiEnviadaComLegado','STATUS_TERMINAL'],
   'application/whatsapp/errosMeta.js': ['podeTentarDeNovoPeloCodigo'],
-  'application/guides/guideContract.js': ['fileNameForGuide','normalizeCompetencia','normalizeGuideType','SELECT_PARCELAMENTO_DA_GUIA','whereGuiaPendenteDeEnvio'],
+  'application/guides/guideContract.js': ['getGuideNumeroDocumento','fileNameForGuide','normalizeCompetencia','normalizeGuideType','SELECT_PARCELAMENTO_DA_GUIA','whereGuiaPendenteDeEnvio'],
   'application/guides/GuidePaymentStatusService.js': ['canGuideConfirmPayment','canGuideRecalculate','isGuideOverdue','vencimentoDaGuia','avisoDeRecalculo','especieDoRecalculo'],
 })) doubles.set(id, Object.fromEntries(names.map(name => [name, undefined])));
 // O linker pode pedir a mesma dependência antes de readFile terminar.

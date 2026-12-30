@@ -1,0 +1,17 @@
+{
+  "summary": "Acervos visuais de Contador e Emissor com consulta seletiva nos seis módulos e no guia frontend.",
+  "risk": "low",
+  "domains": [
+    "documentation"
+  ],
+  "baseCommit": "1dddb06f86adb47f6d0c370f172e516066f3fd47",
+  "operationalImpact": "Sem alteração operacional. Referências visuais com homologação pendente e requisitos futuros sem efeito no produto.",
+  "tests": [
+    "Conferência de integridade SHA-256 dos dois acervos e validação de 100 referências internas.",
+    "Verificação de sintaxe dos scripts da galeria e simulação de integração dos três contextos comuns com 5cf4419e."
+  ],
+  "humanDecisions": [
+    "O proprietário solicitou publicar os dois designs em main e vincular à memória antes da implementação, preservando a Apuração."
+  ],
+  "rollback": "Reverter apenas o incremento documental do acervo e seus links preservando edições posteriores."
+}

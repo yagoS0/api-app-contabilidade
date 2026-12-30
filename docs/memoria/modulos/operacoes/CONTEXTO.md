@@ -1,5 +1,7 @@
 # Operações · contexto
 
+Antes de implementar a interface, consulte apenas a tela afetada em [Operações e tabela](../../../design/referencias-20261229/contador/docs/telas/01-operacoes.md) · [Visão geral](../../../design/referencias-20261229/contador/docs/telas/02-visao-geral.md). Confira o estado de aprovação. Propostas e capturas históricas não autorizam mudanças.
+
 Agrega os estados por empresa e competência. Confira as fontes de cada ação, filtro e contador.
 
 Entrada para localizar o fluxo na candidata — `apps/web`. Confirme a implementação e os consumidores no SHA de trabalho.

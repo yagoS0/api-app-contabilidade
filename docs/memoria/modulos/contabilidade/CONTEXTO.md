@@ -1,5 +1,7 @@
 # Contabilidade e Circular · contexto
 
+Antes de implementar a interface, consulte apenas a tela afetada em [A lançar](../../../design/referencias-20261229/contador/docs/telas/03-a-lancar.md). Confira o estado de aprovação. Propostas e capturas históricas não autorizam mudanças.
+
 Provisão, baixa, conciliação e fechamento. Separe documento, obrigação e pagamento.
 
 No Lucro Presumido, `fiscal/lp/LucroPresumidoProvisaoService.js` coordena a prova, o histórico da versão substituída e a preparação documental. `accounting/GuideToProvisionService.js` reconcilia provisões com o principal por tributo e chama `fiscal/lp/circularDeclaracaoLp.js` na mesma transação. A origem é `apps/api/src/application`.
