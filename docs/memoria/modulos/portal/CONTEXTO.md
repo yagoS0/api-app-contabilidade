@@ -7,3 +7,5 @@ Entrada para localizar o fluxo na candidata — `apps/portal-cliente-web`. Confi
 Para login consulte seguranca/login.md. Para emissão consulte emissor. Para acesso a guia consulte guias.
 
 [Regras](REGRAS.md) · [Módulo](README.md)
+
+Antes de implementar a interface, consulte apenas a tela afetada em [Portal e Emissor](../../../design/referencias-20261229/emissor/docs/00-indice.md). Confira o estado de aprovação. Propostas e capturas históricas não autorizam mudanças.

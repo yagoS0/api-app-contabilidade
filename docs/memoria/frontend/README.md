@@ -2,6 +2,8 @@
 
 [Índice](../README.md) · [Critérios de design](../../../docs/design-review.md) · [Login](../seguranca/login.md) · [Erros](../engenharia/erros.md)
 
+Antes de implementar, siga o link da tela no CONTEXTO do módulo ou use o [índice visual](../../design/referencias-20261229/README.md). Confira decisões e pendências. Se a tela não tiver aprovação, preserve a interface vigente e peça a decisão de design.
+
 ## Escolher o aplicativo
 
 O escritório usa `apps/web` e o cliente usa `apps/portal-cliente-web`. Ambos têm `src/features`, `src/components`, `src/styles` e `src/api/real/realApi.js`. Localize o componente pela tela e siga a chamada até o endpoint. Verifique a versão da candidata e o CLAUDE.md aplicável. Um contrato compartilhado pode afetar os dois clientes.

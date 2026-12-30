@@ -7,3 +7,5 @@ Entrada para localizar o fluxo na candidata — `apps/api/src/application/notas`
 Alterou o DAS ou o envio? consulte guias. Mudou um indicador da tabela? consulte operacoes.
 
 [Regras](REGRAS.md) · [Módulo](README.md)
+
+Antes de implementar a interface, consulte apenas a tela afetada em [Apuração e retificação](../../../design/referencias-20261229/contador/docs/telas/05-apuracao.md). Confira o estado de aprovação. Propostas e capturas históricas não autorizam mudanças.

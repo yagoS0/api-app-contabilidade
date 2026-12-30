@@ -1,0 +1,110 @@
+[
+  {
+    "nome_original": "Captura de tela 2026-12-04 065749.webp",
+    "versao_referencia": "V1",
+    "descricao": "Prestador e tomador: estrutura inicial; cadastro expandido e regras editáveis.",
+    "dimensoes_px": [
+      636,
+      849
+    ],
+    "arquivo": "capturas/historico/01-prestador-tomador.webp",
+    "incluido": true,
+    "sha256": "16509f1019707b3f411add695743a001b1df48b845c65ce6c61bcd0c4e861b16"
+  },
+  {
+    "nome_original": "Captura de tela 2026-12-04 065811.webp",
+    "versao_referencia": "V1",
+    "descricao": "Prestação, país, particularidade e valores; versão inicial.",
+    "dimensoes_px": [
+      597,
+      876
+    ],
+    "arquivo": "capturas/historico/02-prestacao-valores.webp",
+    "incluido": true,
+    "sha256": "e86a22753031223fdc9911e5d1f1edf98c22622d3a5d3f35648aa7749744fc19"
+  },
+  {
+    "nome_original": "Captura de tela 2026-12-04 065832.webp",
+    "versao_referencia": "V1",
+    "descricao": "Complementos e retenções manuais simuladas: não usar como regra fiscal.",
+    "dimensoes_px": [
+      613,
+      888
+    ],
+    "arquivo": "capturas/historico/03-complementares-retencoes.webp",
+    "incluido": true,
+    "sha256": "a938faa7c68c0b5555e8d793e6593148e585c68154a8aabd69359c986365a9b0"
+  },
+  {
+    "nome_original": "Captura de tela 2026-12-04 065851.webp",
+    "versao_referencia": "V1",
+    "descricao": "Resumo lateral, ações finais e informações fiscais fictícias; acesso fiscal revisado depois.",
+    "dimensoes_px": [
+      915,
+      894
+    ],
+    "arquivo": "capturas/historico/04-resumo-fiscal.webp",
+    "incluido": true,
+    "sha256": "ac8b0bfb45d0c1bc749711120c2c745ec9fe6f503f58bcff5f9bc5d2f9e41e30"
+  },
+  {
+    "nome_original": "image(20261204-104713).webp",
+    "versao_referencia": "V2",
+    "descricao": "Retenções demonstrativas determinadas pelo perfil; revisão solicitada pelo usuário.",
+    "dimensoes_px": [
+      603,
+      770
+    ],
+    "arquivo": "capturas/historico/05-retencoes-calculadas.webp",
+    "incluido": true,
+    "sha256": "70b77254657643f7da8bf88ba97d06b6fc46bcd1abf1e0ddcef3efcb21c5c789"
+  },
+  {
+    "nome_original": "image(20261204-164304).webp",
+    "versao_referencia": "V3",
+    "descricao": "Excesso de seções recolhíveis explicitamente rejeitado.",
+    "dimensoes_px": [
+      818,
+      719
+    ],
+    "arquivo": "capturas/historico/06-acordeoes.webp",
+    "incluido": true,
+    "sha256": "ec08eb8ae2cb4328746ce0272c58b50130cd7f99d716e2aed8f426a77320be20"
+  },
+  {
+    "nome_original": "image(2).webp",
+    "versao_referencia": "V4",
+    "descricao": "Último recorte recuperado do formulário compacto; referência visual prioritária; parte inferior não capturada.",
+    "dimensoes_px": [
+      543,
+      891
+    ],
+    "arquivo": "capturas/referencia/07-formulario-compacto.webp",
+    "incluido": true,
+    "sha256": "17e75fffab09f0b22c609f462d0c41918c0dadbb84854c73d567ab91c500f41c"
+  },
+  {
+    "nome_original": "image(20261204-210342).webp",
+    "versao_referencia": "C0",
+    "descricao": "Configuração existente do contador; contém identificação empresarial; excluída.",
+    "dimensoes_px": [
+      1827,
+      872
+    ],
+    "arquivo": null,
+    "incluido": false,
+    "sha256": null
+  },
+  {
+    "nome_original": "image(20261204-210403).webp",
+    "versao_referencia": "C0",
+    "descricao": "Cadastro fiscal existente; contém dados empresariais; excluída.",
+    "dimensoes_px": [
+      979,
+      807
+    ],
+    "arquivo": null,
+    "incluido": false,
+    "sha256": null
+  }
+]

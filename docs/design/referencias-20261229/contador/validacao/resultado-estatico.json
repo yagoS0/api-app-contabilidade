@@ -1,0 +1,382 @@
+{
+  "scope": "Validação estática e integridade; sem validação browser",
+  "checks": [
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/apuracao-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Cópia desktop: apuracao-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/retencoes-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Cópia desktop: retencoes-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/a-lancar-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Cópia desktop: a-lancar-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/operacoes-tabela-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Cópia desktop: operacoes-tabela-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/tentativa-contabilizacao-03.png"
+    },
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/tentativa-contabilizacao-02.png"
+    },
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/tentativa-contabilizacao-01.png"
+    },
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/mockup-operacoes-visao-geral.png"
+    },
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/mockup-painel-empresas.png"
+    },
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/mockup-dashboard-navy.png"
+    },
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/visao-geral-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Cópia desktop: visao-geral-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/operacoes-rotina-base.png"
+    },
+    {
+      "ok": true,
+      "message": "Cópia desktop: operacoes-rotina-base.png"
+    },
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/mockup-tabela-colunas.png"
+    },
+    {
+      "ok": true,
+      "message": "Bytes e SHA-256: assets/originais/mockup-visao-geral-vencimentos.png"
+    },
+    {
+      "ok": true,
+      "message": "IDs HTML únicos"
+    },
+    {
+      "ok": true,
+      "message": "Link HTML: acervo.css"
+    },
+    {
+      "ok": true,
+      "message": "Link HTML: dados.js"
+    },
+    {
+      "ok": true,
+      "message": "Link HTML: acervo.js"
+    },
+    {
+      "ok": true,
+      "message": "Link HTML: ../README.md"
+    },
+    {
+      "ok": true,
+      "message": "Link HTML: ../docs/INDICE.md"
+    },
+    {
+      "ok": true,
+      "message": "Link HTML: ../docs/DECISOES.md"
+    },
+    {
+      "ok": true,
+      "message": "Link HTML: ../docs/VERSOES.md"
+    },
+    {
+      "ok": true,
+      "message": "Link HTML: ../docs/PADROES_E_FIDELIDADE.md"
+    },
+    {
+      "ok": true,
+      "message": "Link HTML: ../assets/inventario.json"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: state"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: detail"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: close"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: versions"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: dialog-body"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: spots"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: dialog-title"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: screen"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: nav"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: journey"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: original"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: toggle"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: doclink"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: note"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: subtitle"
+    },
+    {
+      "ok": true,
+      "message": "ID utilizado pelo JS: title"
+    },
+    {
+      "ok": true,
+      "message": "Ficha navegação: 01-operacoes"
+    },
+    {
+      "ok": true,
+      "message": "Ficha navegação: 02-visao-geral"
+    },
+    {
+      "ok": true,
+      "message": "Ficha navegação: 03-a-lancar"
+    },
+    {
+      "ok": true,
+      "message": "Ficha navegação: 04-emissor-retencoes"
+    },
+    {
+      "ok": true,
+      "message": "Ficha navegação: 05-apuracao"
+    },
+    {
+      "ok": true,
+      "message": "Imagem referenciada: operacoes-rotina-base.png"
+    },
+    {
+      "ok": true,
+      "message": "Imagem referenciada: operacoes-tabela-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Imagem referenciada: operacoes-rotina-base.png"
+    },
+    {
+      "ok": true,
+      "message": "Imagem referenciada: operacoes-tabela-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Imagem referenciada: visao-geral-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Imagem referenciada: visao-geral-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Imagem referenciada: a-lancar-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Imagem referenciada: a-lancar-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Imagem referenciada: retencoes-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Imagem referenciada: retencoes-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Imagem referenciada: apuracao-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Imagem referenciada: apuracao-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: telas/01-operacoes.md#rotina-mensal"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: ../assets/originais/operacoes-rotina-base.png"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: telas/01-operacoes.md#tabela"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: ../assets/originais/operacoes-tabela-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: telas/01-operacoes.md#guias"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: telas/02-visao-geral.md#rotina-individual"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: ../assets/originais/visao-geral-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: telas/02-visao-geral.md#situacao-da-empresa"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: telas/02-visao-geral.md#anotacoes-avisos-e-pedidos"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: telas/03-a-lancar.md"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: ../assets/originais/a-lancar-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: telas/04-emissor-retencoes.md"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: ../assets/originais/retencoes-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: telas/05-apuracao.md#pagina-principal"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: ../assets/originais/apuracao-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: telas/05-apuracao.md#calcular"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: telas/05-apuracao.md#classificacao-das-receitas"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: telas/05-apuracao.md#confirmar"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: telas/05-apuracao.md#transmitir-e-retificar"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: ../prototipo/index.html#operacoes"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: ../prototipo/index.html#visao-geral"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: ../prototipo/index.html#a-lancar"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: ../prototipo/index.html#emissor-retencoes"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação INDICE.md: ../prototipo/index.html#apuracao"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação 04-emissor-retencoes.md: ../../assets/originais/retencoes-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação 01-operacoes.md: ../../assets/originais/operacoes-rotina-base.png"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação 01-operacoes.md: ../../assets/originais/operacoes-tabela-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação 05-apuracao.md: ../../assets/originais/apuracao-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação 03-a-lancar.md: ../../assets/originais/a-lancar-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "Link documentação 02-visao-geral.md: ../../assets/originais/visao-geral-base.webp"
+    },
+    {
+      "ok": true,
+      "message": "14 originais"
+    }
+  ],
+  "visual_test": "PENDENTE: binário Chromium indisponível; abertura local bloqueada no navegador alternativo."
+}
