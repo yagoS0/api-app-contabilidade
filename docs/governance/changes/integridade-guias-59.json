@@ -440,5 +440,21 @@
     "tests": "PagamentoEmpresarial90.postgres, pagtoWebNegativa, recalculoEstadoParcela96, regressões de estorno e canais. Dados sintéticos.",
     "limits": "72 obrigações, 16 complementos. Sem Oficial024. Armazenamento privado e retenção a comprovar antes de publicar. Sem limpeza.",
     "rollback": "Reverter incremento de forma coordenada, preservando eventos de auditoria e pagamentos. Não habilitar operações afetadas sem nova validação."
+  },
+  "correction102": {
+    "base": "f4bfa3da268d80d4e2b263a8aa9a5ca8d5aad1d0",
+    "scope": "CI 52663659593, API batch 30. Atualizar somente provas da reconfirmação de baixa. Sem mudança operacional, produtiva ou de governança.",
+    "rules": [
+      "5",
+      "21",
+      "39",
+      "42",
+      "44.3",
+      "44.4"
+    ],
+    "owners": "Guias e Operações. Consumo pela confirmação manual do escritório e pelo estorno contábil.",
+    "tests": "evidenciaPagamento e PagamentoEmpresarial90.postgres. Simulação sem transação deve falhar. Escrita sob trava não substitui baixa. Repetição autorizada pela rota conserva data, autor, comprovante e evento único. Negar após perda de acesso. PostgreSQL isolado, serviços externos simulados.",
+    "reference": "Revisão documental independente 101 favorável à âncora f4bfa3da. Apenas status e snapshotSha256 da referência diferem no recorte protegido. Seção 44.4 idêntica à fonte canônica.",
+    "rollback": "Reverter somente os testes e este registro. Preservar a autorização transacional e o histórico."
   }
 }

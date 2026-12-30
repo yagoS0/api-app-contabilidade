@@ -216,6 +216,28 @@ suite('AE82-03 · PAGTOWEB por empresa com duas conexões', () => {
     expect(mockConsulta).toHaveBeenCalledTimes(2);
   });
 
+  test('PG102 reconfirmar a mesma baixa é idempotente mesmo com outro contador autorizado', async () => {
+    const empresa = await criarEmpresaFiscalDas(db);
+    const outro = await criarEmpresaFiscalDas(db);
+    const g = await guia(empresa);
+    await confirmarManual(empresa, g).expect(200);
+    const baixa = await peer.guide.update({ where: one(g), data: { baixada: true, dataBaixa: new Date('2026-11-12') } });
+    const eventos = () => peer.appSetting.findMany({ where: { key: { startsWith:
+      'contabil:manual:guia:' + empresa.id + ':' + g.id + ':confirmacao:' } } });
+    const originais = await eventos();
+    expect(originais).toHaveLength(1);
+    expect(baixa).toMatchObject({ paymentStatus: 'PAID', paymentConfirmedByUserId: empresa.fixtureActor,
+      paymentConfirmedAt: new Date('2026-11-12'), extracted: { comprovante: { total: 100 } } });
+    await confirmarManual(outro, baixa).expect(200);
+    expect(await current(g)).toEqual(baixa);
+    expect(await eventos()).toEqual(originais);
+    expect(mockConsulta).toHaveBeenCalledTimes(1);
+    await peer.user.update({ where: { id: outro.fixtureActor }, data: { role: 'assistente' } });
+    await confirmarManual(outro, baixa).expect(403);
+    expect(await current(g)).toEqual(baixa);
+    expect(await eventos()).toEqual(originais);
+  });
+
   test('manual recusa versão ausente, antiga ou hash divergente antes de consultar e preserva pagamento já lançado', async () => {
     const empresa = await criarEmpresaFiscalDas(db);
     const g = await guia(empresa);

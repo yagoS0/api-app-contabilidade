@@ -25,12 +25,32 @@ test("consulta sem data não fabrica instante da confirmação como pagamento", 
   expect(r.paymentConfirmedAt).toBeNull();
 });
 
-test("reconfirmar guia não sobrescreve data/autoria da baixa já registrada", async () => {
-  guia = { ...guia, baixada: true, paymentConfirmedAt: new Date("2026-07-17"), paymentConfirmedByUserId: "contador" };
-  const r = await markGuidePaidManual({ guideId: "g1", userId: "outro", pagoEm: new Date("2026-07-18"), comprovante, preservarBaixa: true });
-  expect(r.paymentConfirmedByUserId).toBe("contador");
-  expect(r.paymentConfirmedAt).toEqual(new Date("2026-07-17"));
-  expect(r.extracted.comprovante.total).toBe(1000);
+test("confirmação manual sem transação é recusada antes de qualquer escrita", async () => {
+  await expect(markGuidePaidManual({ guideId: "g1", userId: "outro", preservarBaixa: true }))
+    .rejects.toMatchObject({ code: "GUIA_ALTERADA", status: 409 });
+  expect(prisma.guide.findUnique).not.toHaveBeenCalled();
+  expect(prisma.guide.updateMany).not.toHaveBeenCalled();
+});
+
+test("baixa já registrada impede nova escrita manual sob trava e preserva data, autoria e comprovante", async () => {
+  guia = { ...guia, status: "PROCESSED", baixada: true, paymentStatus: "PAID", paymentStatusSource: "MANUAL",
+    paymentConfirmedAt: new Date("2026-07-17"), paymentConfirmedByUserId: "contador",
+    extracted: { ...guia.extracted, comprovante: comprovanteParaRegistro(comprovante) } };
+  const anterior = structuredClone(guia);
+  const tx = { guide: prisma.guide, $queryRaw: jest.fn().mockResolvedValue([{ id: guia.id }]),
+    appSetting: { create: jest.fn(), upsert: jest.fn() } };
+  await expect(markGuidePaidManual({ db: tx, esperado: anterior, guideId: guia.id, userId: "outro",
+    pagoEm: new Date("2026-07-18"), comprovante: { ...comprovante, total: 900 }, preservarBaixa: true }))
+    .rejects.toMatchObject({ code: "GUIA_ALTERADA", status: 409 });
+  expect(tx.$queryRaw.mock.calls[0][0].join("?")).toContain("FOR UPDATE");
+  expect(tx.guide.findUnique).toHaveBeenCalledTimes(1);
+  expect(tx.guide.updateMany).not.toHaveBeenCalled();
+  expect(tx.appSetting.create).not.toHaveBeenCalled();
+  expect(tx.appSetting.upsert).not.toHaveBeenCalled();
+  expect(guia).toEqual(anterior);
+  expect(guia.paymentConfirmedByUserId).toBe("contador");
+  expect(guia.paymentConfirmedAt).toEqual(new Date("2026-07-17"));
+  expect(guia.extracted.comprovante.total).toBe(1000);
 });
 
 test("baixa existente conserva data e autoria quando comprovante é localizado depois", async () => {
