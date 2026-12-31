@@ -46,6 +46,12 @@
 .fs12-acoes { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
 .fs12-historico { margin-top: var(--space-4, 16px); overflow-wrap: anywhere; }
 .fs12-historico summary { cursor: pointer; min-height: 44px; padding-block: var(--space-2, 8px); }
+.fs12-fontes fieldset { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.fs12-fontes legend { max-width: 100%; padding-inline: 4px; font-weight: 500; }
+.fs12-fontes label { display: block; margin-block: 8px; }
+.fs12-fontes select, .fs12-fontes textarea, .fs12-fontes input[type="date"] { display: block; margin-top: 4px; }
+.fs12-fontes :is(select, textarea, input):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.fs12-fontes input[type="checkbox"] { accent-color: var(--accent-cyan); margin-right: 6px; }
 @media (max-width: 600px) {
   .fs12-declaratoria button { min-height: 44px; }
   .fs12-acoes > button { width: 100%; }

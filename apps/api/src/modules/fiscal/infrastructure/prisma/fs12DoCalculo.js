@@ -3,7 +3,7 @@ import { criarPersistenciaFs12 } from './fs12DaApuracao.js';
 import { erroFs12 } from '../../domain/serieManualFs12.js';
 
 // B3.3 has no evidence adapter/dispatch wired here. All fiscal facts fail closed by default.
-export function criarPersistenciaFs12DoCalculo({ db = prisma, tx, validarSnapshot, lerEvidenciaFiscal = async () => null } = {}) {
+export function criarPersistenciaFs12DoCalculo({ db = prisma, tx, validarSnapshot, conferirFontes, lerEvidenciaFiscal = async () => null } = {}) {
   const executar = (cliente, fn, escrita) => criarPersistenciaFs12({
     // Reuse canonical B31 authorization/context ports on exactly this transaction.
     $transaction: async callback => {
@@ -14,7 +14,7 @@ export function criarPersistenciaFs12DoCalculo({ db = prisma, tx, validarSnapsho
         throw e;
       }
     },
-  }).transacionar(base => fn({ ...base,
+  }, { conferirFontes }).transacionar(base => fn({ ...base,
     lerCalculoConfirmado: async entrada => {
       if (escrita) await cliente.$queryRaw`SELECT id FROM apuracao_snapshots WHERE "portalClientId" = ${entrada.portalClientId} AND competencia = ${entrada.competencia} FOR UPDATE`;
       const snapshot = await cliente.apuracaoSnapshot.findUnique({ where: {

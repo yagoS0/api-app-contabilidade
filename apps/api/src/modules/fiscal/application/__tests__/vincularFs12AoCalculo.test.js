@@ -17,6 +17,16 @@ function fixture() {
   const entrada = { autorId: 'u', portalClientId: 'p', competencia: '2026-11', calculoId: 'calculo-1', revisaoEsperada: 1, contextoHash: hash(contexto) };
   return { p, deps, entrada, rows, calculo, revisao };
 }
+test('mudança das fontes auditadas bloqueia novo cálculo e vínculo sem alterar revisão histórica', async () => {
+  const f = fixture(), original = JSON.stringify(f.revisao);
+  f.p.validarFontes = jest.fn(async () => {});
+  await prepararFs12ParaNovoCalculo(f.entrada, f.deps);
+  expect(f.p.validarFontes).toHaveBeenCalledWith(f.revisao);
+  f.p.validarFontes.mockRejectedValue(Object.assign(new Error('Fonte substituída'), { code: 'FS12_CALCULO_CONFLITO' }));
+  await expect(prepararFs12ParaNovoCalculo(f.entrada, f.deps)).rejects.toMatchObject({ code: 'FS12_CALCULO_CONFLITO' });
+  await expect(vincularFs12AoCalculo(f.entrada, f.deps)).rejects.toMatchObject({ code: 'FS12_CALCULO_CONFLITO' });
+  expect(f.p.inserirVinculo).not.toHaveBeenCalled(); expect(JSON.stringify(f.revisao)).toBe(original);
+});
 test('preparo somente leitura e vínculo/replay exatos nunca autorizam efeito fiscal', async () => {
   const f = fixture();
   expect(await prepararFs12ParaNovoCalculo(f.entrada, f.deps)).toMatchObject({ revisaoFs12: 1, autorizaEfeitoFiscal: false, serie: [{ mes: '2026-11', valorCentavos: 0 }] });

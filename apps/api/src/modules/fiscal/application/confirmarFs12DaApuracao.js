@@ -15,18 +15,23 @@ export async function confirmarFs12DaApuracao(entrada, { transacionar }) {
     const escopo = { portalClientId: entrada.portalClientId, companyId: contexto.empresaId, competencia: entrada.competencia };
     const anteriorComando = await portas.lerComando({ ...escopo, chaveIdempotencia });
     const serieRecebida = Array.isArray(entrada.serie) ? [...entrada.serie].sort((a, b) => String(a?.mes).localeCompare(String(b?.mes))) : entrada.serie;
-    const comandoHash = portas.hash({ ...escopo, autorId: entrada.autorId, revisaoEsperada, contextoRevisao, serie: serieRecebida, motivo });
+    const comandoHash = portas.hash({ ...escopo, autorId: entrada.autorId, revisaoEsperada, contextoRevisao, serie: serieRecebida, motivo,
+      ...(entrada.fontes ? { fontes: entrada.fontes } : {}) });
     if (anteriorComando) {
       if (anteriorComando.comandoHash !== comandoHash) throw erroFs12('FS12_IDEMPOTENCIA_CONFLITO', 'Esta chave já foi usada com outro conteúdo.', 409);
       return { confirmacao: anteriorComando, replay: true, autorizaEfeitoFiscal: false };
     }
     if (portas.hash(contexto) !== contextoRevisao) throw erroFs12('FS12_CONTEXTO_ALTERADO', 'O cadastro mudou. Recarregue o contexto antes de conferir novamente.', 409);
     const { politica, serie } = validarSerieManualFs12(contexto, entrada.serie);
+    const provaFontes = entrada.fontes ? await portas.conferirFontes(entrada, politica.janela.competencias) : null;
+    if (provaFontes && (entrada.fontes.fontesHash !== provaFontes.fontesHash || !provaFontes.resultado.completa || portas.hash(provaFontes.resultado.serie) !== portas.hash(serie)))
+      throw erroFs12('FS12_FONTES_DIVERGENTES', 'Os valores da série não correspondem às fontes conferidas.', 409);
     const ultima = await portas.lerUltima(escopo);
     if ((ultima?.revisao || 0) !== revisaoEsperada) throw erroFs12('FS12_REVISAO_CONFLITO', 'Outra revisão foi confirmada. Recarregue antes de confirmar.', 409);
     const confirmacao = await portas.inserir({ ...escopo, revisao: revisaoEsperada + 1,
       serie, politicaVersao: politica.versao, contexto, contextoRevisao,
       serieHash: portas.hash(serie), comandoHash, autorId: entrada.autorId, chaveIdempotencia, motivo });
+    if (provaFontes) await portas.registrarFontes(confirmacao, provaFontes);
     return { confirmacao, replay: false, autorizaEfeitoFiscal: false };
   }, { escrita: true });
 }

@@ -183,7 +183,7 @@ export function createOperationsBatchService({ db, tasks = createManualTaskServi
       await put(tx, key(id), batch);
       await tx.appSetting.create({ data: { key: receipt, value: { hash: payload, batchId: id } } });
       return { batch, fresh: true };
-    }));
+    }), { autorId: userId });
     if (accepted.fresh) await schedule(accepted.batch);
     return get({ userId, batchId: accepted.batch.id });
   }

@@ -99,6 +99,8 @@ const real = new Set([
   'composition/leiturasCorrecaoValorGuia.js',
   'modules/accounting/public.js',
   'modules/accounting/application/contabilizarDasCapturado.js',
+  'modules/accounting/infrastructure/prisma/leituraFatosFolhaFiscal.js',
+  'modules/accounting/domain/fatosFolhaFiscal.js',
   'modules/accounting/domain/correcaoDeProvisao.js'
 ]);
 const doubles = new Map([
