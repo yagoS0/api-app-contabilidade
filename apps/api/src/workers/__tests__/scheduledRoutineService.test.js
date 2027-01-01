@@ -123,3 +123,19 @@ test('envio diário reserva uma vez e pausa/retomada não recuperam slots anteri
  expect(await claimScheduledRun({routine:'simples_envio_guias',config:{...daily,enabled:false},now:new Date('2026-09-10T10:00:00Z'),db})).toBeNull();
  expect(await claimScheduledRun({routine:'simples_envio_guias',config:daily,now:new Date('2026-09-10T12:00:00Z'),db})).toBeNull();
 });
+
+test.each([
+  ["pagamento", { divergentes: 1 }, "FAILED"],
+  ["pagamento", { truncado: true }, "FAILED"],
+  ["pagamento", { partial: true }, "FAILED"],
+  ["pagamento", { pendentes: 1 }, "FAILED"],
+  ["pagamento", { naoLocalizado: 1, partial: false }, "SUCCEEDED"],
+  ["pagamento", { foraDaAgenda: 2, partial: false }, "SUCCEEDED"],
+  ["conferencia", { divergentes: 1 }, "SUCCEEDED"],
+])("agenda %s preserva cobertura e não repete o slot %j", async (routine, result, status) => {
+  const db = memoryDb();
+  const claim = await claimScheduledRun({ routine, config, now, db });
+  await finishScheduledRun(claim, result, null, { db, now });
+  expect(db.rows.get(claim.key).value).toMatchObject({ status, result, retryAt: null });
+  expect(await claimScheduledRun({ routine, config, now, db })).toBeNull();
+});

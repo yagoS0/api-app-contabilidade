@@ -20,7 +20,7 @@ test.each([[401, "Não autorizado"], [403, "Sem procuração"], [400, "Certifica
   await expect(run()).rejects.toHaveProperty("code"); expect(post).toHaveBeenCalledTimes(1);
 });
 test("resposta explícita correlacionada não localizada é negativa concluída", async () => {
-  post.mockResolvedValue({ status: 200, data: { status: 200, mensagens: [{ texto: "Comprovante de pagamento não localizado." }] } });
+  post.mockResolvedValue({ status: 200, data: { status: 200, numeroDocumento: "123", cnpj: "22222222000191", mensagens: [{ texto: "Comprovante de pagamento não localizado." }] } });
   expect(await run()).toMatchObject({ pago: false, mensagem: "Comprovante de pagamento não localizado." });
 });
 test.each([200, 500])("texto base64 em arquivo não confirma pagamento HTTP%s", async status => {
@@ -149,3 +149,86 @@ test.each(['1001CSLL','1001IRPJ COFINS','8109PIS','1082CP-SEGURADO','9999IRPJ','
     retorno(await pdfPgdasSintetico(texto.replace('1082CP-SEGURADO', linha)));
     await expect(consulta(comEmissao('SIMPLES', undefined))).rejects.toMatchObject(inconclusivo);
   });
+
+const negativa = {
+  contribuinte: { numero: guia.cnpj }, numeroDocumento: guia.extracted.numeroDocumento,
+  competencia: guia.competencia, mensagem: "Comprovante não localizado.",
+};
+test.each([200, 400, 404])("negativa inequívoca HTTP %s exige identidade", async status => {
+  post.mockResolvedValue({ status, data: { ...negativa, status } });
+  await expect(consulta()).resolves.toMatchObject({ pago: false });
+});
+test.each([
+  [200, { numeroDocumento: undefined }], [400, { contribuinte: undefined }],
+  [200, { numeroDocumento: "123456" }], [404, { cnpj: "11111111000191" }],
+  [404, { contribuinte: { numero: "11111111000191" } }], [400, { competencia: "2026-05" }],
+  [200, { periodoApuracao: "202605" }], [200, { status: 202 }],
+  [200, { dados: {}, Dados: {} }], [400, { dados: "ilegível" }],
+  [404, { dados: '{"pdf":"x"}' }], [400, { pdf: "x" }],
+  [404, { dados: { numeroDocumentoArrecadacao: "998877" } }],
+  [200, { mensagens: [{ texto: "Falha interna" }] }],
+  [200, { mensagem: "Comprovante não localizado. Pagamento confirmado." }],
+  [400, { pago: true }], [200, { erro: "erro" }], [400, { tributo: "IRPJ" }],
+])("negativa contraditória HTTP %s %j preserva conferência", async (status, patch) => {
+  post.mockResolvedValue({ status, data: { ...negativa, ...patch } });
+  await expect(consulta()).rejects.toHaveProperty("code");
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  { contribuinte: { numero: "11111111000191" } }, { periodoApuracao: 202605 },
+  { total: 0 }, { pago: false }, { numeroDocumento: ["07162619444412336"] },
+  { mensagens: [{ texto: "Sucesso" }], Mensagens: [{ texto: "Falha interna" }] },
+])("PDF válido com envelope divergente %j é inconclusivo", async patch => {
+  retorno(await pdfPgdasSintetico(texto), patch);
+  await expect(consulta()).rejects.toMatchObject(inconclusivo);
+});
+
+test("recusa itens iguais duplicados mesmo com soma fechada", async () => {
+  retorno(await pdfPgdasSintetico(texto.replace("Totais\n178,3112,941,78193,03",
+    "1082CP-SEGURADO178,3112,941,78193,03\nTotais\n356,6225,883,56386,06")));
+  await expect(consulta({ ...guia, valor: 386.06 })).rejects.toMatchObject(inconclusivo);
+});
+test.each([
+  { extracted: { ...guia.extracted, numeroDoc: "888888" } },
+  { valor: [193.03] }, { extracted: { ...guia.extracted, composicao: [{ ...itemInss, juros: [1.78] }] } },
+])("preserva conferência para guia conflitante %j", async patch => {
+  retorno(await pdfPgdasSintetico(texto));
+  await expect(consulta({ ...guia, ...patch })).rejects.toMatchObject(inconclusivo);
+});
+
+test("chave repetida na resposta serializada não apaga identidade incompatível", async () => {
+  post.mockResolvedValue({ status: 404, data: { ...negativa,
+    dados: '{"cnpj":"11111111000191","cnpj":"22222222000191"}' } });
+  await expect(consulta()).rejects.toMatchObject(inconclusivo);
+});
+test("PDF e código de sucesso concordantes admitem valor decimal local", async () => {
+  retorno(await pdfPgdasSintetico(texto), { mensagens: [
+    { codigo: "Sucesso-PAGTOWEB-00000", texto: "Operação realizada com sucesso." },
+  ] });
+  await expect(consulta({ ...guia, valor: { toFixed: () => "193.03" } })).resolves.toMatchObject({ pago: true });
+});
+test("data civil futura em São Paulo não confirma mesmo após meia-noite UTC", async () => {
+  const pdf = await pdfPgdasSintetico(texto);
+  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "setTimeout"] });
+  try {
+    jest.setSystemTime(new Date("2026-08-04T01:00:00Z"));
+    retorno(pdf);
+    await expect(consulta()).rejects.toMatchObject(inconclusivo);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("identidade encontrada apenas no contratante e no pedido não comprova negativa", async () => {
+  post.mockResolvedValue({ status: 404, data: {
+    contratante: { cnpj: guia.cnpj }, pedido: { numeroDocumento: guia.extracted.numeroDocumento },
+    mensagem: negativa.mensagem,
+  } });
+  await expect(consulta()).rejects.toMatchObject(inconclusivo);
+});
+
+test("negativa com segundo CNPJ conflitante não encerra consulta",async()=>{
+  post.mockResolvedValue({ status: 200, data: { status: 200, numeroDocumento: "123", cnpj: "22222222000191", numeroCnpj:"11111111000191", mensagens: [{ texto: "Comprovante de pagamento não localizado." }] } });
+  await expect(run()).rejects.toHaveProperty("code");
+});

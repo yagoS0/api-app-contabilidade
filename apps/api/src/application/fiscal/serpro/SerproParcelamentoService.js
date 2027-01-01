@@ -9,7 +9,7 @@ import { INTEGRACAO_SERPRO_PARCELAMENTO } from "../../../config.js";
 import {
   mapearParcelamento, mapearParcela, MODALIDADE_SISTEMA,
   mapearEmissaoDasParcela, mapearParcelasGeraveis, emitirDasServico, PARCELAS_GERAVEIS_SERVICO,
-  mapearParcelasDisponiveis, mapearPedidosParcelamento, PEDIDOS_SERVICO, OBTER_SERVICO, PAGAMENTO_SERVICO, servicoDaModalidade, parseEnvelope,
+  mapearParcelasDisponiveis, mapearPedidosParcelamento, PEDIDOS_SERVICO, OBTER_SERVICO, PAGAMENTO_SERVICO, servicoDaModalidade, envelopePagamentoParcela,
 } from "./serproParcelamentoMap.js";
 import { normalizeParcelamentoDTO, normalizeParcelaDTO } from "../../accounting/parcelamento/contracts.js";
 import { reconciliarParcelamento, validarParcela } from "../../accounting/parcelamento/invariantes.js";
@@ -120,8 +120,12 @@ export class SerproParcelamentoService {
   async consultarPagamentoParcela({ contratanteCnpj, contribuinteCnpj, tipo, numeroParcelamento, anoMesParcela }) {
     if (!INTEGRACAO_SERPRO_PARCELAMENTO) throw flagOff();
     const idServico = servicoDaModalidade(PAGAMENTO_SERVICO, tipo);
-    const raw = await this.client.post("/Consultar", this.buildEnvelope({ contratanteCnpj, contribuinteCnpj, tipo, idServico, dados: { numeroParcelamento: Number(numeroParcelamento), anoMesParcela: Number(anoMesParcela) } }));
-    parseEnvelope(raw, idServico);
+    const response = await this.client.post("/Consultar", this.buildEnvelope({ contratanteCnpj, contribuinteCnpj, tipo,
+      idServico, dados: { numeroParcelamento: Number(numeroParcelamento), anoMesParcela: Number(anoMesParcela) } }), { raw: true });
+    if (response?.status !== 200) throw Object.assign(new Error("Consulta de pagamento da parcela não concluída."),
+      { code: "SERPRO_PARC_STATUS_ERRO", details: { httpStatus: response?.status } });
+    const raw = response.data;
+    envelopePagamentoParcela(raw, tipo);
     return { raw };
   }
 }

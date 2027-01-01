@@ -38,3 +38,16 @@ test('filtro limita seleção e marcador muda após regularização', async () =
  fireEvent.change(screen.getByLabelText('Filtrar por procuração'),{target:{value:'ativa'}});
  expect(screen.getAllByText('Procuração ativa até 31/12/2099')).toHaveLength(2);expect(screen.getByRole('button',{name:'Rodar'})).toBeDisabled();
 });
+
+test('De/Até conserva cada competência de pagamento mesmo após divergência e erro', async () => {
+  const onRunOp = jest.fn().mockResolvedValueOnce({ok:false,message:'Valor divergente'})
+    .mockResolvedValueOnce({ok:false,message:'Falha na consulta'}).mockResolvedValueOnce({ok:true,message:'Pagamento confirmado'});
+  render(<MemoryRouter><SerproFuncoesPage settingsStatus="ready" settings={{enabled:true,certificate:{hasCertificate:true}}} companies={[{companyId:'c',razao:'Empresa'}]} onRunOp={onRunOp}/></MemoryRouter>);
+  fireEvent.click(screen.getByRole('checkbox',{name:'Selecionar Empresa'}));
+  fireEvent.click(screen.getByRole('checkbox',{name:'Confirmar pagamento'}));
+  fireEvent.change(screen.getByLabelText('De'),{target:{value:'2026-01'}});
+  fireEvent.change(screen.getByLabelText('Até'),{target:{value:'2026-03'}});
+  fireEvent.click(screen.getByRole('button',{name:'Rodar'}));
+  await waitFor(()=>expect(onRunOp).toHaveBeenCalledTimes(3));
+  expect(document.body).toHaveTextContent(/2026-01.*Valor divergente.*2026-02.*Falha na consulta.*2026-03.*Pagamento confirmado/);
+});

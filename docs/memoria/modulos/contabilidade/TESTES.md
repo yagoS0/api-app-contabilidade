@@ -21,3 +21,5 @@ Exemplos para orientar a seleção de testes, sem atestado de execução. [Regra
 LP75 · Em lp57.postgres.test.js, comparar os estados persistidos antes e após retificação, inclusive no erro. Exercitar saldo parcial, encargos cruzados, código excedente e reprocessamento de guia cuja composição armazenada diverge do PDF. Não contar casos sem execução como passes.
 
 Focal99 · PG99-01 a PG99-04 · Ver [44.4](../../../../REGRAS_OPERACIONAIS.md), PagamentoEmpresarial90.postgres.test.js, recalculoEstadoParcela96.test.js e pagtoWebNegativa.test.js. Conferir revogação, concorrência, versão, estorno, saldo parcial e preservação da R25.
+
+PG112-02 e 03 · Conferir valor principal, composição e parcial em SerproParcelaPagamentoService, circularBuscaPagamentoValor e acompanhamentoParcelamentos.

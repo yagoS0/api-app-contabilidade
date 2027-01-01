@@ -105,3 +105,11 @@ describe("Circular — o desfecho da busca de pagamento fala pt-BR", () => {
     expect(texto).not.toContain("null");
   });
 });
+
+test("Circular identifica divergência sem expor código da parcela nem sugerir baixa", async () => {
+  mockBuscarPagamentoGuia.mockResolvedValue({ ok: false, encontrado: false, status: "DIVERGENTE", motivo: "COMPOSICAO_DIVERGENTE" });
+  renderTab();
+  buscar();
+  expect(await screen.findByText(/composição do pagamento/i)).toBeVisible();
+  expect(document.body).not.toHaveTextContent("COMPOSICAO_DIVERGENTE");
+});

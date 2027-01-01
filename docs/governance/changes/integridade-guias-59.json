@@ -456,5 +456,30 @@
     "tests": "evidenciaPagamento e PagamentoEmpresarial90.postgres. Simulação sem transação deve falhar. Escrita sob trava não substitui baixa. Repetição autorizada pela rota conserva data, autor, comprovante e evento único. Negar após perda de acesso. PostgreSQL isolado, serviços externos simulados.",
     "reference": "Revisão documental independente 101 favorável à âncora f4bfa3da. Apenas status e snapshotSha256 da referência diferem no recorte protegido. Seção 44.4 idêntica à fonte canônica.",
     "rollback": "Reverter somente os testes e este registro. Preservar a autorização transacional e o histórico."
+  },
+  "correction112": {
+    "base": "0779f89a236559a254921f071d08ac2791a6f688",
+    "scope": "Oficial024. Validar identidade, composição e data antes da confirmação ou negativa. Preservar estado em ambiguidade. D+2 útil e resumo individual e em lote sem sucesso indevido. Política documental de retenção mínima de 30 dias para órfãos comprovados.",
+    "rules": [
+      "5",
+      "8",
+      "21",
+      "26",
+      "32",
+      "33",
+      "34",
+      "39",
+      "42",
+      "43.10",
+      "43.14",
+      "44.2",
+      "44.3",
+      "44.4",
+      "44.5"
+    ],
+    "owners": "Guias, Operações, Contabilidade. Consumidores de parcela, PGDAS, PAGTOWEB, agenda e telas de consulta e contabilização.",
+    "tests": "PG112-01 a 04. Provas sintéticas de inconsistência, duplicidade, versão, concorrência, autorização, lotes e calendário. Verificar recuperação e acesso ao volume antes da publicação.",
+    "limits": "72 obrigações e 16 complementos. Referência documental atualizada, sem alterar mecanismos. Sem limpeza, atos fiscais ou migrações reais.",
+    "rollback": "Interromper automações, preservar reservas, guias e evidências. Reverter apenas em versão compatível após conferência dos estados."
   }
 }

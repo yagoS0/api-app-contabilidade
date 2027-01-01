@@ -23,3 +23,5 @@ Na LP, circularDeclaracaoLp confere composição, PDF e vínculo de cada item an
 Focal92 · A baixa de INSS e a marcação da guia compartilham a transação. A baixa de provisão preserva o lançamento quando a atualização posterior da guia é recusada. EstornoBaixaService confere a versão sob trava antes de desfazer a baixa. O histórico do pagamento de DARF substituído permanece separado da confirmação do PDF vigente.
 
 Focal99 · EstornoBaixaService distingue marca manual, baixa contábil e evidência oficial. guides/lib/confirmacaoManual registra eventos em AppSetting e verifica pagamentos vinculados, inclusive DAS por competência. ParcelamentoV2Service trava a guia e a parcela ao atualizar o estado.
+
+Focal112 · Pagamento parcial comprovado continua protegendo a guia contra recálculo. Não promover indício a quitação nem substituir histórico por resposta inconclusiva. Circular e acompanhamento consomem o resultado por competência.

@@ -1,3 +1,4 @@
+import { numeroArrecadacao, referenciaComprovante } from "./conferirComprovante.js";
 import { autorizarPagamentoAgendado } from '../../guides/autorizarPagamentoEmpresa.js';
 import { randomUUID } from 'node:crypto';
 import { erroGuiaAlterada, exigirSnapshotGuia } from '../../guides/atualizarGuiaComEvidencia.js';
@@ -115,6 +116,9 @@ async function confirmarPagamentoGuiaInterna({ guideId, guiaEsperada, userId = n
     throw err;
   }
 
+  if (typeof result?.pago !== "boolean") {
+    throw Object.assign(new Error("Consulta de pagamento inconclusiva."), { code: "SERPRO_PAGTOWEB_CONSULTA_NAO_CONCLUIDA" });
+  }
   if (!result.pago) {
     // ⚠ "NÃO LOCALIZADO" ≠ "NÃO PAGO". O comprovante pode não estar lá por atraso de processamento
     // na Receita, por número de documento errado, ou porque o documento é de outro tipo. A guia
@@ -123,7 +127,7 @@ async function confirmarPagamentoGuiaInterna({ guideId, guiaEsperada, userId = n
     await assertActive();
     await markGuideOpenBySerpro({ guideId: guide.id, checkResult: CHECK_RESULT_NAO_LOCALIZADO, guiaEsperada: guide, assertActive });
     await registrarNegativaAutomatica({ guideId: guide.id, scheduledAt });
-    return { ok: true, pago: false, negativaConfirmada: true, guideId: guide.id, mensagem: result.mensagem };
+    return { ok: true, pago: false, negativaConfirmada: true, guideId: guide.id, mensagem: "Pagamento não localizado no SERPRO." };
   }
 
   await assertActive();
@@ -148,15 +152,17 @@ async function confirmarPagamentoDas({ guide, contribuinteCnpj, userId, logger, 
   if(!circular?.pgdasNumeroDeclaracao || !circular.pgdasDeclaracaoFileId || !(await consultarDisponibilidadePgdas(circular,guide,company,guide.competencia,{exigirGuia:true})).das)throw unavailable();
   const esperado={portalClientId:guide.portalClientId,competencia:guide.competencia,numeroDeclaracao:String(circular.pgdasNumeroDeclaracao),
     pgdasDeclaracaoFileId:circular.pgdasDeclaracaoFileId,hash:guide.hash,updatedAt:guide.updatedAt,source:guide.source,numeroDocumento:getGuideNumeroDocumento(guide)};
-  if(!esperado.numeroDocumento)throw unavailable();
+  const cnpj = String(contribuinteCnpj).replace(/\D/g, "");
+  if (!referenciaComprovante(guide, cnpj, esperado.numeroDocumento)) throw unavailable();
 
   // Uma consulta atual. O negativo salvo na circular pode anteceder o pagamento do cliente.
   if (guide.competencia) {
     await assertActive();
     const idx = await consultarDasIndexPorCompetencia({
+      valorGuia: guide.valor,
       portalClientId: guide.portalClientId, competencia: guide.competencia, contribuinteCnpj, numeroDeclaracao:esperado.numeroDeclaracao,
     });
-    if(!idx || idx.numeroDeclaracao!==esperado.numeroDeclaracao || String(idx.numeroDocumento || '')!==esperado.numeroDocumento)throw unavailable();
+    if(!idx || idx.numeroDeclaracao!==esperado.numeroDeclaracao || numeroArrecadacao(idx.numeroDocumento) !== numeroArrecadacao(esperado.numeroDocumento))throw unavailable();
     numeroDocumento=idx.numeroDocumento;dasPago=idx.dasPago;
   }
   // No heuristic fallback may associate a payment with another document.
@@ -177,7 +183,7 @@ async function confirmarPagamentoDas({ guide, contribuinteCnpj, userId, logger, 
     await assertActive();
     try {
       const resposta = await confirmarPagamento({ contribuinteCnpj, numeroDocumento, guide, logger });
-      if (resposta?.pago) result = resposta;
+      if (resposta?.pago === true) result = resposta;
     } catch (err) {
       logger?.warn?.({ code: err?.code, guideId: guide.id }, "PAGTOWEB: comprovante do DAS não obtido (segue como pago)");
     }
@@ -316,8 +322,8 @@ export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany:
           await authorizeCompany?.(g.portalClientId, tx);
         },
       }));
-      const aviso = null; // Avisos são exclusivos da agenda diária de WhatsApp.
-      results.push({ ...contexto, guideId: g.id, status: r.skipped || (r.pago ? "paid" : "open"), ...(aviso ? { aviso } : {}) });
+      const status = r.skipped || (r.pago === true ? "paid" : r.negativaConfirmada ? "open" : "error");
+      results.push({ ...contexto, guideId: g.id, status, ...(status === "error" ? { error: "CONSULTA_FALHOU" } : {}) });
     } catch (err) {
       if (authorizeCompany && [403,409].includes(err.status)) {
         if (portalClientId) throw err;
@@ -326,9 +332,14 @@ export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany:
         results.push({ companyId: g.portalClientId, guideId: g.id, status: 'error', error });
         continue;
       }
-      const code = err?.code || "CONSULTA_FALHOU";
+      const code = [
+        "SERPRO_PAGTOWEB_AUTENTICACAO", "SERPRO_PAGTOWEB_SEM_AUTORIZACAO", "SERPRO_PAGTOWEB_DOCUMENTO_INVALIDO",
+        "SERPRO_PAGTOWEB_INDISPONIVEL", "SERPRO_PAGTOWEB_CONSULTA_NAO_CONCLUIDA", "SERPRO_PAGTOWEB_DISABLED",
+        "DAS_PAGAMENTO_INDISPONIVEL", "GUIA_ALTERADA",
+      ].includes(err?.code) ? err.code : "CONSULTA_FALHOU";
+      const diagnostico = diagnosticoConsultaPagamento({ code, details: { httpStatus: err?.details?.httpStatus } });
       if (!firstError) firstError = code;
-      results.push({ ...contexto, guideId: g.id, status: "error", error: code, diagnostico: diagnosticoConsultaPagamento(err) });
+      results.push({ ...contexto, guideId: g.id, status: "error", error: code, diagnostico });
     }
   }
 
@@ -336,7 +347,9 @@ export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany:
     ? await confirmarPagamentosParcelasEmLote({ competencia, porEmpresa: Boolean(portalClientId), authorizeCompany, portalClientIds: portalClientId ? [portalClientId] : filtroRotina?.portalClientId.in, logger, assertActive, scheduledAt })
     : { total: 0, results: [], skipped: "integracao_parcelamento_desabilitada" };
   results.push(...parcelas.results);
-  firstError ||= parcelas.results.find(r => r.status === "error")?.error || null;
+  firstError ||= results.find(r => r.status === "error")?.error || null;
+  const truncado = parcelas.truncado === true;
+  const divergentes = results.filter(r => r.status === "DIVERGENTE").length;
   const total = guides.length + parcelas.total;
   const paid = results.filter((r) => r.status === "paid").length;
   const naoLocalizado = results.filter((r) => ["open", "NAO_LOCALIZADO"].includes(r.status)).length;
@@ -346,15 +359,18 @@ export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany:
   const naoVencidas = results.filter(r => r.status === "ainda_nao_vencida").length;
   const semVencimento = results.filter(r => r.status === "sem_vencimento_confirmado").length;
   const errors = results.filter((r) => r.status === "error").length;
-  const pagtowebDisabled = firstError === "SERPRO_PAGTOWEB_DISABLED";
+  // A agenda pode excluir uma guia por calendário ou acompanhamento próprio, sem falha de processamento.
+  const foraDaAgenda = naoVencidas + results.filter(r =>
+    ["fora_da_janela_d2", "acompanhamento_exclusivo", "guia_recalculada"].includes(r.status)).length;
+  const pendentes = total - paid - jaPago - naoLocalizado - divergentes - errors - foraDaAgenda;
+  const outrasPendencias = pendentes - semDoc - conferenciaManual - semVencimento;
+  const pagtowebDisabled = results.some(r => r.error === "SERPRO_PAGTOWEB_DISABLED");
   const avisosPendentes = results.filter(r => r.aviso?.status === "PENDENTE").length;
   const avisosEnviados = results.filter(r => r.aviso?.status === "ENVIADO").length;
 
   // Q45: resultado auto-descritivo — em vez de "ok" genérico, diz o que aconteceu.
   let mensagem;
-  if (pagtowebDisabled) {
-    mensagem = `PAGTOWEB desabilitado. Resultado do lote: ${paid} pagamento(s) confirmado(s), ${errors} erro(s). Consultas do DAS e de parcelas usam serviços próprios; confira os resultados por guia.`;
-  } else if (total === 0) {
+  if (total === 0 && !truncado) {
     mensagem = `Nenhuma guia SERPRO em aberto para confirmar${competencia ? ` (competência ${competencia})` : ""}.`;
   } else {
     const partes = [`${paid} paga(s)`];
@@ -362,16 +378,24 @@ export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany:
     if (jaPago) partes.push(`${jaPago} já constava(m) paga(s)`);
     if (semDoc) partes.push(`${semDoc} sem nº do documento`);
     if (naoVencidas) partes.push(`${naoVencidas} ainda não vencida(s), sem consulta`);
+    if (foraDaAgenda > naoVencidas) partes.push((foraDaAgenda - naoVencidas) + " fora desta agenda, sem consulta");
     if (semVencimento) partes.push(`${semVencimento} sem vencimento confirmado, sem consulta`);
     if (conferenciaManual) partes.push(`${conferenciaManual} aguardando conferência manual, sem nova consulta`);
-    if (errors) partes.push(`${errors} com erro${firstError ? ` (${firstError})` : ""}`);
+    if (outrasPendencias) partes.push(outrasPendencias + " pendente(s), sem consulta");
+    if (divergentes) partes.push(divergentes + " divergência(s)");
+    if (errors) partes.push(errors + " com erro");
+    if (pagtowebDisabled) partes.push("PAGTOWEB desabilitado");
     if (avisosEnviados) partes.push(`${avisosEnviados} aviso(s) enviado(s)`);
     if (avisosPendentes) partes.push(`${avisosPendentes} aviso(s) pendente(s): conferir canal/destinatário`);
-    mensagem = `${total} guia(s) verificada(s): ${partes.join(", ")}.`;
+    mensagem = `${total} guia(s): ${partes.join(", ")}.`;
+    if (truncado) mensagem += " Resultado parcial. Limite de consultas de parcelas atingido.";
   }
 
+  const semParcelas = parcelas.skipped === "integracao_parcelamento_desabilitada";
+  if (semParcelas) mensagem += " Parcelas não consultadas porque a integração está desabilitada.";
   return {
-    total, paid, open: naoLocalizado, naoLocalizado, semDoc, jaPago, errors,
+    partial: semParcelas || truncado || divergentes + errors + pendentes > 0,
+    total, paid, open: naoLocalizado, naoLocalizado, semDoc, jaPago, errors, divergentes, pendentes, foraDaAgenda, truncado,
     pagtowebDisabled, firstError, mensagem, results, parcelas, avisosPendentes, avisosEnviados, conferenciaManual, naoVencidas, semVencimento,
   };
 }

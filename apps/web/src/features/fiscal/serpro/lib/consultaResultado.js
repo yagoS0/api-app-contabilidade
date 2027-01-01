@@ -25,13 +25,43 @@ export function resultadoExtrato(payload) {
   return { ...contabil, message: `${result.reutilizado ? "Extrato salvo reaproveitado" : "Extrato obtido"}. ${contabil.message}` };
 }
 
+export function divergenciaPagamento(motivo) {
+  const motivos = {
+    IDENTIFICACAO_DIVERGENTE: "Confira a empresa, o contrato e a competência.",
+    DOCUMENTO_DIVERGENTE: "Confira o documento da parcela.",
+    PARCELA_DIVERGENTE: "Confira o número da parcela.",
+    PAGAMENTO_INCOMPLETO: "Confira a data, o valor pago e o saldo.",
+    COMPOSICAO_DIVERGENTE: "Confira a composição do pagamento.",
+    PRINCIPAL_DIVERGENTE: "Confira o valor principal.",
+    TOTAL_DIVERGENTE: "Confira o total pago.",
+    PAGAMENTO_PARCIAL: "Confira o possível pagamento parcial e o saldo.",
+  };
+  return "Pagamento divergente. " + (Object.hasOwn(motivos, motivo) ? motivos[motivo] : "Confira a identificação e os valores da parcela.");
+}
+
 export function resultadoPagamento(payload) {
   const r = payload?.result;
-  if (payload?.ok === false || !r || ![r.total, r.paid, r.errors].every(n => Number.isInteger(n) && n >= 0) || r.paid + r.errors > r.total) {
-    return { ok: false, message: payload?.message || "Consulta de pagamento sem confirmação. Confira o resultado antes de repetir a consulta paga." };
-  }
-  const ok = !r.pagtowebDisabled && r.errors === 0;
-  return { ok, message: r.mensagem || `${r.paid} pagamento(s) localizado(s) de ${r.total}; ${r.errors} falha(s). A baixa contábil deve ser conferida separadamente.` };
+  const incerto = { ok: false, message: "Consulta de pagamento sem confirmação. Confira o resultado antes de repetir a consulta paga." };
+  if (payload?.ok === false || !r || (r.results !== undefined && !Array.isArray(r.results))) return incerto;
+  const itens = r.results;
+  const contar = (...status) => itens?.filter(i => status.includes(i?.status)).length ?? 0;
+  const negativos = r.naoLocalizado ?? r.open ?? contar("open", "NAO_LOCALIZADO");
+  const divergentes = r.divergentes ?? contar("DIVERGENTE");
+  const anteriores = r.jaPago ?? contar("already_paid");
+  const pendentes = r.pendentes ?? 0;
+  const contagens = [r.paid, r.errors, negativos, divergentes, anteriores, pendentes, r.foraDaAgenda ?? 0];
+  if (![r.total, ...contagens].every(n => Number.isSafeInteger(n) && n >= 0)
+      || contagens.reduce((a, b) => a + b) !== r.total
+      || (itens && (itens.length !== r.total || contar("paid") !== r.paid || contar("error") !== r.errors
+        || contar("DIVERGENTE") !== divergentes || contar("already_paid") !== anteriores
+        || contar("open", "NAO_LOCALIZADO") !== negativos))) return incerto;
+  const truncado = r.truncado || r.parcelas?.truncado;
+  const ok = !r.partial && !r.pagtowebDisabled && !truncado && !r.errors && !divergentes && !pendentes;
+  const resumo = r.mensagem || [r.paid + " pagamento(s) confirmado(s)", negativos + " não localizado(s)",
+    anteriores + " já confirmado(s)", divergentes + " divergência(s)", r.errors + " falha(s)", pendentes + " pendência(s)"].join(", ") + ".";
+  const detalhes = new Set(itens?.filter(i => i?.status === "DIVERGENTE").map(i => divergenciaPagamento(i.motivo)));
+  if (truncado && !/limite/i.test(resumo)) detalhes.add("Resultado parcial. Limite de consultas de parcelas atingido.");
+  return { ok, message: [resumo, ...detalhes].join(" ") };
 }
 
 export function resultadoDocumento(op, payload) {

@@ -1,3 +1,4 @@
+import { divergenciaPagamento } from "../../../fiscal/serpro/lib/consultaResultado";
 import './circularFechamento.css';
 import { avisosDeclaracaoLp } from '../../../guides/lib/avisosDeclaracaoLp';
 import { Link } from 'react-router-dom';
@@ -961,6 +962,11 @@ export function CircularTab({
     try {
       const r = await circularApi.buscarPagamentoGuia(guideId);
       if (pagamentoAtual.current !== pagamentoScope) return;
+      if (r?.status === "DIVERGENTE") {
+        setPagamentoFeedback({ ok: false, message: divergenciaPagamento(r.motivo) });
+        await onLoad?.();
+        return;
+      }
       if (r?.ok === false || typeof r?.encontrado !== "boolean") throw new Error(r?.motivo || "Consulta de pagamento sem confirmação. Confira antes de repetir a consulta paga.");
       if (r.encontrado) {
         const c = r.comprovante;

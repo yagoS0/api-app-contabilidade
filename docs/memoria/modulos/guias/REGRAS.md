@@ -16,3 +16,5 @@ Para tema novo ou dúvida de escopo, liste os títulos com `--lista`. Inclua as 
 - confirmação, concorrência e estorno — `node docs/memoria/consultar.mjs 5 21 42 43.14 44.2 44.3`
 
 Focal99 · Pagamento, estorno e recálculo · node docs/memoria/consultar.mjs 5 8 21 26 42 43.10 43.14 44.2 44.3 44.4
+
+Focal112 · Pagamentos · `node docs/memoria/consultar.mjs 5 8 21 26 32 33 34 39 42 43.10 43.14 44.2 44.3 44.4 44.5`

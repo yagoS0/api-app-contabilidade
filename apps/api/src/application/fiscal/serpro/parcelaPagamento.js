@@ -1,46 +1,134 @@
-const digits = v => String(v ?? "").replace(/\D/g, "");
-const cents = v => v == null || v === "" || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 100);
-function dataPagamento(v) {
-  const s = digits(v);
-  if (s.length !== 8) return null;
-  const y = +s.slice(0, 4), m = +s.slice(4, 6), d = +s.slice(6, 8);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() + 1 === m && dt.getUTCDate() === d ? dt : null;
-}
-const erro = code => Object.assign(new Error("Não foi possível conferir o retorno de pagamento da parcela."), { code });
+import { centavosPagamento as cents, dataCivilPagamento, identidadePagamento } from "./validacaoPagamento.js";
+import { envelopePagamentoParcela, PAGAMENTO_SERVICO } from "./serproParcelamentoMap.js";
+import { numeroArrecadacao } from "./conferirComprovante.js";
+import { TRIBUTOS_PGDAS } from "../../../modules/fiscal/publicPgdas.js";
 
-/** Só evidência correlacionada e valores consistentes autorizam confirmação fiscal. */
-export function interpretarPagamentoParcela(raw, { numeroParcelamento, anoMesParcela, numeroParcela, numeroDocumento, valorMinimo, principalEsperado } = {}) {
-  let envelope, d;
-  try { envelope = typeof raw === "string" ? JSON.parse(raw) : raw; d = typeof envelope?.dados === "string" ? JSON.parse(envelope.dados) : envelope?.dados; }
-  catch { throw erro("PARCELA_PAGAMENTO_RETORNO_INVALIDO"); }
-  if (Number(envelope?.status) !== 200 || !d || typeof d !== "object" || Array.isArray(d)) throw erro("PARCELA_PAGAMENTO_RETORNO_INVALIDO");
-  const divergencia = motivo => ({ status: "DIVERGENTE", motivo, raw,
-    valorPago: cents(d.valorPagoArrecadacao) == null ? null : cents(d.valorPagoArrecadacao) / 100 });
-  if (digits(d.numeroParcelamento) !== digits(numeroParcelamento) || digits(d.paDasGerado ?? d.anoMesParcela) !== digits(anoMesParcela)) {
+const documentos = ["numeroDas", "numeroDocumento", "numeroDoc", "numeroDocumentoArrecadacao"];
+export function mesmoDocumentoParcela(obj, esperado, obrigatorio = false) {
+  const chaves = documentos.filter(k => Object.hasOwn(obj, k));
+  if (!chaves.length) return !obrigatorio;
+  const numero = numeroArrecadacao(esperado);
+  return numero.length >= 6 && chaves.every(k => numeroArrecadacao(obj[k]) === numero);
+}
+const empresas = ["cnpj", "cnpjContribuinte", "numeroCnpj", "contribuinteCnpj"];
+const campos = ["principal", "multa", "juros", "total"];
+const objeto = v => v != null && typeof v === "object" && !Array.isArray(v);
+const inteiro = v => (typeof v === "string" && /^\d+$/.test(v) || Number.isSafeInteger(v))
+  && Number.isSafeInteger(Number(v)) && Number(v) > 0;
+
+function conferirIdentidade(obj, ref, obrigatoria = false) {
+  if (!objeto(obj) || !identidadePagamento(obj, empresas, ref.cnpj)
+    || ("contribuinte" in obj && !identidadePagamento(obj.contribuinte, ["numero", "cnpj"], ref.cnpj, true))
+    || ("tipoParcelamento" in obj && obj.tipoParcelamento !== ref.tipo)
+    || ("idSistema" in obj && obj.idSistema !== ref.tipo)
+    || ("idServico" in obj && obj.idServico !== PAGAMENTO_SERVICO[ref.tipo])
+    || ("numeroParcelamento" in obj && !inteiro(obj.numeroParcelamento))
+    || !identidadePagamento(obj, ["numeroParcelamento"], ref.numeroParcelamento, obrigatoria)
+    || !identidadePagamento(obj, ["paDasGerado", "anoMesParcela"], ref.anoMesParcela, obrigatoria)
+    || !identidadePagamento(obj, ["competencia", "periodoApuracao"], ref.anoMesParcela))
+    return "IDENTIFICACAO_DIVERGENTE";
+  // O exemplo oficial de DETPAGTOPARC usa "01" para a primeira prestação.
+  if ((obrigatoria || "numeroParcela" in obj)
+    && (!inteiro(obj.numeroParcela) || Number(obj.numeroParcela) !== Number(ref.numeroParcela))) return "PARCELA_DIVERGENTE";
+  if (!mesmoDocumentoParcela(obj, ref.numeroDocumento, obrigatoria && ref.numeroDocumento != null))
+    return "DOCUMENTO_DIVERGENTE";
+  return null;
+}
+
+function confereTotais(obj, valores) {
+  return campos.every((campo, i) => [campo, "valor" + campo[0].toUpperCase() + campo.slice(1)]
+    .every(k => !(k in obj) || cents(obj[k]) === valores[i]));
+}
+
+export function tributoParcela(linha) {
+  const chaves = ["tributo", "codigoTributo", "codigo", "nomeTributo"].filter(k => Object.hasOwn(linha, k) && linha[k] != null);
+  const nomes = chaves.map(k => {
+    const v = linha[k];
+    const nome = (typeof v === "string" || Number.isSafeInteger(v)) ? String(v).trim().toUpperCase() : "";
+    return Object.hasOwn(TRIBUTOS_PGDAS, nome) ? TRIBUTOS_PGDAS[nome] : nome;
+  });
+  return nomes.length && nomes.every(n => n === nomes[0]) ? nomes[0] : null;
+}
+
+const tributosConhecidos = new Set([...Object.values(TRIBUTOS_PGDAS), "INSS"]);
+
+function composicao(blocos, ref) {
+  const esperados = ref.tributos;
+  if (!Array.isArray(blocos) || !blocos.length) return null;
+  const soma = [0, 0, 0, 0], vistos = new Set(), porTributo = new Map();
+  for (const b of blocos) {
+    if (conferirIdentidade(b, ref) || !Array.isArray(b?.discriminacoesDebito) || !b.discriminacoesDebito.length) return null;
+    const subtotal = [0, 0, 0, 0];
+    for (const l of b.discriminacoesDebito) {
+      if (conferirIdentidade(l, ref)) return null;
+      const tributo = tributoParcela(l);
+      if (!tributo || (!esperados && !tributosConhecidos.has(tributo))) return null;
+      const pa = String(b.paDebito ?? "").trim().replace(/^(\d{4})-(\d{2})$/, "$1$2");
+      if ("paDebito" in b && (!["number","string"].includes(typeof b.paDebito) || !/^\d{4}(0[1-9]|1[0-2])$/.test(pa))) return null;
+      const chave = [pa, b.processo, tributo, l.enteFederadoDestino];
+      if (chave.some(v => v != null && typeof v !== "string" && !Number.isSafeInteger(v))) return null;
+      const id = JSON.stringify(chave.map(v => String(v ?? "").trim().toUpperCase()));
+      if (vistos.has(id)) return null;
+      vistos.add(id);
+      const vs = campos.map(k => cents(l[k]));
+      if (vs.includes(null) || vs[0] + vs[1] + vs[2] !== vs[3] || !confereTotais(l, vs)) return null;
+      porTributo.set(tributo, (porTributo.get(tributo) || 0) + vs[0]);
+      vs.forEach((v, i) => { subtotal[i] += v; soma[i] += v; });
+    }
+    if (!confereTotais(b, subtotal)) return null;
+  }
+  if (esperados && [...porTributo].some(([nome, valor]) => !esperados.has(nome) || valor > esperados.get(nome))) return null;
+  return soma.every(Number.isSafeInteger) ? soma : null;
+}
+
+/** Apenas o pedido autenticado identifica a empresa quando o provedor não ecoa o CNPJ. */
+export function interpretarPagamentoParcela(raw, esperado = {}) {
+  const { envelope, dados: d } = envelopePagamentoParcela(raw, esperado.tipo);
+  const divergencia = motivo => ({ status: "DIVERGENTE", motivo });
+  const ref = { ...esperado, numeroDocumento: esperado.numeroDocumento ?? d.numeroDas ?? d.numeroDocumento ?? d.numeroDoc ?? d.numeroDocumentoArrecadacao };
+  if (!inteiro(ref.numeroParcelamento) || !inteiro(ref.numeroParcela) || !/^\d{4}(0[1-9]|1[0-2])$/.test(ref.anoMesParcela))
     return divergencia("IDENTIFICACAO_DIVERGENTE");
-  }
-  if (numeroParcela != null && d.numeroParcela != null && Number(d.numeroParcela) !== Number(numeroParcela)) return divergencia("PARCELA_DIVERGENTE");
-  if (numeroDocumento && d.numeroDas && digits(numeroDocumento) !== digits(d.numeroDas)) return divergencia("DOCUMENTO_DIVERGENTE");
+  const motivo = conferirIdentidade(envelope, ref) || conferirIdentidade(d, ref, true)
+    || ("pedidoDados" in envelope && conferirIdentidade(envelope.pedidoDados, ref));
+  if (motivo) return divergencia(motivo);
   const total = cents(d.valorPagoArrecadacao);
-  if (!Object.hasOwn(d, "valorPagoArrecadacao") || !Object.hasOwn(d, "dataPagamento")
-    || (total == null && d.valorPagoArrecadacao != null && d.valorPagoArrecadacao !== "")) throw erro("PARCELA_PAGAMENTO_RETORNO_INVALIDO");
-  if ((total == null || total === 0) && !d.dataPagamento) return { status: "NAO_LOCALIZADO", raw };
-  const pagoEm = dataPagamento(d.dataPagamento);
-  if (!pagoEm || total == null || total <= 0) return divergencia("PAGAMENTO_INCOMPLETO");
-  if (d.pagamentoParcial === true || Number(d.saldoDevedor || d.saldoRemanescente || 0) > 0) return divergencia("PAGAMENTO_PARCIAL");
-  const linhas = (Array.isArray(d.pagamentoDebitos) ? d.pagamentoDebitos : []).flatMap(p => Array.isArray(p.discriminacoesDebito) ? p.discriminacoesDebito : []);
-  let principal = 0, multa = 0, juros = 0, soma = 0;
-  if (!linhas.length) return divergencia("COMPOSICAO_AUSENTE");
-  for (const l of linhas) {
-    const vs = [l.principal, l.multa, l.juros, l.total].map(cents);
-    if (vs.some(v => v == null || v < 0) || Math.abs(vs[0] + vs[1] + vs[2] - vs[3]) > 1) return divergencia("COMPOSICAO_DIVERGENTE");
-    principal += vs[0]; multa += vs[1]; juros += vs[2]; soma += vs[3];
+  // As informações externas não podem contradizer o detalhe da arrecadação.
+  if (["pago", "pagamentoParcial", "saldoRemanescente", "saldoDevedor", "dataPagamento",
+       "dataArrecadacao", "valorPago", "valorPagoArrecadacao", "pagamentoDebitos"]
+    .some(k => k in envelope && (!Object.hasOwn(d, k) || envelope[k] !== d[k])))
+    return divergencia("PAGAMENTO_INCOMPLETO");
+  const saldos = ["saldoDevedor", "saldoRemanescente"].filter(k => k in d).map(k => cents(d[k]));
+  if (!("dataPagamento" in d) || !("valorPagoArrecadacao" in d) || saldos.includes(null)
+    || (total == null && d.valorPagoArrecadacao !== null)
+    || ("pagamentoParcial" in d && typeof d.pagamentoParcial !== "boolean")
+    || ("pago" in d && d.pago !== (total > 0))
+    || ("valorPago" in d && (cents(d.valorPago) !== total || total == null))
+    || ("dataArrecadacao" in d && (!dataCivilPagamento(d.dataArrecadacao)
+      || +dataCivilPagamento(d.dataArrecadacao) !== +dataCivilPagamento(d.dataPagamento))))
+    return divergencia("PAGAMENTO_INCOMPLETO");
+  const parcial = d.pagamentoParcial === true || saldos.some(v => v > 0);
+  const valores = composicao(d.pagamentoDebitos, ref);
+  // A lista de débitos pode existir mesmo sem arrecadação.
+  if ((total === null || total === 0) && d.dataPagamento === null) {
+    if (parcial || (valores && valores[0] !== cents(ref.principalEsperado ?? ref.valorMinimo)) || !confereTotais(d, [0, 0, 0, 0]) || !confereTotais(envelope, [0, 0, 0, 0]) || (d.pagamentoDebitos != null
+      && !(Array.isArray(d.pagamentoDebitos) && !d.pagamentoDebitos.length) && !valores))
+      return divergencia("PAGAMENTO_INCOMPLETO");
+    return { status: "NAO_LOCALIZADO", raw };
   }
-  if (Math.abs(soma - total) > 1) return divergencia("TOTAL_DIVERGENTE");
-  if (cents(principalEsperado) != null && principal < cents(principalEsperado) - 1) return divergencia("PAGAMENTO_PARCIAL");
-  if (cents(valorMinimo) != null && total < cents(valorMinimo) - 1) return divergencia("PAGAMENTO_INFERIOR_AO_PREVISTO");
-  return { status: "CONFIRMADO", pagoEm, valorPago: total / 100, numeroDocumento: d.numeroDas ?? null, raw,
+  const pagoEm = dataCivilPagamento(d.dataPagamento);
+  if (!pagoEm || !total) return divergencia("PAGAMENTO_INCOMPLETO");
+  if (!valores || !confereTotais(d, valores) || !confereTotais(envelope, valores)) return divergencia("COMPOSICAO_DIVERGENTE");
+  const [principal, multa, juros, soma] = valores;
+  if (soma !== total || principal === 0) return divergencia("TOTAL_DIVERGENTE");
+  const previsto = cents(ref.principalEsperado ?? ref.valorMinimo);
+  if (!previsto || principal > previsto) return divergencia("PRINCIPAL_DIVERGENTE");
+  if (parcial || principal < previsto) {
+    const comprovado = parcial && principal < previsto && d.pagamentoParcial !== false
+      && saldos.every(v => v === previsto - principal);
+    return comprovado ? { ...divergencia("PAGAMENTO_PARCIAL"), parcialComprovado: true, valorPago: total / 100 }
+      : divergencia(principal < previsto ? "PRINCIPAL_DIVERGENTE" : "PAGAMENTO_INCOMPLETO");
+  }
+  return { status: "CONFIRMADO", pagoEm, valorPago: total / 100, numeroDocumento: ref.numeroDocumento ?? null, raw,
     comprovante: { dataArrecadacao: pagoEm.toISOString().slice(0, 10), principal: principal / 100, multa: multa / 100,
       juros: juros / 100, total: total / 100, confiavel: true, meioPagamento: "SERPRO_INTEGRA_PARCELAMENTO" } };
 }

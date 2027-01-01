@@ -11,3 +11,5 @@ Valide a redação, a vigência e o estado de aprovação na [fonte oficial](../
 29/12/2026 · [44.3](../../../../REGRAS_OPERACIONAIS.md) · Decisão transitória substituída no Focal86. Sem cadastro de escritório comprovado, o proprietário exige vínculo ativo por empresa também para administrador e contador. Revogação imediata, preservando os demais vínculos.
 
 29/12/2026 · [44.3](../../../../REGRAS_OPERACIONAIS.md) · Escritório único. Mestre e contador ativos alcançam todas as empresas atuais e futuras dentro das permissões funcionais. Assistente requer atribuição ativa e cliente requer vínculo ativo de cliente. Cadastro por permissão funcional e gestão de usuários e atribuições pelo mestre.
+
+01/01/2027 · PR335 · Focal112 · [44.5](../../../../REGRAS_OPERACIONAIS.md) · Exigir identidade e valores inequívocos inclusive na negativa. Preservar estado diante de dúvida. Pagamento parcial requer comprovação.

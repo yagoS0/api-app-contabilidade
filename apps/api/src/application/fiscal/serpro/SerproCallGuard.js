@@ -165,7 +165,7 @@ export async function autorizarDespacho(autorizacao, client = prisma) {
         await conferirContextoCicloFiscal(tx);
         await conferirContextoCicloFiscal(tx, { requireCompany: true, portalClientId: reserva.portalClientId });
         await conferirPoliticaSerpro(tx, reserva.portalClientId);
-        await conferirModoConsultaDespacho(tx, { portalClientId: reserva.portalClientId });
+        await conferirModoConsultaDespacho(tx, { despacho: true, portalClientId: reserva.portalClientId });
         await conferirTentativaAutomaticaDespacho(tx, { portalClientId: reserva.portalClientId, despacho: { rota: reserva.rota, idServico: reserva.idServico } });
         if (reserva.idSistema === 'PGDASD' && ['GERARDAS12','GERARDASCOBRANCA17'].includes(reserva.idServico)) {
           const { exigirAusenciaDasMensal } = await import('../../guides/GuideService.js');

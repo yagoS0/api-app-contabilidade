@@ -1,3 +1,4 @@
+import { divergenciaPagamento } from "../../serpro/lib/consultaResultado";
 import { Modal } from "../../../../components/ui/Modal";
 import { Button } from "../../../../components/ui/Button";
 
@@ -8,6 +9,13 @@ const ESTADOS_PAGAMENTO = {
   sem_numero_documento: "Sem número do documento — consulta não realizada",
   sem_vencimento_confirmado: "Sem vencimento confirmado — consulta não realizada",
   ainda_nao_vencida: "Ainda não vencida — consulta não realizada",
+  fora_da_janela_d2: "Fora da janela de consulta da agenda",
+  acompanhamento_exclusivo: "Pagamento acompanhado em outra rotina",
+  guia_recalculada: "Guia recalculada — sem consulta automática",
+  calendario_indisponivel: "Calendário indisponível — consulta pendente",
+  intervalo_minimo: "Intervalo mínimo entre consultas ainda não atingido",
+  consulta_em_andamento: "Consulta em andamento",
+  identificacao_incompleta: "Confira a identificação da parcela",
   conferencia_manual: "Aguardando conferência manual",
 };
 const MOTIVOS = {
@@ -48,7 +56,8 @@ function dataExecucao(run) {
 }
 function ItemResultado({ item, indice, documental = false }) {
   const traduzir = documental ? textoAdn : texto;
-  const motivo = item.diagnostico?.mensagem || item.mensagem || item.message || traduzir(item.reason) || traduzir(item.error) || traduzir(item.status) || traduzir(item.skipped) || (item.ok === false ? "Não concluído" : "Retorno disponível");
+  const motivo = item.status === "DIVERGENTE" && item.motivo ? divergenciaPagamento(item.motivo)
+    : item.diagnostico?.mensagem || item.mensagem || item.message || traduzir(item.reason) || traduzir(item.error) || traduzir(item.status) || traduzir(item.skipped) || (item.ok === false ? "Não concluído" : "Retorno disponível");
   return <section className="rotinas-resultado-item">
     <h4>{item.razao || item.companyName || item.companyId || item.guideId || item.parcelaId || `Consulta ${indice + 1}`}</h4>
     {(item.competencia || item.tipo) && <p className="text-muted">{[item.tipo, item.competencia].filter(Boolean).join(" · ")}</p>}
@@ -76,7 +85,7 @@ function GrupoResultado({ resultado, titulo, documental = false }) {
     {dados.skipped && !mensagem && <p>Execução não realizada. {traduzir(dados.skipped)}</p>}
     {dados.serproSkipped && <p>{texto(dados.serproSkipped)}</p>}
     {metricas.length > 0 && <dl className="rotinas-resultados-resumo">{metricas.map(([chave, label]) => <div key={chave}><dt>{label}</dt><dd>{dados[chave]}</dd></div>)}</dl>}
-    {dados.divergentes > 0 && <p>{dados.divergentes} empresa(s) com divergência fiscal para conferir.</p>}
+    {dados.divergentes > 0 && typeof dados.paid !== "number" && <p>{dados.divergentes} empresa(s) com divergência fiscal para conferir.</p>}
     {dados.avisosEnviados > 0 && <p>{dados.avisosEnviados} aviso(s) de pagamento enviado(s).</p>}
     {dados.avisosPendentes > 0 && <p>{dados.avisosPendentes} aviso(s) aguardam ação do contador. Confira o canal e o destinatário.</p>}
     {itens.map((item, i) => <ItemResultado key={`${item.companyId || item.guideId || "item"}-${i}`} item={item} indice={i} documental={documental} />)}
@@ -89,10 +98,15 @@ export function ResultadoRotinaModal({ row, titulo, onClose }) {
   const documental = row.routine === "coleta_documental_adn";
   const run = row.lastRun;
   const resultado = run.result || {};
+  const pagamento = resultado.summary || resultado;
+  const parcial = row.routine === "pagamento" && (pagamento.partial || pagamento.truncado || pagamento.parcelas?.truncado
+    || pagamento.divergentes > 0 || pagamento.pendentes > 0 || pagamento.errors > 0
+    || pagamento.results?.some?.(item => ["DIVERGENTE", "error"].includes(item?.status)));
   const captura = row.manual && (resultado.pgdasd || resultado.dctfweb);
   return <Modal titulo={`Resultado — ${titulo}`} tamanho="lg" className="rotinas-resultado-modal" aoFechar={onClose} fecharAoClicarFundo={false} rodape={<Button variant="secondary" onClick={onClose}>Fechar</Button>}>
     <p className="text-muted">{row.manual ? "Execução manual" : "Execução programada"} · {dataExecucao(run)}</p>
-    <p>{row.interrupted ? "Execução interrompida" : run.status === "SUCCEEDED" ? "Concluída" : run.status === "FAILED" ? "Execução com pendências" : run.status === "RUNNING" ? "Em execução" : "Retorno recebido"}</p>
+    <p>{row.interrupted ? "Execução interrompida" : parcial ? "Resultado parcial — confira os pagamentos" : run.status === "SUCCEEDED" ? "Concluída" : run.status === "FAILED" ? "Execução com pendências" : run.status === "RUNNING" ? "Em execução" : "Retorno recebido"}</p>
+    {parcial && (pagamento.truncado || pagamento.parcelas?.truncado) && !/limite/i.test(pagamento.mensagem || "") && <p>Limite de consultas de parcelas atingido.</p>}
     {run.error && <p>{documental ? textoAdn(run.error) : texto(run.error)}</p>}
     {captura ? <><GrupoResultado resultado={resultado.pgdasd} titulo="DAS e extratos" /><GrupoResultado resultado={resultado.dctfweb} titulo="INSS" /></> : <GrupoResultado resultado={resultado} documental={documental} />}
     {!Object.keys(resultado).length && <p>Esta execução não disponibilizou detalhes do resultado.</p>}

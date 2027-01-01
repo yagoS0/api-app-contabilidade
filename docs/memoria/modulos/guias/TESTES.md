@@ -36,3 +36,5 @@ PG92-01 a 03 · PagamentoEmpresarial90.postgres.test.js usa conexões independen
 Focal99 · PG99-01 a PG99-04 · Ver [44.4](../../../../REGRAS_OPERACIONAIS.md), PagamentoEmpresarial90.postgres.test.js, recalculoEstadoParcela96.test.js e pagtoWebNegativa.test.js. Conferir revogação, concorrência, versão, estorno, saldo parcial e preservação da R25.
 
 PG99-02 · pagtoWebNegativa.test.js cobre mesmo total com códigos previdenciários distintos e troca de encargos, além de documento mensal do Simples com código e denominação coerentes ou conflitantes. A prova sintética não homologa o formato real.
+
+PG112-01, 02 e 04 · Exercitar parcelaPagamento, pagtoWebNegativa, dasPagamentoIndice, pagamentoEnvelope112 e PagamentoEmpresarial90.postgres. Conferir acesso e retenção separadamente do rollback.

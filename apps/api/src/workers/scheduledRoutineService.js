@@ -41,7 +41,9 @@ export async function claimScheduledRun({ routine, config, now = new Date(), db 
 export async function finishScheduledRun(claim, result, error, { db = prisma, now = new Date() } = {}) {
   const current = await db.appSetting.findUnique({ where: { key: claim.key } });
   if (current?.value?.owner !== claim.value.owner) return false;
-  const failed = Boolean(error || result?.skipped || result?.failed || result?.falhas
+  const pagamentoParcial = claim.value.routine === "pagamento"
+    && (result?.partial === true || result?.truncado === true || result?.divergentes > 0 || result?.pendentes > 0);
+  const failed = Boolean(error || pagamentoParcial || result?.skipped || result?.failed || result?.falhas
     || result?.naoConferiveis || result?.extratoErro || result?.parcelasErro || result?.skippedByProcuration || result?.avisosPendentes || result?.solicitacoesWhatsapp?.avisosPendentes
     || (Array.isArray(result?.errors) ? result.errors.length : Number(result?.errors || 0)));
   const value = jsonValue({ ...current.value, owner: null, leaseUntil: null,

@@ -27,3 +27,5 @@ Focal75 · Em OperationsInssReenvio66.postgres.test.js, comparar ERROR, elegibil
 AE82-04/05 · OperationsInssReenvio66.postgres.test.js e OperationsGuideResend.postgres.test.js. Conferir 403, lote misto, reserva, revogação antes do transporte, agenda, dados ocultados e preservação da guia.
 
 AE86-01/02 e AE82 · Revalidar papel do contador e atribuição do assistente antes do transporte, inclusive em lote e agenda.
+
+PG112-03 · Em agendaPagamentoLegado106 e consultasDesign, verificar recálculo, feriado e intervalo misto por competência. Conservar o limite de consultas e o estado parcial.

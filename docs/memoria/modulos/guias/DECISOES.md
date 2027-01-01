@@ -23,3 +23,5 @@ Focal99 · 29/12/2026 · [44.4](../../../../REGRAS_OPERACIONAIS.md) · Confirma�
 O proprietário aprovou o conceito do modal para desfazer uma confirmação manual da guia, conforme [44.4](../../../../REGRAS_OPERACIONAIS.md). Mostrar empresa, identificação da guia, tributo, competência, valor, confirmação original, data e responsável. Exigir motivo e avisar que a ação não cancela pagamentos bancários. Ações **Cancelar** e **Desfazer confirmação**.
 
 O desenho e a implementação visual ficam para outra rodada. A rota de estorno de confirmação manual é distinta da ação **Desfazer baixa** da Circular. A aprovação conceitual preserva as permissões e regras operacionais vigentes.
+
+01/01/2027 · PR335 · Focal112 · [44.5](../../../../REGRAS_OPERACIONAIS.md) · Exigir identidade e valores inequívocos inclusive na negativa. Preservar estado diante de dúvida. Pagamento parcial requer comprovação. Retenção técnica mínima de 30 dias para PDF comprovadamente órfão, sem descarte automático ou inclusão de documentos vinculados.

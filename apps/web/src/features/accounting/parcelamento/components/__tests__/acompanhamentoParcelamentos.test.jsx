@@ -57,3 +57,19 @@ test("troca de empresa fecha cadastro e descarta resultado de consulta anterior"
   rerender(<AcompanhamentoParcelamentos companyId="c3" api={api} />);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test.each([
+  ["DIVERGENTE", "TOTAL_DIVERGENTE", "alert", /Confira o total pago/],
+  ["NAO_LOCALIZADO", null, "status", /Pagamento não localizado/],
+  ["CONFIRMADO", null, "status", /Pagamento confirmado/],
+  [undefined, null, "alert", /sem confirmação/],
+])("consulta individual de pagamento comunica %s", async (status, motivo, role, texto) => {
+  const value = { ...dados(), itens: [{ id: "p", parcelaId: "p", estado: "CONSULTAR_PAGAMENTO", tipo: "PARCMEI" }] };
+  const api = { getAcompanhamentoParcelamentos: async () => value, consultarPagamentoParcela: async () => ({
+    ok: true, pago: status === "CONFIRMADO", status, motivo, message: "conteúdo interno",
+  }) };
+  render(<AcompanhamentoParcelamentos companyId="c" api={api} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Consultar pagamento" }));
+  await waitFor(() => expect(screen.getByRole(role)).toHaveTextContent(texto));
+  expect(document.body).not.toHaveTextContent("conteúdo interno");
+});

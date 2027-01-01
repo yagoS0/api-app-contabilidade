@@ -1,3 +1,4 @@
+import { centavosPagamento, identidadePagamento, dataCivilPagamento, jsonPagamento } from "./validacaoPagamento.js";
 import { getGuideNumeroDocumento } from "../../guides/guideContract.js";
 import { custodiaDasConfere, parseAtividadesPgdas } from '../../../modules/fiscal/publicPgdas.js';
 import { consultarDisponibilidadePgdas } from '../../../composition/documentosPgdas.js';
@@ -124,44 +125,96 @@ function parseCompactDateTime(value) {
   return new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}-03:00`);
 }
 
-function parseSerproJsonField(responseData) {
-  const rawDados = typeof responseData?.dados === "string" ? responseData.dados.trim() : "";
-  if (!rawDados) return null;
-  try {
-    return JSON.parse(rawDados);
-  } catch {
-    return null;
-  }
+function identificadorIndice(valor) {
+  if (typeof valor === "string") return valor.trim();
+  return Number.isSafeInteger(valor) && valor >= 0 ? String(valor) : "";
 }
 
-// Preserve the declaration attached to each index; array order is not fiscal identity.
+function sinalIndice(valor) {
+  const sinal = typeof valor === "string" ? valor.trim().toLowerCase() : valor;
+  return sinal === true || sinal === "true" ? true : sinal === false || sinal === "false" ? false : null;
+}
+
+// Compare o caminho inteiro. Uma declaração irmã pode ser diferente, mas um
+// filho nunca corrige silenciosamente a identidade que recebeu de seu pai.
+// O sinal oficial pode vir sozinho. Se houver valores, todos devem descrever a mesma baixa.
+function valoresIndiceCoerentes(caminho, pago, valorGuia) {
+  const aliases = [["principal","valorPrincipal"], ["multa","valorMulta"], ["juros","valorJuros"],
+    ["total","valorTotal","valorPago","valorPagoArrecadacao"]];
+  const valores = aliases.map(campos => caminho.flatMap(v => campos.filter(k => Object.hasOwn(v,k))
+    .map(k => centavosPagamento(v[k]))));
+  if (valores.every(lista => !lista.length)) return true;
+  if (valores.some(lista => lista.some(v => v === null || v !== lista[0]))) return false;
+  const [principal,multa,juros,total] = valores.map(lista => lista[0]);
+  if (pago === false) return valores.every(lista => lista.every(v => v === 0));
+  const previsto = centavosPagamento(valorGuia?.toFixed && typeof valorGuia === "object" ? valorGuia.toFixed() : valorGuia);
+  if (pago !== true || !previsto || total !== previsto) return false;
+  return (principal === undefined && multa === undefined && juros === undefined)
+    || (principal > 0 && principal + multa + juros === total);
+}
+
 export function parseDasIndexResponse(responseData, esperado = null) {
-  const dados = parseSerproJsonField(responseData), candidates = [];
-  const walk = (value, identity = {}) => {
-    if (!value || typeof value !== 'object') return;
-    if (Array.isArray(value)) { for (const child of value) walk(child, identity); return; }
-    const current = {...identity};
-    for (const key of ['numeroDeclaracao','cnpj','periodoApuracao']) if (value[key] != null) current[key]=String(value[key]).trim();
-    for (const [key, child] of Object.entries(value)) {
-      if (/indice.*das/i.test(key) && child && typeof child==='object') {
-        for (const node of (Array.isArray(child)?child:[child])) {
-          const id={...current};for(const k of ['numeroDeclaracao','cnpj','periodoApuracao'])if(node[k]!=null)id[k]=String(node[k]).trim();
-          if(esperado && (!id.numeroDeclaracao || id.numeroDeclaracao!==String(esperado.numeroDeclaracao)
-            || (id.cnpj && onlyDigits(id.cnpj)!==onlyDigits(esperado.cnpj))
-            || (id.periodoApuracao && id.periodoApuracao.replace(/\D/g,'')!==String(esperado.competencia).replace(/\D/g,''))))continue;
-          candidates.push({node,id});
-        }
-      } else walk(child,current);
+  const dados = jsonPagamento(responseData?.dados);
+  if (!responseData || (Object.hasOwn(responseData, "dados") && !dados)
+    || Object.hasOwn(responseData, "Dados") || responseData.erro || responseData.erros?.length
+    || ["mensagens", "Mensagens"].some(k => Object.hasOwn(responseData, k)
+      && (!Array.isArray(responseData[k]) || responseData[k].some(m =>
+        !["Sucesso-PGDASD", "[Sucesso-PGDASD]"].includes(m?.codigo)
+        || /erro|falha|negad|inv[aá]lid|n[aã]o autorizad/i.test(m?.texto))))
+    || (responseData.status != null && ![200, "200"].includes(responseData.status))) return null;
+  const alvo = identificadorIndice(esperado?.numeroDeclaracao);
+  if (esperado && !alvo) return null;
+  const candidatos = [];
+  const visitar = (valor, pais, indice = false) => {
+    if (Array.isArray(valor)) {
+      for (const filho of valor) visitar(filho, pais, indice);
+      return;
     }
+    if (!valor || typeof valor !== "object") {
+      if (indice) candidatos.push(null);
+      return;
+    }
+    const caminho = [...pais, valor];
+    if (!indice) {
+      for (const [chave, filho] of Object.entries(valor))
+        visitar(filho, caminho, /indice.*das/i.test(chave));
+      return;
+    }
+    const declaracoes = caminho.flatMap(v => ["numeroDeclaracao", "idDeclaracao"]
+      .filter(k => Object.hasOwn(v, k)).map(k => identificadorIndice(v[k])));
+    if (esperado && declaracoes.length && declaracoes.every(n => n && n !== alvo)) return;
+    const numeroDeclaracao = alvo || declaracoes[0] || null;
+    const numeroDocumento = identificadorIndice(valor.numeroDas ?? valor.numeroDocumento);
+    const dasPago = sinalIndice(valor.dasPago);
+    const coerente = caminho.every(v =>
+      (!esperado || (identidadePagamento(v, ["cnpj", "contribuinteCnpj", "cnpjContribuinte", "numeroCnpj"], esperado.cnpj)
+        && identidadePagamento(v, ["periodoApuracao", "competencia"], esperado.competencia)
+        && (!Object.hasOwn(v, "contribuinte") || identidadePagamento(v.contribuinte, ["numero","cnpj","numeroCnpj","cnpjContribuinte","contribuinteCnpj"], esperado.cnpj, true))))
+      && ["numeroDas", "numeroDocumento", "numeroDoc", "numeroDocumentoArrecadacao"].every(k => !Object.hasOwn(v, k)
+        || identificadorIndice(v[k]) === numeroDocumento)
+      && (!Object.hasOwn(v, "dasPago") || sinalIndice(v.dasPago) === dasPago)
+      && (!Object.hasOwn(v, "pago") || sinalIndice(v.pago) === dasPago)
+      && (!Object.hasOwn(v, "pagamentoParcial") || v.pagamentoParcial === false)
+      && ["saldoRemanescente","saldoDevedor"].every(k => !(k in v) || centavosPagamento(v[k]) === 0)
+      && (v === responseData || !["mensagens","Mensagens","Dados"].some(k => k in v))
+      && !v.erro && !v.erros?.length);
+    const pagamentos = caminho.flatMap(v => ["dataPagamento", "dataArrecadacao"]
+      .filter(k => Object.hasOwn(v, k)).map(k => dataCivilPagamento(v[k])?.getTime()));
+    const emissao = valor.dataHoraEmissaoDas ?? valor.dataEmissaoDas;
+    const data = parseCompactDateTime(identificadorIndice(emissao));
+    if (!coerente || !valoresIndiceCoerentes(caminho, dasPago, esperado?.valorGuia) || pagamentos.some(d => !dasPago || d == null || d !== pagamentos[0])
+      || !numeroDocumento || declaracoes.some(n => n !== numeroDeclaracao)
+      || (esperado && (!declaracoes.length || dasPago === null))
+      || (emissao != null && (!data || !Number.isFinite(data.getTime())
+        || !dataCivilPagamento(identificadorIndice(emissao).slice(0, 8))))) {
+      candidatos.push(null);
+      return;
+    }
+    candidatos.push({ numeroDocumento, numeroDeclaracao, dasPago,
+      dataHoraEmissaoDas: data?.toISOString() ?? null, rawDados: dados });
   };
-  walk(dados || responseData);
-  if(candidates.length!==1)return null;
-  const {node:indiceDas,id}=candidates[0];
-  const booleano=String(indiceDas.dasPago??'').trim().toLowerCase();
-  const emitted=parseCompactDateTime(indiceDas.dataHoraEmissaoDas || indiceDas.dataEmissaoDas || '');
-  return {numeroDocumento:String(indiceDas.numeroDas || indiceDas.numeroDocumento || '').trim() || null,
-    numeroDeclaracao:id.numeroDeclaracao || null,dasPago:booleano==='true'?true:booleano==='false'?false:null,
-    dataHoraEmissaoDas:emitted?emitted.toISOString():null,rawDados:dados};
+  visitar(dados || responseData, dados ? [responseData] : []);
+  return candidatos.length === 1 ? candidatos[0] : null;
 }
 
 /**
@@ -171,7 +224,7 @@ export function parseDasIndexResponse(responseData, esperado = null) {
  * (/Consultar); NÃO gera lançamentos. Confirmação de pagamento usa uma leitura atual.
  * @returns {Promise<{numeroDocumento: string|null, dasPago: boolean|null, dataHoraEmissaoDas: string|null}|null>}
  */
-export async function consultarDasIndexPorCompetencia({ portalClientId, competencia, contribuinteCnpj = null, contratanteCnpj = null, numeroDeclaracao = null }) {
+export async function consultarDasIndexPorCompetencia({ valorGuia, portalClientId, competencia, contribuinteCnpj = null, contratanteCnpj = null, numeroDeclaracao = null }) {
   const runtime = await getResolvedSerproCredentials();
   const procuradorCnpj = onlyDigits(contratanteCnpj || runtime.certificate.document);
   if (!procuradorCnpj || procuradorCnpj.length !== 14) {
@@ -195,7 +248,7 @@ export async function consultarDasIndexPorCompetencia({ portalClientId, competen
   const resp = await pgdasService.consultarDeclaracaoIndice({
     contratanteCnpj: procuradorCnpj, contribuinteCnpj: cnpj, periodoApuracao: competencia,
   });
-  return parseDasIndexResponse(resp, {numeroDeclaracao,cnpj,competencia});
+  return parseDasIndexResponse(resp, {numeroDeclaracao,cnpj,competencia,valorGuia});
 }
 
 /**
@@ -298,7 +351,10 @@ async function ensureDasGuideRecord({ portalClientId, competencia, contratanteCn
   if(!custodiaDasConfere(guide,numeroDeclaracao))throw Object.assign(new Error('DAS não corresponde à declaração consultada.'),{code:'SN_DAS_CUSTODIA_PENDENTE'});
   if(somenteDocumentos || !atual.pgdasDeclaracaoFileId || !dasIndex || dasIndex.numeroDeclaracao!==String(numeroDeclaracao) || typeof dasIndex.dasPago!=='boolean')return guide;
   const numeroDocumento = getGuideNumeroDocumento(guide);
-  if (!numeroDocumento || numeroDocumento !== String(dasIndex.numeroDocumento || "").trim()) return guide;
+  if (!numeroDocumento || numeroDocumento !== dasIndex.numeroDocumento
+    || ["numeroDocumento", "numeroDoc", "numeroDas"].some(k => Object.hasOwn(guide.extracted, k)
+      && !((typeof guide.extracted[k] === "string" || Number.isSafeInteger(guide.extracted[k]))
+        && String(guide.extracted[k]).trim() === numeroDocumento))) return guide;
   const esperado={portalClientId,competencia,numeroDocumento,numeroDeclaracao:String(numeroDeclaracao),hash:guide.hash,updatedAt:guide.updatedAt,pgdasDeclaracaoFileId:atual.pgdasDeclaracaoFileId};
   const { userId } = contextoSerproAtual();
   const pagamento = {

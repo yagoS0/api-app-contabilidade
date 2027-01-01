@@ -1,6 +1,6 @@
 jest.mock("../../../../infrastructure/db/prisma.js", () => ({ prisma: {
   parcela: { findFirst: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
-  portalClient: { findUnique: jest.fn() }, guide: { findUnique: jest.fn(), updateMany: jest.fn() }, $transaction: jest.fn(), appSetting: { findUnique: jest.fn(), upsert: jest.fn(), create: jest.fn(), update: jest.fn() },
+  feriado: { findMany: jest.fn(async () => []) }, portalClient: { findUnique: jest.fn() }, guide: { findUnique: jest.fn(), updateMany: jest.fn() }, $transaction: jest.fn(), appSetting: { findUnique: jest.fn(), upsert: jest.fn(), create: jest.fn(), update: jest.fn() },
 } }));
 jest.mock("../SerproRuntimeSettings.js", () => ({ getResolvedSerproCredentials: jest.fn(async () => ({ certificate: { document: "11111111000191" } })) }));
 jest.mock("../SerproParcelamentoService.js", () => ({ SerproParcelamentoService: jest.fn() }));
@@ -9,14 +9,18 @@ import { prisma } from "../../../../infrastructure/db/prisma.js";
 import { SerproParcelamentoService } from "../SerproParcelamentoService.js";
 import { confirmarPagamentoParcela, confirmarPagamentosParcelasEmLote } from "../SerproParcelaPagamentoService.js";
 const raw = { status: 200, dados: { numeroParcelamento: 123, paDasGerado: 202609, numeroParcela: 3,
-  dataPagamento: 20260920, valorPagoArrecadacao: 100, pagamentoDebitos: [{ discriminacoesDebito: [{ principal: 100, juros: 0, multa: 0, total: 100 }] }] } };
+  dataPagamento: 20260920, valorPagoArrecadacao: 100, pagamentoDebitos: [{ discriminacoesDebito: [{ tributo: "IRPJ", principal: 100, juros: 0, multa: 0, total: 100 }] }] } };
 const consultar = jest.fn();
 let ledger;
 const revisao = new Date("2026-09-20T12:00:00Z");
-const item = extra => ({ id: "p", updatedAt: revisao, parcelamentoId: "contrato", portalClientId: "empresa", anoMesParcela: "202609", numeroParcela: 3, valorPrevisto: 100,
-  parcelamento: { tipo: "PARCSN", numeroParcelamento: "123" }, ...extra });
+const guiaBase = { tipo: "SIMPLES", status: "PROCESSED", competencia: "2026-09", numeroParcela: 3, updatedAt: revisao,
+  portalClientId: "empresa", parcelamentoId: "contrato", cnpj: "22222222000191", id: "g" };
+const item = extra => ({ competencia: "2026-09", id: "p", updatedAt: revisao, parcelamentoId: "contrato", portalClientId: "empresa", anoMesParcela: "202609", numeroParcela: 3, valorPrevisto: 100,
+  ...extra, parcelamento: { id: "contrato", portalClientId: "empresa", updatedAt: revisao,
+    tipo: "PARCSN", numeroParcelamento: "123", ...extra.parcelamento } });
 beforeEach(() => {
   jest.clearAllMocks();
+  prisma.parcela.findMany.mockReset();
   ledger = new Map();
   prisma.appSetting.findUnique.mockImplementation(async ({ where }) => ledger.get(where.key) || null);
   prisma.appSetting.create.mockImplementation(async ({ data }) => {
@@ -31,20 +35,20 @@ beforeEach(() => {
   jest.useFakeTimers().setSystemTime(new Date("2026-09-24T15:00:00Z"));
   prisma.parcela.findFirst.mockResolvedValue(item({}));
   prisma.parcela.updateMany.mockResolvedValue({ count: 1 });
-  prisma.portalClient.findUnique.mockResolvedValue({ cnpj: "22222222000191" });
+  prisma.portalClient.findUnique.mockResolvedValue({ cnpj: "22222222000191", municipio: "São Paulo" });
   prisma.$transaction.mockImplementation(fn => fn(prisma));
   prisma.$queryRaw = jest.fn(async () => [{ id: "contrato", cnpj: "22222222000191" }]);
   consultar.mockResolvedValue({ raw });
   SerproParcelamentoService.mockImplementation(() => ({ consultarPagamentoParcela: consultar }));
 });
 test("negativa de parcela não é consultada novamente no automático após vínculo/novo PDF", async () => {
-  const guiaAtual = { id: "g-estavel", portalClientId: "empresa", parcelamentoId: "contrato", updatedAt: revisao };
+  const guiaAtual = { ...guiaBase, id: "g-estavel", portalClientId: "empresa", parcelamentoId: "contrato", updatedAt: revisao };
   prisma.guide.findUnique.mockResolvedValue(guiaAtual);
-  const p = item({ guia: guiaAtual, guiaId: "g-estavel", origem: "GUIA", vencimento: "2026-09-20" });
+  const p = item({ guia: guiaAtual, guiaId: "g-estavel", origem: "GUIA", vencimento: "2026-09-22" });
   prisma.parcela.findFirst.mockResolvedValue(p);
   consultar.mockResolvedValue({ raw: { ...raw, dados: { ...raw.dados, dataPagamento: null, valorPagoArrecadacao: null } } });
   await confirmarPagamentoParcela({ portalClientId: "empresa", parcelaId: "p", scheduledAt: "2026-09-24T15:00:00Z" });
-  prisma.parcela.findFirst.mockResolvedValue({ ...p, id: "p-vinculada", parcelamento: { tipo: "PARCSN", numeroParcelamento: "456" } });
+  prisma.parcela.findFirst.mockResolvedValue({ ...p, id: "p-vinculada", parcelamento: { ...p.parcelamento, tipo: "PARCSN", numeroParcelamento: "456" } });
   expect(await confirmarPagamentoParcela({ portalClientId: "empresa", parcelaId: "p-vinculada", scheduledAt: "2026-09-25T15:00:00Z" })).toMatchObject({ skipped: "conferencia_manual" });
   expect(consultar).toHaveBeenCalledTimes(1);
   const guia = ledger.get("pagamento_auto_tentativa:guia:g-estavel").value;
@@ -54,9 +58,9 @@ test("negativa de parcela não é consultada novamente no automático após vín
   expect(prisma.appSetting.create).toHaveBeenCalledTimes(2);
 });
 test("500 negativas encerradas não escondem a próxima parcela elegível", async () => {
-  const rows = Array.from({ length: 501 }, (_, i) => ({ updatedAt: revisao, id: `p${i}`, portalClientId: "empresa" }));
+  const rows = Array.from({ length: 501 }, (_, i) => ({ updatedAt: revisao, id: `p${i}`, portalClientId: "empresa", parcelamento:{portalClientId:"empresa"} }));
   prisma.parcela.findMany.mockImplementation(async ({ where, take }) => rows.filter(p => !where.id?.notIn?.includes(p.id)).slice(0, take));
-  prisma.parcela.findFirst.mockImplementation(async ({ where }) => item({ id: where.id, origem: "GUIA", vencimento: "2026-09-20" }));
+  prisma.parcela.findFirst.mockImplementation(async ({ where }) => item({ id: where.id, origem: "GUIA", vencimento: "2026-09-22" }));
   // Semear apenas negativas reais: configuração e reservas novas não são negativas legadas.
   for (let i = 0; i < 500; i++) {
     const key = `pagamento_auto_negativo:parcela:p${i}`;
@@ -112,15 +116,21 @@ test("correção de permissão permite nova tentativa manual após 15min sem lib
   expect(consultar).toHaveBeenCalledTimes(1);
 });
 test("PDF capturado após vencimento com fields.composicao não invalida pagamento original sem juros", async () => {
-  prisma.parcela.findFirst.mockResolvedValue(item({ valorPrevisto: 110, guia: { valor: 110, extracted: { fields: {
+  const guia = { ...guiaBase, valor: 110, extracted: { fields: {
     composicao: [{ codigo: "1001", principal: 100, juros: 10, multa: 0, total: 110 }],
-  } } } }));
+  } } };
+  prisma.guide.findUnique.mockResolvedValue(guia);
+  prisma.guide.updateMany.mockResolvedValue({ count: 1 });
+  prisma.parcela.findFirst.mockResolvedValue(item({ valorPrevisto: 110, guiaId: guia.id, guia }));
   expect(await confirmarPagamentoParcela({ portalClientId: "empresa", parcelaId: "p" })).toMatchObject({ pago: true });
 });
 test("composição parcial do PDF não reduz o limiar para quitar pagamento incompleto", async () => {
-  prisma.parcela.findFirst.mockResolvedValue(item({ valorPrevisto: 110, guia: { valor: 110, extracted: { fields: {
+  const guia = { ...guiaBase, valor: 110, extracted: { fields: {
     composicao: [{ codigo: "1001", principal: 50, juros: 10, multa: 0, total: 60 }],
-  } } } }));
+  } } };
+  prisma.guide.findUnique.mockResolvedValue(guia);
+  prisma.guide.updateMany.mockResolvedValue({ count: 1 });
+  prisma.parcela.findFirst.mockResolvedValue(item({ valorPrevisto: 110, guiaId: guia.id, guia }));
   expect(await confirmarPagamentoParcela({ portalClientId: "empresa", parcelaId: "p" })).toMatchObject({ pago: false, status: "DIVERGENTE" });
 });
 test("contrato excluído não gera chamada individual", async () => {
@@ -199,4 +209,91 @@ test("quitação posterior mantém prova do pagamento parcial", async () => {
   expect(prisma.parcela.updateMany.mock.calls.at(-1)[0].data).toMatchObject({
     pagamentoStatus: "CONFIRMADO", pagamentoErro: null, pagamentoEvidencia: { parcialAnterior: anterior },
   });
+});
+
+test("lote conserva estado e motivo da divergencia e sinaliza corte", async () => {
+  const p = item({ pagamentoStatus: "NAO_LOCALIZADO", pagamentoEvidencia: { anterior: true } });
+  prisma.parcela.findFirst.mockResolvedValue(p);
+  prisma.parcela.findMany.mockResolvedValueOnce([p, item({ id: "p2" })]).mockResolvedValueOnce([]);
+  consultar.mockResolvedValue({ raw: { ...raw, dados: { ...raw.dados, numeroParcela: 4 } } });
+  const r = await confirmarPagamentosParcelasEmLote({ portalClientIds: ["empresa"], limite: 1 });
+  expect(r).toMatchObject({ truncado: true, consultas: 1, results: [{ status: "DIVERGENTE", motivo: "PARCELA_DIVERGENTE" }] });
+  for (const [{ data }] of prisma.parcela.updateMany.mock.calls) {
+    expect(data).not.toHaveProperty("pagamentoStatus");
+    expect(data).not.toHaveProperty("pagamentoEvidencia");
+  }
+});
+test.each([{ competencia: "2026-08" }, { status: "CANCELLED" }, { tipo: "INSS" }, { numeroParcela: null }])(
+  "confere guia mesmo sem filtro mensal %j", async extra => {
+    const guia = { id: "g", tipo: "SIMPLES", numeroParcela: 3, competencia: "2026-09", status: "PROCESSED",
+      portalClientId: "empresa", parcelamentoId: "contrato", updatedAt: revisao, ...extra };
+    prisma.guide.findUnique.mockResolvedValue(guia);
+    prisma.parcela.findFirst.mockResolvedValue(item({ guiaId: guia.id, guia, competencia: "2026-09" }));
+    await expect(confirmarPagamentoParcela({ portalClientId: "empresa", parcelaId: "p" })).rejects.toMatchObject({ status: 409 });
+    expect(consultar).not.toHaveBeenCalled();
+  });
+
+test.each([100, null])("numeroDoc exige eco inclusive na negativa de valor %j", async valor => {
+  const guia = { ...guiaBase, extracted: { numeroDoc: "123456" } };
+  prisma.guide.findUnique.mockResolvedValue(guia);
+  prisma.parcela.findFirst.mockResolvedValue(item({ guia, guiaId: guia.id }));
+  consultar.mockResolvedValue({ raw: { ...raw, dados: { ...raw.dados, valorPagoArrecadacao: valor,
+    dataPagamento: valor ? raw.dados.dataPagamento : null } } });
+  expect(await confirmarPagamentoParcela({ portalClientId: "empresa", parcelaId: "p" }))
+    .toMatchObject({ ok: false, status: "DIVERGENTE", motivo: "DOCUMENTO_DIVERGENTE" });
+  expect(prisma.parcela.updateMany).toHaveBeenCalledTimes(1);
+  expect(prisma.guide.updateMany).not.toHaveBeenCalled();
+});
+test("lote no limite exato preserva erro sem repassar detalhes do provedor", async () => {
+  prisma.parcela.findMany.mockResolvedValueOnce([item({})]).mockResolvedValueOnce([]);
+  consultar.mockRejectedValueOnce(Object.assign(Error("restrito"), { code: "SEGREDO", details: { codigoSerpro: "SEGREDO" } }));
+  const lote = await confirmarPagamentosParcelasEmLote({ portalClientIds: ["empresa"], limite: 1 });
+  expect(lote).toMatchObject({ truncado: false, consultas: 1, results: [{ status: "error", error: "CONSULTA_FALHOU" }] });
+  expect(JSON.stringify(lote)).not.toContain("SEGREDO");
+});
+test("salva prova parcial sem confirmar pagamento integral", async () => {
+  consultar.mockResolvedValue({ raw: { ...raw, dados: { ...raw.dados, valorPagoArrecadacao: 30, pagamentoParcial: true,
+    pagamentoDebitos: [{ discriminacoesDebito: [{ tributo: "IRPJ", principal: 30, multa: 0, juros: 0, total: 30 }] }] } } });
+  expect(await confirmarPagamentoParcela({ portalClientId: "empresa", parcelaId: "p" }))
+    .toMatchObject({ ok: false, pago: false, status: "DIVERGENTE", motivo: "PAGAMENTO_PARCIAL" });
+  expect(prisma.parcela.updateMany.mock.calls.at(-1)[0].data).toMatchObject({
+    pagamentoStatus: "DIVERGENTE", pagamentoErro: "PAGAMENTO_PARCIAL", pagamentoEvidencia: { valorPago: 30 },
+  });
+  expect(prisma.guide.updateMany).not.toHaveBeenCalled();
+});
+
+test("inconsistencia local nao consome a reserva automatica", async () => {
+  prisma.parcela.findFirst.mockResolvedValue(item({ origem: "GUIA", vencimento: "2026-09-22", valorPrevisto: null }));
+  const resposta = await confirmarPagamentoParcela({ portalClientId: "empresa", parcelaId: "p", scheduledAt: "2026-09-24T15:00:00Z" });
+  expect(resposta).toMatchObject({ status: "DIVERGENTE", motivo: "COMPOSICAO_DIVERGENTE" });
+  expect(prisma.appSetting.create).not.toHaveBeenCalled();
+  expect(consultar).not.toHaveBeenCalled();
+});
+test("inconclusivo apos transporte nao grava negativa nem repete automaticamente", async () => {
+  prisma.parcela.findFirst.mockResolvedValue(item({ origem: "GUIA", vencimento: "2026-09-22" }));
+  consultar.mockResolvedValue({ raw: { ...raw, dados: { ...raw.dados, dataPagamento: null, valorPagoArrecadacao: null, saldoDevedor: 10 } } });
+  const input = { portalClientId: "empresa", parcelaId: "p", scheduledAt: "2026-09-24T15:00:00Z" };
+  expect(await confirmarPagamentoParcela(input)).toMatchObject({ status: "DIVERGENTE" });
+  expect(ledger.has("pagamento_auto_negativo:parcela:p")).toBe(false);
+  expect(ledger.get("pagamento_auto_tentativa:parcela:p").value).toMatchObject({ status: "REVISAO", resultado: "INCONCLUSIVO" });
+  expect(await confirmarPagamentoParcela(input)).toMatchObject({ skipped: "conferencia_manual" });
+  expect(consultar).toHaveBeenCalledTimes(1);
+});
+
+test("contrato alheio sem guia não expõe razão social nem permite atalho",async()=>{
+  const p=item({origem:"CONTRATO",parcelamento:{portalClientId:"b",portalClient:{razao:"Sigilosa"}}});
+  prisma.parcela.findMany.mockResolvedValueOnce([p]).mockResolvedValueOnce([]);
+  prisma.parcela.findFirst.mockResolvedValue(p);
+  const r=await confirmarPagamentosParcelasEmLote({portalClientIds:["empresa"]});
+  expect(JSON.stringify(r)).not.toContain("Sigilosa");
+  expect(r.results[0].status).toBe("error");
+  await expect(confirmarPagamentoParcela({portalClientId:"empresa",parcelaId:"p"})).rejects.toMatchObject({status:409});
+});
+
+test.each([{conferenciaDocumentoPendente:true},{parcelamentoFiscal:{leituraErro:"pendente"}},{numeroParcela:2},{fields:{numeroParcela:1}},{parcelamentoFiscal:{numeroParcela:4}},{numeroCnpj:"11111111000191"}])("documento pendente ou incompatível não autoriza consulta %j",async patch=>{
+  const guia={...guiaBase,extracted:{numeroDoc:"123456",...patch}};
+  prisma.guide.findUnique.mockResolvedValue(guia);
+  prisma.parcela.findFirst.mockResolvedValue(item({guia,guiaId:guia.id}));
+  await expect(confirmarPagamentoParcela({portalClientId:"empresa",parcelaId:"p"})).rejects.toMatchObject({status:409});
+  expect(consultar).not.toHaveBeenCalled();
 });

@@ -1322,3 +1322,20 @@ Cenários de regressão
 - PG99-02 · Recusar PDF inválido, de outro contribuinte, documento, competência, tributo ou valor. Manter a ação manual autorizada e a R25.
 - PG99-03 · Confirmar sem anexo e estornar com motivo. Conferir autoria, repetição, falha transacional, isolamento e bloqueio por evidência oficial.
 - PG99-04 · Baixa parcial na provisão de DAS sem vínculo direto impede recálculo. Estornar um dos pagamentos e testar o saldo remanescente. Substituição ou pagamento concorrente impede reabertura tardia.
+
+### 44.5. Correspondência de pagamentos e retenção técnica de PDFs órfãos — decisão de 01/01/2027
+
+Complemento de 44.4 no PR 335. Aplicar também 5, 8, 21, 26, 32–34, 42, 43.10, 43.14, 44.2 e 44.3.
+
+- A confirmação automática exige correspondência inequívoca de empresa, tributo, competência, parcela quando aplicável, documento, versão e data civil não futura. Validar valores de principal, multa, juros e total em centavos. Não admitir duplicidade, contradição ou tolerância arbitrária. Registrar parcial apenas quando comprovado e suportado pelo fluxo. Preservar seu efeito impeditivo sobre o recálculo.
+- A resposta negativa exige identidade válida. Ausência de prova, erro, dados insuficientes ou conflitantes preservam o estado fiscal anterior e exigem comunicação para conferência. Não registrar negativa definitiva nesses casos. Preservar reservas, histórico e controles de custo, sem repetir automaticamente uma tentativa incerta. Índice inequívoco do DAS conserva autoridade independente do PDF complementar.
+- Individual, lote e agenda devem distinguir confirmação, não localização, divergência e erro. Não apresentar sucesso integral com pendências, truncamento ou divergências. Preservar a confirmação manual autorizada, R25, estorno, revisão, concorrência e consulta única elegível em D+2 úteis.
+- Retenção técnica mínima de 30 dias para PDF comprovadamente órfão. O prazo não autoriza exclusão. Documentos com vínculo a obrigação, pagamento, histórico ou versão anterior permanecem fora deste procedimento e seguem sua conservação própria. Na dúvida sobre vínculo ou commit, preservar, sem exclusão automática.
+- Qualquer futura limpeza exige autorização específica, verificação de privacidade, prazo e obrigações de conservação, nova checagem de todos os vínculos imediatamente antes da ação e registro auditável. Não foi instituída rotina automática.
+
+Cenários de regressão
+
+- PG112-01 · Recusar data futura, período divergente, identificadores incompatíveis, valor ou componente duplicado, saldo incoerente e comprovante incompleto, inclusive em respostas negativas.
+- PG112-02 · Distinguir índice do DAS, parcela e comprovante. Proteger autorização e versão na gravação, manter parcial comprovado e preservar dados válidos diante de erro e rollback.
+- PG112-03 · Lote misto, limite de consultas, intervalo De/Até, feriado e recálculo entre reserva e despacho. Preservar resultados por competência sem sucesso enganoso.
+- PG112-04 · Verificar acesso, privacidade, recuperação e retenção de objeto sem vínculo após rollback. Idade isolada, vínculo antigo ou dúvida nunca autorizam descarte.

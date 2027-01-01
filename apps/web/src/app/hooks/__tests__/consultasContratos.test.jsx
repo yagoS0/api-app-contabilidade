@@ -27,3 +27,21 @@ test("menu executa extrato com reaproveitamento e retorna pendência, sem repeti
   expect(api.syncPgdasCircular).toHaveBeenCalledTimes(1);
   expect(api.syncPgdasCircular).toHaveBeenCalledWith("c", "2026-09", { atualizar: false });
 });
+
+test.each([
+  { divergentes: 1 },
+  { results: [{ status: "DIVERGENTE" }] },
+  { truncado: true, paid: 1 },
+  { partial: true, paid: 1 },
+  { parcelas: { truncado: true }, paid: 1 },
+  { pendentes: 1 },
+  { paid: 1, results: [] },
+  { paid: 1, results: [{ status: "DIVERGENTE" }] },
+  {},
+])("pagamento parcial ou inconclusivo não comunica sucesso %j", campos => {
+  expect(resultadoPagamento({ ok: true, result: { total: 1, paid: 0, errors: 0, ...campos } }).ok).toBe(false);
+});
+test("negativa válida não comunica quitação nem falha técnica", () => {
+  const r = resultadoPagamento({ ok: true, result: { total: 1, paid: 0, errors: 0, naoLocalizado: 1 } });
+  expect(r.message).toMatch(/1 não localizado/);
+});

@@ -1,3 +1,5 @@
+import { jsonPagamento } from './validacaoPagamento.js';
+import { SERPRO_PAGTOWEB_SYSTEM, SERPRO_PAGTOWEB_SERVICE_COMPROVANTE } from '../../../config.js';
 import axios from "axios";
 import { statusHttpPgdas } from '../../../modules/fiscal/domain/resultadoPgdas.js';
 import {prepararTransporteComandoFs12,custodiarRespostaComandoFs12} from '../../../modules/fiscal/publicComandosFs12.js';
@@ -53,6 +55,12 @@ export class SerproHttpClient {
     };
     const fs12=prepararTransporteComandoFs12({payload:data,rota:path,method,params});
     // Raw e FS12 preservam seus contratos próprios de transporte e custódia.
+    // Validar antes da conversão padrão do Axios, que descartaria chaves repetidas.
+    const { idSistema, idServico } = data?.pedidoDados || {};
+    const pagamento = (idSistema === 'PARCSN' && idServico === 'DETPAGTOPARC165')
+      || (idSistema === 'PARCMEI' && idServico === 'DETPAGTOPARC205')
+      || (idSistema === 'PGDASD' && ['CONSDECLARACAO13', 'CONSULTIMADECREC14'].includes(idServico))
+      || (idSistema && idServico && idSistema === SERPRO_PAGTOWEB_SYSTEM && idServico === SERPRO_PAGTOWEB_SERVICE_COMPROVANTE);
     const conferirPgdas = (!raw || emissaoDas) && !fs12 && data?.pedidoDados?.idSistema === 'PGDASD'
       && SERVICOS_PGDAS_CONCLUSIVOS.has(data?.pedidoDados?.idServico);
     await conferirContextoCicloFiscal();
@@ -120,6 +128,7 @@ export class SerproHttpClient {
         method,
         url: this.buildUrl(runtime.baseUrl, path),
         data:fs12?fs12.bytes:data,
+        ...(pagamento && !fs12 ? { transformResponse: [jsonPagamento] } : {}),
         ...(fs12?{responseType:'arraybuffer',transformResponse:[value=>value],maxContentLength:16777216}:{}),
         params,
         timeout: runtime.timeoutMs,

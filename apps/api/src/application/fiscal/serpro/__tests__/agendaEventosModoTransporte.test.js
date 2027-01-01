@@ -24,9 +24,13 @@ beforeEach(() => {
 function tentativa(verificar, run, id = 'a') {
   return comAutomacaoCicloFiscal({ version: 0 }, () => comAutomacaoEmpresa(id, () => comVerificacaoTentativaAutomatica({ portalClientId: id, competencia: '2026-10', verificar }, run)));
 }
+afterEach(() => jest.useRealTimers());
 function ativo() {
+  jest.useFakeTimers().setSystemTime(new Date('2026-11-24T14:00:00Z'));
+  prisma.guide = { findUnique: async () => ({ id:'g', portalClientId:'a', status:'PROCESSED', vencimento:'2026-11-20' }) };
+  prisma.feriado = { findMany: async () => [] };
   prisma.appSetting.findUnique.mockResolvedValue(null);
-  prisma.portalClient = { findUnique: jest.fn(async ({ where }) => ({ id: where.id, cnpj: '12345678000190' })) };
+  prisma.portalClient = { findUnique: jest.fn(async ({ where }) => ({ id: where.id, municipio:'Curitiba', cnpj: '12345678000190' })) };
   prisma.serproChamada.findUnique.mockImplementation(async ({ where }) => ({ id: where.id, status: 'reservada', portalClientId: where.id === 'b' ? 'b' : 'a' }));
 }
 

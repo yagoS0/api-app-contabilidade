@@ -25,3 +25,5 @@ Focal92 · SerproPaymentConfirmationService carrega a versão antes da consulta.
 Focal99 · SerproPaymentConfirmationService transmite a competência às parcelas. SerproPagtoWebService exige correspondência com a guia em conferirComprovante. protegerRecalculo confere autorização e versão também após a emissão. O estorno manual utiliza EstornoBaixaService.
 
 PAGTOWEB confronta composicao e composicaoTotais do INSS, darfComposicao da LP e a classificação TRIBUTOS_PGDAS exposta por publicPgdas.js no DAS mensal. Para o DAS a quitação depende do índice oficial, independentemente da recuperação opcional do comprovante.
+
+Focal112 · validacaoPagamento e conferirComprovante conferem campos e valores de acordo com a fonte. SerproParcelaPagamentoService protege a reserva e a versão na gravação. GuideStorageService grava fora da transação. Revalidar vínculos históricos, recuperabilidade e privacidade antes de qualquer limpeza autorizada.

@@ -1,3 +1,4 @@
+import { centavosPagamento as centavos, dataCivilPagamento, identidadePagamento } from "./validacaoPagamento.js";
 import { TRIBUTOS_PGDAS } from '../../../modules/fiscal/publicPgdas.js';
 import { getGuideNumeroDocumento } from "../../guides/guideContract.js";
 import { identidadeDarf } from "../../guides/validarDocumentoIdentificacao.js";
@@ -5,14 +6,24 @@ import { identificarTributoDctfweb } from "./parseDctfwebDeclaracao.js";
 import { parseComprovanteArrecadacao } from "./parseComprovanteArrecadacao.js";
 import { parseComposicaoComprovante } from "./parseComposicaoComprovante.js";
 
-const digitos = valor => String(valor ?? "").replace(/\D/g, "");
+export function numeroArrecadacao(valor) {
+  const numero = typeof valor === "string" ? valor.trim() : Number.isSafeInteger(valor) ? String(valor) : "";
+  if (/^\d+$/.test(numero)) return numero;
+  return /^\d{2}\.\d{2}\.\d{5}\.\d{7}-\d$/.test(numero) ? numero.replace(/\D/g, "") : "";
+}
+
+export function referenciaComprovante(guide, contribuinte, numeroDocumento) {
+  const numero = numeroArrecadacao(numeroDocumento);
+  if (!guide || numero.length < 6 || !/^\d{14}$/.test(contribuinte)
+    || !identidadePagamento(guide, ["cnpj"], contribuinte, true)
+    || (guide.portalClient && !identidadePagamento(guide.portalClient, ["cnpj"], contribuinte))
+    || guide.parcelamentoId || guide.numeroParcela != null
+    || !guide.tipo || !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(guide.competencia)
+    || numeroArrecadacao(getGuideNumeroDocumento(guide)) !== numero) return false;
+  return ["numeroDocumento", "numeroDoc", "numeroDas", "numeroDocumentoArrecadacao"]
+    .every(k => !Object.hasOwn(guide.extracted, k) || numeroArrecadacao(guide.extracted[k]) === numero);
+}
 const campos = ["principal", "multa", "juros", "total"];
-const centavos = valor => {
-  const decimal = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(valor ?? ""));
-  if (!decimal) return null;
-  const n = Number(decimal[1] + (decimal[2] || "").padEnd(2, "0"));
-  return Number.isSafeInteger(n) ? n : null;
-};
 const colunas = /^(?:-|\d+,\d{2}|\d{1,3}(?:\.\d{3})+,\d{2}){4}$/;
 const assinatura = item => [item?.codigo, ...campos.map(k => centavos(item?.[k]))].join("|");
 
@@ -29,7 +40,12 @@ function correspondeDas({ codigo, denominacao }) {
 
 function conferirObrigacao(guide, composicao) {
   const { itens, totais } = composicao;
-  if (guide.parcelamentoId || guide.numeroParcela != null) return false;
+  if (new Set(itens.map(assinatura)).size !== itens.length) return false;
+  for (const campo of campos) {
+    const valores = itens.map(item => centavos(item[campo]));
+    if (valores.includes(null) || centavos(totais[campo]) !== valores.reduce((a,b) => a + b, 0)) return false;
+  }
+  if (itens.some(i => centavos(i.principal) + centavos(i.multa) + centavos(i.juros) !== centavos(i.total))) return false;
   const dados = guide.extracted || {};
   const darf = dados.darfComposicao;
   const confereItens = esperados => {
@@ -51,23 +67,20 @@ function conferirObrigacao(guide, composicao) {
 }
 
 function conferirCabecalho(texto, guide, contribuinte, numeroDocumento) {
-  if (!guide || !/^\d{14}$/.test(contribuinte) || digitos(guide.cnpj) !== contribuinte
-    || (guide.portalClient?.cnpj && digitos(guide.portalClient.cnpj) !== contribuinte)) return false;
-  const numero = digitos(numeroDocumento);
-  const original = getGuideNumeroDocumento(guide);
-  if (numero.length < 6 || ![original, numeroDocumento].every(n => /^[0-9./-]+$/.test(n) && digitos(n) === numero)) return false;
+  if (!referenciaComprovante(guide, contribuinte, numeroDocumento)) return false;
+  const numero = numeroArrecadacao(numeroDocumento);
 
   // O comprovante pertence a uma só emissão. Não aproveitar um primeiro cabeçalho
   // válido quando o restante do texto contiver outra identidade ou seção incompleta.
   const normalizado = texto.replace(/Compet[eê]ncia/gi, "Período de Apuração");
   const identidade = identidadeDarf(normalizado);
   const cnpjRotulado = /CNPJ\s*:?\s*(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{14})\b/i.exec(texto);
-  if (digitos(cnpjRotulado?.[1]) !== contribuinte) return false;
+  if (cnpjRotulado?.[1].replace(/\D/g, "") !== contribuinte) return false;
   const documentos = [...texto.matchAll(/N[uú]mero\s+do\s+Documento\s*:?\s*(\S*)/gi)];
   return identidade.cnpj === contribuinte && identidade.competencia != null && identidade.competencia === guide.competencia
     && normalizado.match(/Per[ií]odo\s+(?:de\s+)?Apura[cç][aã]o/gi)?.length === 1
     && texto.match(/CNPJ/gi)?.length === 1
-    && documentos.length === 1 && /^[0-9./-]+$/.test(documentos[0][1]) && digitos(documentos[0][1]) === numero
+    && documentos.length === 1 && /^[0-9./-]+$/.test(documentos[0][1]) && numeroArrecadacao(documentos[0][1]) === numero
     && texto.match(/Comprovante\s+de\s+Arrecada[cç][aã]o/gi)?.length === 1
     && texto.match(/Data\s+de\s+Arrecada[cç][aã]o/gi)?.length === 1
     && texto.match(/Composi[cç][aã]o do Documento de Arrecada[cç][aã]o/gi)?.length === 1
@@ -93,9 +106,9 @@ export function conferirComprovante(texto, { guide, contribuinte, numeroDocument
       || !colunas.test(itens[i].slice(4).trimStart().slice(denominacao.length).trim()))) return null;
   const data = comprovante.dataArrecadacao;
   const datas = cabecalho.split(/Data\s+de\s+Arrecada[cç][aã]o/i)[1].match(/\d{2}\/\d{2}\/\d{4}/g);
-  if (!data || datas?.length !== 1 || data > new Date() || data.toISOString().slice(0, 10) !== comprovante.dataArrecadacaoBR.split("/").reverse().join("-")) return null;
+  if (!data || datas?.length !== 1 || dataCivilPagamento(datas[0].split("/").reverse().join("-"))?.getTime() !== data.getTime()) return null;
   const { totais } = composicao;
-  if (!(centavos(totais.total) > 0) || centavos(guide.valor) !== centavos(totais.total)
+  if (!(centavos(totais.total) > 0) || centavos(typeof guide.valor === "object" && guide.valor?.toFixed ? guide.valor.toFixed() : guide.valor) !== centavos(totais.total)
     || centavos(totais.principal) + centavos(totais.juros) + centavos(totais.multa) !== centavos(totais.total)) return null;
   // A composição também reconhece os traços que representam zero no comprovante.
   if (comprovante.confiavel && campos.some(k => comprovante[k] !== totais[k])) return null;

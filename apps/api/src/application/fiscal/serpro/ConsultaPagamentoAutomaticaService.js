@@ -1,3 +1,6 @@
+import { autorizarPagamentoAgendado } from '../../guides/autorizarPagamentoEmpresa.js';
+import { calendarioAvisosGuia, hojeSaoPaulo, POLITICA_ACOMPANHAMENTO_GUIAS } from '../../guides/calendarioAvisosGuia.js';
+import { lerRegistroRecalculo } from '../../guides/RegistroRecalculoGuia.js';
 import { lerModoEventos } from './AgendaEventosModo.js';
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -22,6 +25,32 @@ export async function conferirReservaConsulta(input, db = prisma) {
   return reservas(input).length > 0;
 }
 
+// O acompanhamento com política própria já confere evento, calendário e versão.
+// A rotina legada sem acompanhamento precisa da mesma janela antes de gastar a tentativa.
+async function conferirJanelaLegada(db, input) {
+  const hoje = hojeSaoPaulo();
+  const marcado = new Date(input.scheduledAt);
+  if (!Number.isFinite(+marcado) || hojeSaoPaulo(marcado) !== hoje) return 'agenda_desatualizada';
+  const parcela = input.parcelaId ? await db.parcela.findFirst({
+    where: { id: input.parcelaId, portalClientId: input.companyId }, include: { guia: true },
+  }) : null;
+  if (input.parcelaId && (!parcela || parcela.portalClientId !== input.companyId
+      || (parcela.guiaId ?? null) !== (input.guideId ?? null))) return 'parcela_alterada';
+  if (parcela?.baixadaEm || parcela?.origemBaixa || parcela?.pagamentoStatus === 'CONFIRMADO') return 'already_paid';
+  const guia = parcela ? parcela.guia : await db.guide.findUnique({ where: { id: input.guideId } });
+  if (input.guideId && (!guia || guia.id !== input.guideId || guia.portalClientId !== input.companyId
+      || guia.status !== 'PROCESSED')) return 'guia_alterada';
+  if (guia?.baixada || guia?.clienteConfirmouEm || guia?.paymentConfirmedAt || guia?.paymentStatus === 'PAID') return 'already_paid';
+  if (lerRegistroRecalculo(guia)) return 'guia_recalculada';
+  const vencimento = guia?.vencimento || (parcela?.origem !== 'CONTRATO' ? parcela?.vencimento : null);
+  const empresa = await db.portalClient.findUnique({ where: { id: input.companyId }, select: { municipio: true } });
+  if (!empresa?.municipio) return 'calendario_indisponivel';
+  const feriados = await db.feriado.findMany({});
+  if (!Array.isArray(feriados)) return 'calendario_indisponivel';
+  const calendario = calendarioAvisosGuia(vencimento, feriados, empresa.municipio, POLITICA_ACOMPANHAMENTO_GUIAS);
+  return calendario?.depois === hoje ? null : 'fora_da_janela_d2';
+}
+
 export async function executarConsultaAutomatica(input, run, db = prisma) {
   if (!input.scheduledAt) return run();
   if (await conferirReservaConsulta(input, db)) return run();
@@ -32,6 +61,12 @@ export async function executarConsultaAutomatica(input, run, db = prisma) {
   if (!keys.length || !input.companyId) throw new Error('Identidade da consulta automática incompleta.');
   const config = (await db.appSetting.findUnique({ where: { key: `acompanhamento_guias_config:${input.companyId}` } }))?.value;
   if (config?.enabled === true && input.politica !== config.politica) return { ok: true, skipped: 'acompanhamento_exclusivo' };
+  const legado = modo.executionMode === 'LEGADO' && !input.politica ? { ...input } : null;
+  if (legado) {
+    if (await consultaAutomaticaEncerrada(input, db)) return { ok: true, skipped: 'conferencia_manual' };
+    const recusa = await conferirJanelaLegada(db, legado);
+    if (recusa) return { ok: true, skipped: recusa };
+  }
   const claim = randomUUID();
   const value = { companyId: input.companyId, guideId: input.guideId || null, parcelaId: input.parcelaId || null,
     revisao: input.revisao || null, politica: input.politica || 'LEGADO', fase: input.fase || 'PAGAMENTO',
@@ -45,7 +80,7 @@ export async function executarConsultaAutomatica(input, run, db = prisma) {
     if (!['P2002', 'CONSULTA_ENCERRADA'].includes(e.code)) throw e;
     return { ok: true, skipped: 'conferencia_manual' };
   }
-  return tentativa.run({ db, companyId: input.companyId, keys, claim, executionMode: modo.executionMode, modeRevision: modo.modeRevision }, async () => {
+  return tentativa.run({ db, legado, companyId: input.companyId, keys, claim, executionMode: modo.executionMode, modeRevision: modo.modeRevision }, async () => {
     const finish = async extra => db.$transaction(async tx => {
       for (const key of keys) {
         const persisted = await tx.appSetting.findUnique({ where: { key } });
@@ -95,12 +130,16 @@ export async function registrarNegativaAutomatica(input, db = prisma) {
 
 // Called by the real SerproCallGuard under the existing company policy lock,
 // after authentication and before issuing the dispatch authorization.
-export async function conferirModoConsultaDespacho(tx, { portalClientId } = {}) {
+export async function conferirModoConsultaDespacho(tx, { portalClientId, despacho = false } = {}) {
   const owner = tentativa.getStore();
   if (!owner) return; // Manual/non-payment routines preserve their contracts.
   const current = await lerModoEventos(tx, owner.companyId);
   if (portalClientId !== owner.companyId || current.executionMode !== owner.executionMode || current.modeRevision !== owner.modeRevision)
     throw Object.assign(new Error('A estratégia de pagamento mudou durante a preparação.'), { code: 'AUTOMACAO_EMPRESA_AGENDA_ALTERADA' });
+  if (owner.legado && despacho) await autorizarPagamentoAgendado(tx, portalClientId, 'pagamento');
+  if (owner.legado && (await conferirJanelaLegada(tx, owner.legado)
+      || (await tx.appSetting.findUnique({ where: { key: 'acompanhamento_guias_config:' + owner.companyId } }))?.value?.enabled === true))
+    throw Object.assign(new Error('A elegibilidade da consulta mudou durante a preparação.'), { code: 'AUTOMACAO_EMPRESA_AGENDA_ALTERADA' });
   for (const key of owner.keys) {
     const row = await owner.db.appSetting.findUnique({ where: { key } });
     if (row?.value?.claim !== owner.claim || row.value.status !== 'INICIADA')

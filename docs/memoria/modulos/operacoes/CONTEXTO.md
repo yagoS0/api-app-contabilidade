@@ -15,3 +15,5 @@ Para documento consulte guias. Para efeito no cálculo consulte apuracao. Para p
 [Regras](REGRAS.md) · [Módulo](README.md)
 
 Focal92 · A consulta empresarial e o lote revalidam a autorização na gravação. SerproPaymentConfirmationService distingue recusa por empresa de falha isolada do lote. A agenda depende também da autorização vigente da rotina.
+
+Focal112 · ConsultaPagamentoAutomaticaService verifica a janela D+2 da rotina legada e revalida antes do transporte. O resumo de pagamento e consultaResultado distinguem divergência, erro, negativa e truncamento.
