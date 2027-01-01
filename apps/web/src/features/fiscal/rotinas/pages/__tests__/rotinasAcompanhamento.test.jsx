@@ -33,3 +33,11 @@ test("Rotinas apresenta lote de pagamentos parcial e motivo seguro quando a exec
   expect(screen.getByText(/Confira a composição do pagamento/i)).toBeVisible();
   expect(screen.queryByText(/empresa\(s\) com divergência fiscal/i)).not.toBeInTheDocument();
 });
+
+test("Rotinas distingue a consulta anterior de uma execução bem-sucedida", () => {
+  const result={total:1, paid:0, errors:0, partial:true, pendentes:1, results:[{ok:false, skipped:"intervalo_minimo", consultadoEm:"2026-09-24T01:30:00Z", resultadoAnterior:"DIVERGENTE", motivo:"PRINCIPAL_DIVERGENTE", proximaConsultaEm:"2026-09-25T01:30:00Z",status:"intervalo_minimo"}]};
+  render(<ResultadoRotinaModal row={{routine:"pagamento",lastRun:{status:"SUCCEEDED",result}}} titulo="Pagamentos" />);
+  expect(screen.getByText(/23\/09\/2026.*divergente/i)).toBeVisible();
+  expect(screen.getByText(/23\/09\/2026.*divergente/i)).toHaveTextContent(/Confira o valor principal/);
+  expect(screen.queryByText("Concluída")).not.toBeInTheDocument();
+});

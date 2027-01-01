@@ -1,4 +1,4 @@
-import { divergenciaPagamento } from "../../../fiscal/serpro/lib/consultaResultado";
+import { avisoConsultaAnterior, divergenciaPagamento } from "../../../fiscal/serpro/lib/consultaResultado";
 import './circularFechamento.css';
 import { avisosDeclaracaoLp } from '../../../guides/lib/avisosDeclaracaoLp';
 import { Link } from 'react-router-dom';
@@ -962,6 +962,8 @@ export function CircularTab({
     try {
       const r = await circularApi.buscarPagamentoGuia(guideId);
       if (pagamentoAtual.current !== pagamentoScope) return;
+      const aviso = avisoConsultaAnterior(r);
+      if (aviso) return setPagamentoFeedback({ ok: false, message: aviso });
       if (r?.status === "DIVERGENTE") {
         setPagamentoFeedback({ ok: false, message: divergenciaPagamento(r.motivo) });
         await onLoad?.();

@@ -13,3 +13,5 @@ Valide a redação, a vigência e o estado de aprovação na [fonte oficial](../
 Focal99 · 29/12/2026 · [44.4](../../../../REGRAS_OPERACIONAIS.md) · Confirmação manual autorizada sem comprovante, estorno auditado e proteção de pagamentos integrais ou parciais. Mantida a baixa automática R25 com conferência posterior.
 
 01/01/2027 · PR335 · Focal112 · [44.5](../../../../REGRAS_OPERACIONAIS.md) · Exigir identidade e valores inequívocos inclusive na negativa. Preservar estado diante de dúvida. Pagamento parcial requer comprovação.
+
+01/01/2027 · PR335 · Focal120 · Oficial025 · §§44.3–44.5. Declaração válida sustenta a Circular e a provisão independentemente de confirmação automática. O total informado pelo índice não comprova o próprio pagamento.

@@ -2341,17 +2341,18 @@ export function createFirmPortalRouter({ ensureAuthorized, log }) {
     });
   });
 
-  router.get("/serpro/status", requireAccountType("FIRM"), async (_req, res) => {
-    const latestRun = await prisma.appSetting.findFirst({
+  router.get("/serpro/status", requireAccountType("FIRM"), async (req, res) => {
+    const acessoGlobal = req.auth?.user?.status === "active" && isAdminLikeUser(req.auth.user);
+    const latestRun = acessoGlobal ? await prisma.appSetting.findFirst({
       where: { key: { startsWith: "serpro_pgdasd_log:" } },
       orderBy: { updatedAt: "desc" },
       select: { key: true, value: true, updatedAt: true },
-    });
+    }) : null;
 
     const rotinaStatus = await getRoutineExecutionStatus(await getSerproRuntimeSettings());
     return res.json({
       ok: true,
-      routines: rotinaStatus,
+      routines: acessoGlobal ? rotinaStatus : rotinaStatus.map(rotina => ({ ...rotina, lastRun: null })),
       workerEnabled: Boolean(process.env.SERPRO_PGDASD_WORKER_ENABLED === "1"),
       lastRun: latestRun
         ? {

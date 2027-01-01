@@ -86,3 +86,56 @@ test.each([{saldoRemanescente:1},{pago:false},{valorPago:99}])("total externo di
 test("PA equivalente não duplica principal",()=>{
   expect(parse({pagamentoDebitos:[202609,"2026-09"].map(paDebito=>({paDebito,...bloco({...linha,principal:50,total:50})}))}).status).toBe("DIVERGENTE");
 });
+const pedido = { numeroParcelamento: 123, anoMesParcela: 202609 };
+const referencia = { ...esperado, tipo: "PARCSN", cnpj: "22222222000191" };
+describe.each([true, false])("eco DETPAGTOPARC com pagamento=%s", pago => {
+  const detalhe = pago ? dados : { ...dados, dataPagamento: null, valorPagoArrecadacao: null };
+  const conferir = (extra, campos = {}) => interpretarPagamentoParcela({
+    status: 200, ...extra, dados: JSON.stringify({ ...detalhe, ...campos }),
+  }, referencia).status;
+
+  test.each([
+    JSON.stringify({ ...pedido, numeroParcelamento: 456 }),
+    JSON.stringify({ ...pedido, anoMesParcela: 202608 }),
+    { ...pedido, paDasGerado: 202608 }, { ...pedido, numeroParcela: 2 },
+    { ...pedido, contribuinteCnpj: "99999999000199" }, { ...pedido, numeroDoc: "999999" },
+    { ...pedido, contribuinte: { numero: referencia.cnpj, numeroCnpj: "99999999000199" } },
+    { ...pedido, idServico: "DETPAGTOPARC205" }, { ...pedido, competencia: "2026-08" },
+    { ...pedido, pa: 202608 }, { ...pedido, parcelaParaEmitir: 202608 },
+    { numeroParcelamento: 123 }, { anoMesParcela: 202609 }, {}, null, [], "x", "null",
+    '{"numeroParcelamento":456,"numeroParcelamento":123,"anoMesParcela":202609}',
+  ].map(valor => [valor]))("recusa dados do pedido %j", valor => {
+    expect(conferir({ pedidoDados: { dados: valor } })).toBe("DIVERGENTE");
+  });
+  test.each([
+    { pedidoDados: {} }, { pedidoDados: { numeroParcelamento: 123 } },
+    { pedidoDados: { dados: pedido, numeroParcela: 2 } },
+    { pedidoDados: { dados: pedido, Dados: { ...pedido, anoMesParcela: 202608 } } },
+    { PedidoDados: { dados: { ...pedido, numeroParcelamento: 456 } } },
+    { contribuinte: { numero: referencia.cnpj, tipo: 1 } },
+  ])("confronta envelope e detalhe %j", extra => {
+    expect(conferir(extra)).toBe("DIVERGENTE");
+    expect(conferir({}, extra)).toBe("DIVERGENTE");
+  });
+  test.each([pedido, { dados: pedido }, { dados: JSON.stringify({ ...pedido, numeroParcela: "03",
+    periodoApuracao: "2026-09", cnpjContribuinte: referencia.cnpj, numeroDoc: "123456" }) }])(
+    "preserva eco íntegro %j", pedidoDados => {
+      expect(conferir({ pedidoDados })).toBe(pago ? "CONFIRMADO" : "NAO_LOCALIZADO");
+    });
+});
+test.each([
+  { numeroParcelamento: 123, anoMesParcela: 202609, NumeroParcelamento: 456 },
+  { ...pedido, CNPJ: "99999999000199" }, { ...pedido, numeroParcela: [3] },
+  { ...pedido, contribuinte: { numero: referencia.cnpj, Cnpj: "99999999000199" } },
+])("não aceita identificador alternativo ambíguo %j", eco => {
+  const pedidoDados = JSON.stringify({ dados: JSON.stringify(eco) });
+  expect(interpretarPagamentoParcela({ status: 200, dados, pedidoDados }, referencia).status).toBe("DIVERGENTE");
+});
+test.each([true, false])("não aceita eco divergente nos débitos, pagamento=%s", pago => {
+  const pedidoDados = { dados: JSON.stringify({ ...pedido, numeroParcelamento: 456 }) };
+  const detalhe = pago ? dados : { ...dados, dataPagamento: null, valorPagoArrecadacao: null };
+  for (const debito of [{ ...bloco(linha), pedidoDados }, bloco({ ...linha, pedidoDados })]) {
+    const raw = { status: 200, dados: { ...detalhe, pagamentoDebitos: [debito] } };
+    expect(interpretarPagamentoParcela(raw, referencia).status).toBe("DIVERGENTE");
+  }
+});

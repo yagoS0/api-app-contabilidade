@@ -25,3 +25,5 @@ O proprietário aprovou o conceito do modal para desfazer uma confirmação manu
 O desenho e a implementação visual ficam para outra rodada. A rota de estorno de confirmação manual é distinta da ação **Desfazer baixa** da Circular. A aprovação conceitual preserva as permissões e regras operacionais vigentes.
 
 01/01/2027 · PR335 · Focal112 · [44.5](../../../../REGRAS_OPERACIONAIS.md) · Exigir identidade e valores inequívocos inclusive na negativa. Preservar estado diante de dúvida. Pagamento parcial requer comprovação. Retenção técnica mínima de 30 dias para PDF comprovadamente órfão, sem descarte automático ou inclusão de documentos vinculados.
+
+01/01/2027 · PR335 · Focal120 · Oficial025 · §§44.3–44.5. O eco do pedido de parcela deve coincidir com os dados da prestação, inclusive quando serializado. Uma resposta positiva ou negativa incompatível não autoriza baixa nem conclusão de ausência.

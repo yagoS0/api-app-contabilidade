@@ -25,3 +25,5 @@ Focal92 · A baixa de INSS e a marcação da guia compartilham a transação. A 
 Focal99 · EstornoBaixaService distingue marca manual, baixa contábil e evidência oficial. guides/lib/confirmacaoManual registra eventos em AppSetting e verifica pagamentos vinculados, inclusive DAS por competência. ParcelamentoV2Service trava a guia e a parcela ao atualizar o estado.
 
 Focal112 · Pagamento parcial comprovado continua protegendo a guia contra recálculo. Não promover indício a quitação nem substituir histórico por resposta inconclusiva. Circular e acompanhamento consomem o resultado por competência.
+
+01/01/2027 · PR335 · Focal120 · Oficial025 · §§44.3–44.5. SerproPgdasDeclaracaoService confronta o índice com a guia custodiada da mesma revisão. Falta de prova preserva o financeiro e sinaliza conferência. Não substituir o principal do extrato pelo total da guia com encargos.

@@ -1,4 +1,4 @@
-import { divergenciaPagamento } from "../../../fiscal/serpro/lib/consultaResultado";
+import { avisoConsultaAnterior, divergenciaPagamento } from "../../../fiscal/serpro/lib/consultaResultado";
 import { filtrarAcompanhamento } from "./AcompanhamentoParcelamentos.shared.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../../../components/ui/Button";
@@ -107,10 +107,11 @@ function AcompanhamentoFiscal({ companyId, api, refreshKey = 0, onAtualizado, on
       const falhas = (out?.parcelas || out?.resultados || []).filter(p => p.status === "erro" || p.ok === false);
       await load(); if (!mounted.current) return; await onAtualizado?.();
       if (pagamento) {
+        const aviso = avisoConsultaAnterior(out);
+        if (aviso) return setError(aviso);
         if (out?.status === "DIVERGENTE") return setError(divergenciaPagamento(out.motivo));
         if (out?.ok !== true) return setError("Consulta sem confirmação. Confira a parcela antes de repetir.");
         if (out.skipped === "already_paid") return setResult("Pagamento já confirmado. Acompanhamento atualizado.");
-        if (out.skipped === "intervalo_minimo" && out.proximaConsultaEm) return setResult("Nova consulta disponível em " + dateTime(out.proximaConsultaEm) + ".");
         if (out.skipped) return setError("Consulta não realizada. Confira a situação da parcela.");
         if (out.status === "NAO_LOCALIZADO" && out.pago === false) return setResult("Pagamento não localizado no SERPRO.");
         if (out.status === "CONFIRMADO" && out.pago === true) return setResult("Pagamento confirmado. Confira a baixa contábil separadamente.");

@@ -42,6 +42,48 @@ suite('006 real PostgreSQL circular and snapshot races',()=>{
   await expect(syncPgdasByCompetencia({portalClientId:company.id,competencia,atualizar:true})).rejects.toBeTruthy();
   expect(await original({where:{id:circular.id}})).toEqual(b);expect(post).not.toHaveBeenCalled();
  });
+ test.each(['troca', 'rollback'])('116 valor da guia sob concorrência e falha de gravação: %s', async modo => {
+  const { company, circular } = await fixture();
+  const pdfBytes = Buffer.from('%PDF-' + randomUUID());
+  const hash = createHash('sha256').update(pdfBytes).digest('hex');
+  const guide = await db.guide.create({ data: {
+    portalClientId: company.id, cnpj: company.cnpj, competencia, tipo: 'SIMPLES', source: 'SERPRO',
+    status: 'PROCESSED', pdfBytes, hash, valor: 105,
+    extracted: { numeroDocumento: '123456', custodiaDas: { numeroDeclaracao: 'A', portalClientId: company.id, competencia, hash } },
+  } });
+  const indiceExistente = { dados: JSON.stringify({ numeroDeclaracao: 'A',
+    indiceDas: { numeroDas: '123456', dasPago: true, principal: 100, multa: 2, juros: 3, total: 105 } }) };
+  transport(async () => {});
+  const update = db.companyMonthlyCircular.update.bind(db.companyMonthlyCircular);
+  let tentou = false;
+  jest.spyOn(db.companyMonthlyCircular, 'update').mockImplementation(async args => {
+    if (!args.data.dasPago) return update(args);
+    tentou = true;
+    if (modo === 'troca') {
+      await other.guide.update({ where: { id: guide.id }, data: { valor: 106 } });
+      return update(args);
+    }
+    return db.$transaction(async tx => {
+      await tx.companyMonthlyCircular.update(args);
+      throw Object.assign(new Error('rollback sintético'), { code: 'ROLLBACK_116' });
+    });
+  });
+  const sync = syncPgdasByCompetencia({ portalClientId: company.id, competencia, atualizar: true, indiceExistente });
+  if (modo === 'troca') {
+    const out = await sync;
+    expect(out.guideFetchError?.code).toBe('DAS_PAGAMENTO_INDISPONIVEL');
+    expect(out.circular).toMatchObject({ dasPago: false, serproSyncStatus: 'SUCCESS' });
+    expect(out.circular.pgdasDeclaracaoFileId).not.toBe(circular.pgdasDeclaracaoFileId);
+  } else {
+    await expect(sync).rejects.toMatchObject({ code: 'ROLLBACK_116' });
+    const atual = await db.companyMonthlyCircular.findUnique({ where: { id: circular.id } });
+    expect(atual).toMatchObject({ dasPago: false, pgdasDeclaracaoFileId: circular.pgdasDeclaracaoFileId });
+    expect(await db.accountingEntry.count({ where: { portalClientId: company.id } })).toBe(0);
+  }
+  expect(tentou).toBe(true);
+  expect((await db.guide.findUnique({ where: { id: guide.id } })).paymentStatus).toBe(guide.paymentStatus);
+ });
+
  test.each(['same','snapshot-other'])('snapshot annotation respects its own declaration: %s',async mode=>{
   const {company}=await fixture();const snap=await db.apuracaoSnapshot.create({data:{portalClientId:company.id,competencia,rbt12:1000,receitaPorTipo:{},idempotencyKey:randomUUID(),numeroDeclaracao:mode==='same'?'A':'B',tributosPorTributo:{preserved:true}}});
   transport(async()=>{});

@@ -51,3 +51,20 @@ test('De/Até conserva cada competência de pagamento mesmo após divergência e
   await waitFor(()=>expect(onRunOp).toHaveBeenCalledTimes(3));
   expect(document.body).toHaveTextContent(/2026-01.*Valor divergente.*2026-02.*Falha na consulta.*2026-03.*Pagamento confirmado/);
 });
+
+import { resultadoExtrato as extratoComPendencia, resultadoPagamento as resumoRestricao } from "../../lib/consultaResultado";
+test.each([["DIVERGENTE","divergente"],["INCONCLUSIVO","inconclusiva"],["NAO_LOCALIZADO","não localizado"]])("lote preserva data e resultado %s", (resultadoAnterior, texto)=>{
+  const r=resumoRestricao({ok:true,result:{total:1,paid:0,errors:0,pendentes:1,partial:true,results:[{ok:false, skipped:"intervalo_minimo", consultadoEm:"2026-09-24T01:30:00Z", numeroParcela:7, resultadoAnterior, motivo:"PRINCIPAL_DIVERGENTE", proximaConsultaEm:"2026-09-25T01:30:00Z",status:"intervalo_minimo"}]}});
+  expect(r.ok).toBe(false);
+  expect(r.message.toLowerCase()).toContain(texto);
+  expect(r.message).toContain("23/09/2026");
+  expect(r.message).toContain("Parcela 7");
+  expect(r.message).not.toContain("PRINCIPAL_DIVERGENTE");
+});
+
+test("extrato e contabilização válidos não ocultam pagamento de DAS inconclusivo",()=>{
+  const r=extratoComPendencia({ok:true,result:{circular:{serproSyncStatus:"SUCCESS"}, accounting:{ok:true,generatedEntries:[{action:"created"}]},guideFetchError:{code:"DAS_PAGAMENTO_INDISPONIVEL",message:"interno"}}});
+  expect(r.ok).toBe(false);
+  expect(r.message).toMatch(/Extrato obtido.*criados.*pagamento do DAS/i);
+  expect(r.message).not.toContain("interno");
+});

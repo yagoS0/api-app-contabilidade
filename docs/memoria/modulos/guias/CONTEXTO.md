@@ -27,3 +27,5 @@ Focal99 · SerproPaymentConfirmationService transmite a competência às parcela
 PAGTOWEB confronta composicao e composicaoTotais do INSS, darfComposicao da LP e a classificação TRIBUTOS_PGDAS exposta por publicPgdas.js no DAS mensal. Para o DAS a quitação depende do índice oficial, independentemente da recuperação opcional do comprovante.
 
 Focal112 · validacaoPagamento e conferirComprovante conferem campos e valores de acordo com a fonte. SerproParcelaPagamentoService protege a reserva e a versão na gravação. GuideStorageService grava fora da transação. Revalidar vínculos históricos, recuperabilidade e privacidade antes de qualquer limpeza autorizada.
+
+01/01/2027 · PR335 · Focal120 · Oficial025 · §§44.3–44.5. parcelaPagamento confere contrato, PA, prestação, CNPJ e documento no detalhe e no pedido devolvido. SerproParcelaPagamentoService grava a tentativa e o diagnóstico sob verificação de versão.

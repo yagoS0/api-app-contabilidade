@@ -363,7 +363,9 @@ export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany:
   const foraDaAgenda = naoVencidas + results.filter(r =>
     ["fora_da_janela_d2", "acompanhamento_exclusivo", "guia_recalculada"].includes(r.status)).length;
   const pendentes = total - paid - jaPago - naoLocalizado - divergentes - errors - foraDaAgenda;
-  const outrasPendencias = pendentes - semDoc - conferenciaManual - semVencimento;
+  const recentes = results.filter(r => r.status === "intervalo_minimo" && r.resultadoAnterior);
+  const divergenciasAnteriores = recentes.filter(r => r.resultadoAnterior === "DIVERGENTE").length;
+  const outrasPendencias = pendentes - semDoc - conferenciaManual - semVencimento - recentes.length;
   const pagtowebDisabled = results.some(r => r.error === "SERPRO_PAGTOWEB_DISABLED");
   const avisosPendentes = results.filter(r => r.aviso?.status === "PENDENTE").length;
   const avisosEnviados = results.filter(r => r.aviso?.status === "ENVIADO").length;
@@ -381,6 +383,8 @@ export async function runPaymentConfirmationOnce({ companyIds, authorizeCompany:
     if (foraDaAgenda > naoVencidas) partes.push((foraDaAgenda - naoVencidas) + " fora desta agenda, sem consulta");
     if (semVencimento) partes.push(`${semVencimento} sem vencimento confirmado, sem consulta`);
     if (conferenciaManual) partes.push(`${conferenciaManual} aguardando conferência manual, sem nova consulta`);
+    if (recentes.length) partes.push(recentes.length + " pendente(s) no intervalo mínimo, sem consulta"
+      + (divergenciasAnteriores ? " (" + divergenciasAnteriores + " com divergência anterior)" : ""));
     if (outrasPendencias) partes.push(outrasPendencias + " pendente(s), sem consulta");
     if (divergentes) partes.push(divergentes + " divergência(s)");
     if (errors) partes.push(errors + " com erro");

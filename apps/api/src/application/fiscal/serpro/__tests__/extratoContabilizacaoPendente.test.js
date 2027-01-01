@@ -1,6 +1,6 @@
 import {adaptarGuias} from './fixtureCandidatosDas.js';
 // Fronteira de leitura documental simulada; conteúdo e identidade são cobertos pelo leitor real.
-jest.mock('../../../../composition/documentosPgdas.js', () => ({ consultarDisponibilidadePgdas: async (c, g) =>
+jest.mock('../../../../composition/documentosPgdas.js', () => ({ ...jest.requireActual('../../../../composition/documentosPgdas.js'), consultarDisponibilidadePgdas: async (c, g) =>
   jest.requireActual('../../../../modules/fiscal/publicPgdas.js').documentosPgdas(c, g, {
     declaracao: { ok: !!c?.pgdasDeclaracaoFileId }, recibo: { ok: !!c?.pgdasReciboFileId },
   }) }));
@@ -164,4 +164,115 @@ test.each([99.98, 100.02])("preserva tolerância de arredondamento entre total e
   const out = await t.sync();
   expect(out.accounting.divergences).toEqual([]);
   expect(t.entries.map(e => e.eventType)).toEqual(["RECEITA_SERVICO", "DAS_SIMPLES"]);
+});
+
+import { createHash } from "node:crypto";
+import { markGuidePaidBySerpro, markGuideOpenBySerpro } from "../../../guides/GuidePaymentStatusService.js";
+import { capturePgdasGuideForCompany } from "../CaptureSerproGuidesService.js";
+jest.mock("../SerproRuntimeSettings.js", () => ({ getResolvedSerproCredentials: async () => ({ certificate: { document: "12345678000199" } }) }));
+jest.mock("../../../guides/GuideStorageService.js", () => ({ GuideStorageService: { create: () => ({ upload: async ({ key }) => ({ key, url: key }) }) } }));
+jest.mock("../../../../composition/custodiaSn.js", () => ({ registrarCustodiaPgdas: jest.fn(), registrarCustodiaDasPgdas: jest.fn() }));
+jest.mock("../../../guides/GuidePaymentStatusService.js", () => ({ markGuidePaidBySerpro: jest.fn(), markGuideOpenBySerpro: jest.fn() }));
+jest.mock("pdf-parse", () => jest.fn(async () => ({ text: "Receita Bruta Informada: R$ 0,00\nValor Total do Documento\n95,00" })));
+
+function sincronizacaoComValores(modo) {
+  const t = fixture({ pgdasNumeroDeclaracao: "122", dasNumeroDocumento: "654321", dasPago: true, dasStatus: "SUCCESS_PAID" });
+  const pdfBytes = Buffer.from("%PDF-DAS");
+  const hash = createHash("sha256").update(pdfBytes).digest("hex");
+  const guia = {
+    id: "g", tipo: "SIMPLES", source: "SERPRO", status: "PROCESSED", portalClientId: "c",
+    competencia: "2026-09", cnpj: "11222333000181", hash, pdfBytes, updatedAt: new Date(), valor: 100,
+    extracted: { numeroDocumento: "123456", custodiaDas: { portalClientId: "c", competencia: "2026-09", hash, numeroDeclaracao: "123" } },
+  };
+  if (modo === "documento") guia.extracted.numeroDocumento = "654321";
+  if (modo === "versao") guia.extracted.custodiaDas.numeroDeclaracao = "122";
+  if (modo === "valor") guia.valor = 95;
+  if (modo === "hash") guia.pdfBytes = Buffer.from("alterado");
+  if (modo !== "ausente") prisma.guide.findFirst.mockResolvedValue(guia);
+  prisma.guide.findUnique = jest.fn(async () => guia);
+  if (modo === "duplicada") prisma.guide.findMany.mockResolvedValue([guia, { ...guia, id: "outra" }]);
+  if (modo === "preparacao") guia.extracted.preparacaoCustodiaDas = true;
+  prisma.serproChamada = { findFirst: jest.fn(async () => modo === "incerta" ? { status: "incerta" } : null) };
+  prisma.companyMonthlyCircular.updateMany = jest.fn(async () => ({ count: 0 }));
+  prisma.appSetting.upsert = jest.fn(async ({ create }) => create);
+  const indiceDas = modo === "vazio" ? undefined : { ...(modo === "contraditorio" ? { pago: false } : {}), numeroDas: "123456", dasPago: true, principal: 95, multa: 2, juros: modo === "soma" ? 4 : 3, total: 100 };
+  const post = jest.fn(async (_, body) => ({ dados: JSON.stringify(body.pedidoDados.idServico === "CONSDECLARACAO13"
+    ? { numeroDeclaracao: "123", indiceDas }
+    : { numeroDeclaracao: "123", declaracao: { pdf: "JVBERi0x" }, recibo: { pdf: "JVBERi0x" } }) }));
+  SerproHttpClient.mockImplementation(() => ({ post }));
+  return { ...t, post };
+}
+
+test.each(["ok", "ausente", "documento", "versao", "valor", "hash", "soma", "duplicada", "preparacao", "incerta"])("116 extrato e provisão independem da quitação (%s)", async modo => {
+  const t = sincronizacaoComValores(modo);
+  const out = await t.sync({ atualizar: true });
+  expect(out.accounting.ok).toBe(true);
+  expect(t.circular).toMatchObject({ pgdasNumeroDeclaracao: "123", dasTotal: 95, serproSyncStatus: "SUCCESS" });
+  expect(t.entries.map(e => e.eventType)).toEqual(["DAS_SIMPLES"]);
+  expect(t.entries[0].lines.map(l => Number(l.valor))).toEqual([95, 95]);
+  if (modo === "ok") {
+    expect(out.dasIndex).toMatchObject({ numeroDocumento: "123456", dasPago: true });
+    expect(t.circular).toMatchObject({ dasNumeroDocumento: "123456", dasPago: true });
+    expect(markGuidePaidBySerpro).toHaveBeenCalledTimes(1);
+  } else {
+    expect(out.dasIndex).toBeNull();
+    expect(out.guideFetchError?.code).toBe("DAS_PAGAMENTO_INDISPONIVEL");
+    expect(t.circular).toMatchObject({ dasNumeroDocumento: "654321", dasPago: true, metadata: {
+      dasFinanceiroPreservado: { numeroDeclaracao: "122", dasPago: true },
+    } });
+    expect(markGuidePaidBySerpro).not.toHaveBeenCalled();
+  }
+  expect(markGuideOpenBySerpro).not.toHaveBeenCalled();
+  expect(capturePgdasGuideForCompany).not.toHaveBeenCalled();
+  const repeticao = await t.sync();
+  expect(repeticao.guideFetchError?.code).toBe(out.guideFetchError?.code);
+  expect(t.entries).toHaveLength(1);
+  expect(t.post).toHaveBeenCalledTimes(2);
+});
+
+test("116 pagamento inconclusivo não reabre nem lança em mês fechado", async () => {
+  const t = sincronizacaoComValores("ausente");
+  const fechamento = new Date();
+  t.circular.fechadoContabilEm = fechamento;
+  const out = await t.sync({ atualizar: true });
+  expect(out.accounting).toMatchObject({ ok: false, reason: "mes_fechado" });
+  expect(t.circular).toMatchObject({ pgdasNumeroDeclaracao: "123", dasTotal: 95, fechadoContabilEm: fechamento });
+  expect(t.entries).toHaveLength(0);
+  expect(markGuidePaidBySerpro).not.toHaveBeenCalled();
+});
+
+test.each(["arquivo","empresa","retificacao","transmitida"])("118 não reaproveita referência de outra revisão (%s)",async modo=>{
+  const t = sincronizacaoComValores("ok");
+  if (modo === "retificacao") t.circular.metadata = { dasRetificacao: { estado:"PENDENTE",numeroDeclaracaoAnterior:"123" } };
+  if (modo === "transmitida") prisma.apuracaoSnapshot.findUnique.mockResolvedValue({
+    estado:"transmitida", numeroDeclaracao:"124", portalClientId:"c", competencia:"2026-09", transmitidoEm:new Date(),
+  });
+  const update = prisma.companyMonthlyCircular.update.getMockImplementation();
+  prisma.companyMonthlyCircular.update.mockImplementation(async args=>{
+    const atual = await update(args);
+    if (args.data.serproSyncStatus === "SUCCESS") {
+      if (modo === "arquivo") prisma.companyMonthlyCircular.findUnique.mockResolvedValue({...atual,pgdasDeclaracaoFileId:"outra-versao"});
+      if (modo === "empresa") prisma.portalClient.findUnique.mockResolvedValue({id:"c",cnpj:"22222222000191"});
+    }
+    return atual;
+  });
+  await t.sync({ atualizar:true }).catch(e=>{if(!["SN_DAS_CUSTODIA_PENDENTE","GUIA_ALTERADA"].includes(e.code))throw e;});
+  expect(markGuidePaidBySerpro).not.toHaveBeenCalled();
+  expect(markGuideOpenBySerpro).not.toHaveBeenCalled();
+});
+
+test.each(["vazio", "contraditorio"])("120 extrato zerado e índice %s", async modo => {
+  const t = sincronizacaoComValores(modo);
+  Object.assign(t.circular, { dasPago: false, dasStatus: "SUCCESS_OPEN" });
+  require("pdf-parse").mockResolvedValueOnce({ text: "Receita Bruta Informada: R$ 0,00\nValor Total do Documento\n0,00" });
+  const out = await t.sync({ atualizar: true });
+  expect(t.circular.dasTotal).toBe(0);
+  if (modo === "contraditorio") {
+    expect(t.circular).toMatchObject({ dasNumeroDocumento: "654321", dasPago: false, dasStatus: "SUCCESS_OPEN" });
+    expect(out.guideFetchError?.code).toBe("DAS_PAGAMENTO_INDISPONIVEL");
+  } else {
+    expect(out.guideFetchError).toBeFalsy();
+    expect(t.circular.dasStatus).toBe("NOT_FOUND");
+  }
+  expect(markGuidePaidBySerpro).not.toHaveBeenCalled();
 });

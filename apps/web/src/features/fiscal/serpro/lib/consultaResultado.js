@@ -22,7 +22,10 @@ export function resultadoExtrato(payload) {
   if (result.circular.serproSyncStatus === "NOT_FOUND") return { ok: false, message: "Nenhuma declaração PGDAS-D transmitida foi encontrada para essa competência." };
   if (result.circular.serproSyncStatus !== "SUCCESS") return { ok: false, message: "Extrato incompleto ou indisponível. Confira os documentos e os valores antes de contabilizar." };
   const contabil = resultadoContabil(result.accounting);
-  return { ...contabil, message: `${result.reutilizado ? "Extrato salvo reaproveitado" : "Extrato obtido"}. ${contabil.message}` };
+  const message = `${result.reutilizado ? "Extrato salvo reaproveitado" : "Extrato obtido"}. ${contabil.message}`;
+  if (result.guideFetchError?.code === "DAS_PAGAMENTO_INDISPONIVEL")
+    return { ok: false, message: message + " Não foi possível confirmar o pagamento do DAS. Confira o documento e os valores." };
+  return { ...contabil, message };
 }
 
 export function divergenciaPagamento(motivo) {
@@ -37,6 +40,26 @@ export function divergenciaPagamento(motivo) {
     PAGAMENTO_PARCIAL: "Confira o possível pagamento parcial e o saldo.",
   };
   return "Pagamento divergente. " + (Object.hasOwn(motivos, motivo) ? motivos[motivo] : "Confira a identificação e os valores da parcela.");
+}
+
+function dataConsulta(valor) {
+  if (typeof valor !== "string" || !Number.isFinite(Date.parse(valor))) return "";
+  return new Date(valor).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short",
+  });
+}
+
+export function avisoConsultaAnterior(item) {
+  const estado = item?.skipped || item?.status;
+  if (estado === "consulta_em_andamento") return "Consulta em andamento. Aguarde o resultado.";
+  if (estado !== "intervalo_minimo") return "";
+  const data = dataConsulta(item.consultadoEm);
+  const proxima = dataConsulta(item.proximaConsultaEm);
+  const anterior = item.resultadoAnterior === "DIVERGENTE" ? divergenciaPagamento(item.motivo)
+    : item.resultadoAnterior === "NAO_LOCALIZADO" ? "Pagamento não localizado."
+    : "Consulta inconclusiva. Confira o pagamento.";
+  return [data ? "Última consulta em " + data + " (Brasília)." : "Consulta anterior.",
+    anterior, proxima ? "Nova consulta disponível em " + proxima + " (Brasília)." : "Aguarde para consultar novamente."].join(" ");
 }
 
 export function resultadoPagamento(payload) {
@@ -56,10 +79,15 @@ export function resultadoPagamento(payload) {
         || contar("DIVERGENTE") !== divergentes || contar("already_paid") !== anteriores
         || contar("open", "NAO_LOCALIZADO") !== negativos))) return incerto;
   const truncado = r.truncado || r.parcelas?.truncado;
-  const ok = !r.partial && !r.pagtowebDisabled && !truncado && !r.errors && !divergentes && !pendentes;
+  const avisos = itens?.map(i => {
+    const aviso = avisoConsultaAnterior(i);
+    return aviso && Number.isSafeInteger(i.numeroParcela) ? "Parcela " + i.numeroParcela + ". " + aviso : aviso;
+  }).filter(Boolean) || [];
+  const ok = !avisos.length && !r.partial && !r.pagtowebDisabled && !truncado && !r.errors && !divergentes && !pendentes;
   const resumo = r.mensagem || [r.paid + " pagamento(s) confirmado(s)", negativos + " não localizado(s)",
     anteriores + " já confirmado(s)", divergentes + " divergência(s)", r.errors + " falha(s)", pendentes + " pendência(s)"].join(", ") + ".";
   const detalhes = new Set(itens?.filter(i => i?.status === "DIVERGENTE").map(i => divergenciaPagamento(i.motivo)));
+  for (const aviso of avisos) detalhes.add(aviso);
   if (truncado && !/limite/i.test(resumo)) detalhes.add("Resultado parcial. Limite de consultas de parcelas atingido.");
   return { ok, message: [resumo, ...detalhes].join(" ") };
 }

@@ -1,4 +1,4 @@
-import { divergenciaPagamento } from "../../serpro/lib/consultaResultado";
+import { avisoConsultaAnterior, divergenciaPagamento } from "../../serpro/lib/consultaResultado";
 import { Modal } from "../../../../components/ui/Modal";
 import { Button } from "../../../../components/ui/Button";
 
@@ -56,8 +56,8 @@ function dataExecucao(run) {
 }
 function ItemResultado({ item, indice, documental = false }) {
   const traduzir = documental ? textoAdn : texto;
-  const motivo = item.status === "DIVERGENTE" && item.motivo ? divergenciaPagamento(item.motivo)
-    : item.diagnostico?.mensagem || item.mensagem || item.message || traduzir(item.reason) || traduzir(item.error) || traduzir(item.status) || traduzir(item.skipped) || (item.ok === false ? "Não concluído" : "Retorno disponível");
+  const motivo = avisoConsultaAnterior(item) || (item.status === "DIVERGENTE" && item.motivo ? divergenciaPagamento(item.motivo)
+    : item.diagnostico?.mensagem || item.mensagem || item.message || traduzir(item.reason) || traduzir(item.error) || traduzir(item.status) || traduzir(item.skipped) || (item.ok === false ? "Não concluído" : "Retorno disponível"));
   return <section className="rotinas-resultado-item">
     <h4>{item.razao || item.companyName || item.companyId || item.guideId || item.parcelaId || `Consulta ${indice + 1}`}</h4>
     {(item.competencia || item.tipo) && <p className="text-muted">{[item.tipo, item.competencia].filter(Boolean).join(" · ")}</p>}
@@ -101,7 +101,7 @@ export function ResultadoRotinaModal({ row, titulo, onClose }) {
   const pagamento = resultado.summary || resultado;
   const parcial = row.routine === "pagamento" && (pagamento.partial || pagamento.truncado || pagamento.parcelas?.truncado
     || pagamento.divergentes > 0 || pagamento.pendentes > 0 || pagamento.errors > 0
-    || pagamento.results?.some?.(item => ["DIVERGENTE", "error"].includes(item?.status)));
+    || pagamento.results?.some?.(item => ["DIVERGENTE", "error", "intervalo_minimo", "consulta_em_andamento"].includes(item?.status)));
   const captura = row.manual && (resultado.pgdasd || resultado.dctfweb);
   return <Modal titulo={`Resultado — ${titulo}`} tamanho="lg" className="rotinas-resultado-modal" aoFechar={onClose} fecharAoClicarFundo={false} rodape={<Button variant="secondary" onClick={onClose}>Fechar</Button>}>
     <p className="text-muted">{row.manual ? "Execução manual" : "Execução programada"} · {dataExecucao(run)}</p>

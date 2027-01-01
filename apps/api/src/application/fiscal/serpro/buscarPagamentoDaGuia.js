@@ -13,6 +13,10 @@ const motivos = {
 // Mesmo caminho da rotina, sempre sem baixa contábil e sem disparar avisos a clientes.
 export async function buscarPagamentoDaGuia(options) {
   const r = await confirmarPagamentoGuia(options);
+  if (r.skipped === "intervalo_minimo") {
+    const { skipped, consultadoEm, proximaConsultaEm, resultadoAnterior, motivo } = r;
+    return { ok: false, encontrado: false, status: skipped, skipped, consultadoEm, proximaConsultaEm, resultadoAnterior, motivo };
+  }
   if (r.skipped) return { ok: r.ok, encontrado: false, motivo: motivos[r.skipped] || "Consulta não realizada. Confira os dados da guia.", status: r.skipped };
   const c = r.comprovante;
   return { ok: r.ok, encontrado: Boolean(r.pago), status: r.status,

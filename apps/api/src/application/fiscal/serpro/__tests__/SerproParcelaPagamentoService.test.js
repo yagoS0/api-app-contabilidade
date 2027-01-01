@@ -1,6 +1,6 @@
 jest.mock("../../../../infrastructure/db/prisma.js", () => ({ prisma: {
   parcela: { findFirst: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
-  feriado: { findMany: jest.fn(async () => []) }, portalClient: { findUnique: jest.fn() }, guide: { findUnique: jest.fn(), updateMany: jest.fn() }, $transaction: jest.fn(), appSetting: { findUnique: jest.fn(), upsert: jest.fn(), create: jest.fn(), update: jest.fn() },
+  feriado: { findMany: jest.fn(async () => []) }, portalClient: { findUnique: jest.fn() }, guide: { findMany: jest.fn(async () => []), findUnique: jest.fn(), updateMany: jest.fn() }, $transaction: jest.fn(), appSetting: { findUnique: jest.fn(), upsert: jest.fn(), create: jest.fn(), update: jest.fn() },
 } }));
 jest.mock("../SerproRuntimeSettings.js", () => ({ getResolvedSerproCredentials: jest.fn(async () => ({ certificate: { document: "11111111000191" } })) }));
 jest.mock("../SerproParcelamentoService.js", () => ({ SerproParcelamentoService: jest.fn() }));
@@ -241,7 +241,8 @@ test.each([100, null])("numeroDoc exige eco inclusive na negativa de valor %j", 
     dataPagamento: valor ? raw.dados.dataPagamento : null } } });
   expect(await confirmarPagamentoParcela({ portalClientId: "empresa", parcelaId: "p" }))
     .toMatchObject({ ok: false, status: "DIVERGENTE", motivo: "DOCUMENTO_DIVERGENTE" });
-  expect(prisma.parcela.updateMany).toHaveBeenCalledTimes(1);
+  expect(prisma.parcela.updateMany).toHaveBeenCalledTimes(2);
+  expect(prisma.parcela.updateMany.mock.calls[1][0].data).toEqual({ pagamentoErro: "DOCUMENTO_DIVERGENTE" });
   expect(prisma.guide.updateMany).not.toHaveBeenCalled();
 });
 test("lote no limite exato preserva erro sem repassar detalhes do provedor", async () => {
@@ -295,5 +296,98 @@ test.each([{conferenciaDocumentoPendente:true},{parcelamentoFiscal:{leituraErro:
   prisma.guide.findUnique.mockResolvedValue(guia);
   prisma.parcela.findFirst.mockResolvedValue(item({guia,guiaId:guia.id}));
   await expect(confirmarPagamentoParcela({portalClientId:"empresa",parcelaId:"p"})).rejects.toMatchObject({status:409});
+  expect(consultar).not.toHaveBeenCalled();
+});
+
+jest.mock("../../../../config.js", () => ({ ...jest.requireActual("../../../../config.js"), INTEGRACAO_SERPRO_PARCELAMENTO: true }));
+jest.mock("../../../accounting/parcelamento/ParcelamentoV2Service.js", () => ({ recalcularEstadosParcelasEmAberto: jest.fn(async () => ({})) }));
+import { runPaymentConfirmationOnce } from "../SerproPaymentConfirmationService.js";
+
+const escopo117 = { portalClientId: "empresa", competencia: "2026-09" };
+function simularParcela(p) {
+  prisma.parcela.findFirst.mockImplementation(async () => ({ ...p }));
+  prisma.parcela.findMany.mockImplementation(async ({ where }) => {
+    const corte = where.AND.flatMap(f => f.OR).find(f => f.pagamentoConsultadoEm?.lte)?.pagamentoConsultadoEm.lte;
+    if (where.id?.notIn.includes(p.id) || (corte && p.pagamentoConsultadoEm > corte)) return [];
+    return [{ ...p }];
+  });
+  prisma.parcela.updateMany.mockImplementation(async ({ where, data }) => {
+    if (+where.updatedAt !== +p.updatedAt || +where.pagamentoConsultadoEm !== +(p.pagamentoConsultadoEm ?? null)) return { count: 0 };
+    Object.assign(p, data);
+    return { count: 1 };
+  });
+}
+
+test("repetição em lote mantém divergência visível até consulta conclusiva em 24h", async () => {
+  const anterior = { resultado: "NAO_LOCALIZADO", consultadoEm: revisao.toISOString() };
+  const p = item({ pagamentoStatus: "NAO_LOCALIZADO", pagamentoEvidencia: anterior });
+  simularParcela(p);
+  consultar.mockResolvedValueOnce({ raw: { ...raw, dados: { ...raw.dados, numeroParcela: 4 } } });
+  expect(await runPaymentConfirmationOnce(escopo117)).toMatchObject({ divergentes: 1, partial: true });
+  jest.advanceTimersByTime(86_399_999);
+  const repeticao = await runPaymentConfirmationOnce(escopo117);
+  expect(repeticao).toMatchObject({ total: 1, paid: 0, naoLocalizado: 0, pendentes: 1, partial: true,
+    parcelas: { consultas: 0 }, results: [{ status: "intervalo_minimo", skipped: "intervalo_minimo",
+      resultadoAnterior: "DIVERGENTE", motivo: "PARCELA_DIVERGENTE", consultadoEm: "2026-09-24T15:00:00.000Z" }] });
+  expect(repeticao.mensagem).toMatch(/diverg/i);
+  expect(p.pagamentoEvidencia).toEqual(anterior);
+  expect(consultar).toHaveBeenCalledTimes(1);
+  jest.advanceTimersByTime(1);
+  expect(await runPaymentConfirmationOnce(escopo117)).toMatchObject({ paid: 1, partial: false, pendentes: 0 });
+  expect(consultar).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  ["DIVERGENTE", { pagamentoErro: "TOTAL_DIVERGENTE" }],
+  ["NAO_LOCALIZADO", { pagamentoStatus: "NAO_LOCALIZADO", pagamentoEvidencia: { resultado: "NAO_LOCALIZADO", consultadoEm: "2026-09-24T14:44:00.000Z" } }],
+  ["INCONCLUSIVO", { pagamentoStatus: "NAO_LOCALIZADO", pagamentoEvidencia: { resultado: "NAO_LOCALIZADO", consultadoEm: revisao.toISOString() } }],
+  ["INCONCLUSIVO", { pagamentoErro: "PRIVADO" }],
+])("individual não repete %s depois de 16 minutos %j", async (resultadoAnterior, extra) => {
+  prisma.parcela.findFirst.mockResolvedValue(item({ pagamentoConsultadoEm: new Date("2026-09-24T14:44:00Z"), ...extra }));
+  const r = await confirmarPagamentoParcela({ ...escopo117, parcelaId: "p", force: true });
+  expect(r).toMatchObject({ ok: false, skipped: "intervalo_minimo", resultadoAnterior,
+    consultadoEm: "2026-09-24T14:44:00.000Z", proximaConsultaEm: "2026-09-25T14:44:00.000Z" });
+  expect(JSON.stringify(r)).not.toContain("PRIVADO");
+  expect(consultar).not.toHaveBeenCalled();
+  expect(prisma.parcela.updateMany).not.toHaveBeenCalled();
+});
+
+test("a reserva concorrente não reutiliza erro de permissão nem permite outra chamada", async () => {
+  const p = item({ pagamentoErro: "SEM_PROCURACAO", pagamentoConsultadoEm: revisao });
+  simularParcela(p);
+  const input = { ...escopo117, parcelaId: "p", force: true };
+  consultar.mockImplementationOnce(async () => {
+    jest.advanceTimersByTime(16 * 60_000);
+    expect(await confirmarPagamentoParcela(input)).toMatchObject({
+      ok: false, skipped: "intervalo_minimo", resultadoAnterior: "INCONCLUSIVO",
+    });
+    throw Object.assign(new Error("privado"), { code: "PARCELA_PAGAMENTO_RETORNO_INVALIDO" });
+  });
+  await expect(confirmarPagamentoParcela(input)).rejects.toMatchObject({ code: "PARCELA_PAGAMENTO_RETORNO_INVALIDO" });
+  const r = await runPaymentConfirmationOnce(escopo117);
+  expect(r).toMatchObject({ partial: true, pendentes: 1, parcelas: { consultas: 0 },
+    results: [{ status: "intervalo_minimo", resultadoAnterior: "INCONCLUSIVO" }] });
+  expect(JSON.stringify(r)).not.toContain("privado");
+  expect(consultar).toHaveBeenCalledTimes(1);
+});
+
+test("resumo da agenda mostra divergência recente mesmo fora da janela, sem consumir limite", async () => {
+  simularParcela(item({ pagamentoConsultadoEm: new Date(), pagamentoErro: "TOTAL_DIVERGENTE" }));
+  const scheduledAt = "2026-09-24T15:00:00Z";
+  expect(await confirmarPagamentosParcelasEmLote({ portalClientIds: ["empresa"], limite: 0, scheduledAt }))
+    .toMatchObject({ total: 1, consultas: 0, truncado: false, results: [{ resultadoAnterior: "DIVERGENTE" }] });
+  expect(await runPaymentConfirmationOnce({ ...escopo117, scheduledAt })).toMatchObject({
+    partial: true, pendentes: 1, foraDaAgenda: 0, results: [{ status: "intervalo_minimo" }],
+  });
+  expect(consultar).not.toHaveBeenCalled();
+});
+
+test("limite de consultas externas não oculta uma divergência recente posterior", async () => {
+  const antiga = item({id:"antiga"});
+  const recente = item({id:"recente",pagamentoConsultadoEm:new Date("2026-09-24T14:00:00Z"),pagamentoErro:"TOTAL_DIVERGENTE"});
+  prisma.parcela.findMany.mockResolvedValueOnce([antiga,recente]).mockResolvedValueOnce([]);
+  prisma.parcela.findFirst.mockImplementation(async ({where})=>where.id===antiga.id?antiga:recente);
+  const r=await confirmarPagamentosParcelasEmLote({portalClientIds:["empresa"],limite:0});
+  expect(r).toMatchObject({truncado:true,consultas:0,results:[{parcelaId:"recente",resultadoAnterior:"DIVERGENTE",consultadoEm:"2026-09-24T14:00:00.000Z"}]});
   expect(consultar).not.toHaveBeenCalled();
 });

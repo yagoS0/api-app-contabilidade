@@ -1,4 +1,4 @@
-import { centavosPagamento as cents, dataCivilPagamento, identidadePagamento } from "./validacaoPagamento.js";
+import { centavosPagamento as cents, dataCivilPagamento, identidadePagamento, jsonPagamento } from "./validacaoPagamento.js";
 import { envelopePagamentoParcela, PAGAMENTO_SERVICO } from "./serproParcelamentoMap.js";
 import { numeroArrecadacao } from "./conferirComprovante.js";
 import { TRIBUTOS_PGDAS } from "../../../modules/fiscal/publicPgdas.js";
@@ -11,21 +11,38 @@ export function mesmoDocumentoParcela(obj, esperado, obrigatorio = false) {
   return numero.length >= 6 && chaves.every(k => numeroArrecadacao(obj[k]) === numero);
 }
 const empresas = ["cnpj", "cnpjContribuinte", "numeroCnpj", "contribuinteCnpj"];
+const periodos = ["paDasGerado", "anoMesParcela"];
+const aliasesPeriodo = ["competencia", "periodoApuracao", "pa", "parcelaParaEmitir", "parcela"];
+const chavesIdentidade = new Set([...documentos, ...empresas, ...periodos, ...aliasesPeriodo,
+  "pedidoDados", "dados", "numeroParcelamento", "numeroParcela", "contribuinte", "tipoParcelamento",
+  "idSistema", "idServico", "numero", "tipo"]);
+const nomesNormalizados = new Set([...chavesIdentidade].map(k => k.toLowerCase()));
+// Uma segunda grafia não pode ocultar uma identidade conflitante.
+function grafiaAmbigua(obj) {
+  return Object.keys(obj).some(k => !chavesIdentidade.has(k) && nomesNormalizados.has(k.toLowerCase()));
+}
+
 const campos = ["principal", "multa", "juros", "total"];
 const objeto = v => v != null && typeof v === "object" && !Array.isArray(v);
 const inteiro = v => (typeof v === "string" && /^\d+$/.test(v) || Number.isSafeInteger(v))
   && Number.isSafeInteger(Number(v)) && Number(v) > 0;
 
+function conferirContribuinte(contribuinte, cnpj) {
+  return identidadePagamento(contribuinte, ["numero", ...empresas], cnpj, true)
+    && !grafiaAmbigua(contribuinte)
+    && (!("tipo" in contribuinte) || [2, "2"].includes(contribuinte.tipo));
+}
+
 function conferirIdentidade(obj, ref, obrigatoria = false) {
-  if (!objeto(obj) || !identidadePagamento(obj, empresas, ref.cnpj)
-    || ("contribuinte" in obj && !identidadePagamento(obj.contribuinte, ["numero", "cnpj"], ref.cnpj, true))
+  if (!objeto(obj) || grafiaAmbigua(obj) || !identidadePagamento(obj, empresas, ref.cnpj)
+    || ("contribuinte" in obj && !conferirContribuinte(obj.contribuinte, ref.cnpj))
     || ("tipoParcelamento" in obj && obj.tipoParcelamento !== ref.tipo)
     || ("idSistema" in obj && obj.idSistema !== ref.tipo)
     || ("idServico" in obj && obj.idServico !== PAGAMENTO_SERVICO[ref.tipo])
     || ("numeroParcelamento" in obj && !inteiro(obj.numeroParcelamento))
     || !identidadePagamento(obj, ["numeroParcelamento"], ref.numeroParcelamento, obrigatoria)
-    || !identidadePagamento(obj, ["paDasGerado", "anoMesParcela"], ref.anoMesParcela, obrigatoria)
-    || !identidadePagamento(obj, ["competencia", "periodoApuracao"], ref.anoMesParcela))
+    || !identidadePagamento(obj, periodos, ref.anoMesParcela, obrigatoria)
+    || !identidadePagamento(obj, aliasesPeriodo, ref.anoMesParcela))
     return "IDENTIFICACAO_DIVERGENTE";
   // O exemplo oficial de DETPAGTOPARC usa "01" para a primeira prestação.
   if ((obrigatoria || "numeroParcela" in obj)
@@ -33,6 +50,20 @@ function conferirIdentidade(obj, ref, obrigatoria = false) {
   if (!mesmoDocumentoParcela(obj, ref.numeroDocumento, obrigatoria && ref.numeroDocumento != null))
     return "DOCUMENTO_DIVERGENTE";
   return null;
+}
+
+// O detalhe identifica a prestação. O pedido DETPAGTOPARC identifica contrato e PA,
+// mesmo quando devolvido como JSON dentro do envelope ou do próprio detalhe.
+function conferirPedido(fonte, ref) {
+  const erro = "IDENTIFICACAO_DIVERGENTE";
+  if (!("pedidoDados" in fonte)) return null;
+  const pedido = jsonPagamento(fonte.pedidoDados);
+  if (!objeto(pedido) || "pedidoDados" in pedido) return erro;
+  const dados = "dados" in pedido ? jsonPagamento(pedido.dados) : pedido;
+  if (!objeto(dados) || "dados" in dados || "pedidoDados" in dados
+    || !identidadePagamento(dados, ["numeroParcelamento"], ref.numeroParcelamento, true)
+    || !identidadePagamento(dados, periodos, ref.anoMesParcela, true)) return erro;
+  return conferirIdentidade(pedido, ref) || (dados !== pedido ? conferirIdentidade(dados, ref) : null);
 }
 
 function confereTotais(obj, valores) {
@@ -57,10 +88,10 @@ function composicao(blocos, ref) {
   if (!Array.isArray(blocos) || !blocos.length) return null;
   const soma = [0, 0, 0, 0], vistos = new Set(), porTributo = new Map();
   for (const b of blocos) {
-    if (conferirIdentidade(b, ref) || !Array.isArray(b?.discriminacoesDebito) || !b.discriminacoesDebito.length) return null;
+    if (conferirIdentidade(b, ref) || conferirPedido(b, ref) || !Array.isArray(b?.discriminacoesDebito) || !b.discriminacoesDebito.length) return null;
     const subtotal = [0, 0, 0, 0];
     for (const l of b.discriminacoesDebito) {
-      if (conferirIdentidade(l, ref)) return null;
+      if (conferirIdentidade(l, ref) || conferirPedido(l, ref)) return null;
       const tributo = tributoParcela(l);
       if (!tributo || (!esperados && !tributosConhecidos.has(tributo))) return null;
       const pa = String(b.paDebito ?? "").trim().replace(/^(\d{4})-(\d{2})$/, "$1$2");
@@ -89,7 +120,7 @@ export function interpretarPagamentoParcela(raw, esperado = {}) {
   if (!inteiro(ref.numeroParcelamento) || !inteiro(ref.numeroParcela) || !/^\d{4}(0[1-9]|1[0-2])$/.test(ref.anoMesParcela))
     return divergencia("IDENTIFICACAO_DIVERGENTE");
   const motivo = conferirIdentidade(envelope, ref) || conferirIdentidade(d, ref, true)
-    || ("pedidoDados" in envelope && conferirIdentidade(envelope.pedidoDados, ref));
+    || conferirPedido(envelope, ref) || conferirPedido(d, ref);
   if (motivo) return divergencia(motivo);
   const total = cents(d.valorPagoArrecadacao);
   // As informações externas não podem contradizer o detalhe da arrecadação.

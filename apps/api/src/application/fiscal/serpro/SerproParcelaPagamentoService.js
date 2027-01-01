@@ -79,7 +79,32 @@ function principalDaParcela(p) {
   return { principalEsperado: valor / 100, tributos };
 }
 
-export async function confirmarPagamentoParcela({ portalClientId, parcelaId, guiaEsperada, parcelaEsperada, competencia, force = false, logger = null, assertActive = () => {}, scheduledAt = null }) {
+const motivosDivergencia = new Set([
+  "IDENTIFICACAO_DIVERGENTE", "DOCUMENTO_DIVERGENTE", "PARCELA_DIVERGENTE", "PAGAMENTO_INCOMPLETO",
+  "COMPOSICAO_DIVERGENTE", "PRINCIPAL_DIVERGENTE", "TOTAL_DIVERGENTE", "PAGAMENTO_PARCIAL",
+]);
+
+function tentativaRecente(p, agora, force) {
+  if (!p.pagamentoConsultadoEm) return null;
+  const ultima = new Date(p.pagamentoConsultadoEm);
+  const intervalo = force && p.pagamentoErro === "SEM_PROCURACAO" ? 15 * 60_000 : 86_400_000;
+  if (agora - ultima >= intervalo) return null;
+  const consultadoEm = ultima.toISOString();
+  // Uma reserva ou falha mais nova não herda a negativa de outra consulta.
+  const negativa = !p.pagamentoErro && p.pagamentoStatus === "NAO_LOCALIZADO"
+    && p.pagamentoEvidencia?.resultado === "NAO_LOCALIZADO" && p.pagamentoEvidencia.consultadoEm === consultadoEm;
+  const divergente = motivosDivergencia.has(p.pagamentoErro) || p.pagamentoStatus === "DIVERGENTE";
+  return { ok: false, skipped: "intervalo_minimo", parcelaId: p.id, numeroParcela: p.numeroParcela, consultadoEm,
+    proximaConsultaEm: new Date(+ultima + intervalo).toISOString(),
+    resultadoAnterior: divergente ? "DIVERGENTE" : negativa ? "NAO_LOCALIZADO" : "INCONCLUSIVO",
+    ...(motivosDivergencia.has(p.pagamentoErro) ? { motivo: p.pagamentoErro } : {}) };
+}
+
+export async function confirmarPagamentoParcela(input) {
+  return processarParcela(input, true);
+}
+
+async function processarParcela({ portalClientId, parcelaId, guiaEsperada, parcelaEsperada, competencia, force = false, logger = null, assertActive = () => {}, scheduledAt = null }, podeConsultar) {
   await assertActive();
   const p = await prisma.parcela.findFirst({ where: { id: parcelaId, portalClientId }, include: { guia: { include: { tributosParcela: true } }, parcelamento: true } });
   if (guiaEsperada) exigirSnapshotGuia(p?.guia, guiaEsperada);
@@ -92,6 +117,13 @@ export async function confirmarPagamentoParcela({ portalClientId, parcelaId, gui
   if (p.parcelamento.status === "EXCLUIDO") return { ok: true, skipped: "contrato_excluido" };
   const conferirDeclaracaoCliente = !scheduledAt && p.guia?.paymentStatusSource === "CLIENTE" && !p.guia?.baixada && !p.origemBaixa && !p.baixadaEm && p.pagamentoStatus !== "CONFIRMADO";
   if (!conferirDeclaracaoCliente && (parcelaPagamentoConfirmado(p) || p.guia?.clienteConfirmouEm)) return { ok: true, pago: true, skipped: "already_paid" };
+  const agora = new Date();
+  const recente = tentativaRecente(p, agora, force && !scheduledAt);
+  if (recente) {
+    validarVinculo(p, portalClientId, competencia);
+    return recente;
+  }
+  if (!podeConsultar) return { ok: false, skipped: "limite" };
   const vencimentoReal = p.guia?.vencimento || (p.origem !== "CONTRATO" ? p.vencimento : null);
   const vencimentoRecusa = scheduledAt ? elegibilidadeVencimentoAutomatico(vencimentoReal) : null;
   if (vencimentoRecusa) return { ok: true, skipped: vencimentoRecusa, parcelaId: p.id };
@@ -100,9 +132,6 @@ export async function confirmarPagamentoParcela({ portalClientId, parcelaId, gui
   validarVinculo(p, portalClientId, competencia);
   if (!Number.isSafeInteger(p.numeroParcela) || p.numeroParcela < 1 || !Number.isSafeInteger(Number(p.parcelamento.numeroParcelamento))
     || !/^[1-9]\d*$/.test(String(p.parcelamento.numeroParcelamento || "")) || !/^\d{4}(0[1-9]|1[0-2])$/.test(String(p.anoMesParcela || ""))) return { ok: true, skipped: "identificacao_incompleta" };
-  const agora = new Date();
-  const intervalo = force ? 15 * 60_000 : 24 * 60 * 60_000;
-  if (p.pagamentoConsultadoEm && agora - new Date(p.pagamentoConsultadoEm) < intervalo) return { ok: true, skipped: "intervalo_minimo", proximaConsultaEm: new Date(+new Date(p.pagamentoConsultadoEm) + intervalo) };
   const company = await prisma.portalClient.findUnique({ where: { id: portalClientId }, select: { cnpj: true } });
   if (!/^(?:\d{14}|\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})$/.test(company?.cnpj)) throw Object.assign(new Error("Empresa sem CNPJ."), { code: "SEM_CNPJ" });
   const numeroDocumento = documentoDaParcela(p, company.cnpj);
@@ -131,10 +160,10 @@ async function consultarEGravar({ p, portalClientId, competencia, company, numer
     }
     return tx.parcela.updateMany({
       where: { ...identidade, updatedAt: p.updatedAt, pagamentoConsultadoEm: p.pagamentoConsultadoEm || null },
-      data: { pagamentoConsultadoEm: agora, ...(parcialAnterior ? { pagamentoErro: p.pagamentoErro } : {}), updatedAt: agora },
+      data: { pagamentoConsultadoEm: agora, pagamentoErro: parcialAnterior ? p.pagamentoErro : "CONSULTA_PENDENTE", updatedAt: agora },
     });
   });
-  if (reserva.count !== 1) return { ok: true, skipped: "consulta_em_andamento" };
+  if (reserva.count !== 1) return { ok: false, skipped: "consulta_em_andamento", parcelaId: p.id };
   try {
     const credentials = await getResolvedSerproCredentials();
     await assertActive();
@@ -147,7 +176,7 @@ async function consultarEGravar({ p, portalClientId, competencia, company, numer
       cnpj: company.cnpj, numeroDocumento, ...referencia });
     // Uma resposta inconclusiva não desfaz o indício anterior nem libera recálculo.
     const manterParcial = parcialAnterior && r.status !== "CONFIRMADO";
-    const preservar = manterParcial || (r.status === "DIVERGENTE" && !r.parcialComprovado);
+    const apenasDiagnostico = r.status === "DIVERGENTE" && !r.parcialComprovado;
     await assertActive();
     await prisma.$transaction(async tx => {
       await assertActive(tx);
@@ -168,10 +197,11 @@ async function consultarEGravar({ p, portalClientId, competencia, company, numer
           || nova.tributos?.size !== referencia.tributos?.size
           || (nova.tributos && [...nova.tributos].some(([k,v]) => referencia.tributos.get(k) !== v))) throw erroGuiaAlterada();
       }
-      if (preservar) return;
+      if (manterParcial) return;
       const gravada = await tx.parcela.updateMany({
         where: { ...identidade, pagamentoConsultadoEm: agora, updatedAt: agora },
-        data: {
+        // Registrar só o diagnóstico na divergência sem prova de parcial.
+        data: apenasDiagnostico ? { pagamentoErro: r.motivo } : {
           pagamentoStatus: r.status,
           pagamentoEvidencia: {
             raw, comprovante: r.comprovante || null, valorPago: r.valorPago ?? null, resultado: r.status, consultadoEm: agora.toISOString(),
@@ -193,7 +223,7 @@ async function consultarEGravar({ p, portalClientId, competencia, company, numer
     return { ok: r.status !== "DIVERGENTE", pago: r.status === "CONFIRMADO", status: r.status, motivo: r.motivo || null, parcelaId: p.id,
       comprovante: r.comprovante || null, origem: r.status === "CONFIRMADO" ? "SERPRO" : null };
   } catch (err) {
-    if (parcialAnterior || p.pagamentoErro || err.code === "PARCELA_PAGAMENTO_RETORNO_INVALIDO" || [403,409].includes(err.status)) throw err;
+    if (parcialAnterior || [403,409].includes(err.status)) throw err;
     await prisma.$transaction(async tx => {
       await assertActive(tx);
       await tx.parcela.updateMany({ where: { ...identidade, pagamentoConsultadoEm: agora, updatedAt: agora },
@@ -219,6 +249,7 @@ export async function confirmarPagamentosParcelasEmLote({ competencia = null, po
   const mesAtual = partes.find(p => p.type === "year").value + partes.find(p => p.type === "month").value;
   const vistos = [];
   let truncado = false;
+  const inicioIntervalo = new Date(Date.now() - 86_400_000);
   while (true) {
     await assertActive();
     const rows = await prisma.parcela.findMany({ where: { portalClientId: { in: ids }, origemBaixa: null, baixadaEm: null,
@@ -227,9 +258,9 @@ export async function confirmarPagamentosParcelasEmLote({ competencia = null, po
       guia: { isNot: scheduledAt ? { OR: [{ paymentStatus: "PAID" }, { baixada: true }] } : { baixada: true } },
       parcelamento: { status: { not: "EXCLUIDO" }, tipo: { in: ["PARCSN", "PARCMEI"] }, numeroParcelamento: { not: null } },
       AND: [...(competencia ? [{ OR: [{ guiaId: null }, { guia: { competencia } }] }] : []),
-        { OR: [{ pagamentoStatus: null }, { pagamentoStatus: { not: "CONFIRMADO" } }] },
-        { OR: [{ pagamentoConsultadoEm: null }, { pagamentoConsultadoEm: { lte: new Date(Date.now() - 86_400_000) } }] }],
-      ...(vistos.length ? { id: { notIn: vistos } } : {}) }, orderBy: [{ pagamentoConsultadoEm: { sort: "asc", nulls: "first" } }, { id: "asc" }], take: Math.min(100, limite - consultas + 1),
+        { OR: [{ pagamentoStatus: null }, { pagamentoStatus: { not: "CONFIRMADO" } }] }],
+      ...(truncado ? { pagamentoConsultadoEm: { gt: inicioIntervalo } } : {}),
+      ...(vistos.length ? { id: { notIn: vistos } } : {}) }, orderBy: [{ pagamentoConsultadoEm: { sort: "asc", nulls: "first" } }, { id: "asc" }], take: 100,
       select: { id: true, guiaId: true, updatedAt: true, portalClientId: true, anoMesParcela: true,
         guia: { select: { id: true, portalClientId: true, tipo: true, competencia: true, status: true, parcelamentoId: true,
           numeroParcela: true, updatedAt: true, hash: true, sourceFileId: true, driveFinalFileId: true, paymentStatus: true,
@@ -237,7 +268,6 @@ export async function confirmarPagamentosParcelasEmLote({ competencia = null, po
         parcelamento: { select: { portalClientId: true, portalClient: { select: { razao: true } } } } } });
     if (!rows.length) break;
     for (const p of rows) {
-      if (consultas >= limite) { truncado = true; break; }
       await assertActive();
       if (p.parcelamento?.portalClientId !== p.portalClientId) {
         if (porEmpresa) throw erroGuiaAlterada();
@@ -246,20 +276,23 @@ export async function confirmarPagamentosParcelasEmLote({ competencia = null, po
       }
       try {
         await authorizeCompany?.(p.portalClientId);
-        const r = await comAutomacaoEmpresa(p.portalClientId, () => confirmarPagamentoParcela({
+        const r = await comAutomacaoEmpresa(p.portalClientId, () => processarParcela({
           competencia, portalClientId: p.portalClientId, parcelaId: p.id, parcelaEsperada: p, guiaEsperada: p.guia,
           logger, scheduledAt,
           assertActive: async tx => {
             await assertActive(tx);
             await authorizeCompany?.(p.portalClientId, tx);
           },
-        }));
+        }, consultas < limite));
+        if (r.skipped === "limite") { truncado = true; continue; }
         if (!r.skipped) consultas++;
         results.push({ companyId: p.portalClientId, razao: p.parcelamento?.portalClient?.razao || null, competencia: p.anoMesParcela,
+          ...(r.skipped === "intervalo_minimo" ? { skipped: r.skipped, numeroParcela: r.numeroParcela, consultadoEm: r.consultadoEm,
+            proximaConsultaEm: r.proximaConsultaEm, resultadoAnterior: r.resultadoAnterior } : {}),
           parcelaId: p.id, status: r.skipped || (r.pago ? "paid" : r.status || "open"), ...(r.motivo ? { motivo: r.motivo } : {}) });
       }
       catch (err) {
-        consultas++;
+        if (consultas < limite) consultas++;
         if (authorizeCompany && [403, 409].includes(err.status)) {
           if (porEmpresa) throw err;
           results.push({ companyId: p.portalClientId, parcelaId: p.id, status: 'error', error: err.status === 403 ? 'forbidden' : 'GUIA_ALTERADA' });
@@ -268,7 +301,7 @@ export async function confirmarPagamentosParcelasEmLote({ competencia = null, po
         results.push({ companyId: p.portalClientId, razao: p.parcelamento?.portalClient?.razao || null, competencia: p.anoMesParcela,
         parcelaId: p.id, status: "error", error: codigoSeguro(err), diagnostico: diagnosticoConsultaPagamento({ code: codigoSeguro(err) }) }); }
     }
-    if (truncado) break;
+    // O teto restringe transporte. As tentativas recentes continuam no resumo.
     vistos.push(...rows.map(p => p.id));
   }
   return { total: results.length, consultas, results, truncado };

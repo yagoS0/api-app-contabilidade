@@ -38,3 +38,5 @@ Focal99 · PG99-01 a PG99-04 · Ver [44.4](../../../../REGRAS_OPERACIONAIS.md), 
 PG99-02 · pagtoWebNegativa.test.js cobre mesmo total com códigos previdenciários distintos e troca de encargos, além de documento mensal do Simples com código e denominação coerentes ou conflitantes. A prova sintética não homologa o formato real.
 
 PG112-01, 02 e 04 · Exercitar parcelaPagamento, pagtoWebNegativa, dasPagamentoIndice, pagamentoEnvelope112 e PagamentoEmpresarial90.postgres. Conferir acesso e retenção separadamente do rollback.
+
+01/01/2027 · PR335 · Focal120 · Oficial025 · §§44.3–44.5. PG120-01 · Usar pedido direto e serializado, ausente, incompleto, com duplicidade ou divergência, em confirmação e negativa. Conferir persistência, isolamento, concorrência e rollback.

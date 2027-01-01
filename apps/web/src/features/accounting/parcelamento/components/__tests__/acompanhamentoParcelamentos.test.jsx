@@ -73,3 +73,11 @@ test.each([
   await waitFor(() => expect(screen.getByRole(role)).toHaveTextContent(texto));
   expect(document.body).not.toHaveTextContent("conteúdo interno");
 });
+
+test("intervalo mantém divergência pendente e data em Brasília", async () => {
+  const value={ ...dados(), itens:[{ id:"p", parcelaId:"p", estado:"CONSULTAR_PAGAMENTO", tipo:"PARCMEI" }] };
+  const api={ getAcompanhamentoParcelamentos:async()=>value, consultarPagamentoParcela:async()=>({ ok:false, skipped:"intervalo_minimo", consultadoEm:"2026-09-24T01:30:00Z", resultadoAnterior:"DIVERGENTE", motivo:"PRINCIPAL_DIVERGENTE", proximaConsultaEm:"2026-09-25T01:30:00Z" }) };
+  render(<AcompanhamentoParcelamentos companyId="c" api={api} />);
+  fireEvent.click(await screen.findByRole("button",{name:"Consultar pagamento"}));
+  await waitFor(()=>expect(screen.getByRole("alert")).toHaveTextContent(/23\/09\/2026.*divergente.*principal.*24\/09\/2026/i));
+});

@@ -23,3 +23,5 @@ LP75 · Em lp57.postgres.test.js, comparar os estados persistidos antes e após 
 Focal99 · PG99-01 a PG99-04 · Ver [44.4](../../../../REGRAS_OPERACIONAIS.md), PagamentoEmpresarial90.postgres.test.js, recalculoEstadoParcela96.test.js e pagtoWebNegativa.test.js. Conferir revogação, concorrência, versão, estorno, saldo parcial e preservação da R25.
 
 PG112-02 e 03 · Conferir valor principal, composição e parcial em SerproParcelaPagamentoService, circularBuscaPagamentoValor e acompanhamentoParcelamentos.
+
+01/01/2027 · PR335 · Focal120 · Oficial025 · §§44.3–44.5. PG120-03 · Conferir lançamento pelo extrato com e sem referência, retificação pendente, troca de arquivo, empresa ou guia, fechamento, repetição e falha transacional.

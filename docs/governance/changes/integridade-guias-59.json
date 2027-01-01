@@ -481,5 +481,31 @@
     "tests": "PG112-01 a 04. Provas sintéticas de inconsistência, duplicidade, versão, concorrência, autorização, lotes e calendário. Verificar recuperação e acesso ao volume antes da publicação.",
     "limits": "72 obrigações e 16 complementos. Referência documental atualizada, sem alterar mecanismos. Sem limpeza, atos fiscais ou migrações reais.",
     "rollback": "Interromper automações, preservar reservas, guias e evidências. Reverter apenas em versão compatível após conferência dos estados."
+  },
+  "correction120": {
+    "base": "5703ff6f2f6c26f638f5bf95c86a54748d3ce574",
+    "scope": "O eco do pedido de parcela deve coincidir com os dados da prestação, inclusive quando serializado. Uma resposta positiva ou negativa incompatível não autoriza baixa nem conclusão de ausência. Respeitar 24 horas sem nova consulta desnecessária. Manter a exceção manual já prevista para correção da procuração após 15 minutos. A omissão por intervalo preserva data e resultado, sem sucesso global indevido. Declaração válida sustenta a Circular e a provisão independentemente de confirmação automática. O total informado pelo índice não comprova o próprio pagamento.",
+    "rules": [
+      "2",
+      "5",
+      "8",
+      "21",
+      "26",
+      "32",
+      "33",
+      "34",
+      "39",
+      "42",
+      "43.10",
+      "43.14",
+      "44.2",
+      "44.3",
+      "44.4",
+      "44.5"
+    ],
+    "owners": "Guias, Operações e Contabilidade. Consumo também em status, API, Consultas, Circular e Rotinas.",
+    "tests": "PG120-01 a PG120-03. HTTP sintético, serviços completos, PostgreSQL isolado e jornadas web. Manter as evidências anteriores apenas conforme impacto.",
+    "limits": "Aplicação das regras vigentes. Sem alteração de governança, migração, ato fiscal, limpeza ou publicação. Manter bloqueios de privacidade e recuperação.",
+    "rollback": "Interromper automações, preservar reservas, guias e evidências. Reverter apenas em versão compatível após conferência dos estados."
   }
 }

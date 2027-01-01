@@ -17,3 +17,5 @@ Para documento consulte guias. Para efeito no cálculo consulte apuracao. Para p
 Focal92 · A consulta empresarial e o lote revalidam a autorização na gravação. SerproPaymentConfirmationService distingue recusa por empresa de falha isolada do lote. A agenda depende também da autorização vigente da rotina.
 
 Focal112 · ConsultaPagamentoAutomaticaService verifica a janela D+2 da rotina legada e revalida antes do transporte. O resumo de pagamento e consultaResultado distinguem divergência, erro, negativa e truncamento.
+
+01/01/2027 · PR335 · Focal120 · Oficial025 · §§44.3–44.5. Acompanhamento, Circular, Consultas e Rotinas exibem a tentativa anterior. Os status gerais restringem detalhes agregados da carteira a mestre e contador ativos do escritório. O log original permanece intacto.
