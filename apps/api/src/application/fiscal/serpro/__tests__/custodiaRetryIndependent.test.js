@@ -8,7 +8,7 @@ const readSource = path => process.env.CUSTODIA_COMPARE_SHA ? execFileSync('git'
 // Executes the unchanged private production function with synthetic boundaries.
 // This is branch/contract evidence, not PostgreSQL or accounting integration proof.
 const source = readSource('apps/api/src/application/fiscal/serpro/SerproPgdasDeclaracaoService.js');
-const section = source.slice(source.indexOf('async function ensureDasGuideRecord('), source.indexOf('function parseSerproDados('));
+const section = source.slice(source.indexOf('function onlyDigits('), source.indexOf('\n}', source.indexOf('function onlyDigits(')) + 2) + '\n' + source.slice(source.indexOf('async function ensureDasGuideRecord('), source.indexOf('function parseSerproDados('));
 function fixture({ local = true, context = {}, custody } = {}) {
   const guide = { id: 'guide-a', portalClientId: 'portal-a', competencia: '2026-11', tipo: 'SIMPLES', source: 'SERPRO', status: 'PROCESSED', cnpj: '11222333000181', pdfBytes: Buffer.from('synthetic') };
   guide.hash=createHash('sha256').update(guide.pdfBytes).digest('hex');guide.extracted={numeroDocumento:'documento-a',custodiaDas:{numeroDeclaracao:'declaration-a',portalClientId:guide.portalClientId,competencia:guide.competencia,hash:guide.hash}};
@@ -17,7 +17,7 @@ function fixture({ local = true, context = {}, custody } = {}) {
   const register = custody || jest.fn(async () => ['document-a']);
   const paid = jest.fn(), open = jest.fn();
   const run = new Function('getGuideNumeroDocumento','selecionarDasDisponivel','consultarDisponibilidadePgdas','custodiaDasConfere','prisma', 'contextoSerproAtual', 'registrarCustodiaDasPgdas', 'capturePgdasGuideForCompany', 'SERPRO_PGDASD_SERVICE_NORMAL', 'markGuidePaidBySerpro', 'markGuideOpenBySerpro', section + ';return ensureDasGuideRecord;') (getGuideNumeroDocumento,async()=>({guide:null,disponibilidade:{das:false}}),async()=>({das:false}),custodiaDasConfere,db, () => ({ atualizar: true, reconsultarAposTransmissao: true, userId: 'user-a', ...context }), register, capture, 'normal', paid, open);
-  const input = { portalClientId: 'portal-a', competencia: '2026-11', numeroDeclaracao: 'declaration-a', dasIndex: { numeroDeclaracao:'declaration-a', numeroDocumento:'documento-a', dasPago: false } };
+  const input = { cnpjOriginal: guide.cnpj, arquivoEsperado: 'file-A', portalClientId: 'portal-a', competencia: '2026-11', numeroDeclaracao: 'declaration-a', dasIndex: { numeroDeclaracao:'declaration-a', numeroDocumento:'documento-a', dasPago: false } };
   return { run, input, guide, db, capture, register, paid, open };
 }
 test('recovery uses exact locally validated custody without forced capture', async () => {
