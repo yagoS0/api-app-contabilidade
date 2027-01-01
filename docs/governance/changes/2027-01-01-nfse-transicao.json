@@ -1,0 +1,14 @@
+{
+  "summary": "NFS-e · dispensa transitória de destaque para Simples NO_DAS e recusas locais anteriores ao envio.",
+  "operationalImpact": "Seções 31, 39, 42, 44–44.3 e 45. Fiscal/NFS-e decide a elegibilidade por histórico, perfil, serviço e relógio de Brasília em janeiro e fevereiro de 2027. O validador conserva um veto de conflito. Prévia, emissão e lote compartilham a guarda. Contrato SEFIN 1.01 e cálculo de ISS e retenções preservados. Sem opção explícita no contexto, o verificador de XML conserva a política anterior. Sem mudança de interface, banco, autorização, Apuração ou gates. Sincronização documental 43.13–15, 44.3–5 e decisão 45 revisada separadamente em 32146460. Demais consumidores sem mudança de contrato.",
+  "risk": "high",
+  "domains": ["accounting","api","commercial","communication","documentation","fiscal","governance","guides","operations","portal","web"],
+  "tests": [
+    "Base 22b037ab, Jest focal 497 testes em 14 suítes e suíte estrutural de DPS com 21 testes.",
+    "Candidata funcional c68dccf7, Jest focal do executor 525 testes em 12 suítes. Testes com dados sintéticos e transporte simulado.",
+    "DPS contra XSD, 22 testes. XmlSchemaSet 1.01 local validou 28 capturas de DPS, incluindo repetições, com 24 capturas anteriores equivalentes após normalizar assinatura e dhEmi.",
+    "CI, revisão independente do SHA final e homologação do autorizador não atestadas por este registro."
+  ],
+  "rollback": "Suspender novas tentativas afetadas e restaurar a versão anterior autorizada do serviço. Reverter as alterações funcionais c68dccf7 e 71954ceb em ordem inversa, sem tocar nos históricos ou na numeração. Reconciliar individualmente respostas incertas e não reenviar automaticamente. Volta o bloqueio do Simples em 2027.",
+  "humanDecisions": ["Desenvolvimento e homologação sintética da seção 45, sincronização documental separada e PR emergencial autorizados. Sem merge, deploy, emissão real ou alteração de cadastros. Exceção local até 1 GiB adicional, reserva mínima de 2 GiB, sem novas instalações ou bancos."]
+}
