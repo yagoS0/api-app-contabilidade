@@ -47,10 +47,7 @@ const camposDestaque = new Set([
 export function conflitoComDispensa(pedido, competencia, codigoServico) {
   const s = pedido.servico ?? {};
   if (pedido.conflitoDispensaSimples === true || s.obra || s.destinatario) return true;
-  if ([pedido.competencia, pedido.dCompet, s.competencia, s.dCompet].some(
-    v => v != null && competenciaCivil(v) !== competenciaCivil(competencia))) return true;
-  if ([pedido.codigoServicoNacional, pedido.cTribNac, s.codigoServicoNacional, s.cTribNac].some(
-    v => v != null && String(v).trim() && normalizarCodigoServicoNacional(v) !== codigoServico)) return true;
+  const competenciaEsperada = competenciaCivil(competencia);
   const pendentes = [[pedido, true]];
   const comCst = new WeakSet();
   const semCst = new WeakSet();
@@ -62,6 +59,14 @@ export function conflitoComDispensa(pedido, competencia, codigoServico) {
     for (const [chave, valor] of Object.entries(grupo)) {
       if (valor == null) continue;
       const campo = chave.toLowerCase().replaceAll('_', '');
+      if (campo === 'competencia' || campo === 'dcompet') {
+        if (typeof valor !== 'string' && !(valor instanceof Date)) return true;
+        if (competenciaCivil(valor) !== competenciaEsperada) return true;
+      }
+      if (campo === 'codigoserviconacional' || campo === 'ctribnac') {
+        if (typeof valor !== 'string' && typeof valor !== 'number') return true;
+        if (String(valor).trim() && normalizarCodigoServicoNacional(valor) !== codigoServico) return true;
+      }
       if (campo.includes('ibscbs') || camposDestaque.has(campo) || (verificarCst && campo === 'cst')) return true;
       const esperado = valoresCompativeis.get(campo);
       if (esperado != null && (typeof valor === 'object' || String(valor) !== esperado)) return true;

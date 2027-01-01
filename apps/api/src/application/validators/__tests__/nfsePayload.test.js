@@ -81,6 +81,12 @@ test.each([{ dCompet: '2027-02-01' }, { cTribNac: '171901' }, { regApTribSN: '2'
 });
 test.each([
   { prest: { regTrib: { cAtvSN: '1' } } },
+  { serv: { cServ: { cTribNac: '070201' } } },
+  { infDPS: { dCompet: '2027-03-01' } },
+  { itens: [{ servico: { codigoServicoNacional: '070201' } }] },
+  { itens: [{ infDPS: { competencia: '2027-02-01' } }] },
+  { serv: { cServ: { cTribNac: ['171201'] } } },
+  { infDPS: { dCompet: { toString: null } } },
   { valores: { trib: { totTrib: { gTribSN: {} } } } },
   { serv: { cServ: { vReceitaBrutaSN: 0 } } },
   { servico: { ...nota.servico, cServ: { gPgtoVinc: {} } } },
@@ -104,6 +110,7 @@ test('aceita CST de PIS/COFINS e finalidade regular em grupos aninhados', () => 
 test('preserva destaque de totais, aceita aliases equivalentes e distingue CST federal', () => {
   conferirVeto({ ...nota, totTrib: { IBSCBS: {} } });
   const r = validateNfsePayload({ ...nota, tribFed: { piscofins: { CST: '07' } },
+    itens: [{ infDPS: { dCompet: '2027-01-01T00:00:00Z', serv: { cServ: { cTribNac: '17.12.01' } } } }],
     servico: { ...nota.servico, cTribNac: '171201', dCompet: nota.competencia } });
   expect(r.data.conflitoDispensaSimples).toBeUndefined();
   expect(contexto(r.data).ok).toBe(true);
