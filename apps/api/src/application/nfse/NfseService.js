@@ -1380,7 +1380,7 @@ function buildDpsXml({ company, data, numeracao, regime, perfil = null }) {
   </infDPS>
 </DPS>`;
 
-  return { xml, infId, localPrestacaoAssumido, cLocEmi, cLocPrestacao, opSimpNac, tpRetISSQN, contextoFiscal };
+  return { xml, infId, localPrestacaoAssumido, cLocEmi, cLocPrestacao, opSimpNac, tpRetISSQN, contextoFiscal, dhEmi };
 }
 
 function buildDpsPayload({ company, data, numeracao, regime, certificadoAssinatura, perfil = null }) {
@@ -2205,9 +2205,10 @@ export class NfseService {
           await conferirControleEmissao(controleExecucao);
         }
         if (autorizarEnvioFinal) await autorizarEnvioFinal(record.id);
-        if (confirmacaoTransicao && !vigenciaDaDispensaConfirmada(company, regimeVigente, new Date())) {
-          throw Object.assign(new Error('A emissão saiu do período de dispensa do Simples. Confira a competência e a data de emissão.'),
-            { code: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE' });
+        if (confirmacaoTransicao && !vigenciaDaDispensaConfirmada(company, regimeVigente, new Date(), construido.dhEmi.slice(0, 10))) {
+          throw Object.assign(new Error('A data ou a vigência da dispensa do Simples mudou durante a preparação. A DPS não foi enviada.'),
+            { code: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE',
+              correcao: 'Confira a competência e a vigência da opção NO_DAS com o escritório antes de preparar uma nova prévia.' });
         }
         postIniciado = true;
         ({ data: response } = await client.post(NFSE_PATH, {
@@ -2334,7 +2335,7 @@ export class NfseService {
       // ⚠ Timeout, DNS, 500 do provedor e recusa da Receita eram TODOS `status:"rejected"`, sem
       // coluna de motivo — e as validações NOSSAS, lançadas de dentro deste mesmo `try`, caíam no
       // mesmo balde: uma nota que nunca saiu da máquina ficava gravada como recusada pela Receita.
-      const desfecho = classificarFalha(err);
+      const desfecho = classificarFalha(err, { preVooFiscal: !postIniciado });
 
       if (!postIniciado) Object.assign(desfecho, { camada: CAMADA.NOSSA, numeroReutilizavel: true });
 

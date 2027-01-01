@@ -3,7 +3,8 @@ import { incidenciaMunicipal } from './incidenciaMunicipal.js';
 import { resolverOpSimpNac } from './dpsCodigos.js';
 import { obrigacaoIbscbs, naJanelaSimples2027, VERSAO_DISPENSA_SIMPLES } from './obrigacaoIbscbs.js';
 import { regimeDaCompetencia } from './regimeDaCompetencia.js';
-import { CONTRATO_NACIONAL, recursoAindaNaoSuportado } from './contratoNacional.js';
+import { CONTRATO_NACIONAL, recursoAindaNaoSuportado, conflitoComDispensa } from './contratoNacional.js';
+import { CODIGOS_SERVICO_NACIONAL } from './codigosServicoNacional.data.js';
 import { subitemLc116 } from '../fiscal/lc116/index.js';
 import { ibscbsDaDps, nbsDaDps } from './ibscbsDaDps.js';
 import { localDaPrestacao } from './localDaPrestacao.js';
@@ -19,15 +20,18 @@ function diaEmissaoBrasilia(instante) {
   return instante instanceof Date && Number.isFinite(instante.getTime()) ? calendarioBrasilia.format(instante) : null;
 }
 
-export function vigenciaDaDispensaConfirmada(company, apuracao, instante) {
+export function vigenciaDaDispensaConfirmada(company, apuracao, instante, diaXml) {
   const diaEmissao = diaEmissaoBrasilia(instante);
-  if (!naJanelaSimples2027(diaEmissao)) return false;
+  if (!naJanelaSimples2027(diaEmissao) || (diaXml !== undefined && diaXml !== diaEmissao)) return false;
   const atual = regimeDaCompetencia({ historico: company.regimeHistorico, competencia: diaEmissao });
   return atual.ok && atual.regime === 'SIMPLES' && atual.apuracaoIbsCbs === 'NO_DAS' &&
     atual.vigenciaInicio === apuracao.vigenciaInicio && atual.vigenciaFim === apuracao.vigenciaFim;
 }
 
-function compativelComDispensa({ company, perfil, codigoServico, servico, pedido }) {
+function compativelComDispensa({ company, perfil, codigoServico, servico, pedido, competencia }) {
+  // A prévia pode fornecer só o serviço. Se houver pedido bruto e serviço
+  // normalizado distintos, nenhum deles pode ocultar conflitos do outro.
+  const pedidos = pedido?.servico && pedido.servico !== servico ? [pedido, { servico }] : [{ ...pedido, servico }];
   if (CONTRATO_NACIONAL.id !== 'nfse-nacional-dps-1.01-20260727' || CONTRATO_NACIONAL.versaoDps !== '1.01' ||
       !perfil?.id || perfil.ativo !== true || typeof codigoServico !== 'string' ||
       perfil.codigoServicoNacional !== codigoServico || perfil.categoriaObrigacaoIbscbs !== 'SERVICO_ISS' ||
@@ -37,7 +41,8 @@ function compativelComDispensa({ company, perfil, codigoServico, servico, pedido
       (company.regimeEspecialTributacao && company.regimeEspecialTributacao !== '0') ||
       !/^[1-9]\d{6}$/.test(company.codigoMunicipioIbge) ||
       perfil.cAtvSN || pedido?.obra || pedido?.destinatario || servico?.obra || servico?.destinatario ||
-      recursoAindaNaoSuportado({ ...pedido, servico }, true) ||
+      !CODIGOS_SERVICO_NACIONAL.includes(codigoServico) ||
+      pedidos.some(p => recursoAindaNaoSuportado(p) || conflitoComDispensa(p, competencia, codigoServico)) ||
       [perfil.ibscbsCIndOp, perfil.ibscbsCst, perfil.ibscbsCClassTrib].some(v => v != null && v !== '')) return false;
   const subitem = subitemLc116(codigoServico.slice(0, 2) + '.' + codigoServico.slice(2, 4));
   return Boolean(subitem && !subitem.vetado && !codigoServico.endsWith('00'));
@@ -56,7 +61,7 @@ export function resolverContextoFiscalDaNota({ company, perfil, regime, competen
     'Confira a vigência, a opção de IBS/CBS e o perfil da operação com o escritório. Não altere o regime para contornar a validação.'), apuracaoIbsCbs: apuracao });
   if (apuracao.aplicavel && (obrigacao.versao !== VERSAO_DISPENSA_SIMPLES ||
       !vigenciaDaDispensaConfirmada(company, apuracao, instanteEmissao) ||
-      !compativelComDispensa({ company, perfil, codigoServico, servico, pedido }))) return pendente();
+      !compativelComDispensa({ company, perfil, codigoServico, servico, pedido, competencia }))) return pendente();
   let local;
   try {
     local = localDaPrestacao({ servico, perfil, municipioEmissor: company?.codigoMunicipioIbge });

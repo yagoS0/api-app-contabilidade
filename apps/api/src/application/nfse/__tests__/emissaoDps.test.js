@@ -320,6 +320,23 @@ describe('transição NO_DAS no contrato nacional 1.01', () => {
     expect(r).toMatchObject({ codigo: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE', camada: 'NOSSA', antesDoPost: true, indeterminado: false });
     expect(postMock).not.toHaveBeenCalled();
   });
+  test.each([true, false])('mudança de dia após o XML recusa localmente (fevereiro regular: %s)', async regular => {
+    jest.setSystemTime(new Date('2027-02-01T02:59:59Z'));
+    if (regular) montarCenario({ empresa: { regimeHistorico: [
+      { ...periodo, vigenciaFim: '2027-01-31' },
+      { ...periodo, vigenciaInicio: '2027-02-01', apuracaoIbsCbs: 'REGULAR', comprovanteOpcaoIbsCbs: 'teste' },
+    ] } });
+    const r = await NfseService.issue({ data, log,
+      autorizarEnvioFinal: async () => jest.setSystemTime(new Date('2027-02-01T03:00:00Z')) });
+    expect(r).toMatchObject({ codigo: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE', camada: 'NOSSA',
+      antesDoPost: true, indeterminado: false, numeroReutilizavel: true, status: 'falha_envio',
+      message: expect.stringContaining('não foi enviada'), correcao: expect.stringContaining('NO_DAS') });
+    expect(r.nfse.falha).toMatchObject({ camada: 'NOSSA', mensagem: r.message, correcao: r.correcao, numeroReutilizavel: true });
+    expect(prisma.serviceInvoice.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ falhaCamada: 'NOSSA', falhaMensagem: r.message, falhaCorrecao: r.correcao }),
+    }));
+    expect(postMock).not.toHaveBeenCalled();
+  });
   test('vigência expirada durante a autorização final impede o POST mesmo em fevereiro', async () => {
     montarCenario({ empresa: { regimeHistorico: [{ ...periodo, vigenciaFim: '2027-01-31' }] } });
     const r = await NfseService.issue({ data, log, autorizarEnvioFinal: async () => jest.setSystemTime(new Date('2027-02-01T03:00:00Z')) });

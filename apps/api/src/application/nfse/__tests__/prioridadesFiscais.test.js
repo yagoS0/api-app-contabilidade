@@ -3,6 +3,14 @@ import { resolverContextoFiscalDaNota } from '../resolverContextoFiscalDaNota.js
 import { localDaPrestacao } from '../localDaPrestacao.js';
 import { classificarFalha } from '../desfechoEmissao.js';
 import { snapshotFiscal } from '../snapshotFiscal.js';
+import { CODIGOS_SERVICO_NACIONAL } from '../codigosServicoNacional.data.js';
+import { SERVICOS_NACIONAIS } from '../../../../../web/src/lib/servicosNacionais/servicosNacionais.data.js';
+
+test('códigos do backend correspondem exatamente ao Anexo B usado pelo seletor', () => {
+  expect(CODIGOS_SERVICO_NACIONAL).toEqual(SERVICOS_NACIONAIS.map(([codigo]) => codigo));
+  expect(CODIGOS_SERVICO_NACIONAL).toContain('171201');
+  expect(CODIGOS_SERVICO_NACIONAL).not.toContain('171299');
+});
 
 const base = { competencia: '2026-10-01', opSimpNac: '1', codigoServico: '171901', categoria: 'SERVICO_ISS' };
 test.each([
@@ -113,9 +121,23 @@ describe('dispensa delimitada pela seção 45', () => {
       expect(resolverContextoFiscalDaNota({ ...nota, ibscbsLigado, perfil: { ...perfil, ...patch } }).ok).toBe(false);
     }
   });
-  test.each(['010301', '010501', '010901', '160101', '070201', '030101', '999999', '179901'])('serviço não ordinário %s', codigoServico => {
+  test.each(['010301', '010501', '010901', '160101', '070201', '030101', '999999', '179901', '171299'])('serviço não ordinário %s', codigoServico => {
     expect(resolverContextoFiscalDaNota({ ...nota, codigoServico, perfil: { ...perfil, codigoServicoNacional: codigoServico },
       servico: { cLocPrestacao: '3550308' } }).ok).toBe(false);
+  });
+  test('CST federal não é destaque de IBS/CBS', () => {
+    const pedido = { tribFed: { piscofins: { CST: '07' } } };
+    expect(resolverContextoFiscalDaNota({ ...nota, pedido }).ok).toBe(true);
+  });
+  test('serviço normalizado não esconde o destaque do pedido bruto', () => {
+    expect(resolverContextoFiscalDaNota({ ...nota, pedido: { servico: { trib: { IBSCBS: {} } } } }))
+      .toMatchObject({ ok: false, codigo: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE' });
+  });
+  test.each([{ tribISSQN: '3' }, { regApTribSN: '2' }, { trib: { IBSCBS: {} } },
+    { dCompet: '2027-02-01' }, { cTribNac: '171201' }])('serviço bruto do lote em conflito %#', servico => {
+    expect(resolverContextoFiscalDaNota({ ...nota, servico })).toMatchObject({
+      ok: false, codigo: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE',
+    });
   });
   test.each([{ competencia: '2027-03' }, { instanteEmissao: undefined }, { servico: { codigoServicoNacional: '170601' } },
     { pedido: { IBSCBS: {} } }, { pedido: { destinatario: {} } }, { servico: { cLocPrestacao: '0000000' } },

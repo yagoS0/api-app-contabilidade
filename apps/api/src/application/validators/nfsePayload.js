@@ -1,5 +1,5 @@
 import { normalizarDocumento, documentoTemFormato } from "@contabilidade/shared/documentos-fiscais";
-import { recursoAindaNaoSuportado } from '../nfse/contratoNacional.js';
+import { recursoAindaNaoSuportado, conflitoComDispensa } from '../nfse/contratoNacional.js';
 import { onlyDigits, toBoolean, toNullableString } from "../../utils/normalizers.js";
 import { parseDate } from "../../utils/date.js";
 import { diaFiscal } from '../nfse/regimeDaCompetencia.js';
@@ -188,6 +188,8 @@ export function validateNfsePayload(body) {
         pTotTribMun,
       },
       competencia,
+      // Veto cumulativo, inclusive após JSON e revalidação. O regime vem do histórico.
+      ...(conflitoComDispensa(body, competencia, codigoServicoNacional) ? { conflitoDispensaSimples: true } : {}),
       referencia: toNullableString(body.referencia),
       // ⚠⚠ O PERFIL VIAJA COMO **ID**, NUNCA COMO VALORES. É a mesma razão pela qual
       // `pTotTribFed/Est/Mun` nunca viajam: se o valor vem no corpo, um valor velho preso no
