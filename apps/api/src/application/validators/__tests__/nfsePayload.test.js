@@ -45,6 +45,12 @@ describe('competência preservada até o histórico', () => {
   });
 });
 
+test.each(['IBSCBS', 'ibsCbs', 'ibscbsCst', 'cIndOp', 'cClassTrib', 'regApIBSCBSSN', 'apuracaoIbsCbs'])('não descarta %s na normalização', campo => {
+  const nota = { ...BASE, competencia: '2027-01-01' };
+  expect(validateNfsePayload({ ...nota, [campo]: '1' }).error).toBe('nfse_recurso_nao_suportado');
+  expect(validateNfsePayload({ ...nota, servico: { ...nota.servico, [campo]: '1' } }).error).toBe('nfse_recurso_nao_suportado');
+});
+
 describe('documentos alfanuméricos na emissão', () => {
   it('não converte pedido de nota de ajuste ou pagamento vinculado em nota regular', () => {
     expect(validateNfsePayload({ ...BASE, finNFSe: '1' }).error).toBe('nfse_recurso_nao_suportado');

@@ -23,7 +23,7 @@ export async function previaFiscalDoContador({ portalClientId, competencia, perf
   const portal = await db.portalClient.findUnique({ where: { id: portalClientId }, select: { companyId: true } });
   if (!portal?.companyId) return recusar('CADASTRO_FISCAL_INDISPONIVEL', 'Cadastro fiscal indisponível.');
   const company = await db.company.findUnique({ where: { id: portal.companyId }, select: {
-    regimeHistorico: true, codigoServicoNacional: true, codigosServicoNacional: true,
+    regimeHistorico: true, regimeEspecialTributacao: true, codigoServicoNacional: true, codigosServicoNacional: true,
     codigoMunicipioIbge: true, beneficioMunicipalNumero: true, codigoServicoMunicipal: true,
     rpsSerie: true, pTotTribFed: true, pTotTribEst: true, pTotTribMun: true,
   } });
@@ -55,7 +55,7 @@ export async function previaFiscalDoContador({ portalClientId, competencia, perf
   if (!escolha.ok || !escolha.codigo) return recusar('NFSE_CODIGO_SERVICO_PENDENTE', 'Confira o código nacional de serviço no cadastro e no perfil.');
   previa.codigoServico = escolha.codigo;
   const contexto = resolverContextoFiscalDaNota({ company, perfil, regime: historico.regime, competencia,
-    codigoServico: escolha.codigo, servico, ibscbsLigado });
+    codigoServico: escolha.codigo, servico, ibscbsLigado, instanteEmissao: new Date() });
   previa.contextoFiscal = contexto;
   previa.configuracaoFiscal = snapshotFiscal({ company, perfil, regime: historico.regime, codigoServico: escolha.codigo,
     ibscbsLigado, contextoFiscal: contexto, regimeVigente: historico });

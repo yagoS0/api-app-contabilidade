@@ -209,13 +209,15 @@ export function primeiraMensagem(providerData, fallback) {
  * @returns {{camada: string, codigo: string|null, mensagem: string, correcao: string|null,
  *            status: string, numeroReutilizavel: boolean, providerData: any}}
  */
-export function classificarFalha(err) {
+export function classificarFalha(err, { preVooFiscal = false } = {}) {
   const resposta = err?.response;
   const providerData = resposta?.data ?? null;
   const httpStatus = resposta?.status ?? null;
 
   // 1) NOSSA — erro que levantamos antes de qualquer I/O. Tem código nomeado e não tem `response`.
-  if (err?.code && CODIGOS_NOSSOS.has(err.code)) {
+  const recusaSimples = preVooFiscal && !resposta && !err?.request && !err?.isAxiosError &&
+    ['NFSE_IBSCBS_OPCAO_PENDENTE', 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE'].includes(err?.code);
+  if (recusaSimples || (err?.code && CODIGOS_NOSSOS.has(err.code))) {
     return {
       camada: CAMADA.NOSSA,
       codigo: err.code,

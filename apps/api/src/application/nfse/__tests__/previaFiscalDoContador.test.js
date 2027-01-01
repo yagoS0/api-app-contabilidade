@@ -11,6 +11,17 @@ function preparar(company = {}, extras = {}) {
   const deps = { db, perfisHabilitados: false, ibscbsLigado: false, ambiente: 'homolog', ...extras };
   return { db, executar: (entrada = {}) => previaFiscalDoContador({ portalClientId: 'portal-1', competencia: '2025-12', ...entrada }, deps) };
 }
+test('prévia do contador confere NO_DAS pelo relógio do servidor', async () => {
+  const perfil = { id: 'p1', ativo: true, codigoServicoNacional: '170601', categoriaObrigacaoIbscbs: 'SERVICO_ISS', tribISSQN: '1', regApTribSN: '1' };
+  const { executar } = preparar({ regimeHistorico: [{ regime: 'SIMPLES', vigenciaInicio: '2027-01-01', apuracaoIbsCbs: 'NO_DAS' }] },
+    { perfisHabilitados: true, resolverPerfil: async () => ({ temPerfil: true, perfisAtivos: 1, perfil }) });
+  jest.useFakeTimers().setSystemTime(new Date('2027-03-01T02:59:59Z'));
+  try {
+    expect(await executar({ competencia: '2027-02' })).toMatchObject({ ok: true, contextoFiscal: { ibscbs: { informar: false } } });
+    jest.setSystemTime(new Date('2027-03-01T03:00:00Z'));
+    expect((await executar({ competencia: '2027-02' })).ok).toBe(false);
+  } finally { jest.useRealTimers(); }
+});
 test('prévia usa histórico e mesmo núcleo da emissão, sem escrita ou rede', async () => {
   const { executar, db } = preparar();
   const r = await executar();

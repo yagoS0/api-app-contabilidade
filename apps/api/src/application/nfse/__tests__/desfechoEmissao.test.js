@@ -19,6 +19,17 @@ import {
   STATUS,
 } from "../desfechoEmissao.js";
 
+test.each(['NFSE_IBSCBS_OPCAO_PENDENTE', 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE'])('exige prova local para liberar o número %s', code => {
+  const local = { preVooFiscal: true };
+  expect(classificarFalha({ code }, local)).toMatchObject({ camada: 'NOSSA', numeroReutilizavel: true });
+  expect(classificarFalha({ code })).toMatchObject({ camada: 'TRANSPORTE', numeroReutilizavel: false });
+  for (const transporte of [{ request: {} }, { isAxiosError: true }, { response: { status: 500 } }]) {
+    expect(classificarFalha({ code, ...transporte }, local)).toMatchObject({ camada: 'TRANSPORTE', numeroReutilizavel: false });
+  }
+  expect(classificarFalha({ code, response: { status: 400, data: 'E0014' } }, local))
+    .toMatchObject({ camada: 'RECEITA', codigo: 'E0014', numeroReutilizavel: false });
+});
+
 function erroDoProvedor(status, data) {
   const err = new Error("Request failed");
   err.response = { status, data };

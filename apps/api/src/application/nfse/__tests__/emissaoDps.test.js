@@ -204,8 +204,7 @@ test('competência mensal com mudança de regime no mês recusa antes de reserva
   expect(postMock).not.toHaveBeenCalled();
 });
 
-test('lote persistido em JSON passa pelo serviço real e conserva o dia no XML, sem reemitir', async () => {
-  montarCenario();
+async function conferirLote(dia) {
   let lote;
   let linha;
   const bancoLote = {
@@ -235,20 +234,111 @@ test('lote persistido em JSON passa pelo serviço real e conserva o dia no XML, 
     },
   };
   await criarOuReconhecerLote({ prisma: bancoLote, companyId: PAYLOAD_BASE.companyId,
-    linhasProntas: [{ numero: 2, dados: PAYLOAD_BASE }] });
-  expect(linha.dados.competencia).toBe('2026-01-23T00:00:00.000Z');
+    linhasProntas: [{ numero: 2, dados: { ...PAYLOAD_BASE, competencia: new Date(dia) } }] });
+  expect(linha.dados.competencia).toBe(dia + 'T00:00:00.000Z');
   const executar = () => processarLoteEmissao({ prisma: bancoLote, loteId: lote.id,
     companyId: PAYLOAD_BASE.companyId, emitir: NfseService.issue, log });
   const resultado = await executar();
   expect(resultado.emitidas).toBe(1);
   expect(resultado.recusadas).toBe(0);
   expect(linha.desfecho).toBe(DESFECHO_LINHA.EMITIDA);
-  expect(xmlEnviado()).toContain('<dCompet>2026-01-23</dCompet>');
+  expect(xmlEnviado()).toContain('<dCompet>' + dia + '</dCompet>');
   expect(prisma.serviceInvoice.create).toHaveBeenCalledWith(expect.objectContaining({
-    data: expect.objectContaining({ competencia: new Date('2026-01-23T00:00:00.000Z') }),
+    data: expect.objectContaining({ competencia: new Date(dia) }),
   }));
   await executar();
   expect(postMock).toHaveBeenCalledTimes(1);
+}
+
+test('lote persistido em JSON passa pelo serviço real e conserva o dia no XML, sem reemitir', async () => {
+  montarCenario();
+  await conferirLote('2026-01-23');
+});
+
+describe('transição NO_DAS no contrato nacional 1.01', () => {
+  const config = jest.requireMock('../../../config.js');
+  const data = { ...PAYLOAD_BASE, competencia: '2027-01-01', dhEmi: '2027-01-10T12:00:00-03:00' };
+  const periodo = { regime: 'SIMPLES', vigenciaInicio: '2027-01-01', apuracaoIbsCbs: 'NO_DAS' };
+  const perfil = { id: 'p1', ativo: true, codigoServicoNacional: '171201', categoriaObrigacaoIbscbs: 'SERVICO_ISS',
+    tribISSQN: '1', regApTribSN: '1' };
+  let resolver;
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-01T03:00:00Z'));
+    montarCenario({ empresa: { regimeHistorico: [periodo] } });
+    config.INTEGRACAO_PERFIL_EMISSAO_NFSE = true;
+    resolver = jest.spyOn(require('../perfilEmissao/resolverPerfilDeEmissao.js'), 'resolverPerfilDeEmissao')
+      .mockResolvedValue({ temPerfil: true, perfisAtivos: 1, perfil });
+  });
+  afterEach(() => {
+    resolver.mockRestore();
+    config.INTEGRACAO_PERFIL_EMISSAO_NFSE = false;
+    jest.useRealTimers();
+  });
+  test('lote no primeiro segundo de janeiro em Brasília', async () => {
+    await conferirLote('2027-01-01');
+    expect(xmlEnviado()).toContain('<dhEmi>2027-01-01T00:00:00-03:00</dhEmi>');
+  });
+  test('configuração de produção simulada exige o caminho SefinNacional', async () => {
+    const { NFSE_BASE_URL, NFSE_ENV } = config;
+    try {
+      config.NFSE_ENV = 'producao';
+      config.NFSE_BASE_URL = 'https://sefin.nfse.gov.br/outro';
+      expect((await NfseService.issue({ data, log })).codigo).toBe('NFSE_INVALID_BASE_URL');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      config.NFSE_BASE_URL = 'https://sefin.nfse.gov.br/SefinNacional';
+      expect((await NfseService.issue({ data, log })).status).toBe('issued');
+      expect(xmlEnviado()).toContain('<tpAmb>1</tpAmb>');
+      expect(postMock).toHaveBeenCalledTimes(1);
+    } finally { Object.assign(config, { NFSE_BASE_URL, NFSE_ENV }); }
+  });
+  test('código fiscal em erro do POST não libera a numeração', async () => {
+    postMock.mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'NFSE_IBSCBS_OPCAO_PENDENTE' }));
+    const r = await NfseService.issue({ data, log });
+    expect(r).toMatchObject({ camada: 'TRANSPORTE', antesDoPost: false, indeterminado: true, numeroReutilizavel: false });
+    expect(postMock).toHaveBeenCalledTimes(1);
+  });
+  test('no último segundo de fevereiro preserva ISS retido e tomador PJ', async () => {
+    jest.setSystemTime(new Date('2027-03-01T02:59:59Z'));
+    const r = await NfseService.issue({ data: { ...data, competencia: '2027-02-28',
+      tomador: { ...data.tomador, doc: '11222333000181' }, servico: { ...data.servico, issRetido: true, cLocPrestacao: '3550308' } }, log });
+    expect(r.status).toBe('issued');
+    const xml = xmlEnviado();
+    expect(xml).toContain('<dhEmi>2027-02-28T23:59:59-03:00</dhEmi>');
+    expect(xml).toContain('<tpRetISSQN>2</tpRetISSQN>');
+    expect(xml).toContain('<pAliq>5.00</pAliq>');
+    expect(xml).toContain('<cLocPrestacao>3550308</cLocPrestacao>');
+    expect(xml).not.toMatch(/IBSCBS|cAtvSN|gTribSN/);
+  });
+  test.each(['2027-01-01T02:59:59Z', '2027-03-01T03:00:00Z'])('ignora dhEmi do pedido fora da janela %s', async instante => {
+    jest.setSystemTime(new Date(instante));
+    expect(await NfseService.issue({ data, log })).toMatchObject({ codigo: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE', camada: 'NOSSA' });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(postMock).not.toHaveBeenCalled();
+  });
+  test('virada na autorização final impede o POST', async () => {
+    const r = await NfseService.issue({ data, log, autorizarEnvioFinal: async () => jest.setSystemTime(new Date('2027-03-01T03:00:00Z')) });
+    expect(r).toMatchObject({ codigo: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE', camada: 'NOSSA', antesDoPost: true, indeterminado: false });
+    expect(postMock).not.toHaveBeenCalled();
+  });
+  test('vigência expirada durante a autorização final impede o POST mesmo em fevereiro', async () => {
+    montarCenario({ empresa: { regimeHistorico: [{ ...periodo, vigenciaFim: '2027-01-31' }] } });
+    const r = await NfseService.issue({ data, log, autorizarEnvioFinal: async () => jest.setSystemTime(new Date('2027-02-01T03:00:00Z')) });
+    expect(r).toMatchObject({ codigo: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE', camada: 'NOSSA', antesDoPost: true });
+    expect(postMock).not.toHaveBeenCalled();
+  });
+  test('opção ausente é local e não reserva', async () => {
+    montarCenario({ empresa: { regimeHistorico: [{ ...periodo, apuracaoIbsCbs: null }] } });
+    expect(await NfseService.issue({ data, log })).toMatchObject({ camada: 'NOSSA', codigo: 'NFSE_IBSCBS_OPCAO_PENDENTE' });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(postMock).not.toHaveBeenCalled();
+  });
+  test('mudança de perfil depois da reserva impede envio', async () => {
+    const r = await NfseService.issue({ data, log, antesDeEnviar: async () => {
+      resolver.mockResolvedValue({ temPerfil: true, perfisAtivos: 1, perfil: { ...perfil, ibscbsCst: '000' } });
+    } });
+    expect(r).toMatchObject({ codigo: 'NFSE_RESUMO_ALTERADO', antesDoPost: true });
+    expect(postMock).not.toHaveBeenCalled();
+  });
 });
 
 test.each(['2026-02-30T00:00:00.000Z', '2026-01-01T24:00:00.000Z', '', null])
