@@ -79,6 +79,28 @@ test.each([{ dCompet: '2027-02-01' }, { cTribNac: '171901' }, { regApTribSN: '2'
   { tribISSQN: '3' }, { trib: { IBSCBS: {} } }])('preserva conflito no serviço %#', patch => {
   conferirVeto({ ...nota, servico: { ...nota.servico, ...patch } });
 });
+test.each([
+  { prest: { regTrib: { cAtvSN: '1' } } },
+  { valores: { trib: { totTrib: { gTribSN: {} } } } },
+  { serv: { cServ: { vReceitaBrutaSN: 0 } } },
+  { servico: { ...nota.servico, cServ: { gPgtoVinc: {} } } },
+  { prest: { regTrib: { regApIBSCBSSN: '1' } } },
+  { serv: { cServ: { gIBSCBSAjuste: {} } } },
+  { valores: { trib: { totTrib: { vAjusteBC: 0 } } } },
+  { servico: { ...nota.servico, cServ: { finNFSe: '1' } } },
+  { serv: { cServ: { IBS_CBS: {} } } },
+  { servico: { ...nota.servico, cServ: { CST: '000' } } },
+  { valores: { trib: { tribFed: { piscofins: { CST: '07', vCBS: 0 } } } } },
+  { itens: [{ serv: { cServ: { detalhes: [{ cClassTrib: '000001' }] } } }] },
+])('preserva veto da dispensa em grupos aninhados %#', patch => {
+  conferirVeto({ ...nota, ...patch });
+});
+test('aceita CST de PIS/COFINS e finalidade regular em grupos aninhados', () => {
+  const r = validateNfsePayload({ ...nota, serv: { cServ: { finNFSe: '0' } },
+    valores: { trib: { tribFed: { piscofins: { CST: '07' } } } } });
+  expect(r.data.conflitoDispensaSimples).toBeUndefined();
+  expect(contexto(validateNfsePayload(JSON.parse(JSON.stringify(r.data))).data).ok).toBe(true);
+});
 test('preserva destaque de totais, aceita aliases equivalentes e distingue CST federal', () => {
   conferirVeto({ ...nota, totTrib: { IBSCBS: {} } });
   const r = validateNfsePayload({ ...nota, tribFed: { piscofins: { CST: '07' } },

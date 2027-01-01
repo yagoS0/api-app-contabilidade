@@ -10,10 +10,14 @@ export const CONTRATO_NACIONAL = Object.freeze({
   producaoPrevistaNoComunicado: '2026-08-10',
 });
 
+const recursosNaoSuportados = [
+  'gIBSCBSAjuste', 'gPgtoVinc', 'vAjusteBC', 'regApIBSCBSSN', 'cAtvSN', 'gTribSN', 'vReceitaBrutaSN',
+];
+
 // Impede que um pedido de ajuste seja silenciosamente convertido em nota regular.
 export function recursoAindaNaoSuportado(payload) {
   if (payload?.finNFSe != null && String(payload.finNFSe) !== '0') return 'finNFSe';
-  for (const campo of ['gIBSCBSAjuste', 'gPgtoVinc', 'vAjusteBC', 'regApIBSCBSSN', 'cAtvSN', 'gTribSN', 'vReceitaBrutaSN']) {
+  for (const campo of recursosNaoSuportados) {
     if (payload?.[campo] != null || payload?.servico?.[campo] != null) return campo;
   }
   return null;
@@ -28,9 +32,14 @@ function competenciaCivil(valor) {
 }
 
 // Só a dispensa da seção 45 consome este veto. Nunca autoriza uma emissão.
-// O CST do PIS/COFINS pertence a tribFed, fora destes grupos.
+// CST isolado é ambíguo fora destes grupos (por exemplo, tribFed.piscofins).
+const gruposComCst = new Set(['serv', 'servico', 'cserv', 'valores', 'trib', 'tribmun', 'tottrib', 'regtrib']);
+const valoresCompativeis = new Map([
+  ['finnfse', '0'], ['regaptribsn', '1'], ['tribissqn', '1'], ['opsimpnac', '3'], ['regesptrib', '0'],
+]);
 const camposDestaque = new Set([
-  'cindop', 'cclasstrib', 'cst', 'inddest', 'gtribregular', 'gtribcompragov',
+  ...recursosNaoSuportados.map(campo => campo.toLowerCase()),
+  'cindop', 'cclasstrib', 'inddest', 'gtribregular', 'gtribcompragov',
   'ibs', 'ibsuf', 'ibsmun', 'cbs', 'vibs', 'vibsuf', 'vibsmun', 'vcbs',
   'pibs', 'pibsuf', 'pibsmun', 'pcbs', 'gibs', 'gibsuf', 'gibsmun', 'gcbs',
 ]);
@@ -42,18 +51,23 @@ export function conflitoComDispensa(pedido, competencia, codigoServico) {
     v => v != null && competenciaCivil(v) !== competenciaCivil(competencia))) return true;
   if ([pedido.codigoServicoNacional, pedido.cTribNac, s.codigoServicoNacional, s.cTribNac].some(
     v => v != null && String(v).trim() && normalizarCodigoServicoNacional(v) !== codigoServico)) return true;
-  for (const grupo of [pedido, s, pedido.valores, pedido.trib, pedido.totTrib, pedido.valores?.trib,
-    pedido.valores?.trib?.tribMun, pedido.valores?.trib?.totTrib, pedido.trib?.tribMun, pedido.trib?.totTrib,
-    pedido.regTrib, pedido.prest?.regTrib, s.trib, s.trib?.tribMun, s.trib?.totTrib, s.totTrib, s.regTrib]) {
-    if (!grupo) continue;
-    if ((grupo.finNFSe != null && String(grupo.finNFSe) !== '0') ||
-        (grupo.regApTribSN != null && String(grupo.regApTribSN) !== '1') ||
-        (grupo.tribISSQN != null && String(grupo.tribISSQN) !== '1') ||
-        (grupo.opSimpNac != null && String(grupo.opSimpNac) !== '3') ||
-        (grupo.regEspTrib != null && String(grupo.regEspTrib) !== '0')) return true;
+  const pendentes = [[pedido, true]];
+  const comCst = new WeakSet();
+  const semCst = new WeakSet();
+  while (pendentes.length) {
+    const [grupo, verificarCst] = pendentes.pop();
+    const visitados = verificarCst ? comCst : semCst;
+    if (visitados.has(grupo)) continue;
+    visitados.add(grupo);
     for (const [chave, valor] of Object.entries(grupo)) {
+      if (valor == null) continue;
       const campo = chave.toLowerCase().replaceAll('_', '');
-      if (valor != null && (campo.includes('ibscbs') || camposDestaque.has(campo))) return true;
+      if (campo.includes('ibscbs') || camposDestaque.has(campo) || (verificarCst && campo === 'cst')) return true;
+      const esperado = valoresCompativeis.get(campo);
+      if (esperado != null && (typeof valor === 'object' || String(valor) !== esperado)) return true;
+      if (typeof valor === 'object') {
+        pendentes.push([valor, Array.isArray(grupo) ? verificarCst : gruposComCst.has(campo)]);
+      }
     }
   }
   return false;
