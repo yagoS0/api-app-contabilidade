@@ -5,7 +5,7 @@ import { prisma } from "../../../../infrastructure/db/prisma.js";
 import { SerproProcurationService, summarizeProcurationResponse, projetarProcuracaoSalva } from "../SerproProcurationService.js";
 
 it("consulta procuração pelo CNPJ sem criar ou exigir PortalClient", async () => {
-  const post = jest.fn(async () => ({ dados: JSON.stringify([{ dtexpiracao: "31/12/2026", sistemas: ["SITFIS"] }]) }));
+  const post = jest.fn(async () => ({ dados: JSON.stringify([{ dtexpiracao: "31/12/2099", sistemas: ["SITFIS"] }]) }));
   const r = await new SerproProcurationService({ client: { post } }).checkCnpjProcuration({ cnpj: "11.222.333/0001-81" });
   expect(r).toMatchObject({ cnpj: "11222333000181", procuradorCnpj: "12345678000199", status: "ATIVA", systems: ["SITFIS"] });
   const body = post.mock.calls[0][1];

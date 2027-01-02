@@ -1,0 +1,532 @@
+{
+  "evidence": {
+    "api": "backend57-manifesto.json histórico, 236 testes anteriores reutilizáveis apenas em recortes equivalentes. lp57-manifesto-final-v2.json SHA256 c3bbe380abb6639ea77774e991315a3afe28f6cf2e956c7a86871b76e88c6a87, 14 fontes e 86/86 casos focais sem sobreposição. Transporte simulado e PostgreSQL sintético. Automação por seleção unitária e guarda compartilhada.",
+    "official": "Oficial018 rejeitada em e0290cb8. Oito obrigações fiscais rejeitadas e quatro inconclusivas. Cobertura oficial 0/12 e 0/72.",
+    "independentReview": "Pareceres focais favoráveis 58 e 59. revisao58-lp-ui1-observada.json, revisao58-lp-v2-observada.json e revisao59-lp-v2-observada.json. Seleção dos quatro tributos e leitura histórica corrigidas e revistas. CI 52338956749 autenticada na base de correção.",
+    "baseline": "baseline57.json:5falhas sintéticas nos4P1; ui-baseline.json:6falhas/1pass",
+    "directory": "C:/Users/yagoa/Documents/ChatGPT/ALTAN/output/governanca2-335/lote33/017-correcoes",
+    "ui": "ui-inss5.json:38/38 em duas suítes atuais; 15 casos das duas suítes de tabela preservados por ausência de delta. Parecer58 focal favorável. Proprietário confirmou aviso completo e legível na fixture sintética. lp-ui1.json com 19/19, incluindo dois casos LP. Não somar execuções sobrepostas. CI 52317180990 falhou na verificação de ordem em mensagensSemFila. Ramos de recusa e sucesso separados sem mudança operacional. ci59-web1.json 23/23, incluindo os 19 casos da suíte de aviso."
+  },
+  "operationalImpact": "Autorização empresarial também na primeira inclusão; identidade CNPJ e documento íntegro antes de promoção; fechamento contábil conserva guarda/envio e bloqueia efeitos contábeis automáticos com aviso explícito. Decisão DECISAO-LP-FOCAL59.md aprovada. Provisão individual do principal pela declaração DCTFWeb comprovada antes do DARF. Envio e download exigem PDF íntegro correspondente. Recuperação sem duplicação ou presunção de pagamento. A seção 43.13 rege o ciclo de retificação LP, a preservação do pagamento e a rejeição integral de documentos inconsistentes. A seção 43.14 rege a substituição interna do DARF, suspensão diante de ordem incerta e avisos da Circular. A entrega preserva as permissões existentes e revalida vínculo, identidade e elegibilidade. A seção 43.15 exige uma identidade única por débito e vínculo de principal, juros e multa ao mesmo tributo. A ambiguidade impede o processamento do documento. Ensaios comerciais, de reenvio e FS12 sem impacto operacional. Seção 44.3. Escritório único. Mestre e contador ativos alcançam todas as empresas atuais e futuras dentro das permissões funcionais. Assistente requer atribuição ativa e cliente requer vínculo ativo de cliente. Cadastro por permissão funcional e gestão de usuários e atribuições pelo mestre. Focal87 · Somente mensagens em português no catálogo compartilhado, sem alteração de regra, permissão, status ou contrato. O tradutor global mapKnownError em apps/web/src/api/real/realApi.js também usa o texto genérico de forbidden em outras telas, inclusive nas recusas de accountingEntryRules.js.",
+  "rollback": "Preservar histórico e índice ativo de parcelas; não restaurar índiceglobal/code8f presumidamentecompatível. Nenhuma migração produtiva neste lote; rollback deve manter ACL,identidade,custódia eguardascontábeis. O armazenamento externo não participa do rollback PostgreSQL. Essa limitação não demonstra exposição. Preservar provas de declaração, histórico, pagamentos e fechamento. Reavaliar compatibilidade de registros antes de reverter a aplicação.",
+  "rules": [
+    "43.8",
+    "43.9",
+    "43.10",
+    "43.11",
+    "43.12",
+    "43.13",
+    "43.14",
+    "43.15",
+    "44",
+    "44.2",
+    "44.3",
+    "5",
+    "21",
+    "39",
+    "42"
+  ],
+  "budget": {
+    "ownConsumed": 86,
+    "ownLimit": 86,
+    "phaseRemoteConsumed": 21,
+    "phaseRemoteLimit": 35,
+    "accumulatedRemoteConsumed": 49,
+    "accumulatedRemoteLimit": 63
+  },
+  "authorization": "AUTORIZACAO-CORRECAO017-59-35-63.md",
+  "risk": "high",
+  "status": "correction_021_official_022_pending",
+  "scenarios": [
+    "UGI01",
+    "UGI02",
+    "UGI03",
+    "UGI04",
+    "UGI05",
+    "UGI06",
+    "UGI07",
+    "UGI08",
+    "UGI09",
+    "UGI10",
+    "UGI11",
+    "UGI12",
+    "UGI13",
+    "UGI14",
+    "LP59-01",
+    "LP59-02",
+    "LP59-03",
+    "LP59-04",
+    "LP59-05",
+    "LP59-06",
+    "LP59-07",
+    "LP59-08",
+    "LP67-01",
+    "LP67-02",
+    "LP67-03",
+    "LP67-04",
+    "LP67-05",
+    "LP67-06",
+    "LP67-07",
+    "LP67-08",
+    "LP67-09",
+    "LP67-10",
+    "LP67-11",
+    "LP67-12",
+    "LP71-01",
+    "LP71-02",
+    "LP71-03",
+    "LP71-04",
+    "LP71-05",
+    "LP71-06",
+    "LP71-07",
+    "LP71-08",
+    "LP71-09",
+    "RE71-01",
+    "RE71-02",
+    "RE71-03",
+    "LP75-01",
+    "LP75-02",
+    "LP75-03",
+    "LP75-04",
+    "LP75-05"
+  ],
+  "id": "integridade-guias-59",
+  "owners": {
+    "api": "/root/p1_017_backend57",
+    "webAndDocumentation": "/root",
+    "technicalReview": "/root/p1_017_reviewer58",
+    "securityReview": "/root/p1_017_security59"
+  },
+  "scope": "Quatro P1 da oficial017 e consumidores equivalentes, aviso obrigatório 43.11 e fonte declaratória LP 43.12.",
+  "domains": [
+    "guides",
+    "api",
+    "data",
+    "fiscal",
+    "accounting",
+    "communication",
+    "portal",
+    "web",
+    "operations",
+    "commercial",
+    "documentation",
+    "governance",
+    "security",
+    "shared"
+  ],
+  "base": "fb73072aff02a84ab565b7dff61798409f8cee35",
+  "consumers": [
+    "upload geral e empresa",
+    "identify/manual-assign",
+    "vinculação documental e parcela",
+    "armazenamento/disponibilidade",
+    "provisões e consumidores diretos",
+    "exclusões/atualizações e fechamento",
+    "avisos individuais e lote",
+    "DCTFWeb LP e recuperação do DARF",
+    "recálculo FIRM, CLIENT e WhatsApp",
+    "leitura histórica autorizada"
+  ],
+  "publication": "PR337pausado; merge/deploy/migrações produtivas/consultas pagas/mensagens/atos reais bloqueados.",
+  "integration": {
+    "previous": "3ca736d7a40bf0eb051eb5efd93d0434b5943c71",
+    "main": "1dddb06f86adb47f6d0c370f172e516066f3fd47",
+    "rules": "2, 5, 7, 39, 42, 43.4 a 43.12, 44 e 44.2",
+    "reference": "PR339. Consulta seletiva e snapshot canônico bd845e17b468232d13ee154f741fb60d55043f948dd925b065c86787ced49de1. Resumos anteriores de 43.4 a 43.12 em 3ca736d7:docs/governance/operational-reference.json. Texto normativo preservado na fonte.",
+    "impact": "Integração documental sem alteração funcional ou de regra de negócio. Provas focais por equivalência de árvore apps. Nova CI e julgamento oficial necessários."
+  },
+  "correction018": {
+    "base": "e0290cb88020ce90708fcae355ad0d63126bd8bf",
+    "risk": "high",
+    "owners": {
+      "coordination": "/root",
+      "api": "/root/p1_018_backend60",
+      "qa": "/root/p1_018_qa61",
+      "technicalReview": "/root/p1_018_reviewer62",
+      "security": "/root/p1_018_security63"
+    },
+    "budget": {
+      "ownConsumed": 63,
+      "ownLimit": 63,
+      "phaseRemoteConsumed": 18,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 46,
+      "accumulatedRemoteLimit": 63
+    },
+    "scope": "Somar débitos elegíveis de cada tributo LP e verificar a identidade fiscal do PDF de INSS SERPRO. Sem alteração de regras de negócio ou de outros tributos.",
+    "rules": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "10",
+      "19",
+      "32",
+      "33",
+      "34",
+      "39",
+      "42",
+      "43.4",
+      "43.5",
+      "43.6",
+      "43.7",
+      "43.8",
+      "43.10",
+      "43.11",
+      "43.12",
+      "44",
+      "44.1",
+      "44.2"
+    ],
+    "contracts": [
+      "Provisão, Circular e reconciliação por tributo, conservando principal declarado e encargos separados. Repetição, centavos e fechamento.",
+      "Captura e reuso do documento previdenciário, comparação de CNPJ e período com empresa vigente antes dos efeitos. Sem nova consulta paga por falha de conferência.",
+      "Disponibilidade e entrega por Guias, Operações, Portal, e-mail e histórico WhatsApp. Não disponibilizar documento com identidade ambígua ou divergente."
+    ],
+    "evidence": {
+      "directory": "output/governanca2-335/lote33/018-correcoes",
+      "baseline": "diagnostico-e0290cb8.md e mapa72-e0290cb8.json",
+      "pending": "casos46-consolidados.json. 37 por equivalência nos jobs da base, 1 comercial local, 6 históricos limitados ao reenvio do Simples e 2 caracterizações antigas inaplicáveis. Nenhum ignorado convertido em passe.",
+      "impact": "mapa72-final-v2.json e mapa72-v2.md. 29 diretas, 43 indiretas e 16 complementos de segurança. Nenhuma dispensa.",
+      "local": "backend60-manifesto-v2.json SHA256 cda45cca76ea286b1d7a9e49bcba77d06ac538eae2e2440ad62d37251d42ec09. 15 suítes API focais com sobreposição substituída. PostgreSQL sintético, sem backfill ou transporte real. Limites de layouts sintéticos.",
+      "review": "pareceres62-63-v2.json. Revisões técnica e de segurança favoráveis ao delta focal. CI da nova candidata e julgamento oficial pendentes."
+    },
+    "limits": "Publicação limitada ao envio para a branch do PR335 após validação local favorável. Oficial019 suspensa para apresentação dos resultados. Sem merge na main, deploy ou atos fiscais."
+  },
+  "summary": "Correção dos dois P1 de Lucro Presumido após a Oficial020. Reconciliar declaração vigente, provisão e Circular e validar identidade integral antes de agregar. Avisos nos fluxos individual, em lote e na contabilização após reabertura. Retificação após DARF, proteção de lançamentos, ordem incerta e controle de autorização na entrega individual e em lote. Oficial021. Confronto de código e descrição antes da soma e revalidação de acréscimos pela composição do PDF na emissão e no replay. Focal82 e 86. Autorização empresarial, revogação, cadastro e reenvio no escritório único.",
+  "tests": [
+    "lp57.postgres.test.js e provaLp57.test.js (PG sintético, PDFs sintéticos e transporte simulado)",
+    "OperationsInssReenvio66.postgres.test.js e isolamentoCarteira66.postgres.test.js (8/8)",
+    "guiaAvisoFechamento017.test.jsx, OperationsGuideActions.test.jsx e duas regressões (72/72)",
+    "guiasPendentesContabilizacao.test.jsx e duas regressões (29/29)",
+    "LP71 em lp57.postgres.test.js e lancamentosProtegidos70.postgres.test.js",
+    "Circular em circularPagamentoEfetivo.test.js e renderCircularTab.test.jsx e retornos individuais e em lote em guiaAvisoFechamento017.test.jsx",
+    "RE71 com guiaEmailDestinatariosExecucao.test.js e OperationsInssReenvio66.postgres.test.js",
+    "DCTFWeb, provaLp57, arrecadacaoLp75, lp57 PostgreSQL, isolamentoCarteira66, coerenciaComercialP0, OperationsInssReenvio66, runtime e barreira FS12 em ambiente sintético.",
+    "Focal86. Cadastro, gestão, listagem, titularidade, isolamento, revogação, guias e envio. Evidências locais em correction086.",
+    "Focal87 · todoErroTemTexto.test.js cobre forbidden e owner_unavailable, sem dados do responsável ou motivos internos. Validação local com o export do próprio checkout."
+  ],
+  "humanDecisions": [
+    "Seção 43.13 aprovada na retomada do PR335 após a Oficial020. As decisões materiais pendentes não se presumem autorizadas.",
+    "Focal71 substitui as pendências do Focal67 segundo 43.14. Sem cancelamento fiscal ou reabertura automática.",
+    "Focal86 substitui a exigência transitória da seção 44.3. Escritório único. Mestre e contador ativos alcançam todas as empresas atuais e futuras dentro das permissões funcionais. Assistente requer atribuição ativa e cliente requer vínculo ativo de cliente. Cadastro por permissão funcional e gestão de usuários e atribuições pelo mestre."
+  ],
+  "correction020": {
+    "base": "f0a582a035696c74a07d6e520d9fcecd2f5eeae5",
+    "reference": "736ae29cc630a4bdc12d401d311d90614e5371e753b53766f23819058f736088",
+    "rules": [
+      "2",
+      "5",
+      "7",
+      "21",
+      "22",
+      "25",
+      "39",
+      "42",
+      "43.10",
+      "43.11",
+      "43.12",
+      "43.13"
+    ],
+    "owners": [
+      "LP64",
+      "Identidade65",
+      "QA66",
+      "Revisão independente67",
+      "Coordenador para regras, integração e avisos web"
+    ],
+    "budget": {
+      "ownConsumed": 67,
+      "ownLimit": 67,
+      "phaseRemoteConsumed": 20,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 48,
+      "accumulatedRemoteLimit": 63
+    },
+    "evidence": {
+      "directory": "output/governanca2-335/lote33/020-correcoes",
+      "baseline": [
+        "lp64-baseline.log",
+        "identidade65-baseline.log",
+        "identidade65-resposta-baseline.log"
+      ],
+      "impact": "impacto67-v2.json preserva as 72 obrigações e 16 complementos de segurança. Os 46 casos anteriores mantêm seus limites. contratos-f0a582a0.json indexa asserções da base, sem transportar passes automaticamente.",
+      "web": "web67.json",
+      "qa": "qa66-provas.json",
+      "migration": "migracoes67.json compara 10 SQLs ao histórico sintético. Nenhuma migração nova.",
+      "local": "resultados67.json, 404/404 em 25 suítes distintas. O cenário de retificação pós-DARF comprova o bloqueio remanescente.",
+      "review": "parecer67.json e delta67-v2.json. Favorável apenas ao recorte pré-DARF. Sem autorização técnica de push.",
+      "identity": "identidade65-manifesto-v6.json. Cópia isolada dos bytes do PDF da declaração e DARF.",
+      "cycle": "lp64-manifesto.json. Cobertura de reabertura manual, proteção de pagamentos e exportação, concorrência e rollback."
+    },
+    "limits": "Sem novas chamadas remotas, Oficial021, alteração de governança, merge, deploy ou atos reais. Cobertura oficial 0/72. Os controles históricos das rotas diretas de reenvio ficam fora da prova de autorização em Operações."
+  },
+  "correction071": {
+    "base": "f0a582a035696c74a07d6e520d9fcecd2f5eeae5",
+    "reference": "456bf480cb4a3835204a459f13bf1c814533d3ab125500ae1a632448ba950518",
+    "rules": [
+      "43.13",
+      "43.14"
+    ],
+    "owners": [
+      "lp68",
+      "reenvio69",
+      "contabil70",
+      "revisao71 independente",
+      "Coordenação, rota anual e interface"
+    ],
+    "budget": {
+      "ownConsumed": 71,
+      "ownLimit": 71,
+      "phaseRemoteConsumed": 20,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 48,
+      "accumulatedRemoteLimit": 63
+    },
+    "limits": "Push restrito à branch do PR335 após validação e revisão favoráveis. Sem Oficial021, mudança de governança, merge, deploy ou atos reais. 72 obrigações e 16 complementos preservados. As provas locais não conferem aprovação oficial.",
+    "evidence": {
+      "aggregate": "4ffbe70b03e91650ead5bb131801b8d16eba6f27d7657e21cd633714eda3ad71",
+      "review": "feeafe7742c2e62d48d5ee7cf5977f4a9bc2e57de434fc36beac279dfa4e02b6",
+      "impact": "64b8664317bf16720930304329cfdbf6bf8619047a08dc85ad7cb5f3771f1c19",
+      "priorResults": "e52393813695ef55ff508ce711cee137a051e856bf5f5d64ed0fff0137a3e0c1"
+    },
+    "ciFollowUp": {
+      "base": "83bce89319727ee40011fb737a2a6d22c6ec17af",
+      "run": 52553755037,
+      "scope": "Somente teste. O simulador Prisma em lote33BaselineEmail.test.js executa o callback de liberação e verifica empresa, hash e autor em send-task. Sem impacto operacional. Parecer focal mantido após 10/10 locais.",
+      "evidence": "2196d224460945a04a024696b2b5da5089e08499b9105f66ad63491a0187680c"
+    },
+    "pilotFollowUp": {
+      "base": "fe66e24f43849a0612eaf443d50905f98c045750",
+      "run": 52556600767,
+      "scope": "Apenas teste UGI13. Duas falhas por data variável entre leituras. Simular um mesmo fechamento e comprovar recusa quando a marca muda 1 ms. Nove casos locais aprovados e parecer mantido. Sem impacto operacional.",
+      "evidence": "86ebc8834d448abffd19b724946b02786920a9756827fb888098d8044c1d086d"
+    }
+  },
+  "correction075": {
+    "base": "8ed6f2f8f965688c6892eb8ff35c95359a81a73c",
+    "reference": "dba42d28c3b3426241159160bab8aafeb0615c66580b7a8b5975b198102e2893",
+    "budget": {
+      "ownConsumed": 75,
+      "ownLimit": 75,
+      "phaseRemoteConsumed": 21,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 49,
+      "accumulatedRemoteLimit": 63
+    },
+    "owners": [
+      "classificacao72",
+      "ciclo73",
+      "evidencia74",
+      "revisao75 independente",
+      "Coordenação, leitor de arrecadação, FS12 e prova cumulativa"
+    ],
+    "aggregate": "94c09a73c358a379c46c88f25d8dd4e71dd41ae6cceaa3139ede7c670faf8009",
+    "proof": "2cdb326c315566edd14c997a55d723b4a4621f4489d290243e408bec78426586",
+    "scope": "12 obrigações fiscais, 140 relações com 16 contratos, sem dispensa das 72 obrigações ou dos 16 complementos. O perfil sintético exclusivo 54661 não está disponível. Sem Oficial022, governança alterada, merge, deploy ou atos reais."
+  },
+  "correction082": {
+    "base": "0ba2466c0ebbe41f69b02d89e054739654efa371",
+    "reference": "722b1017fd0c81271f18a92c1a5a397d6c116595d381cc48343776950fd1bdf5",
+    "budget": {
+      "ownConsumed": 82,
+      "ownLimit": 82,
+      "phaseRemoteConsumed": 21,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 49,
+      "accumulatedRemoteLimit": 63
+    },
+    "owners": [
+      "envio79",
+      "carteira81",
+      "Coordenação de acesso, pagamento, portal e QA após interrupção da chamada 80"
+    ],
+    "scope": "Identidade FIRM e cliente, middleware, filtros de carteira, documentos, confirmação, liberação, Operações, reenvio e agendamento. Sem nova arquitetura ou alteração de cálculo. Revalidação dos consumidores de identidade no fiscal. IDs 5, 21, 32, 34, 36, 37, 38, 39, 42, 43, 43.1 a 43.6, 43.9, 43.10, 43.14, 44, 44.1, 44.2, 44.3.",
+    "proof": "Focal78 reproduziu alteração indevida e alteração de metadados após revogação. Focal82 local. OperationsAcessoEmpresarial80, OperationsInssReenvio66, OperationsGuideResend e liberacaoLegadaAcesso, perfis descartáveis e transportes simulados. AE82-01 a AE82-05. Preservar 72 obrigações e 16 complementos. Sem crédito oficial.",
+    "limits": "Revisão 82 interrompida, sem parecer. Prévia assinada indivisível requer nova confirmação se a seleção mudar. Sem CI da alteração, publicação ou Oficial022."
+  },
+  "correction086": {
+    "base": "0ba2466c0ebbe41f69b02d89e054739654efa371",
+    "reference": "11ead84c6082f28458a83a65f764592dd3c54376a273002b3e8c3b630f12f616",
+    "budget": {
+      "ownConsumed": 86,
+      "ownLimit": 86,
+      "phaseRemoteConsumed": 21,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 49,
+      "accumulatedRemoteLimit": 63
+    },
+    "scope": "44.3 substitui a atribuição transitória para mestre e contador. Revalidar autorização empresarial nas operações do Focal82, sem alterar mandatos fiscais. Administração de usuários, cadastro e atribuições no escritório único.",
+    "owners": "83 Operações, 84 Guias, 85 QA, 86 revisão técnica e segurança independente. Coordenação em identidade, cadastro, integração e memória.",
+    "review": "Favorável após bloquear titular incompatível e limitar papel administrativo herdado na autorização e listagem. Após o parecer, somente fixture de cadastro ajustada para contador FIRM ativo e registros de evidência.",
+    "proof": {
+      "jest": 796,
+      "suites": 46,
+      "skipped": 2,
+      "ddl": 11,
+      "method": "Último resultado por suíte, complementado pelos dois casos PostgreSQL filtrados. Sem somar as 881 provas anteriores. Dois casos históricos ignorados não contam como passe."
+    },
+    "limits": "72 obrigações e 16 complementos mantidos. Oficial022 não iniciada. Múltiplos escritórios e perfil de desenvolvedor futuros. Comprovar isolamento antes de admitir outro escritório.",
+    "ciFollowup": {
+      "head": "8387b0730fe4741559da2a888e3e975043291e60",
+      "reason": "Incluir security no registro e atualizar somente cenários e dados sintéticos de autorização. Guardas de destino, gates e produto inalterados. O perfil 55439 é exclusivo da CI nesta validação.",
+      "local": {
+        "jest": 1227,
+        "suites": 75,
+        "ddl": 11,
+        "skipped": 2,
+        "method": "Por suíte, preservando casos não reexecutados nas repetições nominais de FS12, cancelamento e pg2. Sem crédito para filtros ou processos interrompidos."
+      }
+    }
+  },
+  "correction092": {
+    "base": "5cf4419e5b74ba26e6d87cecdb3601e7a76c29ba",
+    "scope": "Oficial022. Autorização vigente e documento exato na confirmação de pagamento. Sem mudanças de governança.",
+    "reference": "11ead84c6082f28458a83a65f764592dd3c54376a273002b3e8c3b630f12f616",
+    "authorization": "Proprietário autorizou 88 a 92, commit e push no PR335 após revisão e revalidação favoráveis. Oficial023, merge, deploy e atos reais não autorizados.",
+    "budget": {
+      "ownConsumed": 92,
+      "ownLimit": 92,
+      "phaseRemoteConsumed": 22,
+      "phaseRemoteLimit": 35,
+      "accumulatedRemoteConsumed": 50,
+      "accumulatedRemoteLimit": 63
+    },
+    "owners": {
+      "coordination": "/root",
+      "serpro": "/root/serpro89",
+      "postgres": "/root/qa90",
+      "portal": "/root/portal91",
+      "review": "/root/revisao92"
+    },
+    "consumers": [
+      "PAGTOWEB e índice PGDAS",
+      "Confirmação manual, consulta empresarial, lote e agenda",
+      "Baixa e estorno",
+      "Portal, WhatsApp, comprovantes e tela de Guias",
+      "Retificação e reemissão do DARF LP e recaptura INSS"
+    ],
+    "tests": "PG92-01 a 03. Falhas reproduzidas na base com PostgreSQL16. 828 aprovações em 54 suítes no consolidado local por suíte. OperationsGuideResend.postgres e coerenciaComercialP0 executados localmente com as guardas de destino. Sem crédito por skip.",
+    "review": "Parecer independente técnico e de segurança favorável condicionado à revalidação local. Aprovações oficiais seguem pendentes.",
+    "limitations": "Falha no commit após upload pode deixar objeto sem vínculo. Documento antigo sem identidade suficiente requer nova conferência.",
+    "rollback": "Reverter o incremento coordenado de cliente e API, preservar lançamentos e histórico privado, revalidar antes de liberar qualquer versão.",
+    "operationalImpact": "Correção de conformidade com 21 (R25 e T23), 42 e 44.3. Preservar a confirmação histórica sem atribuir quitação ao novo documento. Revalidar o acesso na gravação. Nenhuma mudança de política ou de perfil."
+  },
+  "correction094": {
+    "base": "3cc8a2c095fc8d85357b364f86ce2de33efc240c",
+    "main": "22b037ab71ae54789b6a7971c040a455a31dbb01",
+    "pr": 335,
+    "scope": "Reconciliação documental do PR340 e atualização dos nomes exportados nas simulações da VM do piloto. Sem impacto operacional. Preservados o produto, as asserções, o controlador e os vínculos de design.",
+    "rules": [
+      "39",
+      "42",
+      "44.2",
+      "44.3"
+    ],
+    "tests": "25/25 no piloto de VM após integração. Memória seletiva validada. Reutilizar 828 resultados locais do Focal92 conforme impacto. Revalidar CI na árvore integrada.",
+    "rollback": "Reverter isoladamente a adequação do teste se necessário. Preservar acervo, regras operacionais e memória de ambos os trabalhos.",
+    "limits": "72 obrigações e 16 complementos mantidos. Sem Oficial023. Diagnóstico do PDF somente em leitura."
+  },
+  "correction099": {
+    "base": "1c06d98a46b3eb197e3590dbd4bb47ad38dfd507",
+    "reference": "e1ccef9fb332f8d04654f206b67394aa6c71b7afa09041c15f573b1f8e3ddb98",
+    "review": "Revisão 99 desfavorável à árvore 43940b0e. Ajuste posterior de composição de INSS e classificação do DAS via publicPgdas.js, 6 falhas reproduzidas e 128 testes aprovados. Requer nova revisão antes de commit e push.",
+    "scope": "Oficial023. Guias e Fiscal conferem comprovante e versão. Parcelamento limita competência e serializa a mudança de estado. Contabilidade grava estornos manuais vinculados.",
+    "consumers": "Rotas firm, cliente, assistência WhatsApp, processamento em lote e agendado. Manter R25, carteira 44.3 e dados da versão anterior.",
+    "operationalImpact": "44.4 e PG99-01 a PG99-04. POST de estorno de confirmação manual com motivo e versão, sem interface nova. Sem migração.",
+    "tests": "PagamentoEmpresarial90.postgres, pagtoWebNegativa, recalculoEstadoParcela96, regressões de estorno e canais. Dados sintéticos.",
+    "limits": "72 obrigações, 16 complementos. Sem Oficial024. Armazenamento privado e retenção a comprovar antes de publicar. Sem limpeza.",
+    "rollback": "Reverter incremento de forma coordenada, preservando eventos de auditoria e pagamentos. Não habilitar operações afetadas sem nova validação."
+  },
+  "correction102": {
+    "base": "f4bfa3da268d80d4e2b263a8aa9a5ca8d5aad1d0",
+    "scope": "CI 52663659593, API batch 30. Atualizar somente provas da reconfirmação de baixa. Sem mudança operacional, produtiva ou de governança.",
+    "rules": [
+      "5",
+      "21",
+      "39",
+      "42",
+      "44.3",
+      "44.4"
+    ],
+    "owners": "Guias e Operações. Consumo pela confirmação manual do escritório e pelo estorno contábil.",
+    "tests": "evidenciaPagamento e PagamentoEmpresarial90.postgres. Simulação sem transação deve falhar. Escrita sob trava não substitui baixa. Repetição autorizada pela rota conserva data, autor, comprovante e evento único. Negar após perda de acesso. PostgreSQL isolado, serviços externos simulados.",
+    "reference": "Revisão documental independente 101 favorável à âncora f4bfa3da. Apenas status e snapshotSha256 da referência diferem no recorte protegido. Seção 44.4 idêntica à fonte canônica.",
+    "rollback": "Reverter somente os testes e este registro. Preservar a autorização transacional e o histórico."
+  },
+  "correction112": {
+    "base": "0779f89a236559a254921f071d08ac2791a6f688",
+    "scope": "Oficial024. Validar identidade, composição e data antes da confirmação ou negativa. Preservar estado em ambiguidade. D+2 útil e resumo individual e em lote sem sucesso indevido. Política documental de retenção mínima de 30 dias para órfãos comprovados.",
+    "rules": [
+      "5",
+      "8",
+      "21",
+      "26",
+      "32",
+      "33",
+      "34",
+      "39",
+      "42",
+      "43.10",
+      "43.14",
+      "44.2",
+      "44.3",
+      "44.4",
+      "44.5"
+    ],
+    "owners": "Guias, Operações, Contabilidade. Consumidores de parcela, PGDAS, PAGTOWEB, agenda e telas de consulta e contabilização.",
+    "tests": "PG112-01 a 04. Provas sintéticas de inconsistência, duplicidade, versão, concorrência, autorização, lotes e calendário. Verificar recuperação e acesso ao volume antes da publicação.",
+    "limits": "72 obrigações e 16 complementos. Referência documental atualizada, sem alterar mecanismos. Sem limpeza, atos fiscais ou migrações reais.",
+    "rollback": "Interromper automações, preservar reservas, guias e evidências. Reverter apenas em versão compatível após conferência dos estados."
+  },
+  "correction120": {
+    "base": "5703ff6f2f6c26f638f5bf95c86a54748d3ce574",
+    "scope": "O eco do pedido de parcela deve coincidir com os dados da prestação, inclusive quando serializado. Uma resposta positiva ou negativa incompatível não autoriza baixa nem conclusão de ausência. Respeitar 24 horas sem nova consulta desnecessária. Manter a exceção manual já prevista para correção da procuração após 15 minutos. A omissão por intervalo preserva data e resultado, sem sucesso global indevido. Declaração válida sustenta a Circular e a provisão independentemente de confirmação automática. O total informado pelo índice não comprova o próprio pagamento.",
+    "rules": [
+      "2",
+      "5",
+      "8",
+      "21",
+      "26",
+      "32",
+      "33",
+      "34",
+      "39",
+      "42",
+      "43.10",
+      "43.14",
+      "44.2",
+      "44.3",
+      "44.4",
+      "44.5"
+    ],
+    "owners": "Guias, Operações e Contabilidade. Consumo também em status, API, Consultas, Circular e Rotinas.",
+    "tests": "PG120-01 a PG120-03. HTTP sintético, serviços completos, PostgreSQL isolado e jornadas web. Manter as evidências anteriores apenas conforme impacto.",
+    "limits": "Aplicação das regras vigentes. Sem alteração de governança, migração, ato fiscal, limpeza ou publicação. Manter bloqueios de privacidade e recuperação.",
+    "rollback": "Interromper automações, preservar reservas, guias e evidências. Reverter apenas em versão compatível após conferência dos estados."
+  },
+  "correction128": {
+    "base": "9c3d1a33de3c1f3f051df822773e1d1929c40178",
+    "scope": "A sincronização publica a situação financeira do DAS na transação da guia. Revalida empresa, autorização, versão, custódia e situação de pagamento. Uma negativa não estorna a baixa existente. A provisão do extrato válido independe da quitação. A edição manual de valores da Circular não pode gravar baixa, trocar a referência PGDAS ou apagar a pendência. Preservar a recusa atual nas respostas, inclusive após transmissão, sem expor dados nem retransmitir. A recusa anterior é uma pendência compartilhada e não retira o acesso de outro operador autorizado.",
+    "rules": [
+      "39",
+      "42",
+      "43.14",
+      "44.2",
+      "44.3",
+      "44.4",
+      "44.5"
+    ],
+    "owners": "Guias, Contabilidade e Operações. Consumidores em Apuração, Circular, tarefas, rotinas e consultas individuais e em lote.",
+    "tests": [
+      "PG128-01 · Revogar acesso ou trocar a guia antes do commit, provocar rollback e repetir. Não confirmar a Circular isoladamente nem apagar pagamentos. Ver lote17Residual006Sync.postgres e extratoContabilizacaoPendente.",
+      "PG128-02 · Recusa financeira mantém provisão e estado anterior. Confirmar somente com a guia na mesma transação. PATCH de acréscimos preservado. Ver sincronizacaoFinanceiraDas.http.",
+      "PG128-03 · Verificar 403 e conflito de versão em tarefa, cache, agenda, extrato e lote por competência. Ver apuracaoTarefas, serproPgdasdAgenda, consultasContratos e consultasDesign."
+    ],
+    "limits": "Aplicação de regras vigentes. Sem nova regra, migração, mudança de governança ou publicação. Privacidade, retenção e restauração de PDFs continuam pendentes.",
+    "rollback": "Preservar declarações, estados financeiros e reservas. Suspender sincronização afetada e conferir consistência antes de retornar a uma versão compatível."
+  }
+}

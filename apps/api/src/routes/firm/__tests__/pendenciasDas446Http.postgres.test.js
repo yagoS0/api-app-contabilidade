@@ -32,7 +32,7 @@ suite('4.4.6 HTTP with canonical authorization and PostgreSQL16', () => {
     app.locals.ensureAuthorized = async (req, res, options) => {
       expect(options.allowApiKeyFallback).toBe(false);
       if (!req.headers['x-synthetic-user']) { res.status(401).json({ error: 'unauthorized' }); return false; }
-      req.auth = { user: { id: req.headers['x-synthetic-user'], role: req.headers['x-synthetic-role'] || 'accountant', accountType: req.headers['x-synthetic-account'] || 'FIRM' } };
+      req.auth = { user: { status:'active', id: req.headers['x-synthetic-user'], role: req.headers['x-synthetic-role'] || 'accountant', accountType: req.headers['x-synthetic-account'] || 'FIRM' } };
       return true;
     };
     app.use('/firm', requireAuth(), requireAccountType('FIRM'), createOperationsRouter({ prisma, requireFirmCompanyAccess }));

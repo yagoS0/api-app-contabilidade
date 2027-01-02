@@ -1,3 +1,4 @@
+import { avisosDeclaracaoLp } from '../guides/lib/avisosDeclaracaoLp';
 import { createPortal } from 'react-dom';
 import { guideSendBlock, reconcileOperationGuides, operationMoney, operationInstant, operationDate } from './operationsDetails';
 import { decidirCanaisAoLiberar, resumirWhatsapp } from '../guides/lib/canalDeEnvio';
@@ -87,6 +88,10 @@ export const OperationsGuideActions = forwardRef(function OperationsGuideActions
             const messages=item.items.map(g=>{const r=out.find(r=>r.guideId===g.guideId);const detail=r?.whatsapp ? `E-mail: ${r.email?.message || (r.email?.envio?.preservado?'Preservado, sem reenvio':'Confira o histórico deste canal')}. ${resumirWhatsapp(r.whatsapp).texto}` : r?.texto;return `${g.guideId}: ${detail || 'Resultado não confirmado; confira histórico e canais antes de repetir.'}`;});
             result=`${name(item.row)} · ${messages.join(' · ')}`;
           } else result = `${name(item.row)}${item.guideId ? ` · ${item.guideId}` : ''}: ${out?.message || out?.mensagem || (out?.ok === true ? 'Solicitação processada. Confira o resultado salvo por guia/canal.' : 'Resultado não confirmado. Confira a fonte antes de repetir.')}`;
+          if (action.kind === 'capture' && item.method === 'captureSerproLp' && out?.ok === true) {
+            const avisos = avisosDeclaracaoLp(out.result, item.row.company.companyId, competencia);
+            if (avisos.length) result = [name(item.row), ...avisos.map(item => item.competencia + ': ' + item.message)].join(' · ');
+          }
         } catch (e) { result = `${name(item.row)}: ${e.message}. Resultado incerto; concilie na empresa antes de repetir.`; }
         if (run !== context.current) return;
         setResults(old => [...old, result]);

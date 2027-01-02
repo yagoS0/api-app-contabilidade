@@ -24,6 +24,8 @@
 
 jest.mock("../../../infrastructure/db/prisma.js", () => {
   const tx = {
+    appSetting: { findUnique: jest.fn(async () => null) },
+    $queryRaw: jest.fn(async () => []),
     accountingEntry: {
       create: jest.fn(async ({ data }) => ({ id: `espelho-${data.estornoDeEntryId}`, historico: data.historico, competencia: data.competencia })),
       deleteMany: jest.fn(async () => ({ count: 1 })),
@@ -46,6 +48,7 @@ jest.mock("../../../infrastructure/db/prisma.js", () => {
   return {
     __tx: tx,
     prisma: {
+      appSetting: tx.appSetting,
       accountingEntry: { findFirst: jest.fn(async () => null), findMany: jest.fn(async () => []) },
       guide: { findFirst: jest.fn(async () => null) },
       parcela: { findMany: jest.fn(async () => []) },
@@ -96,8 +99,9 @@ const ANCORAS_FIXTURE = {
       lancamento({ id: "b2", sourceGuideId: "g1", numeroParcela: 3, tipoLinha: "JUROS", historico: "PAG PARC 3 — juros", lines: linha("501", 7.42) }),
     ],
     preparar() {
+      __tx.guide.findUnique = prisma.guide.findFirst;
       prisma.guide.findFirst.mockResolvedValue({
-        id: "g1", parcelamentoId: "parc1", numeroParcela: 3, parcelaEstado: "PAGA_A_CONFERIR",
+        updatedAt: new Date(), id: "g1", parcelamentoId: "parc1", numeroParcela: 3, parcelaEstado: "PAGA_A_CONFERIR",
         paymentStatus: "PAID", paymentStatusSource: "MANUAL", lancamentoId: "b1", baixada: true,
         vencimento: new Date("2020-07-20T00:00:00Z"), valor: 400, tipo: "SIMPLES", competencia: COMP_BAIXA,
       });

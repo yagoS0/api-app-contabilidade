@@ -1,3 +1,4 @@
+import { avaliarAcessoEmpresaEscritorio, papelEscritorio } from '../../modules/identity/public.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { prisma } from '../../infrastructure/db/prisma.js';
 import { STATUS_DOCUMENTO, PREFIXO_DOCUMENTO, documentoNaoArrecadatorio } from './lib/documentoNaoArrecadatorio.js';
@@ -11,8 +12,11 @@ const CATEGORIAS = ['FOLHA', 'PRO_LABORE', 'DOCUMENTO_NAO_ARRECADATORIO'];
 export function criarReclassificarDocumentoGuia({ db = prisma, agora = () => new Date() } = {}) {
   async function autorizar(tx, companyId, user) {
     if (!user?.id || user.accountType !== 'FIRM') throw erro('forbidden', 'Acesso restrito ao escritório.', 403);
-    const acesso = await tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: user.id } } });
-    if (acesso?.status !== 'ACTIVE' || !['ACCOUNTANT', 'FIRM_ADMIN'].includes(acesso.role)) throw erro('forbidden', 'Permissão de contador nesta empresa necessária.', 403);
+    const atual = await tx.user.findUnique({ where: { id: user.id }, select: { id:true, status:true, accountType:true, role:true } });
+    if (atual?.id !== user.id || atual.status !== 'active' || atual.accountType !== 'FIRM')
+      throw erro('forbidden', 'Acesso restrito ao escritório.', 403);
+    const link = papelEscritorio(atual) ? null : await tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: user.id } } });
+    if (!avaliarAcessoEmpresaEscritorio({ user:atual, link, minRole:'ACCOUNTANT' }).access) throw erro('forbidden', 'Permissão de contador nesta empresa necessária.', 403);
   }
   async function carregar(tx, companyId, guideId) {
     const g = await tx.guide.findFirst({ where: { id: guideId, portalClientId: companyId }, include: {

@@ -38,6 +38,8 @@ test("encaminha o contrato documental exato e conserva referencias e ordem", asy
   expect(ports.createOrUpdateGuideFromProcessing).toHaveBeenCalledTimes(1);
   const payload = ports.createOrUpdateGuideFromProcessing.mock.calls[0][0];
   expect(payload).toStrictEqual({
+    autorIdRecuperacao: undefined,
+    atualizacaoDaReferencia: false,
     existingGuideId: null,
     portalClientId: "portal-a",
     legacyCompanyId: "company-a",
@@ -50,15 +52,15 @@ test("encaminha o contrato documental exato e conserva referencias e ordem", asy
     driveFinalFileId: null,
     pdfBytes: input.mapped.pdfBuffer,
     hash: "hash-pdf",
-    status: "PROCESSED",
+    status: "PENDING",
     errors: [],
     paymentStatus: "OPEN",
-    emailStatusOverride: "PRESERVE",
+    emailStatusOverride: undefined,
     serproLastCheckedAt: now,
     serproLastCheckResult: "FOUND_NORMAL",
     serproLastSeenAt: now,
     serproService: "GERARDAS12",
-    extracted: {
+    extracted: { preparacaoCustodiaDas: true, emailStatusAposCustodia: "PRESERVE",
       integrationSource: "SERPRO_PGDASD",
       sistema: "PGDASD",
       servico: "GERARDAS12",
@@ -107,4 +109,10 @@ test.each([
   await expect(persistirDocumentoDas(input, ports)).rejects.toBe(error);
   expect(calls).toEqual(completed);
   expect(ports[port]).toHaveBeenCalledTimes(1);
+});
+
+test('43.6 encaminha ator da recuperação explícita sem inferir autoria do payload fiscal',async()=>{
+ const {input,ports}=preparar(); input.autorIdRecuperacao='contador-autenticado';input.mapped.rawPayload.autorIdRecuperacao='forjado';
+ await persistirDocumentoDas(input,ports);
+ expect(ports.createOrUpdateGuideFromProcessing.mock.calls[0][0].autorIdRecuperacao).toBe('contador-autenticado');
 });

@@ -283,8 +283,8 @@ export async function salvarPermissoesAssistente({ portalClientId, contatoId, pe
  *
  * @returns {Promise<{emails: string[], telefones: Array<{id, nome, telefoneE164}>, semOptIn: Array<{nome, telefoneE164}>}>}
  */
-export async function destinatariosDeEnvio(portalClientId) {
-  const contatos = await prisma.contatoWhatsapp.findMany({
+export async function destinatariosDeEnvio(portalClientId, db = prisma) {
+  const contatos = await db.contatoWhatsapp.findMany({
     where: { portalClientId: String(portalClientId), ativo: true },
     select: { id: true, nome: true, email: true, telefoneE164: true, waId: true, optInEm: true, vinculoNumeroId: true,
       ...(WHATSAPP_IDENTIDADE_V2 ? { vinculoNumero: { select: { encerrouEm: true, interlocutor: { select: { estado: true } } } } } : {}) },

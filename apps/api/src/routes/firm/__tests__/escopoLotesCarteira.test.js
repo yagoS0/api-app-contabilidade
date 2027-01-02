@@ -16,7 +16,7 @@
 //    consultado. Mesmo furo nas gêmeas (`/sitfis-download`, `/notas-captura`).
 //
 // ⚠ ESTES TESTES PROVAM A RECUSA, não o caminho feliz — e provam também que o caminho feliz
-// continua de pé: admin/contador (que enxergam a carteira toda, `isAdminLikeUser`) passam, e o
+// continua de pé: admin/contador ativos passam, e o
 // STAFF com `CompanyFirmAccess` em TODAS as empresas do job também.
 //
 // ⚠ 404, NUNCA 403, nas rotas por id: 403 confirmaria que aquele jobId existe.
@@ -75,13 +75,13 @@ import { criarBatchJob, runApuracaoBatchOnce } from "../../../workers/apuracaoBa
 const MINHA = "portal-minha";
 const OUTRA = "portal-de-outro-escritorio";
 
-const STAFF = { id: "user-staff", role: "staff", accountType: "FIRM", email: "staff@escritorio.com" };
-const CONTADOR = { id: "user-contador", role: "contador", accountType: "FIRM", email: "contador@escritorio.com" };
-const ADMIN = { id: "user-admin", role: "admin", accountType: "FIRM", email: "admin@escritorio.com" };
+const STAFF = { id: "user-staff", role: "staff", accountType: "FIRM", status: "active", email: "staff@escritorio.com" };
+const CONTADOR = { id: "user-contador", role: "contador", accountType: "FIRM", status: "active", email: "contador@escritorio.com" };
+const ADMIN = { id: "user-admin", role: "admin", accountType: "FIRM", status: "active", email: "admin@escritorio.com" };
 
 // As duas empresas existem no banco; o STAFF só tem `CompanyFirmAccess` na primeira.
 const EXISTEM = new Set([MINHA, OUTRA]);
-const ACESSO_DO_STAFF = new Map([[MINHA, "ACTIVE"]]);
+const VINCULOS = new Map([[MINHA, "ACTIVE"]]);
 
 function montarApp(usuario) {
   const app = express();
@@ -97,22 +97,22 @@ function montarApp(usuario) {
 
 // O dublê de `portalClient.findMany` responde às DUAS formas de `where` do arquivo: a de
 // `idsDaCarteira` (com `companyFirmAccess` ativo, o filtro de carteira) e a do enriquecimento por razão social
-// (sem ele). Quem não é admin/contador só recebe de volta o que tem acesso.
+// (sem ele). O assistente depende de atribuição ativa.
 function bancoDeEmpresas() {
   prisma.portalClient.findMany.mockImplementation(async ({ where }) => {
     if (where && Object.prototype.hasOwnProperty.call(where, 'firmAccess')) throw Error('Unknown argument firmAccess: PortalClient uses companyFirmAccess');
     const pedidos = where?.id?.in || [...EXISTEM];
     const filtro = where?.companyFirmAccess?.some;
-    if (where?.companyFirmAccess && (!filtro || filtro.userId !== STAFF.id || filtro.status !== 'ACTIVE')) throw Error('Carteira requires current user and ACTIVE link');
+    if (where?.companyFirmAccess && (!filtro || ![STAFF,ADMIN,CONTADOR].some(u=>u.id===filtro.userId) || filtro.status !== 'ACTIVE' || filtro.user?.status !== 'active' || filtro.user.accountType !== 'FIRM')) throw Error('Carteira requires current user and ACTIVE link');
     return pedidos
-      .filter(id => EXISTEM.has(id) && (!filtro || ACESSO_DO_STAFF.get(id) === filtro.status))
+      .filter(id => EXISTEM.has(id) && (!filtro || VINCULOS.get(id) === filtro.status))
       .map(id => ({ id, razao: `Razão de ${id}` }));
   });
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
-  ACESSO_DO_STAFF.clear(); ACESSO_DO_STAFF.set(MINHA, "ACTIVE");
+  VINCULOS.clear(); VINCULOS.set(MINHA, "ACTIVE");
   bancoDeEmpresas();
 });
 
@@ -206,6 +206,7 @@ describe("A — POST /firm/apuracao/batch: transmissão em lote", () => {
   });
 
   test("caminho legítimo: contador enfileira a própria carteira", async () => {
+    VINCULOS.set(OUTRA, "ACTIVE");
     const res = await request(montarApp(CONTADOR))
       .post("/firm/apuracao/batch")
       .send({ portalClientIds: [MINHA, OUTRA], competencia: "2026-07" });
@@ -309,7 +310,7 @@ describe("B — o ZIP das notas e as rotas gêmeas", () => {
     expect(res.body.error).toBe("nao_concluido");
   });
 
-  test("caminho legítimo do admin: ele enxerga a carteira toda e passa sem `CompanyFirmAccess`", async () => {
+  test("admin alcança regra do ZIP sem atribuição", async () => {
     prisma.notasDownloadJob.findUnique.mockResolvedValue(jobDeOutro);
 
     const res = await request(montarApp(ADMIN)).get("/firm/notas-download/job-zip/arquivo");
@@ -338,7 +339,7 @@ describe("B — o ZIP das notas e as rotas gêmeas", () => {
     expect(res.body.jobs.map((j) => j.id)).toEqual(["job-meu"]);
   });
 
-  test("a mesma lista, para o admin, continua trazendo tudo", async () => {
+  test("a lista do mestre contém todas as empresas", async () => {
     prisma.notasDownloadJob.findMany.mockResolvedValue([
       { id: "job-alheio", status: "concluido", companyIds: [OUTRA] },
       { id: "job-meu", status: "concluido", companyIds: [MINHA] },
@@ -346,7 +347,7 @@ describe("B — o ZIP das notas e as rotas gêmeas", () => {
 
     const res = await request(montarApp(ADMIN)).get("/firm/notas-download");
 
-    expect(res.body.jobs.map((j) => j.id)).toEqual(["job-alheio", "job-meu"]);
+    expect(res.body.jobs.map((j) => j.id)).toEqual(["job-alheio","job-meu"]);
   });
 
   test("gêmea SITFIS: o ZIP das situações fiscais alheias é 404", async () => {
@@ -425,8 +426,8 @@ describe('relação Prisma e vigência de acesso no polling', () => {
     const app=montarApp(STAFF);
     const valid=await request(app).get('/firm/jobs/tarefas/accepted-task').expect(200);
     expect(valid.body.task.result).toEqual(persisted.result);
-    expect(prisma.portalClient.findMany).toHaveBeenCalledWith({where:{id:{in:[MINHA]},companyFirmAccess:{some:{userId:STAFF.id,status:'ACTIVE'}}},select:{id:true}});
-    if(status)ACESSO_DO_STAFF.set(MINHA,status);else ACESSO_DO_STAFF.delete(MINHA);
+    expect(prisma.portalClient.findMany).toHaveBeenCalledWith({where:{id:{in:[MINHA]},companyFirmAccess:{some:expect.objectContaining({userId:STAFF.id,status:'ACTIVE'})}},select:{id:true}});
+    if(status)VINCULOS.set(MINHA,status);else VINCULOS.delete(MINHA);
     const denied=await request(app).get('/firm/jobs/tarefas/accepted-task').expect(404);
     expect(denied.body).toEqual({ok:false,error:'task_not_found'});
     expect(persisted.result).toEqual({ok:true,saved:'evidence'});
@@ -434,7 +435,7 @@ describe('relação Prisma e vigência de acesso no polling', () => {
     expect(criarBatchJob).not.toHaveBeenCalled();expect(runApuracaoBatchOnce).not.toHaveBeenCalled();
   });
   test('um vínculo removido em job misto impede revelar o resultado inteiro', async () => {
-    ACESSO_DO_STAFF.set(OUTRA,'REMOVED');
+    VINCULOS.set(OUTRA,'REMOVED');
     prisma.manualTask.findFirst.mockResolvedValue({id:'mixed',ownerId:STAFF.id,companyIds:[MINHA,OUTRA],status:'done',result:{private:'do-not-leak'}});
     const res=await request(montarApp(STAFF)).get('/firm/jobs/tarefas/mixed').expect(404);
     expect(JSON.stringify(res.body)).not.toContain('do-not-leak');
@@ -445,13 +446,13 @@ describe('relação Prisma e vigência de acesso no polling', () => {
     await request(montarApp(STAFF)).get('/firm/jobs/tarefas/other-owner').expect(404);
     expect(prisma.manualTask.findFirst).toHaveBeenCalledWith({where:{id:'other-owner',ownerId:STAFF.id}});
   });
-  test.each([ADMIN,CONTADOR])('papel global $role conserva leitura da tarefa própria sem vínculo', async user => {
-    ACESSO_DO_STAFF.clear();
+  test.each([ADMIN,CONTADOR])('papel global $role conserva leitura da tarefa própria sem atribuição', async user => {
+    VINCULOS.clear();
     prisma.manualTask.findFirst.mockResolvedValue({id:'global',ownerId:user.id,companyIds:[OUTRA],status:'done',result:{ok:true},responseStatus:200});
     const res=await request(montarApp(user)).get('/firm/jobs/tarefas/global').expect(200);
     expect(res.body.task.result).toEqual({ok:true});
     expect(prisma.manualTask.findFirst).toHaveBeenCalledWith({where:{id:'global',ownerId:user.id}});
-    expect(prisma.portalClient.findMany).not.toHaveBeenCalled();
+    expect(prisma.portalClient.findMany).toHaveBeenCalled();
   });
 });
 
@@ -461,14 +462,14 @@ describe('lista de apuração usa vínculo ativo existente no schema', () => {
     prisma.pendenciaPosFechamento.groupBy.mockResolvedValue([]);
   });
   test.each(['ACTIVE','REMOVED','INACTIVE'])('STAFF com vínculo %s recebe somente carteira vigente', async status => {
-    ACESSO_DO_STAFF.set(MINHA,status);
+    VINCULOS.set(MINHA,status);
     const res=await request(montarApp(STAFF)).get('/firm/apuracao?competencia=2026-10').expect(200);
     expect(res.body.items.map(item=>item.portalClientId)).toEqual(status==='ACTIVE'?[MINHA]:[]);
-    expect(prisma.portalClient.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{status:{not:'SUSPENSA'},companyFirmAccess:{some:{userId:STAFF.id,status:'ACTIVE'}}}}));
+    expect(prisma.portalClient.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{status:{not:'SUSPENSA'},companyFirmAccess:{some:expect.objectContaining({userId:STAFF.id,status:'ACTIVE'})}}}));
     expect(criarBatchJob).not.toHaveBeenCalled();expect(runApuracaoBatchOnce).not.toHaveBeenCalled();
   });
-  test.each([ADMIN,CONTADOR])('lista global $role preserva o universo sem filtro de vínculo', async user => {
-    ACESSO_DO_STAFF.clear();
+  test.each([ADMIN,CONTADOR])('lista $role usa o escritório único sem atribuição', async user => {
+    VINCULOS.clear();
     const res=await request(montarApp(user)).get('/firm/apuracao?competencia=2026-10').expect(200);
     expect(res.body.items.map(item=>item.portalClientId)).toEqual([MINHA,OUTRA]);
     expect(prisma.portalClient.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{status:{not:'SUSPENSA'}}}));

@@ -1,5 +1,5 @@
 import { registrarConfirmacaoTx, tentarBaixaConfirmacao, versaoPagamentoGuia, lerConfirmacaoPagamento,
-  PREFIXO_CONFIRMACAO, PREFIXO_ESTADO, reconfirmacaoPagamentoTx } from '../ConfirmacaoPagamentoClienteService.js';
+  versaoConfirmacaoCliente, PREFIXO_CONFIRMACAO, PREFIXO_ESTADO, reconfirmacaoPagamentoTx } from '../ConfirmacaoPagamentoClienteService.js';
 
 function fixture() {
   let rows = new Map();
@@ -7,7 +7,8 @@ function fixture() {
     liberadaCliente: true, hash: 'pdf-v1', valor: 115, extracted: { composicao: [{ principal: 100, juros: 10, multa: 5, total: 115 }] },
     paymentStatus: 'OPEN', baixada: false, clienteConfirmouEm: null, updatedAt: new Date('2026-09-01') };
   const tx = {
-    user: { findUnique: jest.fn(async () => ({ role: "client", status: "active" })) },
+    $queryRaw: jest.fn(async () => [{ id: "c" }]),
+    user: { findUnique: jest.fn(async () => ({ accountType: "CLIENT", role: "client", status: "active" })) },
     companyClientUser: { findUnique: jest.fn(async () => ({ status: "ACTIVE" })) },
     estornoBaixa: { findFirst: jest.fn(async()=>null) },
     accountingEntry: { findMany: jest.fn(async()=>[]) },
@@ -140,7 +141,9 @@ test('documento mudado após declarar fica pendente, sem atingir outra versão',
   const f = fixture(), r = await f.register(); f.guide.hash = 'new-pdf';
   const baixa = jest.fn();
   const out = await tentarBaixaConfirmacao({ companyId: 'c', confirmacaoId: r.confirmacaoId }, f.db, baixa);
-  expect(out.confirmacao.motivo).toBe('GUIA_ALTERADA'); expect(baixa).not.toHaveBeenCalled();
+  expect(out.confirmacao.motivo).toBe('GUIA_ALTERADA');
+  expect(out.guide).toBeNull();
+  expect(out.aviso).toContain('Confira a versão atual'); expect(baixa).not.toHaveBeenCalled();
 });
 
 test('fingerprint abrange composição fields, tipo e acordo, sem depender de timestamp de envio', () => {
@@ -150,6 +153,41 @@ test('fingerprint abrange composição fields, tipo e acordo, sem depender de ti
   f.guide.updatedAt = new Date('2026-10-01'); expect(versaoPagamentoGuia(f.guide)).toBe(v);
   f.guide.extracted.fields.composicao[0].juros = 11; expect(versaoPagamentoGuia(f.guide)).not.toBe(v);
   f.guide.extracted.fields.composicao[0].juros = 10; f.guide.parcelamentoId = 'novo'; expect(versaoPagamentoGuia(f.guide)).not.toBe(v);
+});
+
+test('a trava de identidade cobre empresa, usuário e vínculo até a escrita do portal', async () => {
+  const f = fixture();
+  await f.register();
+  expect(f.tx.$queryRaw.mock.calls.map(([sql]) => sql.join('?'))).toEqual([
+    expect.stringMatching(/PortalClient.*FOR SHARE/s), expect.stringMatching(/User.*FOR SHARE/s),
+    expect.stringMatching(/CompanyClientUser.*FOR SHARE/s),
+  ]);
+  expect(f.tx.$queryRaw.mock.invocationCallOrder.at(-1)).toBeLessThan(f.tx.guide.updateMany.mock.invocationCallOrder[0]);
+});
+
+test('nova numeração invalida a confirmação anterior sem alterar o histórico e a chave de envio', async () => {
+  const f = fixture();
+  f.guide.extracted.numeroDocumento = '123';
+  f.args.expectedVersion = versaoConfirmacaoCliente(f.guide);
+  const envio = versaoPagamentoGuia(f.guide);
+  const r = await f.register();
+  f.guide.extracted.numeroDocumento = '124';
+  expect(versaoPagamentoGuia(f.guide)).toBe(envio);
+  await expect(f.register()).rejects.toMatchObject({ code: 'GUIA_ALTERADA' });
+  const executar = jest.fn();
+  const out = await tentarBaixaConfirmacao({ companyId: 'c', confirmacaoId: r.confirmacaoId }, f.db, executar);
+  expect(executar).not.toHaveBeenCalled();
+  expect(out.confirmacao.motivo).toBe('GUIA_ALTERADA');
+  expect(f.tx.guide.updateMany).toHaveBeenCalledTimes(1);
+});
+
+test('retomada sem permissão não executa nem registra baixa pendente adicional', async () => {
+  const f = fixture(), r = await f.register(), antes = structuredClone(f.rows()), executar = jest.fn();
+  const assertActive = jest.fn(async () => { throw Object.assign(new Error('revogado'), { status: 403 }); });
+  await expect(tentarBaixaConfirmacao({ companyId: 'c', confirmacaoId: r.confirmacaoId, assertActive }, f.db, executar)).rejects.toMatchObject({ status: 403 });
+  expect(assertActive).toHaveBeenCalledWith(f.tx);
+  expect(executar).not.toHaveBeenCalled();
+  expect(f.rows()).toEqual(antes);
 });
 
 test('acesso revogado dentro da transação recusa declaração sem escrita', async () => {

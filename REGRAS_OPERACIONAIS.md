@@ -1235,3 +1235,107 @@ A guia somente poderá ser disponibilizada para envio ou download com PDF válid
 Cenários LP59-01–LP59-08: declaração completa comprovada permite provisão do principal por tributo antes do DARF; consulta incompleta/identidade divergente/mero marcador não permite; guia sem PDF íntegro correspondente permanece indisponível para envio e download; recuperação posterior do DARF preserva provisões sem duplicar; principal separado de juros/multa; competência fechada preserva lançamentos e comunica impedimento pelo aviso existente; autorização/revogação/isolamento/competência/identidade revalidados antes dos efeitos; declaração/documento não alteram pagamento por presunção. Reutilizar provas válidas e complementar apenas cenários afetados com revisão independente.
 
 Escopo restrito à preservação do comportamento LP no incremento59. Sem ampliação dos módulos Contabilização/Circular, arquitetura, configurações ou infraestrutura novas. Retomar mesmas atribuições57/58/59; orçamento59/35/63 inalterado, consumo59/17/45 e saldo18remotas. AtualizaçãoPR335, CI autenticada e oficial018 após validação continuam autorizadas. PR337 pausado; merge, deploy e atos reais bloqueados. Registro de decisão não declara implementação ou aprovação técnica. Referência: docs/coordination/DECISAO-LP-FOCAL59.md.
+
+### 43.13. Lucro Presumido — declaração vigente e retificação automática — decisão de 29/12/2026
+
+Complemento de 43.12 aprovado pelo proprietário na retomada do PR335 após a Oficial020. Em competência aberta, a declaração vigente comprovada determina o principal das provisões e os valores da Circular. Na primeira captura, provisionar os débitos elegíveis. Na retificação, reconciliar automaticamente a composição por empresa, competência e tributo, sem exigir exclusão manual da declaração anterior. Incluir o tributo novo, ajustar o principal alterado e reverter a provisão do tributo removido, inclusive quando não restar tributo elegível. Retirar também o principal superado da Circular. Preservar a soma dos débitos do mesmo tributo e a distinção entre principal, juros e multa. Não atingir outros tributos.
+
+Declaração, guia e pagamento são fatos distintos. Preservar integralmente o pagamento realizado, inclusive parcial, e sinalizar diferenças para conferência. A exclusão ou recuperação documental não equivale a cancelar a declaração ou a baixa. Em competência fechada emitir aviso, preservar os lançamentos e não reabrir automaticamente. A reconsulta e a repetição não duplicam lançamentos. Preservar histórico, rastreabilidade e isolamento por empresa e competência.
+
+Antes de agregar débitos, conferir todos os cabeçalhos do documento, CNPJ, competência e identidade declaratória. Recusar o documento inteiro se houver divergência, ambiguidade ou incompletude. Em consulta incompleta informar erro e preservar o último estado válido. Não admitir gravações parciais na guia, na provisão ou na Circular. Revalidar a autorização e a versão vigente antes dos efeitos concorrentes. Uma falha intermediária não pode deixar a reconciliação parcialmente aplicada.
+
+Cenários aprovados para validação
+
+- LP67-01 a LP67-03 — primeira captura, repetição idempotente e retificação com inclusão e ajuste por tributo.
+- LP67-04 e LP67-05 — remoção parcial e total dos elegíveis, com conferência cruzada da provisão e da Circular.
+- LP67-06 e LP67-07 — pagamento integral e parcial preservados com aviso de divergência, e mês fechado sem reabertura.
+- LP67-08 e LP67-09 — cabeçalhos repetidos consistentes, CNPJ, competência ou identidade divergentes, documento truncado e resposta incompleta sem efeitos.
+- LP67-10 a LP67-12 — exclusão e recuperação documental, concorrência de versões e reversão integral após falha intermediária.
+
+A aprovação dos cenários não certifica sua execução. Manter os controles de 2, 5, 21, 42, 43.10, 43.11 e 43.12.
+
+### 43.14. Retificação do Lucro Presumido após emissão, lançamentos protegidos e reenvio — decisão de 29/12/2026
+
+O proprietário aprovou este complemento de 43.13 na retomada do Focal67 do PR335. A declaração vigente comprovada determina o principal por tributo mesmo após a emissão de um DARF. Se houver envio em andamento, aguardar conclusão ou cancelamento antes de aplicar a substituição. Confirmada a retificação, impedir novos envios do DARF anterior, preservar sua versão e seu histórico e sinalizar a necessidade de atualização quando já enviado. Não cancelar perante a Receita. Somente liberar novo DARF com validação documental. A exclusão manual do documento anterior não é pré-requisito.
+
+Atualizar automaticamente as provisões automáticas vinculadas em competência aberta e reconciliar a Circular com a declaração vigente. Preservar lançamentos manuais, alterados pelo contador ou sem vínculo comprovado, sinalizando a divergência. Em competência fechada preservar os lançamentos e emitir aviso, sem reabertura automática. Respeitar as proteções de exportação e baixa. Preservar pagamentos integrais e parciais e apresentar diferenças. A Circular distingue o principal declarado dos fatos contábeis e de pagamento preservados, inclusive em caso de divergência.
+
+Prevalece a ordem oficial comprovada pela Receita. Se ela não puder ser determinada, conservar a última declaração válida conhecida, suspender o envio da guia de vigência incerta e informar “Não foi possível identificar a declaração vigente.” Permitir nova consulta ou conferência documental pelo contador pelos caminhos autorizados. Não usar a data de importação como desempate. Dados incompletos ou identidade inconsistente não substituem a prova válida.
+
+Nos reenvios individual e em lote aplicar os controles de autorização já vigentes. Conferir identidade do usuário, permissão de envio, vínculo empresarial aplicável, isolamento, elegibilidade e documento no servidor, inclusive imediatamente antes do envio. A seleção anterior de uma guia não substitui a verificação atual. Preservar histórico de tentativas.
+
+Cenários de validação
+
+- LP71-01 a LP71-03 — retificação antes e depois de envio, concorrência com envio, invalidação interna e recuperação de DARF validado sem entrega da versão superada.
+- LP71-04 a LP71-06 — proteção de pagamentos e lançamentos manuais, alterados ou sem vínculo, competência fechada e indicação na Circular.
+- LP71-07 a LP71-09 — precedência comprovada, empate sem prova com suspensão e aviso, nova consulta, repetição e reversão integral na falha.
+- RE71-01 a RE71-03 — reenvio individual e em lote, permissão e vínculo revogados, documento divergente, falha isolada e verificação final sem transporte real.
+
+Essas decisões não autorizam ação fiscal, comunicação externa, publicação ou alteração da governança.
+
+### 43.15. Identidade tributária dos débitos da DCTFWeb e encargos no Lucro Presumido — decisão de 29/12/2026
+
+Complemento aprovado de 43.12 a 43.14 no retorno da Oficial021. Cada débito deve ter uma única identidade comprovada antes da agregação. Confrontar código e descrição, inclusive em documentos mistos. Não resolver conflito por preferência de um campo. Informação contraditória, incompleta ou ambígua interrompe o processamento do documento, informa erro e preserva o último estado válido, sem gravação parcial. O pedido não muda o conjunto de tributos elegíveis.
+
+Vincular principal, multa e juros ao mesmo tributo, mantendo os acréscimos separados do principal. Na emissão e no reprocessamento, conferir a composição do DARF com o PDF e a declaração. Não presumir a natureza de acréscimo sem identificação. A declaração válida e o pagamento conservam sua independência da emissão da guia. Aplicam-se as proteções da competência fechada e dos lançamentos manuais.
+
+Cenários LP75-01 a LP75-05
+
+- Confrontar código e nome em cada linha, inclusive retenção, previdência e códigos já reconhecidos. Recusar classificação dupla ou desconhecida antes da soma.
+- Somar débitos legítimos do mesmo tributo, sem duplicar uma reconsulta ou aceitar repetição integral de página sem distinção comprovada.
+- Conferir DARF parcial, principal declarado, acréscimos e total em centavos. Não deslocar encargos entre códigos ou tributos.
+- Em retificação inválida ou falha intermediária, verificar a integridade de guia, provisões, Circular e pagamentos anteriores.
+- Em reprocessamento, recusar composição incompatível com o PDF, inclusive um legado com acréscimo ambíguo. Não impedir provisão válida ainda sem guia emitida.
+
+### 44.3. Acesso empresarial e revogação — decisão de 29/12/2026
+
+A ALTAN opera com um único escritório. Esta decisão substitui a exigência transitória de atribuição individual para mestre e contador. Para ambos, o papel vigente de funcionário ativo do escritório, comprovado pelo servidor, autoriza o alcance empresarial sobre todas as empresas existentes e futuras, inclusive cadastradas por terceiros. Aplicar sempre a permissão funcional da ação. Criar empresa exige essa permissão, sem atribuição prévia à empresa inexistente. O mestre administra usuários e atribuições.
+
+Assistente acessa exclusivamente empresas com atribuição ativa. Cliente acessa exclusivamente empresas com vínculo ativo de cliente. A visita ao Portal permanece de leitura, sem somar permissões dos dois contextos. Autodeclaração, parâmetros do frontend e autoria do cadastro não conferem privilégios. Preservar autenticação, auditoria e as exigências fiscais específicas. Revogar o papel ou vínculo aplicável impede as operações seguintes nesse contexto e preserva os demais vínculos legítimos.
+
+Conferir no servidor usuário, vínculo, empresa, recurso e permissão na listagem, consulta por identificador, exibição, download, pagamento, exclusão, substituição, liberação, envio, reenvio e agendamento. Revalidar antes de cada efeito protegido, inclusive na execução da agenda e após a reserva. Recusa individual de autorização retorna 403 quando aplicável, sem revelar existência ou dados de terceiros. Em lote identificar recusas por item, preservando itens autorizados. Tentativa negada fica na auditoria, sem transporte, sucesso, alteração do histórico da guia ou nova retentativa em seu nome. Preservar idempotência e a integridade das confirmações.
+
+Evoluções futuras separadas incluem múltiplos escritórios e perfil de desenvolvedor. Antes da admissão de outro escritório, comprovar isolamento organizacional.
+
+Cenários de aceite
+- AE86-01 · Mestre e contador sem atribuição acessam empresas antigas e novas, inclusive criadas por outro usuário. Conferir cadastro autorizado e recusa sem permissão.
+- AE86-02 · Mestre cria usuário e administra atribuições. Negar elevação por parâmetros ou vínculo local. Revalidar a situação do funcionário durante a sessão.
+- AE82-01 · Assistente só vê atribuições ativas na listagem e por identificador. Cliente não herda a carteira do escritório.
+- AE82-02 · Revogar A na sessão com A e B. Bloquear documento, download e pagamento de A e preservar B. Cliente e escritório exercem papéis separados.
+- AE82-03 · Revogar durante a consulta de pagamento. Não gravar a confirmação nem retornar o documento. Em exclusão ou substituição, rejeitar mudança de empresa ou versão e preservar o estado anterior.
+- AE82-04 · Revogar entre reserva e despacho em reenvio individual, lote e agenda. Recusar sem transporte ou exposição de dados, preservando a tentativa anterior. Lote com outra operação autorizada prossegue para ela.
+- AE82-05 · Conferir documento, permissão e autorização na execução, inclusive por canal. Repetição não duplica efeitos. Não atribuir ao usuário uma seleção diferente daquela que confirmou.
+
+### 44.4. Confirmação, estorno e recálculo de guias — Focal99, 29/12/2026
+
+Decisão do proprietário para os caminhos de pagamento do PR 335. Complementa 5, 8, 21, 26, 42, 43.10, 43.14, 44.2 e 44.3.
+
+- Limitar a consulta e a gravação à empresa, obrigação, competência, parcela e versão documental selecionadas. Conferir autorização vigente e identidade na gravação sob proteção transacional. A seleção mensal vale também para o processamento em lote e a atualização de estados das parcelas.
+- Contador e assistente autorizado podem confirmar manualmente sem anexar comprovante. Preservar autor, instante, origem, estado e versão. Manter R25 no Portal e no WhatsApp com baixa automática da declaração explícita e autenticada do cliente, log e conferência posterior. Um anexo isolado não equivale a essa declaração.
+- Para confirmação automática baseada em comprovante, comprovar integridade, contribuinte, documento, obrigação, período e correspondência financeira conforme a fonte. Divergência, ambiguidade ou leitura incompleta exigem conferência. Preservar a possibilidade de confirmação manual e a autoridade das fontes oficiais independentes.
+- Qualquer pagamento confirmado, integral ou parcial, bloqueia o recálculo da guia correspondente. Preservar baixas e histórico em substituição, retificação, exclusão e recuperação. A confirmação nunca acompanha outro documento automaticamente.
+- O contador autorizado pode desfazer uma confirmação manual equivocada pelo fluxo de estorno. Registrar motivo, responsável, data e hora, estado anterior e vínculo com a confirmação original. Preservar o histórico, pagamentos bancários e provas oficiais independentes. O recálculo só volta a ser elegível sem pagamento confirmado remanescente e satisfeitas as demais condições.
+
+Cenários de regressão
+
+- PG99-01 · Selecionar outubro e manter novembro intacto. Disputar atualização de estado com baixa em outra conexão e com revogação.
+- PG99-02 · Recusar PDF inválido, de outro contribuinte, documento, competência, tributo ou valor. Manter a ação manual autorizada e a R25.
+- PG99-03 · Confirmar sem anexo e estornar com motivo. Conferir autoria, repetição, falha transacional, isolamento e bloqueio por evidência oficial.
+- PG99-04 · Baixa parcial na provisão de DAS sem vínculo direto impede recálculo. Estornar um dos pagamentos e testar o saldo remanescente. Substituição ou pagamento concorrente impede reabertura tardia.
+
+### 44.5. Correspondência de pagamentos e retenção técnica de PDFs órfãos — decisão de 01/01/2027
+
+Complemento de 44.4 no PR 335. Aplicar também 5, 8, 21, 26, 32–34, 42, 43.10, 43.14, 44.2 e 44.3.
+
+- A confirmação automática exige correspondência inequívoca de empresa, tributo, competência, parcela quando aplicável, documento, versão e data civil não futura. Validar valores de principal, multa, juros e total em centavos. Não admitir duplicidade, contradição ou tolerância arbitrária. Registrar parcial apenas quando comprovado e suportado pelo fluxo. Preservar seu efeito impeditivo sobre o recálculo.
+- A resposta negativa exige identidade válida. Ausência de prova, erro, dados insuficientes ou conflitantes preservam o estado fiscal anterior e exigem comunicação para conferência. Não registrar negativa definitiva nesses casos. Preservar reservas, histórico e controles de custo, sem repetir automaticamente uma tentativa incerta. Índice inequívoco do DAS conserva autoridade independente do PDF complementar.
+- Individual, lote e agenda devem distinguir confirmação, não localização, divergência e erro. Não apresentar sucesso integral com pendências, truncamento ou divergências. Preservar a confirmação manual autorizada, R25, estorno, revisão, concorrência e consulta única elegível em D+2 úteis.
+- Retenção técnica mínima de 30 dias para PDF comprovadamente órfão. O prazo não autoriza exclusão. Documentos com vínculo a obrigação, pagamento, histórico ou versão anterior permanecem fora deste procedimento e seguem sua conservação própria. Na dúvida sobre vínculo ou commit, preservar, sem exclusão automática.
+- Qualquer futura limpeza exige autorização específica, verificação de privacidade, prazo e obrigações de conservação, nova checagem de todos os vínculos imediatamente antes da ação e registro auditável. Não foi instituída rotina automática.
+
+Cenários de regressão
+
+- PG112-01 · Recusar data futura, período divergente, identificadores incompatíveis, valor ou componente duplicado, saldo incoerente e comprovante incompleto, inclusive em respostas negativas.
+- PG112-02 · Distinguir índice do DAS, parcela e comprovante. Proteger autorização e versão na gravação, manter parcial comprovado e preservar dados válidos diante de erro e rollback.
+- PG112-03 · Lote misto, limite de consultas, intervalo De/Até, feriado e recálculo entre reserva e despacho. Preservar resultados por competência sem sucesso enganoso.
+- PG112-04 · Verificar acesso, privacidade, recuperação e retenção de objeto sem vínculo após rollback. Idade isolada, vínculo antigo ou dúvida nunca autorizam descarte.

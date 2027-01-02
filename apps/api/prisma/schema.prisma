@@ -2202,8 +2202,7 @@ model Guide {
   /// a FK mora em `parcelas.guiaId`. A guia continua sendo a autoridade sobre o PAGAMENTO.
   parcela         Parcela?         @relation("GuideParcela")
 
-  // Q21: ingestão idempotente da mesma parcela (parcial WHERE parcelamentoId NOT NULL via SQL).
-  @@unique([parcelamentoId, numeroParcela])
+  // Unicidade das referências ativas: índice parcial mantido na migration 20261222_guia_identidade016.
   @@index([portalClientId, competencia, tipo])
   @@index([status])
   @@index([emailStatus, emailNextRetryAt])

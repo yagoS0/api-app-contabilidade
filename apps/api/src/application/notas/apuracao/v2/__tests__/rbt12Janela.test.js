@@ -28,7 +28,8 @@ beforeEach(() => {
   prisma.company.findUnique.mockResolvedValue({ id: 'company', dataAbertura: new Date('2020-01-01'), regimeHistorico: [{
     id: 'regime', companyId: 'company', regime: 'SIMPLES', vigenciaInicio: new Date('2020-01-01'), vigenciaFim: null, updatedAt: new Date('2026-01-01'),
   }] });
-  prisma.appSetting.findUnique.mockResolvedValue({ value: { portalClientId: 'empresa', competencia: '2026-09', valor: 'COMPETENCIA', revisao: 1, autorId: 'contador', referencia: 'fixture' } });
+  prisma.appSetting.findUnique.mockImplementation(async ({ where }) => where.key === 'opcao_apuracao:empresa:2026-09'
+    ? { value: { portalClientId: 'empresa', competencia: '2026-09', valor: 'COMPETENCIA', revisao: 1, autorId: 'contador', referencia: 'fixture' } } : null);
   prisma.appSetting.findMany.mockResolvedValue([]); prisma.apuracaoSnapshot.findMany.mockResolvedValue([]);
   prisma.portalInvoice.findMany.mockResolvedValue([]);
   prisma.companyMonthlyCircular.findMany.mockResolvedValue([]);

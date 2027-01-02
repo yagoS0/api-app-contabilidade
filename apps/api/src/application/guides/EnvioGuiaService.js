@@ -1,3 +1,6 @@
+import { dasMensal } from '../../modules/fiscal/publicPgdas.js';
+import { coordenarEnvioDas, exigirEnvioDasNaoCancelado } from '../../composition/envioDas.js';
+import { exigirCustodiaDasVigente } from '../../composition/custodiaSn.js';
 import { travarGuiaArrecadatoria } from './lib/documentoNaoArrecadatorio.js';
 // O ESTADO DE ENVIO DE UMA GUIA — agora por canal.
 //
@@ -76,7 +79,9 @@ export function envioParaExibir(envios) {
  */
 export async function registrarEnvio({ guideId, canal, destino, reenviar = false, tx = prisma }) {
   if (typeof tx.$transaction === "function") return tx.$transaction(client => registrarEnvio({ guideId, canal, destino, reenviar, tx: client }));
-  await travarGuiaArrecadatoria(tx, guideId);
+  const guiaFiscal = await tx.guide.findFirst({where:{id:String(guideId)}});
+  if (dasMensal(guiaFiscal)) { await coordenarEnvioDas(tx,[guiaFiscal]); await exigirEnvioDasNaoCancelado(await tx.guide.findUnique({where:{id:guiaFiscal.id}}),tx); await exigirCustodiaDasVigente(guiaFiscal,tx); }
+  exigirDarfDisponivel(await travarGuiaArrecadatoria(tx, guideId));
   // ⚠ A CHAVE INCLUI O DESTINO desde 05/09/2026: mandar a mesma guia para OUTRO telefone não é
   // repetir, é outro destinatário. `destino` nulo é a linha LEGADA (ver `linhaLegadoDoEmail`).
   const alvo = destino || null;
@@ -99,7 +104,7 @@ export async function registrarEnvio({ guideId, canal, destino, reenviar = false
       data: { status: "pendente", erroCodigo: null, erroMensagemUsuario: null },
     });
     const envio = await tx.envioGuia.findFirst({ where: chave });
-    return { envio, jaEnviado: false, emAndamento: r.count !== 1 && envio?.status !== "pendente", reenvio: r.count === 1 && STATUS_TERMINAL.includes(existente.status) };
+    return { envio, ...(r.count === 1 && reenviar && STATUS_TERMINAL.includes(existente.status) ? { anterior:existente } : {}), jaEnviado: false, emAndamento: r.count !== 1 && envio?.status !== "pendente", reenvio: r.count === 1 && STATUS_TERMINAL.includes(existente.status) };
   }
   try {
     const envio = await tx.envioGuia.create({ data: { ...chave, status: "pendente" } });
@@ -131,7 +136,9 @@ export async function marcarEnviando(envioId, tx = prisma) {
   return transacao(tx, async (client) => {
     const envioAtual = await client.envioGuia.findFirst({ where: { id: String(envioId) } });
     if (!envioAtual) return { reservado: false, tentativaId: null };
-    await travarGuiaArrecadatoria(client, envioAtual.guideId);
+    const guiaFiscal = await client.guide.findFirst({where:{id:envioAtual.guideId}});
+    if (dasMensal(guiaFiscal)) { await coordenarEnvioDas(client,[guiaFiscal]); await exigirEnvioDasNaoCancelado(await client.guide.findUnique({where:{id:guiaFiscal.id}}),client); await exigirCustodiaDasVigente(guiaFiscal,client); }
+    exigirDarfDisponivel(await travarGuiaArrecadatoria(client, envioAtual.guideId));
     const tentativaId = randomUUID();
     const r = await client.envioGuia.updateMany({
       where: { id: String(envioId), status: "pendente" },
@@ -250,6 +257,26 @@ export async function marcarFalhou({ envioId, codigo, mensagemUsuario, proximaTe
       erroMensagemUsuario: mensagemUsuario || null,
       proximaTentativaEm: proximaTentativaEm || null,
     },
+  });
+}
+
+// A negativa do servidor fica na trilha da tentativa. Não rebaixa uma entrega já aceita.
+export async function registrarRecusaDeAcesso({ envioId, tentativaId, anterior }, tx = prisma) {
+  return transacao(tx, async client => {
+    const where = { id:String(envioId), tentativaAtualId:tentativaId, status:'enviando' };
+    const audit = { status:'falhou', erroCodigo:'forbidden', erroMensagemUsuario:'Tentativa recusada por falta de autorização.' };
+    const atualizada = await client.envioGuiaTentativa.updateMany({
+      where:{ id:tentativaId, envioGuiaId:String(envioId), status:'enviando' }, data:audit,
+    });
+    if (!atualizada.count) return;
+    const restaurar = anterior?.id === envioId && STATUS_TERMINAL.includes(anterior.status);
+    await client.envioGuia.updateMany({ where, data:restaurar ? {
+      status:anterior.status, tentativaAtualId:anterior.tentativaAtualId, tentativas:anterior.tentativas,
+      providerMessageId:anterior.providerMessageId, enviadoEm:anterior.enviadoEm,
+      entregueEm:anterior.entregueEm, lidoEm:anterior.lidoEm,
+      erroCodigo:anterior.erroCodigo, erroMensagemUsuario:anterior.erroMensagemUsuario,
+      proximaTentativaEm:anterior.proximaTentativaEm,
+    } : { ...audit, proximaTentativaEm:null } });
   });
 }
 
@@ -376,4 +403,11 @@ export async function enviosPorGuia(guideIds) {
     mapa.get(e.guideId).push(e);
   }
   return mapa;
+}
+
+// Revalidar com a trava de linha já obtida, inclusive para tentativas antigas.
+function exigirDarfDisponivel(guia) {
+  if (String(guia?.sourceFileId || '').startsWith('serpro:dctfweb:lp:') &&
+      (guia.status !== 'PROCESSED' || guia.extracted?.ordemDeclaracaoLpPendente || !guia.hash))
+    throw Object.assign(new Error('DARF ainda indisponível.'), {code:'GUIA_DOCUMENTO_INVALIDO',status:409});
 }

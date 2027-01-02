@@ -1,0 +1,34 @@
+import { PrismaClient } from '@prisma/client';
+import { randomUUID, createHash } from 'node:crypto';
+import PDFDocument from 'pdfkit';
+jest.mock('../documentosPgdas.js', () => ({...jest.requireActual('../documentosPgdas.js'), conferirDisponibilidadePgdas:jest.fn(async()=>({declaracao:{ok:true},recibo:{ok:true}}))}));
+import { conferirDasManual } from '../conferenciaManualDas.js';
+import { exigirCustodiaDasVigente } from '../custodiaSn.js';
+import { cancelarRetificacaoFechamento } from '../../application/notas/apuracao/v2/FechamentoService.js';
+const suite=process.env.ALTAN_TESTE_POSTGRES==='1'?describe:describe.skip;
+suite('GMR PostgreSQL isolado: conferência, cancelamento e concorrência',()=>{
+ let db,other,bytes;
+ beforeAll(async()=>{const u=new URL(process.env.DATABASE_URL);if(process.env.NODE_ENV!=='test'||u.hostname!=='127.0.0.1'||u.port!=='55490'||u.pathname!=='/altan_piloto_governance_test')throw Error('PG isolado obrigatório');db=new PrismaClient();other=new PrismaClient();
+ bytes=await new Promise(resolve=>{const d=new PDFDocument(),chunks=[];d.on('data',c=>chunks.push(c));d.on('end',()=>resolve(Buffer.concat(chunks)));d.text('DAS MANUAL SINTETICO');d.end();});});
+ afterAll(async()=>{await db?.$disconnect();await other?.$disconnect();});
+ async function seed(){const id=randomUUID(); const bytes=await new Promise(resolve=>{const d=new PDFDocument(),chunks=[];d.on('data',c=>chunks.push(c));d.on('end',()=>resolve(Buffer.concat(chunks)));d.text('DAS MANUAL SINTETICO '+id);d.end();}); await db.portalClient.create({data:{id,cnpj:BigInt('0x'+id.replace(/-/g,'').slice(0,10)).toString().padStart(14,'0'),razao:'SINTETICO ENCERRAMENTO28'}});
+ const user=await db.user.create({data:{email:id+'@synthetic.invalid',passwordHash:'not-a-password',role:'contador',accountType:'FIRM',status:'active'}});
+ await db.companyFirmAccess.create({data:{companyId:id,userId:user.id,role:'ACCOUNTANT',status:'ACTIVE'}});
+ const guia=await db.guide.create({data:{portalClientId:id,competencia:'2026-11',tipo:'SIMPLES',source:'UPLOAD',status:'PROCESSED',valor:100,pdfBytes:bytes,hash:createHash('sha256').update(bytes).digest('hex')}});
+ return {id,user,guia,input:{guideId:guia.id,portalClientId:id,autorId:user.id,user,revisao:guia.updatedAt.toISOString(),hash:guia.hash,confirmado:true}};}
+ test('duas conexões: uma conferência e uma auditoria, bytes íntegros',async()=>{const f=await seed();const r=await Promise.allSettled([conferirDasManual(f.input,db),conferirDasManual(f.input,other)]);
+ expect(r.filter(x=>x.status==='fulfilled')).toHaveLength(1);const atual=await db.guide.findUnique({where:{id:f.guia.id}});expect(atual.reviewedByUserId).toBe(f.user.id);await expect(exigirCustodiaDasVigente(atual,db)).resolves.toBeUndefined();
+ expect(await db.appSetting.count({where:{key:{startsWith:'das_conferencia:'},value:{path:['guideId'],equals:f.guia.id}}})).toBe(1);});
+ test('falha de auditoria desfaz conferência real',async()=>{const f=await seed();const wrapped={$transaction:(fn,opts)=>db.$transaction(tx=>fn(new Proxy(tx,{get(t,k){if(k==='appSetting')return {...t.appSetting,create:async()=>{throw Error('auditoria indisponível');}};return t[k];}})),opts),guide:db.guide};
+ await expect(conferirDasManual(f.input,wrapped)).rejects.toThrow('auditoria indisponível');const after=await db.guide.findUnique({where:{id:f.guia.id}});expect(after.reviewedByUserId).toBeNull();expect(after.extracted).toBeNull();});
+ test('cancelamento após cálculo restaura dados anteriores e preserva histórico sob concorrência',async()=>{const f=await seed();
+ const anterior=await db.apuracaoSnapshot.create({data:{portalClientId:f.id,competencia:'2026-11',rbt12:1200,receitaPorTipo:{servico:100},receitaInterna:100,estado:'transmitida',numeroDeclaracao:'A',idempotencyKey:'anterior:'+f.id}});
+ await db.companyMonthlyCircular.create({data:{portalClientId:f.id,competencia:'2026-11',pgdasNumeroDeclaracao:'A'}});
+ const reabertura='reaberta:'+f.id; await db.appSetting.create({data:{key:'apuracao_reabertura:'+f.id,value:{portalClientId:f.id,competencia:'2026-11',snapshotId:anterior.id,novaRevisao:reabertura,ocorridoEm:new Date().toISOString(),snapshotAnterior:JSON.parse(JSON.stringify(anterior))}}});
+ const atual=await db.apuracaoSnapshot.update({where:{id:anterior.id},data:{estado:'calculada',idempotencyKey:'calculo:'+f.id,receitaInterna:200,simulacaoSerpro:{_portalCalculo:{reaberturaReferencia:reabertura}}}});
+ const input={portalClientId:f.id,competencia:'2026-11',userId:f.user.id,revisaoEsperada:atual.idempotencyKey,confirmarValidadeAnterior:true};
+ const r=await Promise.allSettled([cancelarRetificacaoFechamento(input,db),cancelarRetificacaoFechamento(input,other)]);expect(r.filter(x=>x.status==='fulfilled')).toHaveLength(1);
+ const after=await db.apuracaoSnapshot.findUnique({where:{id:anterior.id}});expect(after.estado).toBe('transmitida');expect(Number(after.receitaInterna)).toBe(100);expect(after.simulacaoSerpro).toBeNull();
+ expect(await db.appSetting.count({where:{key:{startsWith:'apuracao_cancelamento_retificacao:'},value:{path:['portalClientId'],equals:f.id}}})).toBe(1);
+ expect(await db.appSetting.findUnique({where:{key:'apuracao_reabertura:'+f.id}})).not.toBeNull();});
+});

@@ -3,10 +3,37 @@ import { confirmarPagamentoWhatsapp,lerDataWhatsapp,chaveFluxoPagamento } from '
 const id='altan.payment.confirm.11111111-1111-4111-8111-111111111111';
 function preparar(){const value={companyId:'c',guideId:'g',contatoId:'ct',telefone:'5511999999999',expiraEm:'2026-10-01T00:00:00Z'};const rows=new Map([[id,value]]);const guia={id:'g',portalClientId:'c',status:'PROCESSED',liberadaCliente:true,tipo:'FGTS',competencia:null,paymentStatus:'OPEN',updatedAt:new Date(),baixada:false};
  value.versaoPagamento=versaoPagamentoGuia(guia);
- const tx={estornoBaixa:{findFirst:jest.fn(async()=>null)},appSetting:{findMany:jest.fn(async({where})=>[...rows].filter(([key])=>key.startsWith(where.key.startsWith)).map(([key,value])=>({key,value:structuredClone(value)}))),updateMany:jest.fn(async({where,data})=>{if(JSON.stringify(rows.get(where.key))!==JSON.stringify(where.value.equals))return{count:0};rows.set(where.key,data.value);return{count:1};}),findUnique:jest.fn(async({where})=>rows.has(where.key)?{value:rows.get(where.key)}:null),create:jest.fn(async({data})=>rows.set(data.key,data.value)),update:jest.fn(async({where,data})=>rows.set(where.key,data.value)),upsert:jest.fn(async({where,create,update})=>rows.set(where.key,rows.has(where.key)?update.value:create.value))},contatoWhatsapp:{findFirst:jest.fn(async()=>({id:'ct',userId:null}))},accountingEntry:{findMany:jest.fn(async()=>[])},companyMonthlyCircular:{findUnique:jest.fn(async()=>null)},guide:{findFirst:jest.fn(async()=>guia),updateMany:jest.fn(async({data})=>{Object.assign(guia,data);return{count:1};})},arquivoWhatsapp:{findUnique:jest.fn(async()=>({id:'ar',portalClientId:'c'})),updateMany:jest.fn(async()=>({count:1}))}};
+ const tx={$queryRaw:jest.fn(async()=>[{id:'ct'}]),estornoBaixa:{findFirst:jest.fn(async()=>null)},appSetting:{findMany:jest.fn(async({where})=>[...rows].filter(([key])=>key.startsWith(where.key.startsWith)).map(([key,value])=>({key,value:structuredClone(value)}))),updateMany:jest.fn(async({where,data})=>{if(JSON.stringify(rows.get(where.key))!==JSON.stringify(where.value.equals))return{count:0};rows.set(where.key,data.value);return{count:1};}),findUnique:jest.fn(async({where})=>rows.has(where.key)?{value:rows.get(where.key)}:null),create:jest.fn(async({data})=>rows.set(data.key,data.value)),update:jest.fn(async({where,data})=>rows.set(where.key,data.value)),upsert:jest.fn(async({where,create,update})=>rows.set(where.key,rows.has(where.key)?update.value:create.value))},contatoWhatsapp:{findFirst:jest.fn(async()=>({id:'ct',userId:null}))},accountingEntry:{findMany:jest.fn(async()=>[])},companyMonthlyCircular:{findUnique:jest.fn(async()=>null)},guide:{findFirst:jest.fn(async()=>guia),updateMany:jest.fn(async({data})=>{Object.assign(guia,data);return{count:1};})},arquivoWhatsapp:{findUnique:jest.fn(async()=>({id:'ar',portalClientId:'c'})),updateMany:jest.fn(async()=>({count:1}))}};
  const client={...tx,$transaction:jest.fn(fn=>fn(tx))};const args={id,conversa:{id:'cv',portalClientId:'c',telefoneE164:value.telefone},mensagem:{id:'m',tipo:'interactive',direcao:'in',conversaId:'cv'},client,conferirAcesso:jest.fn(async()=>{}),agora:new Date('2026-09-25T12:00:00Z')};let seq=0;
  return{value,rows,guia,tx,args,run:()=>confirmarPagamentoWhatsapp(args),responder:async(corpo,extra={})=>{args.id=null;args.mensagem={...args.mensagem,id:'r'+(++seq),tipo:'text',corpo,...extra};return confirmarPagamentoWhatsapp(args);}};
 }
+test('recibo não pula a trava de contato durante reentrega', async () => {
+ const f = preparar();
+ await f.run();
+ await f.responder('20/09/2026');
+ expect(f.args.conferirAcesso).toHaveBeenCalledWith(f.tx);
+ f.tx.$queryRaw.mockResolvedValueOnce([]);
+ expect((await f.run()).texto).toContain('Não foi possível');
+ expect(f.tx.guide.updateMany).toHaveBeenCalledTimes(1);
+});
+
+test('remoção do vínculo do número antes da gravação bloqueia a confirmação', async () => {
+ const f = preparar();
+ f.args.conversa.vinculoNumeroId = 'v';
+ await f.run();
+ f.tx.$queryRaw.mockResolvedValueOnce([{id:'ct'}]).mockResolvedValueOnce([]);
+ expect((await f.responder('20/09/2026')).texto).toContain('Não foi possível');
+ expect(f.tx.guide.updateMany).not.toHaveBeenCalled();
+});
+
+test('documento renumerado após o clique exige nova conferência', async () => {
+ const f = preparar();
+ await f.run();
+ f.guia.extracted = { numeroDocumento: '123' };
+ expect((await f.responder('20/09/2026')).texto).toContain('atualizada');
+ expect(f.tx.guide.updateMany).not.toHaveBeenCalled();
+});
+
 test('clique pede data; resposta válida registra declaração e pendência se faltar composição',async()=>{const f=preparar();expect((await f.run()).texto).toContain('Em que data');expect(f.tx.guide.updateMany).not.toHaveBeenCalled();expect((await f.responder('20/09/2026')).texto).toContain('20/09/2026');expect(f.guia).toMatchObject({paymentStatus:'PAID',paymentStatusSource:'CLIENTE',paymentConfirmedAt:new Date('2026-09-20'),baixada:false});await f.run();expect(f.tx.guide.updateMany).toHaveBeenCalledTimes(1);await f.responder('sem comprovante');expect(f.rows.get(chaveFluxoPagamento(f.args.conversa)).etapa).toBeNull();});
 test.each(['31/02/2026','26/09/2026','ontem','15'])('data %s não inventa pagamento',async data=>{const f=preparar();await f.run();await f.responder(data);expect(f.tx.guide.updateMany).not.toHaveBeenCalled();});
 test.each(['empresa','telefone','expirado','contato','guia','saida'])('recusa %s',async tipo=>{const f=preparar();if(tipo==='empresa')f.args.conversa.portalClientId='outra';if(tipo==='telefone')f.args.conversa.telefoneE164='outro';if(tipo==='expirado')f.value.expiraEm='2026-09-20';if(tipo==='contato')f.tx.contatoWhatsapp.findFirst.mockResolvedValue(null);if(tipo==='guia')f.tx.guide.findFirst.mockResolvedValue(null);if(tipo==='saida')f.args.mensagem.direcao='out';expect((await f.run()).texto).toContain('Não foi possível');expect(f.tx.guide.updateMany).not.toHaveBeenCalled();});

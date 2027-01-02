@@ -1,3 +1,4 @@
+import { comContextoSerpro } from './serpro/serproCallContext.js';
 import { prisma } from "../../infrastructure/db/prisma.js";
 import { capturePgdasGuideForCompany } from "./serpro/CaptureSerproGuidesService.js";
 import { syncSerproInssForCompany } from "./serpro/SerproDctfwebService.js";
@@ -190,11 +191,11 @@ export class FiscalManualRunService {
 
   /** @private */
   async handleSyncInss(portalClientId, competencia, options) {
-    const result = await this._syncInss({
+    const result = await comContextoSerpro({origem:'firm_manual_inss',userId:options.userId}, () => this._syncInss({
       portalClientId,
       competencia,
       contratanteCnpj: options.contratanteCnpj || null,
-    });
+    }));
 
     // "NOT_TRANSMITTED" means the DCTFWeb declaration wasn't sent yet — treat as skipped
     if (result?.inss?.status === "NOT_TRANSMITTED") {
@@ -229,6 +230,7 @@ export class FiscalManualRunService {
       action: "sync_inss",
       competencia,
       status: "completed",
+      warnings: result?.warnings || [],
       guidesFound: result?.inss ? 1 : 0,
       guidesCaptured: result?.inss?.pdfFileId ? 1 : 0,
       circularUpdated: Boolean(result?.circular?.id || result?.circular),

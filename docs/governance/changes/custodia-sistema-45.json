@@ -1,0 +1,117 @@
+{
+  "summary": "Implementação mínima autorizada de custódia SISTEMA para DAS mensal automático, preservando43.8 e demais caminhos humanos.",
+  "risk": "critical",
+  "domains": [
+    "api",
+    "fiscal",
+    "guides",
+    "operations",
+    "accounting",
+    "communication"
+  ],
+  "operationalImpact": "Representar executorSISTEMA comNULLautor estritamente comprovado paraDASmensal/eventocorrespondente. Reusarautorização/config/estruturaorigem, revalidarantesconsulta/persistência, documentoauditoriaatômicos. Histórico/PDFidênticoapósexclusãocomnovareferência, reservas/isolamento preservados. SemnovasfuncionalidadesCircular/Contabilização oudemaisguias.",
+  "rollback": "Conter consumidoresincompatíveis e despachos antesreversão. Preservardocumentos/eventosNULLcomprovaSISTEMA,históricos/estados/intençõescanceladas. Não reinstalar obrigatoriedadehumana sobre registrosSISTEMA existentes nemdestruir dados; revisar compatibilidade e planoantesprodução.",
+  "tests": [
+    "12 suites PostgreSQL conciliadas:152/152, sem ignorados; execucao sequencial e perfis isolados55490/54661. Resultados nominais QA45 preservados no workspace.",
+    "Custodia SQL/RLS e concorrencia de autorizacao em duas conexoes: custodia5 e concorrencia1 aprovados; guard1 15/15 e compartilhados1 57/57. Limites de escopo e mocks documentados no backend42-handoff.md.",
+    "Revisoes independentes43/44 favoraveis focais. Leitura historica manual corrigida sem enfraquecer guardas de nova inclusao; provas negativas de reservas, mudanca entre leituras, PDF invalido e bytes corrompidos.",
+    "12 suites unitarias de Capture conciliadas:151/151, sem ignorados. Manifesto nominal QA45 SHAcd284b2a7975eb07686393e285cc8ca34bb08e6cdc4f57e79b0e81bea4bf8846. Pendentes neste registro: gates completos afetados, CI autenticada,24unidades oficiais e homologacao da candidata. Nenhuma aprovacao integral ou produtiva inferida."
+  ],
+  "humanDecisions": [
+    "Autorização expressaproprietário: implementar avaliacao-custodia-sistema-simplificada41.md; quatrochamadaspróprias adicionais,teto45; remotas34/62preservadas. Regra43.8integral, efeitosprodutivosbloqueados."
+  ],
+  "base": "00e13c071e4653534a4cc69937479c509f66d109",
+  "status": "official014_corrected_independent_focal_reviews_passed_new_ci_pending",
+  "evidence": "Workspace ALTAN/output/governanca2-335/lote33/010-correcoes: backend42-manifesto-final.json, backend42-adendo-leitura-manual.json, pareceres-nativos43-44-custodia45.json, parecer44-leitura-historica-final.json e resultados QA45.",
+  "correction011": {
+    "base": "d0f864563e94232128eb09ff83db2bbbbbe6cd9e",
+    "officialReview": "Workspace ALTAN/output/governanca2-335/revisoes-oficiais/011-domain-das-capture-accounting.result.json",
+    "findings": [
+      "PENDING preparation not selected by worker",
+      "Completed response cache lost exact SYSTEM reservation/capture provenance",
+      "Monthly absence not revalidated after authentication before dispatch"
+    ],
+    "operationalImpact": "No new operational rule. Enforce existing43.8 and authorized SYSTEM custody: local-only preparation recovery; exact historical capture provenance distinct from current authorization; monthly absence checked in Serializable dispatch transaction before its marker. Other services, installments, availability and send authorization preserved.",
+    "owners": {
+      "implementation": "root",
+      "tests": "custodia_qa45",
+      "independentTechnicalFiscal": "unicidade_reviewer41 allocation43",
+      "independentSecurity": "custodia_security44"
+    },
+    "consumers": [
+      "serproPgdasdWorker automatic monthly capture/local recovery",
+      "CaptureSerproGuidesService manual/automatic capture",
+      "SerproHttpClient/CallGuard shared transport and cached monthly DAS",
+      "Operations individual/batch and documentary recovery through existing services"
+    ],
+    "compatibility": "No migration, schema, configuration, public route or UI change. Completed cache reserve remains ok and is not finalized twice. Preparation PENDING remains unavailable for delivery. Current job and original capture are independently identified. Non-DAS dispatch isolation remains unchanged.",
+    "validation": "Three failures reproduced before corrections.12 selected suites185 distinct passes,39 PostgreSQL/146 unit;0 failed/skipped. Independent technical/fiscal43 and security44 approved final sources. P2034 concurrency classification renewed with real PG44410 and guard13; previous six guard cases superseded. Other evidence reused by explicitly reviewed branch equivalence, not identical source hashes.",
+    "limitations": "Pre-dispatch validation does not claim a transaction held across the external network. No real provider, paid consultation, dispatch, merge or productive action.",
+    "manifestSha256": "805cddc7267bebf773078f434080d0a871946bfe7239d31bca36f35cc3320896",
+    "remaining": "New authenticated CI, affected evidence reconciliation,24 official units and final homologation. Current budget has23 remote calls remaining; no automatic extension."
+  },
+  "correction012": {
+    "base": "70d0009fe68dd28a7f13303288e1ba5fbd7c1a84",
+    "officialReview": "Workspace ALTAN/output/governanca2-335/revisoes-oficiais/012-domain-das-capture-accounting.result.json",
+    "findings": [
+      "Cached declaration A could create preparation for B before PDF validation",
+      "Cache expiration, deletion or replacement could remove proof required by pending custody",
+      "Human capture could accept legacy cache without exact reservation provenance"
+    ],
+    "operationalImpact": "No new operational rule. Enforce43.8: validate declaration and PDF before preparation; require exact persisted origin for human and SYSTEM monthly capture; preserve evidence required by active preparations. Historical consultation, installments and other guides remain unchanged.",
+    "implementation": [
+      "Reuse strict PDF identity validator before PENDING; allow normal guarded recovery only for proven obsolete declaration of same PJ/PA in completed cache",
+      "Serialize cache mutations and preparation inventory through existing PostgreSQL transactions and advisory lock; preserve pending custody proof",
+      "Check exact reservation, response envelope and derived PDF bytes before preparation, with row locks in existing Serializable transaction"
+    ],
+    "compatibility": "No new migration, schema, configuration, interface or authorization architecture. All API and worker cache writers must be updated together; old cleanup consumers cannot safely coexist with pending SYSTEM proof.",
+    "rollback": "Contain external dispatch and incompatible cache writers before rollback. Preserve pending preparation cache proof, reservations, NULL-author SYSTEM document/event evidence, cancelled references and audit history. No blind rollback to old cleanup or mandatory human authorship.",
+    "validation": "Five baseline defects reproduced.18 selected suites266 distinct nominal passes:110 PostgreSQL and156 unit cases. Results combine preserved integral runs and reviewed focal replacements, not one integral execution. Nine new focal cases include four human two-connection races; SYSTEM custody proof tested separately. Additional direct regressions complete. No failed case remains in the selected nominal inventory.",
+    "manifestSha256": "5a799f471fa9026073831a8d35644714040446b2ab6caa9df29b9148abb21b67",
+    "limitations": "Human writer races do not claim SYSTEM authorization concurrency. No real provider or paid consultation. Prior green CI70d does not approve these changes.",
+    "remaining": "New authenticated CI, affected evidence reconciliation,24 official units and renewed homologation. Independent technical/fiscal43 and security44 approved the focal corrections and selected evidence; no official or productive approval inferred.23 remote calls remain; no implicit budget extension.",
+    "additionalManifestSha256": [
+      "ece37901b001eb817746a3df64913f3f93860512aa775fe1dfac3775a394cc30",
+      "71fae4c1390e96c3ab8ed123d78270c5384b73b6c4f172f237e173062bf9af5e"
+    ]
+  },
+  "correction013": {
+    "base": "6d4b5b2fad5e0aae7e5c3be957cc23ec40694131",
+    "officialReview": "Workspace ALTAN/output/governanca2-335/revisoes-oficiais/013-domain-das-capture-accounting.result.json",
+    "findings": [
+      "Pending rectification committed during authentication did not prevent an external DAS dispatch",
+      "Reupload could reclassify the existing monthly DAS reference as DARF and reset delivery state without exclusion"
+    ],
+    "operationalImpact": "No new operational rule. Enforce43.8 before external dispatch and preserve existing monthly identity independently of requested target type. Other guides and installments retain existing contracts.",
+    "implementation": [
+      "Internal immutable DAS reference travels through existing ALS; existing domain fiscal checks run inside post-authentication pre-marker transaction",
+      "Known fiscal refusals abort the reservation without HTTP; database uncertainty retains existing conservative behavior",
+      "Upload refuses reclassification before installment side effects; shared writer revalidates current monthly identity on every CAS attempt with the installment relation included"
+    ],
+    "baselineManifestSha256": "85e059365fe4865d94bfae02b23668a23926c819993cf08e7889539aa1681c3d",
+    "validation": "Two baseline failures reproduced before patch.145 distinct nominal cases in10 selected suites passed, including seven new013 scenarios. PostgreSQL persistence44 integral plus one automatic focal separately; other reviewed focal replacements and reuse explicitly recorded. Independent technical/fiscal43 and security44 favorable to final sources and evidence.",
+    "limitations": "No transaction held across HTTP. Automatic negative dispatch uses valid ALS/configuration/claim, not the complete scheduler loop. Human and SYSTEM cases are distinguished. Providers and parser simulated. No schema, public interface, configuration or authorization architecture change.",
+    "remaining": "New authenticated CI, affected evidence reconciliation,24 official units and renewed homologation. Current authorized caps remain46 own/35 phase/63 accumulated;22 remote calls remain. No implicit renewal.",
+    "manifestSha256": "0df8a22c85b8a9f6811336cebc7e885be8da35c826d255a30af8d4a1cc583300"
+  },
+  "correction014": {
+    "base": "d31035e771ee8a71c3bb668a5dcb29ac8f0d324f",
+    "officialReview": "Workspace ALTAN/output/governanca2-335/revisoes-oficiais/014-domain-das-capture-accounting.result.json",
+    "findings": [
+      "Monthly pending DAS could be overwritten as VAZIO and physically deleted",
+      "Synthetic INSS identifier could link a monthly DAS to an installment and remove monthly classification",
+      "Missing independent-session evidence for concurrent SYSTEM authorization revocation"
+    ],
+    "operationalImpact": "No new operational rule. Preserve43.8 monthly references and existing pure VAZIO marker without imposing a new fiscal-link requirement. Other guide types and legitimate installments retain existing behavior.",
+    "implementation": [
+      "Monthly VAZIO transaction uses existing global coordination, real company ACL, accounting closure lock, complete monthly inventory and pure-marker CAS/delete predicates",
+      "Synthetic INSS requires actual INSS type on the locked row in the same transaction as linkage",
+      "Two independent-session SYSTEM revocation scenarios prove pre-dispatch and pre-custody refusal, preservation and local recovery without another HTTP"
+    ],
+    "baselineManifestSha256": "48f0a66ea6bda453434defb4edd936400a32942b75e29da1650d9987fa246206",
+    "manifestSha256": "d30ac830771d3caab9864a993f6e1b395cf3425c8ebee1816601d07bfa49b398",
+    "validation": "66 selected nominal cases:9new PostgreSQL,12unit(4renewed/8reviewed reuse),45prior PostgreSQL reused by additive-only test diff and invariant consumers. Not integral54PG or12unit execution. Baselines/raws preserved.",
+    "limitations": "DELETE race conservatively refuses with P2034/HTTP500, not friendly409. SYSTEM revocation after authentication is abortada_auth; after HTTP real pre-custody guard refuses before SQL function9. No atomicity claim between commit and HTTP; providers simulated. Preexisting VAZIO company-ACL finding for other tax types registered outside monthly scope for owner triage.",
+    "remaining": "Independent technical/fiscal43 and security44 approved focal014. New authenticated CI, nominal reconciliation,24official units and homologation remain. Caps46own/35phase/63accumulated unchanged;21remote calls remain, no implicit renewal."
+  }
+}

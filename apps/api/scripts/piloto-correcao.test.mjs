@@ -78,10 +78,19 @@ const real = new Set([
   'modules/identity/domain/acessoEmpresaEscritorio.js',
   'application/guides/CorrigirValorGuiaService.js',
   'application/guides/GuideService.js',
+  'application/guides/atualizarGuiaComEvidencia.js',
   'application/guides/lib/documentoNaoArrecadatorio.js',
+  'application/guides/validarDocumentoIdentificacao.js',
   'application/guides/lerLinhaDigitavelDoPdf.js',
   'application/guides/linhaDigitavelArrecadacao.js',
   'modules/guides/public.js',
+  'modules/fiscal/domain/disponibilidadeDocumentosPgdas.js',
+  'modules/fiscal/domain/disponibilidadeEnvioDas.js',
+  'modules/fiscal/domain/referenciaDeclaratoriaDas.js',
+  'modules/fiscal/domain/interpretacaoDas.js',
+  'modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js',
+  'modules/fiscal/infrastructure/prisma/selecaoDocumentalPgdas.js',
+  'application/fiscal/serpro/pgdasDocumentos.js',
   'modules/guides/infrastructure/prisma/leituraRecolhimentosFolhaFiscal.js',
   'application/guides/lib/comprovantePagamento.js',
   'modules/guides/domain/classificacaoDocumento.js',
@@ -99,6 +108,8 @@ const real = new Set([
   'composition/leiturasCorrecaoValorGuia.js',
   'modules/accounting/public.js',
   'modules/accounting/application/contabilizarDasCapturado.js',
+  'modules/accounting/infrastructure/prisma/leituraFatosFolhaFiscal.js',
+  'modules/accounting/domain/fatosFolhaFiscal.js',
   'modules/accounting/domain/correcaoDeProvisao.js'
 ]);
 const doubles = new Map([
@@ -115,23 +126,27 @@ const doubles = new Map([
 ]);
 // Os demais imports de GuideService não fazem parte da leitura documental.
 for (const [id, names] of Object.entries({
-  'application/guides/ConfirmacaoPagamentoClienteService.js': ['reconfirmacaoPagamentoTx','listarConfirmacoesPagamento','resumoConfirmacaoPagamento','versaoPagamentoGuia'],
-  'application/guides/atualizarGuiaComEvidencia.js': ['atualizarGuiaComEvidencia'],
+  'application/guides/ConfirmacaoPagamentoClienteService.js': ['mesmaRevisaoConfirmada','versaoConfirmacaoCliente','reconfirmacaoPagamentoTx','listarConfirmacoesPagamento','resumoConfirmacaoPagamento','versaoPagamentoGuia'],
   'application/guides/EnvioGuiaService.js': ['enviosPorGuia','foiEnviadaComLegado','STATUS_TERMINAL'],
   'application/whatsapp/errosMeta.js': ['podeTentarDeNovoPeloCodigo'],
-  'application/guides/guideContract.js': ['fileNameForGuide','normalizeCompetencia','normalizeGuideType','SELECT_PARCELAMENTO_DA_GUIA','whereGuiaPendenteDeEnvio'],
+  'application/guides/guideContract.js': ['getGuideNumeroDocumento','fileNameForGuide','normalizeCompetencia','normalizeGuideType','SELECT_PARCELAMENTO_DA_GUIA','whereGuiaPendenteDeEnvio'],
   'application/guides/GuidePaymentStatusService.js': ['canGuideConfirmPayment','canGuideRecalculate','isGuideOverdue','vencimentoDaGuia','avisoDeRecalculo','especieDoRecalculo'],
 })) doubles.set(id, Object.fromEntries(names.map(name => [name, undefined])));
 // O linker pode pedir a mesma dependência antes de readFile terminar.
 // Compartilhar a carga preserva a identidade das classes entre fachada e caso de uso.
 const carregando = new Map();
 function load(id) {
+  // This isolated composition consumes only the documentary custody exports.
+  // Load their actual implementation, not a permissive stub or the unrelated
+  // fiscal use cases re-exported by the production facade.
+  // The isolated facade links the real custody and send-eligibility domains.
   if (!carregando.has(id)) carregando.set(id, criarModulo(id));
   return carregando.get(id);
 }
 async function criarModulo(id) {
   let mod;
-  if (doubles.has(id)) mod = synthetic(id, doubles.get(id));
+  if (id === 'modules/fiscal/publicPgdas.js') mod = new vm.SourceTextModule("export * from './domain/disponibilidadeDocumentosPgdas.js'; export * from './domain/disponibilidadeEnvioDas.js';", {context,identifier:id});
+  else if (doubles.has(id)) mod = synthetic(id, doubles.get(id));
   else {
     assert.ok(real.has(id), 'Atualize a composição isolada da especificação para importar ' + id);
     mod = new vm.SourceTextModule(await readFile(path.join(src,id),'utf8'), {
@@ -152,7 +167,7 @@ await router.link((id, parent) => load(id.startsWith('.') ? path.posix.join(path
 await router.evaluate();
 const app = express();
 app.use(express.json());
-app.use((req,res,next) => { if (req.headers['x-fixture-user']) req.auth = {user:{id:'u',role:state.role}}; next(); });
+app.use((req,res,next) => { if (req.headers['x-fixture-user']) req.auth = {user:{id:'u',role:state.role,status:'active',accountType:'FIRM'}}; next(); });
 app.use('/firm',router.namespace.createCorrigirValorGuiaRouter());
 const url = '/firm/companies/A/guides/g/corrigir-valor';
 const preview = (endpoint=url) => request(app).get(endpoint).set('x-fixture-user','u').query({valor:'125.25'});
@@ -161,7 +176,7 @@ const linhaFixture = '816000000017252500000002000000000000000000000000';
 test.beforeEach(() => {
   state = { role:'user', accessChecks:[], linkedCompanies:['A'], link:{role:'ACCOUNTANT',status:'ACTIVE',scopes:[]}, reads:[], writes:[], count:1,
     downloads:[], storageText:linhaFixture,
-    guide:{id:'g',portalClientId:'A',valor:100,competencia:'2026-08',tipo:'OUTRA',status:'PROCESSED',storageKey:'fixture/g',
+    guide:{id:'g',portalClientId:'A',source:'LOCAL',valor:100,competencia:'2026-08',tipo:'OUTRA',status:'PROCESSED',storageKey:'fixture/g',
       updatedAt:new Date('2026-09-01Z'),tributosParcela:[],accountingEntries:[{id:'e',portalClientId:'A',tipo:'PROVISAO',
       competencia:'2026-08',status:'RASCUNHO',baixas:[],lines:[{tipo:'D',valor:100},{tipo:'C',valor:100}]}]} };
 });
@@ -309,7 +324,7 @@ test('administrador global dispensa vínculo e continua sujeito à empresa da gu
   state.link = null;
   await preview().expect(200);
   await preview(url.replace('/A/', '/B/')).expect(404, {error:'guia_nao_encontrada', message:'Guia não encontrada.'});
-  assert.deepEqual(state.accessChecks, []);
+  assert.deepEqual(state.accessChecks, [{companyId:'A',userId:'u'}, {companyId:'B',userId:'u'}]);
 });
 
 test('autorização HTTP precede a validação de valor em GET e POST', async () => {
@@ -449,10 +464,22 @@ test('fachada mantém injeção das leituras, revisão legada e identidade do er
     }
   };
   const previa = await service.preverCorrecaoValorGuia(args, deps);
-  assert.equal(previa.revisao, '451386241a90425a7c6947178823ece34d093c701d9159f7c3089b2868494ab1');
+  // Adding the explicit manual origin changes the aggregate fingerprint.
+  // Keep both fixed expectations to make that fixture change reviewable.
+  const legacyFixture = {...state.guide}; delete legacyFixture.source;
+  assert.equal(crypto.createHash('sha256').update(JSON.stringify(legacyFixture)).digest('hex'), '451386241a90425a7c6947178823ece34d093c701d9159f7c3089b2868494ab1');
+  assert.equal(previa.revisao, '15f426be26d61e4539f91ec73e84b344dad93ff6b7aaa671fc12b7a83c3156ca');
   assert.equal(previa._leitura, evidencia);
   await assert.rejects(service.preverCorrecaoValorGuia(args), error =>
     error instanceof service.CorrecaoValorError && error.code === 'pdf_nao_confirma_valor');
+  assert.deepEqual(state.writes, []);
+});
+
+test('a composição isolada mantém a guarda real de custódia antes de ler bytes ou storage', async () => {
+  const {getGuidePdfBuffer} = cache.get('modules/guides/infrastructure/documentos/leituraPdfGuia.js').namespace;
+  await assert.rejects(getGuidePdfBuffer({...state.guide, source:'SERPRO', tipo:'SIMPLES', pdfBytes:Buffer.from('%PDF-pendente')}),
+    error => error.code === 'SN_DAS_CUSTODIA_PENDENTE');
+  assert.deepEqual(state.downloads, []);
   assert.deepEqual(state.writes, []);
 });
 

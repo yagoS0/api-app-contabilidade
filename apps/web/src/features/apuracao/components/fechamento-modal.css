@@ -42,12 +42,59 @@
 
 .fs12-confirmacao { margin-top: var(--space-4, 16px); display: grid; gap: var(--space-3, 12px); }
 .fs12-confirmacao label { display: block; }
+.ap-ind-tratamentos { min-width: 0; margin: 12px 0; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.ap-ind-tratamentos legend { font-size: .875rem; font-weight: 500; }
+.ap-ind-tratamentos details { border-top: 1px solid var(--border); padding: 8px 0; }
+.ap-ind-tratamentos summary { cursor: pointer; overflow-wrap: anywhere; }
+.ap-ind-tratamentos section { display: grid; gap: 8px; margin-top: 8px; }
+.ap-ind-tratamentos-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 10px; }
+.ap-ind-tratamentos label { display: grid; gap: 4px; min-width: 0; font-size: .875rem; }
+.ap-ind-tratamentos input, .ap-ind-tratamentos select, .ap-ind-tratamentos textarea { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px; color: var(--text); background: var(--bg-subtle); border: 1px solid var(--border); border-radius: var(--radius-sm); font: inherit; }
+.ap-ind-tratamentos :is(input, select, textarea, summary):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.ap-ind-tratamento-referencia { grid-column: 1 / -1; }
+@media (max-width: 600px) { .ap-ind-tratamentos :is(input, select, button, summary) { min-height: 44px; } }
 .fs12-confirmacao textarea { display: block; width: 100%; min-height: 80px; }
 .fs12-acoes { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
 .fs12-historico { margin-top: var(--space-4, 16px); overflow-wrap: anywhere; }
 .fs12-historico summary { cursor: pointer; min-height: 44px; padding-block: var(--space-2, 8px); }
+.fs12-fontes fieldset { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.fs12-fontes legend { max-width: 100%; padding-inline: 4px; font-weight: 500; }
+.fs12-fontes label { display: block; margin-block: 8px; }
+.fs12-fontes select, .fs12-fontes textarea, .fs12-fontes input[type="date"] { display: block; margin-top: 4px; }
+.fs12-fontes :is(select, textarea, input):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.fs12-fontes input[type="checkbox"] { accent-color: var(--accent-cyan); margin-right: 6px; }
 @media (max-width: 600px) {
   .fs12-declaratoria button { min-height: 44px; }
   .fs12-acoes > button { width: 100%; }
   .fs12-confirmacao .fs12-conferencia { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 }
+/* Editor expandido apenas na apuração individual. */
+.ap-ind-atividades-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.ap-ind-atividade-expandir { display: flex; gap: 6px; width: 100%; padding: 6px 0; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow-wrap: normal; }
+.ap-ind-atividade-expandir:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.ap-ind-atividade-editor { min-width: 0; padding: 12px 0; }
+.ap-ind-atividade-editor > select { width: 100%; }
+.ap-ind-atividade-editor .ap-ind-tratamentos { border: 0; padding: 0; }
+.ap-ind-atividade-editor .ap-ind-tratamentos-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+@media (max-width: 600px) {
+  .fechamento-atividades .ap-ind-atividade-detalhe { display: block; }
+  .fechamento-atividades .ap-ind-atividade-detalhe > td { display: block; width: 100%; }
+  .ap-ind-atividade-editor .ap-ind-tratamentos-grid { grid-template-columns: minmax(0, 1fr); }
+  .ap-ind-atividade-expandir { min-height: 44px; }
+}
+
+/* Consulta individual: regras restritas ao diálogo FS12. */
+.fs12-dialogo[hidden] { display: none; }
+.fs12-dialogo .fs12-grade { display: flex; flex-direction: column; gap: 8px; }
+.fs12-dialogo .fs12-mes { display: grid; grid-template-columns: 1fr minmax(100px, 1fr); gap: 4px 12px; }
+.fs12-dialogo .fs12-mes input { text-align: right; min-width: 0; width: 100%; }
+.fs12-dialogo .fs12-mes span { grid-column: 1 / -1; }
+
+/* FS12 individual: tabela compacta preservando as variantes existentes. */
+.fs12-dialogo .fs12-tabela { width: 100%; }
+.fs12-dialogo .fs12-linha { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; padding: 4px 0; }
+.fs12-dialogo .fs12-linha input { width: 100%; min-width: 0; box-sizing: border-box; text-align: right; }
+.fs12-dialogo .fs12-linha > :last-child { text-align: right; }
+.fs12-dialogo .fs12-total { margin-top: 8px; font-weight: 600; }
+.fs12-dialogo .fs12-situacao, .fs12-dialogo .fs12-pendencia { overflow-wrap: anywhere; }
+.fs12-dialogo [hidden] { display: none !important; }

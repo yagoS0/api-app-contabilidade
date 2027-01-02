@@ -60,3 +60,9 @@ export async function competenciasFechadas(portalClientId, competencias, client 
   });
   return new Set(linhas.filter((l) => l.fechadoContabilEm).map((l) => l.competencia));
 }
+
+export const AVISO_GUIA_MES_FECHADO = 'Competência contábil encerrada. A guia foi salva, mas a provisão contábil não foi gerada. Para contabilizá-la, será necessário reabrir a competência.';
+export function avisosCompetenciaEncerrada(guide) {
+  return guide?.status === 'PROCESSED' && guide?.extracted?.contabilizacaoPendente?.motivo === 'MES_FECHADO'
+    ? (guide.extracted.contabilizacaoPendente.competencias || [guide.competencia]).map(competencia=>({ code: 'MES_FECHADO', message: AVISO_GUIA_MES_FECHADO, companyId: guide.portalClientId, competencia, guideId: guide.id })) : [];
+}

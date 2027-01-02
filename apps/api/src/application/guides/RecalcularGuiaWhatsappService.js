@@ -1,4 +1,4 @@
-import { versaoPagamentoGuia } from './ConfirmacaoPagamentoClienteService.js';
+import { versaoConfirmacaoCliente, versaoPagamentoGuia } from './ConfirmacaoPagamentoClienteService.js';
 import { randomUUID } from 'node:crypto';
 import { chaveOrigemRecalculo } from '../solicitacoes/SolicitacoesOrigemWhatsappService.js';
 import { canGuideRecalculate, especieDoRecalculo, ESPECIE_RECALCULO, traduzirRecusaParaCliente } from './lib/recalculoDaGuia.js';
@@ -16,20 +16,21 @@ export async function recalcularGuiaNoServico(guia, contato, client) {
   const { registrarRecalculoGuia } = await import('./RegistroRecalculoGuia.js');
   const { markGuideOpenBySerpro } = await import('./GuidePaymentStatusService.js');
   const especie = especieDoRecalculo(guia);
+  const recalculo = { apresentada: guia, canal: 'whatsapp', contatoId: contato.id, telefone: contato.telefoneE164, userId: contato.userId };
   let id = guia.id;
   await comContextoSerpro({ origem: 'whatsapp:recalcular', userId: contato.userId || null, forcar: false }, async () => {
     if (especie === ESPECIE_RECALCULO.DARF_PRESUMIDO) {
       const { reemitirDarfLp } = await import('../fiscal/lp/LucroPresumidoProvisaoService.js');
-      await reemitirDarfLp({ portalClientId: guia.portalClientId, competencia: guia.competencia, guideId: guia.id });
+      await reemitirDarfLp({ portalClientId: guia.portalClientId, competencia: guia.competencia, guideId: guia.id, recalculo, contatoId: contato.id });
     } else {
       const { capturePgdasGuideForCompany } = await import('../fiscal/serpro/CaptureSerproGuidesService.js');
       const { SERPRO_PGDASD_SERVICE_COBRANCA } = await import('../fiscal/serpro/SerproPgdasdService.js');
-      const r = await capturePgdasGuideForCompany({ portalClientId: guia.portalClientId, competencia: guia.competencia, existingGuideId: guia.id, serviceId: SERPRO_PGDASD_SERVICE_COBRANCA });
+      const r = await capturePgdasGuideForCompany({ portalClientId: guia.portalClientId, competencia: guia.competencia, existingGuideId: guia.id, recalculo, serviceId: SERPRO_PGDASD_SERVICE_COBRANCA });
       id = r.guide.guideId;
     }
   });
-  await registrarRecalculoGuia(client, { guiaAnterior: guia, guiaId: id, especie, userId: contato.userId });
-  await markGuideOpenBySerpro({ guideId: id });
+  await registrarRecalculoGuia(client, { recalculo, guiaAnterior: guia, guiaId: id, especie, userId: contato.userId });
+  await markGuideOpenBySerpro({ recalculo, guideId: id });
   return client.guide.findFirst({ where: { id, portalClientId: guia.portalClientId, competencia: guia.competencia } });
 }
 
@@ -127,7 +128,7 @@ export async function recalcularGuiaWhatsapp({ id, conversa, mensagem, client, c
       } });
     const botaoConfirmacao = 'altan.payment.confirm.' + randomUUID();
     await client.appSetting.create({ data: { key: botaoConfirmacao, value: { companyId: token.companyId, guideId: nova.id,
-      versaoPagamento: versaoPagamentoGuia(nova), competencia: nova.competencia || null, hash: nova.hash || null, contatoId: token.contatoId, telefone: token.telefone,
+      versaoPagamento: versaoConfirmacaoCliente(nova), competencia: nova.competencia || null, hash: nova.hash || null, contatoId: token.contatoId, telefone: token.telefone,
       expiraEm: new Date(agora.getTime() + 7 * 86400000).toISOString() } } });
     const codigo = { status: 'ENVIADO', formato: pagamento.somenteDocumento ? 'PDF_SEM_CODIGO' : 'PDF_E_CODIGO_NA_MESMA_MENSAGEM' };
     const textoConfirmacao = `${identificacao} — ${nova.competencia}\nQuando pagar esta guia, toque em Confirmar pagamento para informar a data.`;

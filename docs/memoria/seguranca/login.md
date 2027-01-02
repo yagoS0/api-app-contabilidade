@@ -26,3 +26,9 @@ Mapa para revisão defensiva. A referência de negócio do Portal é a [seção 
 | Recuperação de senha | Token expirado ou já utilizado recusado |
 
 [Execução local](../engenharia/execucao.md) · [Índice](../README.md)
+
+## Acesso empresarial · 29/12/2026
+
+Consulte `node docs/memoria/consultar.mjs 44 44.1 44.2 44.3`. Escritório único. Mestre e contador ativos alcançam todas as empresas atuais e futuras dentro das permissões funcionais. Assistente requer atribuição ativa e cliente requer vínculo ativo de cliente. Cadastro por permissão funcional e gestão de usuários e atribuições pelo mestre. Verificar no servidor a conta FIRM e o papel ativo, CompanyFirmAccess do assistente ou CompanyClientUser do cliente. Visita de leitura e contexto fiscal do Simples permanecem separados. Bloquear privilégios autodeclarados. Exigir isolamento comprovado antes de admitir outro escritório. Múltiplos escritórios e perfil de desenvolvedor são evoluções futuras.
+
+Ao revisar o servidor, confronte o filtro da listagem com a consulta por ID e revalide antes da gravação e do transporte. Use AE86-01/02 e AE82-01 a AE82-05 da [fonte oficial](../../../REGRAS_OPERACIONAIS.md).

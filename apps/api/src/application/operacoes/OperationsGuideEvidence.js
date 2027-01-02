@@ -1,3 +1,5 @@
+import { acessoOperacoes } from './OperationsAccess.js';
+import { coordenarEnvioDas, conferirEnvioDasAntesEfeito } from '../../composition/envioDas.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { prisma } from '../../infrastructure/db/prisma.js';
 import { destinatariosDeEnvio } from '../whatsapp/ContatoWhatsappService.js';
@@ -27,12 +29,8 @@ export const operationsGuideRevision = g => digest([versaoPagamentoGuia(g), iso(
   g.extracted?.conferenciaDocumentoPendente, g.parcelamento, g.parcela]);
 
 async function authorize(db, userId, companyId, write = false) {
-  const user = await db.user.findUnique({ where: { id: String(userId) } });
-  if (user?.status !== 'active' || !(user.role === 'admin' || user.accountType === 'FIRM') || write && !['admin', 'contador'].includes(user.role)) throw fail('Acesso interno vigente não confirmado.', 403);
-  if (user.role !== 'admin') {
-    const link = await db.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId: String(userId) } } });
-    if (link?.status !== 'ACTIVE') throw fail('Seu acesso à empresa mudou.', 403);
-  }
+  if (!await acessoOperacoes(db, userId, companyId, { escrita: write, envio: true }))
+    throw fail('Seu acesso à empresa mudou.', 403);
 }
 const getGuide = (db, companyId, competencia, guideId) => db.guide.findFirst({ where: { id: guideId, portalClientId: companyId, competencia }, include: { parcelamento: true, parcela: true } });
 const safeCause = e => e?.erroCodigo ? 'Tentativa não concluída. Confira o histórico e o destinatário antes de repetir.' : null;
@@ -145,11 +143,14 @@ export function createOperationsGuideEvidence({ db = prisma, recipients = destin
       if (!value || value.state !== 'PREVIEW' || value.userId !== userId || value.companyId !== companyId || value.competencia !== competencia || value.whatsappRequested !== whatsappRequested || new Date(value.expiresAt) <= now()) throw fail();
       const selection = input => input.map(i => [i.guideId, i.reenviarConfirmado === true]);
       if (JSON.stringify(selection(value.items)) !== JSON.stringify(selection(items))) throw fail();
+      const guias = await Promise.all(value.items.map(i=>getGuide(tx,companyId,competencia,i.guideId)));
+      await coordenarEnvioDas(tx,guias);
+      for(const guia of guias) await conferirEnvioDasAntesEfeito(guia,tx);
       for (const expected of value.items) {
         if (digest(await inspect(tx, companyId, competencia, expected, whatsappRequested)) !== digest(expected)) throw fail();
         await uncertainDelivery(tx, companyId, competencia, expected);
       }
-      await tx.appSetting.update({ where: { key: key(token) }, data: { value: { ...value, state: 'RESERVED', claim } } });
+      await tx.appSetting.update({ where: { key: key(token) }, data: { value: { ...value, state: 'RESERVED', claim, reservadaEm: now().toISOString() } } });
       return value;
     }, { isolationLevel: 'Serializable', timeout: 20000 });
     // Internal capability only. HTTP input never supplies a callback or waives the persisted claim.
@@ -157,6 +158,7 @@ export function createOperationsGuideEvidence({ db = prisma, recipients = destin
       await authorize(database, userId, companyId, true);
       const row = (await database.appSetting.findUnique({ where: { key: key(token) } }))?.value;
       if (row?.claim !== claim || row.state !== 'RESERVED' || row.userId !== userId || row.companyId !== companyId || row.competencia !== competencia || digest(row.items) !== digest(saved.items) || new Date(row.expiresAt) <= now()) throw fail();
+      if(row.cancelados?.[guide?.id]) throw fail('O envio desta guia foi cancelado.');
       const expected = saved.items.find(i => i.guideId === guide?.id);
       if (!expected || !expected.canais.includes(canal) || guide.portalClientId !== companyId || guide.competencia !== competencia) throw fail();
       if (transportedRevision(guide) !== expected.transporteRevision || pdfBytes && bytesHash(pdfBytes) !== expected.arquivoHash) throw fail();
@@ -173,6 +175,21 @@ export function createOperationsGuideEvidence({ db = prisma, recipients = destin
     }
     return {
       beforeDispatch: args => verify(db, args),
+      async reserveWhatsapp(args, reserveAttempt) {
+        if (args.canal !== 'WHATSAPP' || !args.destino) throw fail();
+        return db.$transaction(tx => reservarSemEntregaExterna(tx, [args.guide], async locked => {
+          const { row, expected } = await verify(locked, args);
+          if (row.whatsappReservations?.[args.guide.id]?.[args.destino]) throw fail();
+          const result = await reserveAttempt(locked);
+          if (!result.reservado) return result;
+          const attempt = await locked.envioGuiaTentativa.findUnique({ where: { id: result.tentativaId }, include: { envioGuia: true } });
+          if (!attempt || attempt.status !== 'enviando' || attempt.envioGuia.tentativaAtualId !== attempt.id
+            || attempt.envioGuia.guideId !== args.guide.id || attempt.envioGuia.canal !== 'WHATSAPP' || attempt.envioGuia.destino !== args.destino) throw fail();
+          await locked.appSetting.update({ where: { key: key(token) }, data: { value: { ...row, whatsappReservations: { ...row.whatsappReservations,
+            [args.guide.id]: { ...row.whatsappReservations?.[args.guide.id], [args.destino]: { claim, envioId: attempt.envioGuiaId, tentativaId: attempt.id, arquivoHash: expected.arquivoHash } } } } } });
+          return result;
+        }, saved.items.find(i => i.guideId === args.guide.id)?.reenviarConfirmado === true), { isolationLevel: 'Serializable', timeout: 20000 });
+      },
       // Same document row lock as the existing delivery reservation; the claim and own SENDING
       // are committed together. A caller never supplies a database or an ownership waiver.
       async reserveEmail(args, reserveGuide) {
@@ -204,7 +221,7 @@ export function createOperationsGuideEvidence({ db = prisma, recipients = destin
         }, { isolationLevel: 'Serializable', timeout: 20000 });
       },
       async completeDispatch({ guideId, receipt }) {
-        const expected = saved.items.find(i => i.guideId === guideId);
+      const expected = saved.items.find(i => i.guideId === guideId);
         const accepted = Array.isArray(receipt?.accepted) ? receipt.accepted.map(v => String(v).trim().toLowerCase()) : [];
         const proven = typeof receipt?.id === 'string' && receipt.id.length > 0 || typeof receipt?.messageId === 'string' && receipt.messageId.length > 0
           && expected?.destinatarios.emails.length > 0 && expected.destinatarios.emails.every(e => accepted.includes(e)) && !receipt.rejected?.length;

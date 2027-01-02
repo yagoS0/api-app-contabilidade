@@ -5,9 +5,44 @@ import { prepararFs12ParaNovoCalculo, vincularFs12AoCalculo } from '../../applic
 import { criarPersistenciaFs12DoCalculo } from './fs12DoCalculo.js';
 import { erroFs12 } from '../../domain/serieManualFs12.js';
 import { classificarResultadoPgdas } from '../../domain/resultadoPgdas.js';
+import { persistenciaSnAtiva, contextoSn, transacaoSn } from './persistenciaSn.js';
+import { confirmarDespachoSn, rejeitarDespachoSn } from './despachoSn.js';
+import { lerPreparacaoSn, persistirApuracaoSn } from './apuracaoSn.js';
 const fail = () => { throw erroFs12('FS12_RESULTADO_NAO_PROMOVIVEL', 'Resposta preservada. A revisão ou os dados mudaram; nenhuma nova chamada foi realizada.', 409); };
 const scope = c => ({ portalClientId:c.portalClientId, competencia:c.competencia });
 const whereSnapshot = c => ({ portalClientId_competencia:scope(c) });
+
+export async function resolverModoRespostaFs12(db, comando, prep, resposta, autorId) {
+  if (['legado', 'estruturada'].includes(prep.snModo)
+    && !(prep.snModo === 'legado' && prep.snPreparacaoCifrada)) return prep.snModo;
+  if (prep.snModo != null) throw erroFs12('FS12_MODO_ORIGINAL_NAO_COMPROVADO', 'Metadados do modo original incompatíveis; resposta preservada.', 409);
+  if (prep.snPreparacaoCifrada) return 'estruturada';
+  // Missing metadata is not evidence of a legacy dispatch. A structured send
+  // is positive durable evidence, scoped to this command and authenticated reply.
+  if (persistenciaSnAtiva() && comando.intencao !== 'SIMULAR') {
+    const comprovado = await transacaoSn(db, async tx => {
+      const ctx = await contextoSn(tx, { ...scope(comando), autorId });
+      const rows = await tx.$queryRaw`SELECT e.id FROM public.sn_envio e
+        JOIN public.sn_composicao c ON c.id=e.composicao_id
+        JOIN public.fs12_comandos f ON f.id=e.comando_fs12_id
+        JOIN public.fs12_comando_reservas r ON r."comandoId"=f.id
+        JOIN public.fs12_comando_respostas resposta ON resposta."comandoId"=f.id
+          AND resposta."reservaId"=r."reservaId"
+        WHERE e.org_id=${ctx.orgId}::uuid AND e.carteira_id=${ctx.carteiraId}::uuid
+          AND e.pa=${comando.competencia + '-01'}::date AND e.comando_fs12_id=${comando.id}
+          AND e.chave=${comando.id} AND c.manifesto->>'calculoId'=${prep.calculoId}
+          AND c.matriz_id=${ctx.vinculoId}::uuid AND f."autorId"=${comando.autorId}
+          AND f."portalClientId"=${comando.portalClientId} AND f."companyId"=${comando.companyId}
+          AND f.esperado->'custodia'->>'respostaId'=${resposta.id}
+          AND resposta.id=${resposta.id}
+          AND e.tipo=${comando.intencao === 'RETIFICAR' ? 'RETIFICADORA' : 'ORIGINAL'}
+          AND e.estado IN ('ENVIADO','INCERTO','CONFIRMADO','REJEITADO')`;
+      return rows.length === 1;
+    });
+    if (comprovado) return 'estruturada';
+  }
+  throw erroFs12('FS12_MODO_ORIGINAL_NAO_COMPROVADO', 'Resposta preservada. O modo original exige conciliação; nenhum transporte foi iniciado.', 409);
+}
 
 // T3b operates ONLY on an authenticated T3a record. All retries are local DB
 // transactions; there is no transport or key allocation in this adapter.
@@ -16,13 +51,14 @@ export function criarAplicacaoRespostaFs12({ db, custodia, cifra, hash, validarS
     const resposta = await db.fs12ComandoResposta.findUnique({ where:{ id:comando.esperado.custodia.respostaId } });
     if (!resposta) return null;
     const reserva=await db.fs12ComandoReserva.findUnique({where:{comandoId:comando.id}});
-    if(!reserva || reserva.reservaId!==resposta.reservaId || typeof validarEnvelope!=='function') fail();
+    if(!reserva || reserva.reservaId!==resposta.reservaId || resposta.comandoId!==comando.id || typeof validarEnvelope!=='function') fail();
     await validarEnvelope(comando,reserva);
     const origin = await custodia.resolveOrigin({ stageId:hashBytes(Buffer.from(resposta.id)), respostaId:resposta.id,
       comandoId:comando.id, tentativaId:comando.tentativaId, reservaId:resposta.reservaId });
     const contexto = { ...origin, corpoHash:resposta.corpoHash, httpStatus:resposta.httpStatus, recebidoEm:resposta.recebidoEm.toISOString() };
     const bytes = await cifra.decifrar({ envelope:resposta.corpoCifrado, contexto });
     try {
+      if (hashBytes(bytes) !== resposta.corpoHash) fail();
       let raw; try { raw = JSON.parse(bytes.toString('utf8')); } catch { return { resposta, desfecho:{estado:'RESULTADO_INCERTO',confirmada:false}, raw:null }; }
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { resposta, desfecho:{estado:'RESULTADO_INCERTO',confirmada:false}, raw:null };
       // Authenticated HTTP status cannot be hidden by a conflicting body status.
@@ -47,8 +83,54 @@ export function criarAplicacaoRespostaFs12({ db, custodia, cifra, hash, validarS
     if (!recebido) return { ok:true, confirmada:false, estado:'DESCONHECIDA', motivo:'Resposta ainda não recuperada; não reenviar.' };
     const prep = comando.esperado.preparacao;
     if (!prep || hash(prep) !== comando.esperado.preparoHash) fail();
+    // Authenticate the exact historical association before requiring a preparation
+    // format that did not exist when it was applied. This branch never promotes,
+    // reconciles or backfills a fiscal fact, even after a mode change.
+    const historico = await transacaoCoordenadaFs12(db,{...scope(comando),autorId},async tx => {
+      await comPortasB31NaTransacao(tx,p=>p.autorizar({...scope(comando),autorId}));
+      const prior = await tx.fs12ComandoCalculo.findUnique({where:{comandoId}});
+      if (!prior) return null;
+      if (prior.respostaId !== recebido.resposta.id || prior.intencao !== comando.intencao) fail();
+      const vinculo = await tx.apuracaoFs12Calculo.findUnique({where:{id:prior.vinculoId}});
+      for (const field of ['portalClientId','companyId','competencia','revisaoFs12'])
+        if (prior[field] !== comando[field] || vinculo?.[field] !== comando[field]) fail();
+      if (!prior.autorId || !comando.autorId || !vinculo.calculoConfirmado
+        || hash(vinculo.calculoConfirmado) !== vinculo.calculoHash
+        || hash(prep.calculoConfirmado) !== vinculo.calculoHash
+        || vinculo.calculoId !== prep.calculoId || vinculo.contextoHash !== comando.contextoHash
+        || (comando.intencao !== 'SIMULAR' && prior.vinculoId !== comando.vinculoOrigemId)) fail();
+      if (comando.intencao === 'SIMULAR' ? recebido.desfecho.estado !== 'SIMULACAO_CONCLUIDA' : recebido.desfecho.confirmada !== true) fail();
+      const snapshot = await tx.apuracaoSnapshot.findUnique({where:whereSnapshot(comando)});
+      return { ok:true, recuperado:true, somenteLeitura:true, autorizaEfeitoFiscal:false,
+        confirmada:recebido.desfecho.confirmada, calculoId:prep.calculoId,
+        dasValor:parseRetorno(recebido.raw).dasValor, rbt12:prep.snapshotDados?.rbt12,
+        mensagens:recebido.desfecho.mensagens||[], transmissao:recebido.desfecho,
+        snapshot:snapshot?.idempotencyKey===prep.calculoId?snapshot:null,
+        historico:snapshot?.idempotencyKey!==prep.calculoId };
+    });
+    if (historico) return historico;
+    const estruturada = persistenciaSnAtiva();
+    const modoPreparado = await resolverModoRespostaFs12(db, comando, prep, recebido.resposta, autorId);
+    const conferirModo = () => {
+      if (modoPreparado !== (persistenciaSnAtiva() ? 'estruturada' : 'legado')) fail();
+    };
+    conferirModo();
+    const sn = comando.intencao === 'SIMULAR' && (estruturada || prep.snPreparacaoCifrada)
+      ? await lerPreparacaoSn(prep.snPreparacaoCifrada, comando, prep) : null;
+    if (sn && !estruturada) fail();
+    // A fiscal fact survives failure to promote a stale local snapshot. Its proof
+    // is read from authenticated custody above; no response body from the caller.
+    // Encryption and the independent ledger transaction finish before T3b.
+    if (estruturada && comando.intencao !== 'SIMULAR' && recebido.desfecho.confirmada) {
+      const entradaSn = { ...scope(comando), autorId, calculoId:prep.calculoId,
+        comandoId:comando.id, chave:comando.id };
+      conferirModo();
+      await confirmarDespachoSn(db, entradaSn, recebido.desfecho,
+        { respostaId:recebido.resposta.id, corpoHash:recebido.resposta.corpoHash });
+    }
     return transacaoCoordenadaFs12(db,{...scope(comando),autorId},async tx => {
       await comPortasB31NaTransacao(tx,p=>p.autorizar({...scope(comando),autorId}));
+      conferirModo();
       const prior = await tx.fs12ComandoCalculo.findUnique({where:{comandoId}});
       if (prior) {
         if (prior.respostaId !== recebido.resposta.id) fail();
@@ -58,6 +140,11 @@ export function criarAplicacaoRespostaFs12({ db, custodia, cifra, hash, validarS
           historico: snapshot?.idempotencyKey!==prep.calculoId };
       }
       if (recebido.desfecho.estado === 'ERRO_VALIDACAO') {
+        if (estruturada && comando.intencao !== 'SIMULAR') {
+          await rejeitarDespachoSn(tx, { ...scope(comando), autorId, calculoId:prep.calculoId,
+            comandoId:comando.id, chave:comando.id, contribuinteCnpj:comando.cnpj }, recebido.desfecho,
+          { respostaId:recebido.resposta.id, corpoHash:recebido.resposta.corpoHash });
+        }
         await conciliarLedger(tx,comando,recebido.resposta,'erro');
         const atual=await tx.apuracaoSnapshot.findUnique({where:whereSnapshot(comando)});
         if (comando.intencao !== 'SIMULAR' && atual?.simulacaoSerpro?._portalTransmissao?.comandoId===comando.id
@@ -78,18 +165,22 @@ export function criarAplicacaoRespostaFs12({ db, custodia, cifra, hash, validarS
         return {ok:true, estado:'DESCONHECIDA', confirmada:false, motivo:'Retorno preservado sem prova fiscal suficiente.'};
       const parsed = parseRetorno(recebido.raw);
       if (typeof parsed.dasValor !== 'number' || !Number.isFinite(parsed.dasValor) || parsed.dasValor < 0) fail();
+      conferirModo();
       let vinculo, snapshot;
       if (comando.intencao === 'SIMULAR') {
         const calculo = prep.calculoConfirmado;
         if (!calculo || calculo.calculoId !== prep.calculoId || calculo.fs12?.revisao !== comando.revisaoFs12) fail();
         const data = {...prep.snapshotDados, estado:'calculada', idempotencyKey:prep.calculoId,
-          dasSimuladoSerpro:parsed.dasValor, simulacaoSerpro:{raw:recebido.raw,_portalCalculo:calculo},erroMensagem:null};
+          dasSimuladoSerpro:parsed.dasValor, simulacaoSerpro:{raw:recebido.raw,_portalCalculo:calculo,
+            ...(sn ? { _snSemMovimento: sn.entrada.semMovimento === true } : {})},erroMensagem:null};
         snapshot = current ? await tx.apuracaoSnapshot.update({where:{id:current.id},data})
           : await tx.apuracaoSnapshot.create({data:{...data,...scope(comando)}});
         const out = await vincularFs12AoCalculo({...scope(comando),autorId,calculoId:prep.calculoId,
           revisaoEsperada:comando.revisaoFs12,contextoHash:comando.contextoHash},
           criarPersistenciaFs12DoCalculo({db,tx,validarSnapshot}));
         vinculo = out.vinculo;
+        // Snapshot, vínculo FS12 e composição estruturada confirmam na mesma tx.
+        if (sn) await persistirApuracaoSn(tx, { ...sn.entrada, autorId }, sn.prova, snapshot, 'RASCUNHO');
       } else {
         vinculo = await tx.apuracaoFs12Calculo.findUnique({where:{id:comando.vinculoOrigemId}});
         if (!vinculo || vinculo.calculoId !== prep.calculoId) fail();

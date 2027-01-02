@@ -240,3 +240,15 @@ it("conciliação busca só documentos e não confirma retorno incompleto", asyn
  await act(async()=>{expect((await result.current.workspace.runSerproOp('conciliar','A','2026-09')).ok).toBe(true);expect((await result.current.workspace.runSerproOp('conciliar','A','2026-09')).ok).toBe(false);});
  expect(syncPgdasCircular).toHaveBeenCalledWith('A','2026-09',{somenteDocumentos:true});
 });
+
+it("conciliação não oculta a pendência da guia com documentos em cache", async () => {
+  const syncPgdasCircular = jest.fn().mockResolvedValue({ ok: false, result: {
+    circular: { pgdasNumeroDeclaracao: "123", pgdasDeclaracaoFileId: "pdf", pgdasReciboFileId: "rec" },
+    guideFetchError: { code: "GUIA_ALTERADA" },
+  } });
+  const { result } = montar({ apiExtras: { syncPgdasCircular } });
+  await act(async () => {
+    expect(await result.current.workspace.runSerproOp("conciliar", "A", "2026-09"))
+      .toMatchObject({ ok: false, message: expect.stringMatching(/guia.*alterada/i) });
+  });
+});

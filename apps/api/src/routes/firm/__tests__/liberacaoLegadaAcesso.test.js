@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { contextoPedidoManualEnvio } from '../../../application/tasks/ManualTaskService.js';
 import path from 'node:path';
 import express from 'express';
 import request from 'supertest';
@@ -24,11 +25,11 @@ const registros = paths.map(route => {
   return source.slice(start, end);
 }).join('\n');
 const register = new Function('router', 'requireAccountType', 'liberarGuiasCliente',
-  'revogarLiberacaoCliente', 'autorizarEmpresasLiberacaoGuias', 'log', registros);
+  'revogarLiberacaoCliente', 'autorizarEmpresasLiberacaoGuias', 'log', 'contextoPedidoManualEnvio', registros);
 const email = jest.fn();
 const liberar = jest.fn();
 const revogar = jest.fn();
-const actor = { id: 'contador-a', role: 'contador', accountType: 'FIRM' };
+const actor = { id: 'contador-a', role: 'contador', accountType: 'FIRM', status:'active' };
 const item = (company = 'A') => ({ portalClientId: company, competencia: '2026-10' });
 let links;
 
@@ -45,7 +46,7 @@ function app(user = actor) {
   a.use(requireAuth(), requireAccountType('FIRM'));
   const autorizar = baseline ? undefined
     : require('../autorizarEmpresasLiberacaoGuias.js').autorizarEmpresasLiberacaoGuias;
-  register(a, requireAccountType, liberar, revogar, autorizar, { error: jest.fn() });
+  register(a, requireAccountType, liberar, revogar, autorizar, { error: jest.fn() }, contextoPedidoManualEnvio);
   a.use((error, _req, res, _next) => res.status(500).json({ error: 'erro_do_ensaio' }));
   return a;
 }
@@ -101,29 +102,29 @@ function semEfeito() {
       if (service === liberar) expect(service).toHaveBeenCalledWith({ ...item(), userId: actor.id });
       else expect(email).not.toHaveBeenCalled();
     });
-    test.each([null, { role: 'ACCOUNTANT', status: 'INACTIVE' }, { role: 'ACCOUNTANT', status: 'REVOKED' }])('recusa vínculo ausente/inativo/revogado %j', async link => {
+    test.each([null, { role: 'ACCOUNTANT', status: 'INACTIVE' }, { role: 'ACCOUNTANT', status: 'REVOKED' }])('contador ativo independe da atribuição %j', async link => {
       links.set('A', link);
-      await request(app()).post(route).send({ items: [item()] }).expect(403, { error: 'forbidden' });
+      await request(app()).post(route).send({ items: [item()] }).expect(200);
+      expect(prisma.guide.updateMany).toHaveBeenCalledTimes(1);
+    });
+    test.each(['OUTRA', 'INEXISTENTE'])('assistente não autorizado para %s', async company => {
+      await request(app({...actor,role:'assistente'})).post(route).send({ items: [item(company)] }).expect(403);
       semEfeito();
     });
-    test.each(['OUTRA', 'INEXISTENTE'])('recusa empresa %s sem consultar documentos', async company => {
-      await request(app()).post(route).send({ items: [item(company)] }).expect(403, { error: 'forbidden' });
-      semEfeito();
-    });
-    test('recusa papel insuficiente do vínculo', async () => {
+    test('atribuição não rebaixa o contador', async () => {
       links.set('A', { role: 'STAFF', status: 'ACTIVE' });
-      await request(app()).post(route).send({ items: [item()] }).expect(403, { error: 'insufficient_role' });
-      semEfeito();
+      await request(app()).post(route).send({ items: [item()] }).expect(200);
+      expect(prisma.guide.updateMany).toHaveBeenCalledTimes(1);
     });
     test('autoriza FIRM_ADMIN vinculado sem ampliar papel global', async () => {
       links.set('A', { role: 'FIRM_ADMIN', status: 'ACTIVE' });
       await request(app()).post(route).send({ items: [item()] }).expect(200);
       expect(prisma.companyFirmAccess.findUnique).toHaveBeenCalledTimes(1);
     });
-    test('preserva admin global sem exigir vínculo', async () => {
+    test('admin sem atribuição tem acesso', async () => {
       links.clear();
       await request(app({ ...actor, role: 'admin' })).post(route).send({ items: [item('OUTRA')] }).expect(200);
-      expect(prisma.companyFirmAccess.findUnique).not.toHaveBeenCalled();
+      expect(prisma.guide.updateMany).toHaveBeenCalledTimes(1);
     });
     test('papel global insuficiente mantém erro anterior', async () => {
       await request(app({ ...actor, role: 'assistente' })).post(route).send({ items: [item()] })
@@ -141,11 +142,13 @@ function semEfeito() {
         .expect(403, { error: 'forbidden_account_type', expected: 'FIRM', received: 'CLIENT' });
       semEfeito();
     });
-    test('lote misto recusa integralmente antes do primeiro efeito', async () => {
+    test('contador ativo atende ambas as empresas', async () => {
       await request(app()).post(route).send({ items: [item('A'), item('B')], companyId: 'A', permitidas: ['A', 'B'], access: { role: 'FIRM_ADMIN' } })
-        .expect(403, { error: 'forbidden' });
+        .expect(200).expect(({body}) => expect(body.results).toMatchObject([
+          {portalClientId:'A',ok:true},{portalClientId:'B',ok:true},
+        ]));
       expect(prisma.companyFirmAccess.findUnique.mock.calls.map(([q]) => q.where.companyId_userId.companyId)).toEqual(['A', 'B']);
-      semEfeito();
+      expect(prisma.guide.updateMany).toHaveBeenCalledTimes(2);
     });
     test('falha de leitura ACL não concede acesso', async () => {
       prisma.companyFirmAccess.findUnique.mockRejectedValue(new Error('ACL indisponível'));

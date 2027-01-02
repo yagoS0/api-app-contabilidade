@@ -55,3 +55,14 @@ test('reenvio recusado inicialmente conserva opção contextual e exige nova pr�
  expect(screen.getByText('Confirmar ação nos itens listados')).toBeDisabled();fireEvent.click(screen.getByLabelText('Reenviar documentos já enviados'));
  await screen.findByText(/fixture@example.invalid/);expect(api.previewOperationsGuideSend).toHaveBeenCalledTimes(2);expect(api.previewOperationsGuideSend.mock.calls[1][2].items).toEqual([{guideId:'g',reenviarConfirmado:true}]);expect(api.sendGuidesTask).not.toHaveBeenCalled();
 });
+
+test.each(['a', 'outra'])('LP67 aviso na operação de lote confere identidade da empresa %s', async companyId => {
+ const message = 'Pagamento preservado. Confira a diferença.';
+ const api = { captureSerproLp: jest.fn(async () => ({ ok: true, result: { debitos: [],
+   warnings: [{ companyId, competencia: '2026-10', code: 'LP_DIFERENCA_PAGAMENTO', message }] } })) };
+ mount(api, { rows: [{ company: { ...row.company, regime: 'PRESUMIDO' } }] });
+ fireEvent.click(screen.getByText(/Consultar guias/));
+ fireEvent.click(await screen.findByText(/Confirmar ação nos itens listados/));
+ await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(companyId === 'a' ? message : 'Não foi possível confirmar'));
+ if (companyId !== 'a') expect(screen.getByRole('status')).not.toHaveTextContent(message);
+});

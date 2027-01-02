@@ -1,0 +1,33 @@
+{
+  "summary": "Fase 4. Separar a leitura própria da participação fiscal, consumir a prova autorizada e manter o contrato de recusa do fechamento. Modelo físico proposto em docs/modules/apuracao-fase4-modelo-fisico.md.",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web",
+    "documentation",
+    "governance"
+  ],
+  "operationalImpact": "Execução de §43.2 e preservação de §43.1. Operações é dono da projeção. Fiscal preserva prova de grupo e decisão de fechamento. Sem alteração tributária, de interface, de esquema ou gates. Proposta física sem autorização de implementação.",
+  "tests": [
+    "Em 02de3fa, árvore e0ac2bdfca2c0b4f199053cd1d39800449e51836, recorte 440/440 e três condicionais de PostgreSQL aprovadas. Revisão local dos dois achados concluída.",
+    "Gate da API interrompido no segundo lote, api-zjkTnj. Cobertura local combinada de 911 suítes em 02de3fa, 14637 testes aprovados, seis falhas e 173 pendências. Não representa aprovação do gate.",
+    "Em 168084c27bcfc9b82b47d5e01bd84a5d38c452e5, árvore c69adda04d9390beb8fb7b098ee5e5627734ac2f, 617/617 executados e 27/27 condicionais PostgreSQL em separado. As três recusas do fechamento passaram. Permanecem dois casos em memoriaGuardaForma e um em apuracaoTarefas fora do escopo. Sem nova regressão integral no SHA final.",
+    "Revisão independente local sem achado residual no delta de compatibilidade. Risco alto, awaiting_remote em 1b62fd15. Nenhum aceite remoto certificado."
+  ],
+  "rollback": "Reverter o delta funcional em ordem inversa até f0e282c, mantendo as evidências. Revalidar acesso e prova. Não há alteração de dados a desfazer. A proposta física contém plano independente de rollback futuro.",
+  "humanDecisions": [
+    "Proprietário autorizou quatro rodadas extraordinárias delimitadas e os dois bancos descartáveis com o esquema existente. Não houve renovação geral de limites.",
+    "Titularidade, modelo físico e migrations pendentes. Sem autorização para publicação, ato fiscal ou alterações em produção."
+  ],
+  "contracts": [
+    "Operações individual e lote consomem os registros autorizados. Resumo mantém 13 leituras sem grupo e capacidade vinculada de uso único. Autorização de grupo preserva retorno void.",
+    "Fechamento informa cálculo desatualizado apenas diante de identidade explícita divergente. A negação por ACL continua distinta. Sem mudança de rota, payload ou interface."
+  ]
+}

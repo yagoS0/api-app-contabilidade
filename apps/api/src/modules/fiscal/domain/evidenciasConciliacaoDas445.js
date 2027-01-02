@@ -1,3 +1,4 @@
+import { abrirRespostaCacheDas } from './respostaCacheDas.js';
 import { buildPgdasGuidePayload } from './interpretacaoDas.js';
 
 export const SERVICOS_DAS_445 = ['GERARDAS12', 'GERARDASCOBRANCA17'];
@@ -14,7 +15,7 @@ export function evidenciaChamada445(r) {
 export function evidenciaCache445(r, { competencia, agora }) {
   const base = { assinatura: hash(r.chave), expiraEm: r.expiraEm, vigente: new Date(r.expiraEm).getTime() > agora.getTime() };
   try {
-    const parsed = buildPgdasGuidePayload({ response: r.resposta, competencia, contribuinteCnpj: null });
+    const parsed = buildPgdasGuidePayload({ response: abrirRespostaCacheDas(r.resposta).resposta, competencia, contribuinteCnpj: null });
     return { ...base, interpretacao: 'DOCUMENTO_NA_RESPOSTA_LOCAL', numeroDocumento: numero(parsed.numeroDocumento),
       valor: parsed.parsed.valor == null ? null : String(parsed.parsed.valor), pdfNaResposta: parsed.pdfBuffer.length > 0 };
   } catch (e) {

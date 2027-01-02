@@ -19,3 +19,25 @@ it('recusa mantém confirmação aberta e não anuncia sucesso',async()=>{
 it('retorno de captura preserva falhas parciais e execução ignorada sem sucesso global',async()=>{
  const run=jest.fn(async()=>({ok:true,pgdasd:{failed:1,results:[{razao:'Empresa teste',error:'Certificado recusado'}]},dctfweb:{skipped:true,reason:'lock_active'}}));render(page(api(),{onRunCron:run}));await waitFor(()=>expect(screen.getByRole('button',{name:'Executar agora'})).toBeEnabled());fireEvent.click(screen.getByRole('button',{name:'Executar agora'}));fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Capturar guias e extratos'}));const dialog=await screen.findByRole('dialog',{name:'Resultado — Captura de guias e extratos'});expect(within(dialog).getByRole('heading',{name:'DAS e extratos'})).toBeVisible();expect(within(dialog).getByRole('heading',{name:'INSS'})).toBeVisible();expect(dialog).toHaveTextContent('Certificado recusado');expect(dialog).toHaveTextContent('Nenhuma nova execução foi iniciada');expect(within(dialog).queryByText('Concluída')).not.toBeInTheDocument();expect(run).toHaveBeenCalledTimes(1);
 });
+
+import { ResultadoRotinaModal } from "../ResultadoRotinaModal";
+
+test("Rotinas apresenta lote de pagamentos parcial e motivo seguro quando a execução técnica terminou", () => {
+  const result = { total: 2, paid: 0, errors: 0, divergentes: 2, partial: true, truncado: true,
+    results: [{ status: "DIVERGENTE", motivo: "PRINCIPAL_DIVERGENTE", competencia: "2026-08" },
+      { status: "DIVERGENTE", motivo: "COMPOSICAO_DIVERGENTE", competencia: "2026-09" }] };
+  render(<ResultadoRotinaModal row={{ routine: "pagamento", lastRun: { status: "SUCCEEDED", result } }} titulo="Pagamentos" />);
+  expect(screen.queryByText("Concluída")).not.toBeInTheDocument();
+  expect(screen.getByText(/Resultado parcial/i)).toBeVisible();
+  expect(screen.getByText(/limite de consultas/i)).toBeVisible();
+  expect(screen.getByText(/Confira a composição do pagamento/i)).toBeVisible();
+  expect(screen.queryByText(/empresa\(s\) com divergência fiscal/i)).not.toBeInTheDocument();
+});
+
+test("Rotinas distingue a consulta anterior de uma execução bem-sucedida", () => {
+  const result={total:1, paid:0, errors:0, partial:true, pendentes:1, results:[{ok:false, skipped:"intervalo_minimo", consultadoEm:"2026-09-24T01:30:00Z", resultadoAnterior:"DIVERGENTE", motivo:"PRINCIPAL_DIVERGENTE", proximaConsultaEm:"2026-09-25T01:30:00Z",status:"intervalo_minimo"}]};
+  render(<ResultadoRotinaModal row={{routine:"pagamento",lastRun:{status:"SUCCEEDED",result}}} titulo="Pagamentos" />);
+  expect(screen.getByText(/23\/09\/2026.*divergente/i)).toBeVisible();
+  expect(screen.getByText(/23\/09\/2026.*divergente/i)).toHaveTextContent(/Confira o valor principal/);
+  expect(screen.queryByText("Concluída")).not.toBeInTheDocument();
+});

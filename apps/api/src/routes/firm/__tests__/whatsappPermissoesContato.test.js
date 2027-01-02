@@ -37,7 +37,7 @@ import { prisma } from "../../../infrastructure/db/prisma.js";
 
 const EMPRESA = "pc-1";
 const CONTATO = "ct-1";
-const ADMIN = { id: "firm-1", role: "admin", accountType: "FIRM" };
+const ADMIN = { id: "firm-1", role: "admin", status: "active", accountType: "FIRM" };
 
 function montarApp(user = ADMIN) {
   const app = express();

@@ -1,9 +1,12 @@
+import { autorizarPagamentoEmpresa } from '../../application/guides/autorizarPagamentoEmpresa.js';
+import { MENSAGEM_GUIA_ALTERADA, exigirSnapshotGuia, erroGuiaAlterada } from '../../application/guides/atualizarGuiaComEvidencia.js';
 import { travarGuiaArrecadatoria } from '../../application/guides/lib/documentoNaoArrecadatorio.js';
 import { corrigirMesFechado, estadoCorrecaoTx, concluirCorrecaoTx, listarCorrecoesContabeis, registrarAlteracaoTx, registrarConferenciaTx, CorrecaoContabilError } from '../../application/accounting/CorrecaoMesContabilService.js';
 import { listarConfirmacoesPagamento, lerConfirmacaoPagamento, tentarBaixaConfirmacao, resumoConfirmacaoPagamento } from '../../application/guides/ConfirmacaoPagamentoClienteService.js';
 import { salvarComposicaoExistente, candidatosComposicao, enriquecerOrigens, composicaoHabilitada, ComposicaoError } from '../../application/accounting/parcelamento/ComposicaoParcelamentoService.js';
 import { sinalizarPendenciaFechamento, projetarPendenciasContabeis, pagamentosDisponiveis } from '@contabilidade/shared/pendencias-contabeis';
 import { Router } from "express";
+import { diagnosticarCircularesLp } from "../../application/accounting/GuideToProvisionService.js";
 import { listarGuiasPendentesContabilizacao, contabilizarGuiaPendente } from "../../application/accounting/GuiasPendentesContabilizacaoService.js";
 import { periodoLancamentos } from "../../application/accounting/lib/periodoLancamentos.js";
 import { sinalizarRecalculosNosLancamentos } from "../../application/guides/RegistroRecalculoGuia.js";
@@ -547,7 +550,7 @@ export function createAccountingEntriesRouter({ log }) {
   });
   router.post("/guias-pendentes-contabilizacao/:guideId/contabilizar", requireFirmCompanyAccess({ minRole: "ACCOUNTANT" }), async (req, res) => {
     try {
-      return res.json(await contabilizarGuiaPendente({ portalClientId: String(req.params.companyId), guideId: String(req.params.guideId), updatedAt: req.body?.updatedAt }));
+      return res.json(await contabilizarGuiaPendente({ portalClientId: String(req.params.companyId), userId:req.auth?.user?.id, guideId: String(req.params.guideId), updatedAt: req.body?.updatedAt }));
     } catch (err) { log.error({ err }, "Falha ao contabilizar guia pendente"); return res.status(err.status || 500).json({ error: err.code || "internal_error", message: err.status ? err.message : "Não foi possível contabilizar a guia. Atualize a lista antes de tentar novamente." }); }
   });
   const upload = multer({
@@ -1192,6 +1195,12 @@ export function createAccountingEntriesRouter({ log }) {
       provisoes: await sinalizarRecalculosNosLancamentos(prisma, portalClientId, [
         ...provisoes.map((p) => {
           const response = enrichDasProvisao(entryToResponse(p));
+          // A matriz consome os valores e as baixas. A evidência da declaração
+          // continua privada no documento que fundamentou a provisão.
+          if (response.sourceGuide?.extracted?.declaracaoLp) {
+            const { comprovante } = response.sourceGuide.extracted;
+            response.sourceGuide = { ...response.sourceGuide, extracted: comprovante ? { comprovante } : {} };
+          }
           const guide = p.eventType === "DAS_SIMPLES" ? simplesGuideByComp.get(p.competencia) || p.sourceGuide : p.sourceGuide;
           // Comprovante da guia consolidada não é o pagamento de CADA tributo (PIS/COFINS etc).
           const pagamentoEfetivo = guide && ["SIMPLES", "INSS"].includes(guide.tipo) ? resolverPagamentoGuia({ guia: guide, portalClientId,
@@ -1227,7 +1236,17 @@ export function createAccountingEntriesRouter({ log }) {
   router.get("/entries/circular", requireFirmCompanyAccess(), async (req, res) => {
     const rawYear = parseInt(String(req.query.year || ''), 10);
     const year = rawYear >= 2000 && rawYear <= 2100 ? rawYear : new Date().getUTCFullYear();
-    try { return res.json(await carregarCircular(String(req.params.companyId), year)); }
+    try {
+      const portalClientId = String(req.params.companyId);
+      const competencias = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`);
+      const [circular, declaracoesLp] = await Promise.all([
+        carregarCircular(portalClientId, year),
+        diagnosticarCircularesLp(prisma, { portalClientId, competencias }),
+      ]);
+      // A projeção declaratória não substitui os lançamentos nem os totais efetivamente pagos.
+      if (Object.keys(declaracoesLp).length) circular.declaracoesLp = declaracoesLp;
+      return res.json(circular);
+    }
     catch (err) { log.error({err}, 'Falha ao carregar Circular'); return res.status(500).json({error:'circular_indisponivel',message:'Não foi possível carregar a Circular. Tente novamente.'}); }
   });
 
@@ -1317,30 +1336,27 @@ export function createAccountingEntriesRouter({ log }) {
     if (!competencia) return res.status(400).json({ error: "competencia_required" });
 
     const body = req.body || {};
+    // O PATCH manual não é uma baixa nem uma substituição da declaração.
+    // Uma atualização de metadata também apagaria a recusa persistida pelo servidor.
+    if (["dasPago", "dasStatus", "dasNumeroDocumento", "dasDataEmissao", "pgdasNumeroDeclaracao",
+      "pgdasDeclaracaoFileId", "pgdasDeclaracaoFileUrl", "pgdasReciboFileId", "pgdasReciboFileUrl",
+      "metadata"].some(key => Object.hasOwn(body, key))) {
+      return res.status(400).json({ok:false, error:"DAS_CAMPO_PROTEGIDO", message:"Confira o pagamento e os documentos pela guia do DAS."});
+    }
     const data = {};
     if (body.receitaBruta !== undefined) data.receitaBruta = parseMoney(body.receitaBruta);
     if (body.receitaServicos !== undefined) data.receitaServicos = parseMoney(body.receitaServicos) ?? 0;
     if (body.receitaVendas !== undefined) data.receitaVendas = parseMoney(body.receitaVendas) ?? 0;
     if (body.dasTotal !== undefined) data.dasTotal = parseMoney(body.dasTotal);
-    if (body.dasNumeroDocumento !== undefined) data.dasNumeroDocumento = String(body.dasNumeroDocumento || "").trim() || null;
-    if (body.dasPago !== undefined) data.dasPago = body.dasPago === null ? null : Boolean(body.dasPago);
-    if (body.dasDataEmissao !== undefined) data.dasDataEmissao = parseOptionalDate(body.dasDataEmissao);
     if (body.inssTotal !== undefined) data.inssTotal = parseMoney(body.inssTotal);
     if (body.inssVencimento !== undefined) data.inssVencimento = parseOptionalDate(body.inssVencimento);
     if (body.inssPdfFileId !== undefined) data.inssPdfFileId = String(body.inssPdfFileId || "").trim() || null;
     if (body.inssPdfUrl !== undefined) data.inssPdfUrl = String(body.inssPdfUrl || "").trim() || null;
     if (body.inssStatus !== undefined) data.inssStatus = String(body.inssStatus || "").trim().toUpperCase() || null;
-    if (body.pgdasNumeroDeclaracao !== undefined) data.pgdasNumeroDeclaracao = String(body.pgdasNumeroDeclaracao || "").trim() || null;
-    if (body.pgdasDeclaracaoFileId !== undefined) data.pgdasDeclaracaoFileId = String(body.pgdasDeclaracaoFileId || "").trim() || null;
-    if (body.pgdasDeclaracaoFileUrl !== undefined) data.pgdasDeclaracaoFileUrl = String(body.pgdasDeclaracaoFileUrl || "").trim() || null;
-    if (body.pgdasReciboFileId !== undefined) data.pgdasReciboFileId = String(body.pgdasReciboFileId || "").trim() || null;
-    if (body.pgdasReciboFileUrl !== undefined) data.pgdasReciboFileUrl = String(body.pgdasReciboFileUrl || "").trim() || null;
     if (body.receitaStatus !== undefined) data.receitaStatus = String(body.receitaStatus || "").trim().toUpperCase() || null;
-    if (body.dasStatus !== undefined) data.dasStatus = String(body.dasStatus || "").trim().toUpperCase() || null;
     if (body.serproSyncStatus !== undefined) data.serproSyncStatus = String(body.serproSyncStatus || "").trim().toUpperCase() || null;
     if (body.serproLastSyncAt !== undefined) data.serproLastSyncAt = parseOptionalDate(body.serproLastSyncAt);
     if (body.serproLastError !== undefined) data.serproLastError = String(body.serproLastError || "").trim() || null;
-    if (body.metadata !== undefined) data.metadata = body.metadata && typeof body.metadata === "object" ? body.metadata : null;
     // Frente B: split principal/juros/multa por tributo (editável pelo contador).
     if (body.acrescimos !== undefined) data.acrescimos = body.acrescimos && typeof body.acrescimos === "object" ? body.acrescimos : null;
 
@@ -1362,25 +1378,15 @@ export function createAccountingEntriesRouter({ log }) {
         receitaServicos: data.receitaServicos ?? 0,
         receitaVendas: data.receitaVendas ?? 0,
         dasTotal: data.dasTotal ?? null,
-        dasNumeroDocumento: data.dasNumeroDocumento ?? null,
-        dasPago: data.dasPago ?? null,
-        dasDataEmissao: data.dasDataEmissao ?? null,
         inssTotal: data.inssTotal ?? null,
         inssVencimento: data.inssVencimento ?? null,
         inssPdfFileId: data.inssPdfFileId ?? null,
         inssPdfUrl: data.inssPdfUrl ?? null,
         inssStatus: data.inssStatus ?? null,
-        pgdasNumeroDeclaracao: data.pgdasNumeroDeclaracao ?? null,
-        pgdasDeclaracaoFileId: data.pgdasDeclaracaoFileId ?? null,
-        pgdasDeclaracaoFileUrl: data.pgdasDeclaracaoFileUrl ?? null,
-        pgdasReciboFileId: data.pgdasReciboFileId ?? null,
-        pgdasReciboFileUrl: data.pgdasReciboFileUrl ?? null,
         receitaStatus: data.receitaStatus ?? null,
-        dasStatus: data.dasStatus ?? null,
         serproSyncStatus: data.serproSyncStatus ?? null,
         serproLastSyncAt: data.serproLastSyncAt ?? null,
         serproLastError: data.serproLastError ?? null,
-        metadata: data.metadata ?? null,
         acrescimos: data.acrescimos ?? null,
       },
       update: {
@@ -1388,25 +1394,15 @@ export function createAccountingEntriesRouter({ log }) {
         ...(body.receitaServicos !== undefined ? { receitaServicos: data.receitaServicos } : {}),
         ...(body.receitaVendas !== undefined ? { receitaVendas: data.receitaVendas } : {}),
         ...(body.dasTotal !== undefined ? { dasTotal: data.dasTotal } : {}),
-        ...(body.dasNumeroDocumento !== undefined ? { dasNumeroDocumento: data.dasNumeroDocumento } : {}),
-        ...(body.dasPago !== undefined ? { dasPago: data.dasPago } : {}),
-        ...(body.dasDataEmissao !== undefined ? { dasDataEmissao: data.dasDataEmissao } : {}),
         ...(body.inssTotal !== undefined ? { inssTotal: data.inssTotal } : {}),
         ...(body.inssVencimento !== undefined ? { inssVencimento: data.inssVencimento } : {}),
         ...(body.inssPdfFileId !== undefined ? { inssPdfFileId: data.inssPdfFileId } : {}),
         ...(body.inssPdfUrl !== undefined ? { inssPdfUrl: data.inssPdfUrl } : {}),
         ...(body.inssStatus !== undefined ? { inssStatus: data.inssStatus } : {}),
-        ...(body.pgdasNumeroDeclaracao !== undefined ? { pgdasNumeroDeclaracao: data.pgdasNumeroDeclaracao } : {}),
-        ...(body.pgdasDeclaracaoFileId !== undefined ? { pgdasDeclaracaoFileId: data.pgdasDeclaracaoFileId } : {}),
-        ...(body.pgdasDeclaracaoFileUrl !== undefined ? { pgdasDeclaracaoFileUrl: data.pgdasDeclaracaoFileUrl } : {}),
-        ...(body.pgdasReciboFileId !== undefined ? { pgdasReciboFileId: data.pgdasReciboFileId } : {}),
-        ...(body.pgdasReciboFileUrl !== undefined ? { pgdasReciboFileUrl: data.pgdasReciboFileUrl } : {}),
         ...(body.receitaStatus !== undefined ? { receitaStatus: data.receitaStatus } : {}),
-        ...(body.dasStatus !== undefined ? { dasStatus: data.dasStatus } : {}),
         ...(body.serproSyncStatus !== undefined ? { serproSyncStatus: data.serproSyncStatus } : {}),
         ...(body.serproLastSyncAt !== undefined ? { serproLastSyncAt: data.serproLastSyncAt } : {}),
         ...(body.serproLastError !== undefined ? { serproLastError: data.serproLastError } : {}),
-        ...(body.metadata !== undefined ? { metadata: data.metadata } : {}),
         ...(body.acrescimos !== undefined ? { acrescimos: data.acrescimos } : {}),
       },
     });
@@ -1437,6 +1433,14 @@ export function createAccountingEntriesRouter({ log }) {
       });
     }
 
+    const recusa = code => {
+      if (code === "forbidden") return res.status(403).json({ok:false,error:code,message:"Você não tem permissão para atualizar esta guia."});
+      if (code === "GUIA_ALTERADA" || code === "SN_DAS_CUSTODIA_PENDENTE") {
+        const message = code === "GUIA_ALTERADA" ? MENSAGEM_GUIA_ALTERADA : "Confira os documentos do DAS antes de atualizar o pagamento.";
+        return res.status(409).json({ok:false,error:code,message});
+      }
+      return null;
+    };
     try {
       // Duas chamadas PAGAS por clique (CONSDECLARACAO13 + CONSULTIMADECREC14). O contexto leva
       // quem disparou para o registro e permite ao ADMIN furar o teto diário com `?forcar=1`.
@@ -1450,9 +1454,21 @@ export function createAccountingEntriesRouter({ log }) {
           contratanteCnpj: contratanteCnpj || undefined,
         }),
       );
+      if (result?.reutilizado && result.guideFetchError?.anterior && result.guideFetchError.code === "forbidden") {
+        const message = "A conferência anterior do DAS não foi autorizada. Confira a guia antes de confirmar o pagamento.";
+        return res.json({ ok:false, message, result:{ ...result,
+          guideFetchError:{code:"DAS_PAGAMENTO_INDISPONIVEL", motivo:"forbidden", message} } });
+      }
+      if (result?.guideFetchError) {
+        return recusa(result.guideFetchError.code) || res.json({
+          ok:false, result, message:"Extrato consultado. Confira a pendência da guia do DAS antes de considerar o pagamento confirmado.",
+        });
+      }
       return res.json({ ok: true, result });
     } catch (err) {
       const code = err?.code || "SERPRO_PGDASD_SYNC_FAILED";
+      const refusal = recusa(code);
+      if (refusal) return refusal;
       const message = err?.message || "Erro ao sincronizar PGDAS-D.";
       if (
         [
@@ -1570,7 +1586,7 @@ export function createAccountingEntriesRouter({ log }) {
     } catch (err) { return res.status(err.status || 500).json({ok:false,error:err.code || 'internal_error',message:err.message}); }
   });
   router.post('/confirmacoes-pagamento/:id/retomar', requireFirmCompanyAccess({minRole:'ACCOUNTANT'}), async (req, res) => {
-    try { return res.json(await tentarBaixaConfirmacao({companyId:String(req.params.companyId),confirmacaoId:String(req.params.id),actor:{id:req.auth.user.id,userId:req.auth.user.id,origem:'CONTADOR'}},prisma)); }
+    try { return res.json(await tentarBaixaConfirmacao({assertActive:tx => autorizarPagamentoEmpresa(req.params.companyId,req.auth.user.id,tx),companyId:String(req.params.companyId),confirmacaoId:String(req.params.id),actor:{id:req.auth.user.id,userId:req.auth.user.id,origem:'CONTADOR'}},prisma)); }
     catch (err) { return res.status(err.status || 500).json({ok:false,error:err.code || 'internal_error',message:err.message}); }
   });
 
@@ -3126,6 +3142,7 @@ export function createAccountingEntriesRouter({ log }) {
     const body = req.body || {};
     try {
       const out = await executarEstorno({
+        assertActive: tx => autorizarPagamentoEmpresa(req.params.companyId, req.auth.user.id, tx),
         portalClientId: String(req.params.companyId),
         entryId: String(req.params.entryId),
         motivo: body.motivo,
@@ -3146,6 +3163,8 @@ export function createAccountingEntriesRouter({ log }) {
       });
       return res.json(out);
     } catch (err) {
+      if ([403,409].includes(err.status) && ['forbidden','GUIA_ALTERADA'].includes(err.code))
+        return res.status(err.status).json({error:err.code,message:err.message});
       return responderRecusa(res, err);
     }
   });
@@ -3315,7 +3334,15 @@ export function createAccountingEntriesRouter({ log }) {
     }
 
     try {
+      // Fixar a identidade antes da baixa. Não procurar outra guia depois do lançamento.
+      const { alvo } = guiaQuitadaPelaBaixa({ provisao: openEntry, novoStatus });
+      const candidatas = alvo ? await prisma.guide.findMany({
+        where: { ...(alvo.guideId ? { id: alvo.guideId } : alvo), portalClientId, status: 'PROCESSED' },
+        take: 2,
+      }) : [];
+      const guia = candidatas.length === 1 ? candidatas[0] : null;
       const result = await prisma.$transaction(async (tx) => {
+        await autorizarPagamentoEmpresa(portalClientId, req.auth.user.id, tx);
         return executarBaixaProvisaoTx(tx, { portalClientId, entryId, dataPagamento: data, lines, historico, userId: req.auth?.user?.id });
       },{isolationLevel:"Serializable"});
       /**
@@ -3339,25 +3366,25 @@ export function createAccountingEntriesRouter({ log }) {
        * ⚠ A data é a **da baixa** — o dia que o contador afirma que o dinheiro saiu, e o mesmo que
        * foi para o razão. `paymentConfirmedAt` é quando o dinheiro saiu, nunca o instante do clique.
        */
-      try {
-        const { alvo } = guiaQuitadaPelaBaixa({ provisao: openEntry, novoStatus });
-        if (alvo) {
-          const guia = await prisma.guide.findFirst({
-            // ⚠ O filtro por `paymentStatus` SAIU do `where`: guia paga pelo CLIENTE também entra,
-            // e quem decide é `baixaPodeDatarAGuia`. Filtrar aqui esconderia justamente o caso.
-            where: alvo.guideId ? { id: alvo.guideId, portalClientId } : { ...alvo, status: "PROCESSED" },
-            select: { id: true, paymentStatus: true, paymentStatusSource: true },
+      let avisoGuia;
+      if (guia && baixaPodeDatarAGuia(guia)) {
+        try {
+          await prisma.$transaction(async tx => {
+            await autorizarPagamentoEmpresa(portalClientId, req.auth.user.id, tx);
+            // A baixa já foi gravada. Um estorno concorrente não pode deixar
+            // uma confirmação nova sem a provisão paga que lhe deu origem.
+            const [paga] = await tx.$queryRaw`SELECT id FROM accounting_entries
+              WHERE id = ${entryId} AND "portalClientId" = ${portalClientId}
+              AND "statusPagamento" = 'PAGO' FOR UPDATE`;
+            if (!paga || result.novoStatus !== 'PAGO') throw Object.assign(new Error('Baixa alterada.'), { code: 'GUIA_ALTERADA' });
+            await markGuidePaidManual({ db: tx, esperado: guia, guideId: guia.id, userId: req.auth.user.id, pagoEm: data, provisaoId: entryId });
           });
-          if (guia && baixaPodeDatarAGuia(guia)) {
-            await markGuidePaidManual({ guideId: guia.id, userId: req.auth?.user?.id, pagoEm: data });
-          }
+        } catch (err) {
+          avisoGuia = 'Baixa lançada. A guia não foi marcada como paga. Atualize a página e confira o documento.';
+          log.warn({ code: err.code, entryId }, avisoGuia);
         }
-      } catch (err) {
-        log.warn({ err: err?.message, entryId }, "baixa lançada, mas a guia não pôde ser quitada");
       }
 
-      // Q37: memoriza as contas D/C da baixa por (empresa, eventType) → próxima baixa vem pré-preenchida
-      // com o último preenchido. Best-effort.
       const dLine = lines.find((l) => String(l.tipo).toUpperCase() === "D");
       const cLine = lines.find((l) => String(l.tipo).toUpperCase() === "C");
       await memorizeAccountHistorico({
@@ -3371,11 +3398,13 @@ export function createAccountingEntriesRouter({ log }) {
         tipo: "BAIXA",
       });
       return res.status(201).json({
-        ok: true,
+        ok: true, ...(avisoGuia ? { avisoGuia } : {}),
         entry: entryToResponse(result.entry),
         openEntry: entryToResponse(result.openEntry),
       });
     } catch (err) {
+      if (err.status === 403) return res.status(403).json({ error: 'forbidden' });
+      if (err.code === 'GUIA_ALTERADA' || err.code === 'P2034') return res.status(409).json({ error: 'GUIA_ALTERADA', message: MENSAGEM_GUIA_ALTERADA });
       if(responderOrigemProtegida(res,err))return;
       if(err instanceof ComposicaoError)return res.status(err.status).json({ok:false,error:err.code,message:err.message});
       // ⚠ P2002 AQUI É RECUSA DE NEGÓCIO, NÃO FALHA DO SERVIDOR — e devolver 500 `internal_error`
@@ -3484,7 +3513,6 @@ export function createAccountingEntriesRouter({ log }) {
 
     const guide = await prisma.guide.findFirst({
       where: { id: guideId, portalClientId },
-      select: { id: true, tipo: true },
     });
     if (!guide) return res.status(404).json({ error: "guide_not_found" });
     if (String(guide.tipo || "").toUpperCase() !== "INSS") {
@@ -3509,26 +3537,25 @@ export function createAccountingEntriesRouter({ log }) {
 
     try {
       // Gera a BAIXA (D INSS a Recolher / C Caixa) com as contas escolhidas no modal.
-      const inssBaixa = await gerarPagamentoInssFromGuide({
-        portalClientId,
-        guideId,
-        dataPagamento: data,
-        historico,
-        lines,
-        userId: req.auth?.user?.id,
+      const inssBaixa = await prisma.$transaction(async tx => {
+        const userId = req.auth.user.id;
+        await autorizarPagamentoEmpresa(portalClientId, userId, tx);
+        const atual = await travarGuiaArrecadatoria(tx, guideId, portalClientId);
+        exigirSnapshotGuia(atual, guide);
+        const baixa = await gerarPagamentoInssFromGuide({
+          portalClientId, guideId, dataPagamento: data, historico, lines, userId,
+        }, tx);
+        if (!baixa?.skipped && baixaPodeDatarAGuia(atual)) {
+          // A própria baixa atualiza a versão sob a trava já adquirida.
+          await markGuidePaidManual({ db: tx, guideId, userId, pagoEm: data });
+        }
+        return baixa;
       });
-      if (inssBaixa?.skipped) {
-        // ja_baixada / sem_valor etc — não confirma pagamento nem duplica lançamento.
-        return res.status(409).json({ error: inssBaixa.reason || "baixa_skipped" });
-      }
-      // Selo verde da Circular depende de paymentStatus=PAID: marca a guia como paga (fonte MANUAL).
-      // ⚠⚠ `pagoEm: data` é A MESMA data que gerou a BAIXA logo acima — a que o contador digitou.
-      // Até 30/08/2026 esta chamada ignorava a data e carimbava `new Date()`: o lançamento contábil
-      // ficava no dia certo e a guia, no dia do clique. Dois registros do MESMO pagamento em datas
-      // diferentes, e o fluxo lendo o errado.
-      await markGuidePaidManual({ guideId, userId: req.auth?.user?.id, pagoEm: data });
+      if (inssBaixa?.skipped) return res.status(409).json({ error: inssBaixa.reason || "baixa_skipped" });
       return res.status(201).json({ ok: true, inssBaixa });
     } catch (err) {
+      if (err.status === 403) return res.status(403).json({ error: 'forbidden' });
+      if (err.code === 'GUIA_ALTERADA' || err.code === 'P2034') return res.status(409).json({ error: 'GUIA_ALTERADA', message: MENSAGEM_GUIA_ALTERADA });
       if (err?.code === "MES_FECHADO") {
         return res.status(409).json({ error: "MES_FECHADO" });
       }
@@ -4440,8 +4467,8 @@ export function createAccountingEntriesRouter({ log }) {
       // é explícito. Data informada ilegível/impossível recusa a baixa; não pode virar hoje.
       const guiaComComprovante = await prisma.guide.findFirst({
         where: { id: guideId, portalClientId },
-        select: { extracted: true },
       });
+      if (!guiaComComprovante) throw erroGuiaAlterada();
       const dataArrecadacao = guiaComComprovante?.extracted?.comprovante?.dataArrecadacao;
       const dataDoComprovante = dataBrParaDate(dataArrecadacao);
       if (dataArrecadacao != null && String(dataArrecadacao).trim() && !dataDoComprovante) {
@@ -4474,6 +4501,10 @@ export function createAccountingEntriesRouter({ log }) {
       }
 
       const out = await gerarPagamentoParcelaFromGuide({
+        assertActive: async tx => {
+          await autorizarPagamentoEmpresa(portalClientId, req.auth.user.id, tx);
+          exigirSnapshotGuia(await travarGuiaArrecadatoria(tx, guideId, portalClientId), guiaComComprovante);
+        },
         portalClientId, guideId, userId: req.auth?.user?.id,
         ...(dataPagamento && !Number.isNaN(dataPagamento.getTime()) ? { dataPagamento } : {}),
         ...(composicaoDeclarada ? { composicaoDeclarada } : {}),
@@ -4486,6 +4517,8 @@ export function createAccountingEntriesRouter({ log }) {
       }
       return res.status(201).json({ ok: true, resultado: out });
     } catch (err) {
+      if (err.status === 403) return res.status(403).json({ error: 'forbidden' });
+      if (err.code === 'GUIA_ALTERADA' || err.code === 'P2034') return res.status(409).json({ error: 'GUIA_ALTERADA', message: MENSAGEM_GUIA_ALTERADA });
       if (err?.code === "MES_FECHADO") {
         return res.status(409).json({ ok: false, error: "MES_FECHADO", message: err.message });
       }
@@ -4527,6 +4560,7 @@ export function createAccountingEntriesRouter({ log }) {
         "../../application/accounting/parcelamento/ParcelamentoV2Service.js"
       );
       const out = await gerarPagamentoParcelaManual({
+        assertActive: tx => autorizarPagamentoEmpresa(portalClientId, req.auth.user.id, tx),
         portalClientId, parcelaId, userId: req.auth?.user?.id,
         dataPagamento, valorJuros, valorMulta, totalConferido,
       });
@@ -4548,6 +4582,8 @@ export function createAccountingEntriesRouter({ log }) {
       }
       return res.status(201).json({ ok: true, resultado: out });
     } catch (err) {
+      if (err.status === 403) return res.status(403).json({ error: 'forbidden' });
+      if (err.code === 'GUIA_ALTERADA' || err.code === 'P2034') return res.status(409).json({ error: 'GUIA_ALTERADA', message: MENSAGEM_GUIA_ALTERADA });
       const code = err?.code;
       if (code === "MES_FECHADO" || code === "CONFERENCIA_DIVERGENTE") {
         return res.status(409).json({ ok: false, error: code, message: err.message, detalhe: err.detalhe });
@@ -4793,7 +4829,11 @@ export function createAccountingEntriesRouter({ log }) {
         const guideId = entryId.replace("synthetic-inss-", "");
         const guide = await prisma.guide.findFirst({ where: { id: guideId, portalClientId }, select: { id: true } });
         if (!guide) return res.status(404).json({ ok: false, error: "guide_not_found" });
-        await prisma.$transaction(async tx => { await travarGuiaArrecadatoria(tx, guideId, portalClientId); await tx.guide.update({ where: { id: guideId }, data: { parcelamentoId } }); });
+        await prisma.$transaction(async tx => {
+          const atual = await travarGuiaArrecadatoria(tx, guideId, portalClientId);
+          if (atual.tipo !== 'INSS') throw Object.assign(new Error('O vínculo sintético exige uma guia INSS.'), { code: 'guide_not_inss', status: 409 });
+          await tx.guide.update({ where: { id: guideId }, data: { parcelamentoId } });
+        });
         return res.json({ ok: true, entryId, parcelamentoId });
       }
       const entry = await prisma.accountingEntry.findFirst({ where: { id: entryId, portalClientId }, select: { id: true, tipo: true } });
@@ -4803,6 +4843,7 @@ export function createAccountingEntriesRouter({ log }) {
       await prisma.accountingEntry.update({ where: { id: entryId }, data: { parcelamentoId } });
       return res.json({ ok: true, entryId, parcelamentoId });
     } catch (err) {
+      if (err?.code === 'guide_not_inss') return res.status(err.status).json({ ok: false, error: err.code, message: err.message });
       log.error({ err }, "Falha ao vincular provisão a parcelamento");
       return res.status(500).json({ ok: false, error: "internal_error" });
     }

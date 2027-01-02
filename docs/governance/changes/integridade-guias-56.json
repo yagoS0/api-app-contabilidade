@@ -1,0 +1,80 @@
+{
+  "id": "integridade-guias-56",
+  "risk": "high",
+  "status": "reviewed_for_ci_final_validation_pending",
+  "base": "8f7530a763a8ed6449be4ab0a440480b72698e4f",
+  "authorization": "AUTORIZACAO-CORRECAO016-56-35-63.md",
+  "scope": "QuatroP1oficial016 e escritoresHTTPequivalentes diretamenteafetados",
+  "operationalImpact": "Regra43.10:tributo/empresa imutáveis após identificação/vínculo; primeiraidentificação/vinculaçãoautorizada preservada; exclusãoindividualhistórica; concorrênciaabortasemefeitosparciais. Não altera cálculos ou funcionalidades fiscais.",
+  "rules": [
+    "43.7",
+    "43.8",
+    "43.9",
+    "43.10"
+  ],
+  "scenarios": [
+    "GI01",
+    "GI02",
+    "GI03",
+    "GI04",
+    "GI05",
+    "GI06",
+    "GI07",
+    "GI08",
+    "GI09",
+    "GI10",
+    "GI11",
+    "GI12"
+  ],
+  "owners": {
+    "product": "/root/p1_016_backend54",
+    "documentation": "/root",
+    "technicalReview": "/root/p1_016_reviewer55",
+    "securityReview": "/root/p1_016_security56"
+  },
+  "domains": [
+    "guides",
+    "api",
+    "data",
+    "fiscal",
+    "communication",
+    "portal",
+    "accounting"
+  ],
+  "consumers": [
+    "identify",
+    "manual-assign",
+    "VAZIO",
+    "exclusões individuais relacionadas",
+    "escritores equivalentes",
+    "PDF/portal",
+    "provisões",
+    "WhatsApp/email"
+  ],
+  "evidence": {
+    "manifest": "C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\output\\governanca2-335\\lote33\\016-correcoes\\manifesto54.json",
+    "manifestSha256": "82a5d3c46aa6a52326638c972512604255ba223e8a1e33871308e0d563d43ce0",
+    "baseline": "4/4 falhas esperadas antes da correção",
+    "local": {
+      "path": "C:\\Users\\yagoa\\Documents\\ChatGPT\\ALTAN\\output\\governanca2-335\\lote33\\016-correcoes\\final-local.json",
+      "sha256": "f2a93391483d69a00b3cc123a0c60e04ff15cc32488dfd2f01e682a6878213d1",
+      "passed": 137,
+      "pendingPostgresAtExecution": 8
+    },
+    "postgres": "9 cenários atuais preparados, incluindo últimoGI08posterior àexecução local; não contam como passes. Instância local com catálogos danificados. Validar pelaCIisoladaexistente semalterarworkflow ouinfra.",
+    "prisma": "validate aprovado; migração preparada mas ainda não aplicada",
+    "review55": "Favorável focal à submissão CI,15hashes conferidos; aprovaçãofinal/PG pendentes",
+    "review56": "Favorável focal à submissão CI,15hashes conferidos; aprovaçãofinal/PG pendentes"
+  },
+  "budget": {
+    "ownLimit": 56,
+    "phaseRemoteLimit": 35,
+    "accumulatedRemoteLimit": 63,
+    "ownConsumed": 56,
+    "phaseRemoteConsumed": 16,
+    "accumulatedRemoteConsumed": 44
+  },
+  "rollback": "Não restaurar índiceglobal nemcódigo8f operacionalmente após múltiplas referências históricas de parcela: sync/acompanhamento/pagamento anteriores não excluíam canceladas. Preservaríndiceativo/histórico; correção progressiva ouversão comprovadamentecompatível. Semdownmigrationdestrutiva.",
+  "publication": "PR337 pausado; merge/deploy/migrações produtivas/consultas pagas/mensagens/atosreais bloqueados.",
+  "technicalPersistence": "Menor ajuste do índice de parcela para referências ativas, preservando linha/PDF/histórico cancelados e religação atômica da parcela à nova referência. Decisão técnica do coordenador para cumprir43.10; execução sódev/testesisolados, revisão e concorrência obrigatórias. Não cancela acordo/parcela fiscal nem apaga provisões pagas/baixadas/exportadas."
+}

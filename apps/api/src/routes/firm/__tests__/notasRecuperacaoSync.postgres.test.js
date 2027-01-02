@@ -28,7 +28,7 @@ function app(user) {
   beforeEach(async () => {
     clientId = randomUUID();
     await prisma.portalClient.create({ data: { id: clientId, cnpj: CNPJ_DATAS, razao: 'RECUPERACAO SINTETICA' } });
-    user = await prisma.user.create({ data: { email: randomUUID() + '@example.invalid', passwordHash: 'not-a-login', role: 'user', accountType: 'FIRM' } });
+    user = await prisma.user.create({ data: { email: randomUUID() + '@example.invalid', passwordHash: 'not-a-login', role: 'user', accountType: 'FIRM', status:'active' } });
     await prisma.companyFirmAccess.create({ data: { companyId: clientId, userId: user.id, role: 'ACCOUNTANT', status: 'ACTIVE' } });
     await prisma.portalSyncState.create({ data: { clientId, lastCursor: 10n, backoffUntil: new Date('2026-01-01'), lastSyncAt: new Date('2026-01-01') } });
     application = app(user); prefix = `/firm/companies/${clientId}/notas/sincronizacao`;
@@ -288,7 +288,7 @@ function app(user) {
     }
     await prisma.companyFirmAccess.update({ where: { companyId_userId: { companyId: clientId, userId: user.id } }, data: { role: 'ACCOUNTANT', status: 'ACTIVE' } });
     await request(application).get(`/firm/companies/${randomUUID()}/notas/sincronizacao/pendencia`).expect(403);
-    await request(app({ id: user.id, role: 'admin' })).post(`/firm/companies/${randomUUID()}/notas/sincronizacao/pendencias/${p.id}/recuperar`).send(body(p)).expect(404);
+    await request(app({ id: user.id, role: 'admin', status:'active', accountType:'FIRM' })).post(`/firm/companies/${randomUUID()}/notas/sincronizacao/pendencias/${p.id}/recuperar`).send(body(p)).expect(404);
     for (const field of ['actorId', 'xml', 'override', 'companyId']) await post(p, { ...body(p), [field]: 'injected' }).expect(400);
     await post(p, { ...body(p), revisao: 'stale' }).expect(409);
     expect(await prisma.portalInvoice.count({ where: { clientId } })).toBe(0);

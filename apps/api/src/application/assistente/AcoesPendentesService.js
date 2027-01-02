@@ -522,21 +522,30 @@ async function executarRecalculo({ acao, log, client, deps = DEPS_PADRAO, agora 
   if (guide.status !== "PROCESSED") return { texto: "Esta guia ainda está sendo processada; não dá para gerar a atualizada agora.", filaHumana: false, resultado: { erro: "guia_nao_processada" } };
   if (!deps.canGuideRecalculate(guide)) return { texto: "Esta guia não pode ser gerada de novo por aqui. Fale com o escritório.", filaHumana: true, resultado: { erro: "recalculo_indisponivel" } };
   if (!deps.isGuideOverdue(guide, agora)) return { texto: "Esta guia não consta como vencida agora — use a que você já tem.", filaHumana: false, resultado: { erro: "guia_nao_vencida" } };
+  const recalculo = {
+    apresentada: guide, canal: 'assistente', userId: acao.userId,
+    conferirCanal: async tx => {
+      await tx.$queryRaw`SELECT id FROM conversas_whatsapp WHERE id = ${acao.conversaId} FOR SHARE`;
+      await tx.$queryRaw`SELECT id FROM contatos_whatsapp WHERE "portalClientId" = ${acao.portalClientId} AND "userId" = ${acao.userId} FOR SHARE`;
+      if (!(await deps.autorizarPermissaoDaAcao({ acao, client: tx }))?.ok)
+        throw Object.assign(new Error('Permissão revogada.'), { code: 'forbidden', status: 403 });
+    },
+  };
   const contexto = { origem: ORIGENS.RECALCULAR, userId: acao.userId || null, forcar: false };
   try {
     const especie = especieDoRecalculo(guide);
     let atualizada;
     let acrescimos = null;
     if (especie === ESPECIE_RECALCULO.DARF_PRESUMIDO) {
-      const darf = await deps.comContextoSerpro(contexto, () => deps.reemitirDarfLp({ portalClientId: acao.portalClientId, competencia: guide.competencia, guideId: guide.id }));
-      await deps.markGuideOpenBySerpro({ guideId: guide.id });
+      const darf = await deps.comContextoSerpro(contexto, () => deps.reemitirDarfLp({ portalClientId: acao.portalClientId, competencia: guide.competencia, guideId: guide.id, recalculo }));
+      await deps.markGuideOpenBySerpro({ recalculo, guideId: guide.id });
       atualizada = await client.guide.findUnique({ where: { id: guide.id } });
       acrescimos = leituraDosAcrescimos(darf?.composicao, { ehCliente: true });
     } else {
       const result = await deps.comContextoSerpro(contexto, () => deps.capturePgdasGuideForCompany({
-        portalClientId: acao.portalClientId, competencia: guide.competencia, existingGuideId: guide.id, serviceId: SERPRO_PGDASD_SERVICE_COBRANCA,
+        portalClientId: acao.portalClientId, competencia: guide.competencia, existingGuideId: guide.id, recalculo, serviceId: SERPRO_PGDASD_SERVICE_COBRANCA,
       }));
-      await deps.markGuideOpenBySerpro({ guideId: result.guide.guideId });
+      await deps.markGuideOpenBySerpro({ recalculo, guideId: result.guide.guideId });
       atualizada = await client.guide.findUnique({ where: { id: result.guide.guideId } });
     }
     if (!atualizada) return { texto: "O pedido de recálculo foi processado, mas não consegui recuperar a guia para conferir valor e vencimento. Encaminhei para a equipe verificar antes de uma nova tentativa.", filaHumana: true, resultado: { guideId: guide.id, erro: "GUIA_ATUALIZADA_NAO_ENCONTRADA", conferenciaPendente: true } };

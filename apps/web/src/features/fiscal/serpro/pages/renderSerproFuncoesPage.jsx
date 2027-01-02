@@ -150,14 +150,16 @@ export function SerproFuncoesPage({ api, settings, settingsStatus, settingsError
       let firstError = null;
       let companyOk = 0;
       let lastMessage = null;
+      const detalhes = [];
       for (const o of ops) {
         const monthsForOp = o.useRange ? months : [null];
         for (const month of monthsForOp) {
           const res = await onRunOp(o.key, companyId, month);
+          const detalhe = o.label + (month ? " " + month : "") + ": " + (res?.message || "Consulta sem confirmação.");
           if (res?.procuracao) setProcuracoesAtualizadas(prev => ({ ...prev, [companyId]: { ...res.procuracao, vinculoConfirmado: true } }));
           if (["SERPRO_TETO_MENSAL_ESCRITORIO", "SERPRO_MEDICAO_INDISPONIVEL", "SERPRO_REGISTRO_INDETERMINADO"].includes(res?.code)) {
             setRunning(false);
-            setResults(prev => Object.fromEntries(Object.entries(prev).map(([id, item]) => [id, item.status === "running" ? { status: "erro", message: id === companyId ? res.message : "Não executado: lote interrompido." } : item])));
+            setResults(prev => Object.fromEntries(Object.entries(prev).map(([id, item]) => [id, item.status === "running" ? { status: "erro", message: id === companyId ? [firstError, ...detalhes, detalhe].filter(Boolean).join(" · ") : "Não executado: lote interrompido." } : item])));
             setLocalNotice({ type: "error", text: `Lote interrompido após ${done} ações concluídas. ${res.message}` });
             return;
           }
@@ -165,15 +167,16 @@ export function SerproFuncoesPage({ api, settings, settingsStatus, settingsError
           setProgress((p) => ({ ...p, done }));
           if (res?.message) lastMessage = res.message;
           if (res?.ok) companyOk += 1;
-          else if (!firstError) firstError = `${o.label}${month ? ` ${month}` : ""}: ${res?.message || "falha"}`;
+          if (o.key === "pagamento" || (o.key === "extrato" && !res?.ok)) detalhes.push(detalhe);
+          else if (!res?.ok && !firstError) firstError = detalhe;
         }
       }
-      if (firstError) {
+      if (firstError || companyOk < perCompany) {
         errCount += 1;
-        setResults((prev) => ({ ...prev, [companyId]: { status: "erro", message: firstError } }));
+        setResults((prev) => ({ ...prev, [companyId]: { status: "erro", message: [firstError, ...detalhes].filter(Boolean).join(" · ") } }));
       } else {
         okCount += 1;
-        setResults((prev) => ({ ...prev, [companyId]: { status: "ok", message: lastMessage || `${companyOk} operação(ões) ok` } }));
+        setResults((prev) => ({ ...prev, [companyId]: { status: "ok", message: detalhes.join(" · ") || lastMessage || `${companyOk} operação(ões) ok` } }));
       }
     }
 
@@ -181,7 +184,7 @@ export function SerproFuncoesPage({ api, settings, settingsStatus, settingsError
     setProgress({ done: 0, total: 0, op: null });
     setLocalNotice({
       type: errCount ? "error" : "info",
-      text: `Concluído: ${okCount} empresa(s) ok${errCount ? `, ${errCount} com erro (consulte os resultados)` : ""}.`,
+      text: `Concluído: ${okCount} empresa(s) ok${errCount ? `, ${errCount} com pendências ou erros (consulte os resultados)` : ""}.`,
     });
   }
 

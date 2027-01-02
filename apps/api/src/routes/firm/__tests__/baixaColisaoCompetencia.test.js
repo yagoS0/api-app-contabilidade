@@ -48,6 +48,9 @@ jest.mock("../../../application/accounting/fechamentoContabil.js", () => ({
 
 jest.mock("../../../infrastructure/db/prisma.js", () => {
   const tx = {
+    $queryRaw: jest.fn(async () => [{status:'ATIVA'}]),
+    user: { findUnique: jest.fn(async () => ({status:'active', accountType:'FIRM',role:'contador'})) },
+    companyFirmAccess: { findUnique: jest.fn(async () => null) },
     appSetting: { findUnique: jest.fn(async () => null) },
     accountingEntry: {
       updateMany: jest.fn(async () => ({ count: 1 })),
@@ -60,6 +63,7 @@ jest.mock("../../../infrastructure/db/prisma.js", () => {
   return {
     __tx: tx,
     prisma: {
+      guide: { findMany: jest.fn(async () => []) },
       accountingEntry: { findFirst: jest.fn() },
       portalClient: { findUnique: jest.fn(async () => ({ razao: "Empresa" })) },
       accountingEntryRule: { findFirst: jest.fn(async () => null) },

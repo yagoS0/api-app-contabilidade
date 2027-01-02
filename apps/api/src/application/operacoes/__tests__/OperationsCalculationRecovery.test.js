@@ -4,7 +4,8 @@ function fixture(){
  const key=`operations_calculation:${companyId}:${competencia}`,value={attemptId:requestId,companyId,competencia,status:'UNCERTAIN',proof:{context:'origin',inputHash:'input'},fs12Expected:{revisao:2,contextoRevisao:'context'},preparedReceita:100};
  const rows=new Map([[key,value],[`${key}:request:${requestId}`,value]]);
  const command={id:'cmd',tentativaId:'try',intencao:'SIMULAR',revisaoFs12:2,contextoHash:'context',esperado:{preparacao:{operationsRequestId:requestId}}};
- const db={user:{findUnique:jest.fn(async()=>({id:'user',role:'admin',status:'active'}))},appSetting:{findUnique:jest.fn(async({where})=>rows.has(where.key)?{value:rows.get(where.key)}:null),upsert:jest.fn(async({create,update})=>rows.set(create.key,update.value))},fs12Comando:{findUnique:jest.fn(async()=>command)},fs12ComandoCalculo:{findMany:jest.fn(async()=>[{comandoId:'cmd',vinculoId:'binding'}])},apuracaoSnapshot:{findUnique:jest.fn(async()=>({idempotencyKey:'calc'}))},$queryRaw:jest.fn(async()=>[])};db.$transaction=fn=>fn(db);
+ const db={companyFirmAccess: { findUnique: jest.fn(async () => ({ role: 'FIRM_ADMIN', status: 'ACTIVE' })) },
+    user:{findUnique:jest.fn(async()=>({id:'user',role: 'admin', accountType: 'FIRM', status:'active'}))},appSetting:{findUnique:jest.fn(async({where})=>rows.has(where.key)?{value:rows.get(where.key)}:null),upsert:jest.fn(async({create,update})=>rows.set(create.key,update.value))},fs12Comando:{findUnique:jest.fn(async()=>command)},fs12ComandoCalculo:{findMany:jest.fn(async()=>[{comandoId:'cmd',vinculoId:'binding'}])},apuracaoSnapshot:{findUnique:jest.fn(async()=>({idempotencyKey:'calc'}))},$queryRaw:jest.fn(async()=>[])};db.$transaction=fn=>fn(db);
  const recover=jest.fn(async()=>({ok:true,comandoId:'cmd',tentativaId:'try',operationsRequestId:requestId,calculoId:'calc',dasValor:6,snapshot:{idempotencyKey:'calc'}}));
  return {db,rows,key,command,recover,input:{companyId,competencia,userId:'user',requestId}};
 }

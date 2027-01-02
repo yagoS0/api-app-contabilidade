@@ -159,7 +159,7 @@ suite('448 PostgreSQL16 sintético, zero escrita no caso de uso', () => {
     await db.companyFirmAccess.update({ where: { companyId_userId: { companyId: f.id, userId: f.userId } }, data: { status: 'ACTIVE', role: 'ACCOUNTANT' } });
     actions.length = 0; expect((await avaliarComposicao(input, { auth: { user } })).classificacao).toBe('NAO_VERIFICAVEL');
     expect(actions.every(a => /\.(findMany|findUnique)$/.test(a))).toBe(true);
-    expect((await avaliarComposicao({ ...input, companyId: f.other }, { auth: { user: { ...user, role: 'admin' } } })).efeitosPermitidos).toEqual([]);
+    expect((await avaliarComposicao({ ...input, companyId: f.other }, { auth: { user: { ...user, role: 'admin', status:'active' } } })).efeitosPermitidos).toEqual([]);
   });
 
 });

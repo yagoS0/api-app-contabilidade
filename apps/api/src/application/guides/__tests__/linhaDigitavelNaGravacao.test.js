@@ -8,11 +8,14 @@
 // quatro colunas saem no `data` do Prisma → `toGuideResponse` as traduz em situação para o front.
 
 const mockCriados = [];
+jest.mock('../../../composition/grupoEstabelecimentosPgdas.js', () => ({ contextoInclusaoDasMensal: async ({ portalClientId }) => ({ portalClientIds: [portalClientId] }) }));
 const mockAtualizados = [];
 
 jest.mock("../../../infrastructure/db/prisma.js", () => ({
   prisma: {
+    $transaction: async fn => fn(require('../../../infrastructure/db/prisma.js').prisma),
     guide: {
+      findFirst: jest.fn(async () => null),
       updateMany: jest.fn(async ({ data }) => { mockAtualizados.push(data); return { count: 1 }; }),
       create: jest.fn(async ({ data }) => {
         mockCriados.push(data);
@@ -34,7 +37,7 @@ jest.mock("../../../infrastructure/db/prisma.js", () => ({
   },
 }));
 
-jest.mock("../../accounting/fechamentoContabil.js", () => ({ isMonthClosed: jest.fn(async () => false) }));
+jest.mock("../../accounting/fechamentoContabil.js", () => ({ isMonthClosed: jest.fn(async () => false), bloquearFechamentoContabil:jest.fn(async()=>{}) }));
 jest.mock("../../accounting/GuideToProvisionService.js", () => ({
   generateProvisionsFromGuide: jest.fn(async () => null),
 }));
@@ -124,10 +127,10 @@ describe("o funil grava a linha digitável", () => {
   test("recaptura conserva comprovante e não escreve sobre status, data ou autoria do pagamento", async () => {
     const { prisma } = require("../../../infrastructure/db/prisma.js");
     const comprovante = { total: 3000, principal: 3000, juros: 0, multa: 0, confiavel: true };
-    const anterior = { id: "g1", updatedAt: new Date("2026-09-01"), extracted: { comprovante, recalculoGuia: { guiaId: "g1" } } };
+    const anterior = { id: "g1", competencia: "2026-06", hash: "mesmo-pdf", updatedAt: new Date("2026-09-01"), extracted: { numeroDocumento: "novo", comprovante, recalculoGuia: { guiaId: "g1" } } };
     // Uma leitura do CAS e uma da resposta; e-mail só é lido no modo PRESERVE.
     prisma.guide.findUnique.mockResolvedValueOnce(anterior).mockResolvedValueOnce(anterior);
-    await chamar({ existingGuideId: "g1", extracted: { numeroDocumento: "novo" }, paymentStatus: "OPEN" });
+    await chamar({ existingGuideId: "g1", hash: "mesmo-pdf", extracted: { numeroDocumento: "novo" }, paymentStatus: "OPEN" });
     const data = mockAtualizados[0];
     expect(data.extracted).toMatchObject({ comprovante, numeroDocumento: "novo", recalculoGuia: { guiaId: "g1" } });
     for (const campo of ["paymentStatus", "paymentStatusSource", "paymentConfirmedAt", "paymentConfirmedByUserId", "valorOriginal", "baixada", "lancamentoId"]) expect(data).not.toHaveProperty(campo);
@@ -140,6 +143,7 @@ describe("o funil grava a linha digitável", () => {
     });
     await expect(chamar()).resolves.toBeTruthy();
     expect(mockCriados[0].linhaDigitavelMotivo).toBe("pdf_ilegivel");
+    expect(mockCriados[0]).toMatchObject({status:"ERROR",emailStatus:null,hash:null});
   });
 });
 
@@ -176,7 +180,8 @@ describe("o contrato que chega aos dois portais", () => {
 it('recaptura preserva aviso do recálculo sem conservar dados fiscais substituídos', async () => {
   const { prisma } = require('../../../infrastructure/db/prisma.js');
   const recalculoGuia = { guiaId: 'g1', recalculadoEm: '2026-09-18T12:00:00.000Z', valorAnterior: 1000, valorAtual: 1100 };
-  prisma.guide.findUnique.mockResolvedValueOnce({ extracted: { recalculoGuia, numeroDocumento: 'antigo' } });
+  prisma.guide.findUnique.mockResolvedValueOnce({ extracted: { recalculoGuia, numeroDocumento: 'antigo' } })
+    .mockResolvedValueOnce({ extracted: { recalculoGuia, numeroDocumento: 'antigo' } });
   await chamar({ existingGuideId: 'g1', extracted: { numeroDocumento: 'novo' } });
   expect(mockAtualizados[0].extracted).toEqual({ recalculoGuia, numeroDocumento: 'novo' });
 });

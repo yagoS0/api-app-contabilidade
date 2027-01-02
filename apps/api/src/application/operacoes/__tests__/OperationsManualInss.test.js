@@ -7,6 +7,7 @@ function database() {
     portalClient: { findMany: jest.fn(async ({ where }) => companies.filter(c => where.id.in.includes(c.id))) },
     company: { findMany: jest.fn(async () => [{ id: 'legacy-a', regimeTributario: 'SIMPLES' }, { id: 'legacy-b', regimeTributario: 'LUCRO_PRESUMIDO' }]) },
     guide: { findMany: jest.fn(async ({ where, select }) => guides.filter(g => where.portalClientId.in.includes(g.portalClientId) && g.competencia === where.competencia && g.tipo === where.tipo && !g.parcelamentoId && (!where.AND || g.pdfBytes?.length)).map(g => Object.fromEntries(Object.keys(select).map(k => [k, g[k]])))) },
+    user: { findUnique: jest.fn(async ({where}) => ({id:where.id, role:'accountant', accountType:'FIRM', status:'active'})) },
     companyFirmAccess: { findUnique: jest.fn(async () => ({ status: 'ACTIVE', role: 'ACCOUNTANT' })) },
     appSetting: { findMany: jest.fn(async ({ where }) => [...settings.values()].filter(s => where.key.in.includes(s.key))), findUnique: jest.fn(async ({ where }) => settings.get(where.key)), upsert: jest.fn(async ({ create }) => settings.set(create.key, create)), create: jest.fn(async ({ data }) => settings.set(data.key, data)) },
     $queryRaw: jest.fn(),
@@ -139,4 +140,21 @@ test.each([
   expect(JSON.stringify(guides)).toBe(before);
   const saved = await salvarInssManual(db, 'a', '2026-09', 'user', await inputFor(db, { state: state({ applicable: false, reason: 'Exceção mensal' }) }));
   expect(saved).toMatchObject({ status: 'DOCUMENT_REVIEW', applicabilityConflict: true, applicable: false });
+});
+
+test('INSS SERPRO mensal requer identidade e digest vinculados sem carregar PDF no painel', async () => {
+  const {db,guides,companies} = database();
+  const cnpj = companies[0].cnpj = '12345678000199', hash = 'f'.repeat(64);
+  const identidadeInss = {portalClientId:'a', cnpj, competencia:'2026-09', hash};
+  const g = guide({source:'SERPRO', hash, cnpj, extracted:{identidadeInss}});
+  guides.push(g);
+  const ler = async () => (await lerInssManual(db,'a','2026-09')).status;
+  expect(await ler()).toBe('DOCUMENT_AVAILABLE');
+  for (const alteracao of [{hash:'c'.repeat(64)},{portalClientId:'b'},{cnpj:'12345678000198'},{competencia:'2026-07'}]) {
+    g.extracted = {identidadeInss:{...identidadeInss,...alteracao}};
+    expect(await ler()).toBe('DOCUMENT_REVIEW');
+  }
+  g.extracted = {};
+  expect(await ler()).toBe('DOCUMENT_REVIEW');
+  expect(db.guide.findMany.mock.calls.every(([q])=>!q.select.pdfBytes)).toBe(true);
 });

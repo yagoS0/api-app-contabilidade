@@ -6,6 +6,8 @@ import { Modal } from "../../../components/ui/Modal";
 import { Button } from "../../../components/ui/Button";
 import { PANEL, fmtMoney } from '../../notas/components/notasStyles.shared.js';
 
+import { transmissaoPendente } from "./FluxoPgdasPanel";
+
 const STATUS_COR = { ok: "var(--success)", erro: "var(--danger)", pendente: PANEL.muted, processando: "var(--accent-cyan)" };
 
 export function BatchProgressModal({ api, jobId, onClose, onDone }) {
@@ -67,12 +69,12 @@ export function BatchProgressModal({ api, jobId, onClose, onDone }) {
             <div key={it.portalClientId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: 8, background: PANEL.field, borderRadius: 6, fontSize: "0.82rem" }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ overflowWrap: "anywhere", fontWeight: 500 }}>{it.razao}</div>
-                {it.erroMensagem && <div style={{ fontSize: "0.8125rem", color: "var(--danger)" }}>{it.erroMensagem}</div>}
-                {it.numeroDeclaracao && <div style={{ fontSize: "0.8125rem", color: PANEL.muted }}>decl. {it.numeroDeclaracao}</div>}
+                {(it.erroMensagem || transmissaoPendente(it)) && <div style={{ fontSize: "0.8125rem", color: "var(--danger)" }}>{transmissaoPendente(it) ? 'Transmissão aguardando confirmação.' : it.erroMensagem}</div>}
+                {!transmissaoPendente(it) && it.numeroDeclaracao && <div style={{ fontSize: "0.8125rem", color: PANEL.muted }}>decl. {it.numeroDeclaracao}</div>}
               </div>
               <div style={{ textAlign: "right" }}>
                 {it.dasValor != null && <div style={{ fontSize: "0.8125rem", color: PANEL.muted }}>{fmtMoney(it.dasValor)}</div>}
-                <span style={{ color: STATUS_COR[it.status] || PANEL.muted, fontWeight: 600, fontSize: "0.78rem" }}>{it.status}</span>
+                <span style={{ color: STATUS_COR[it.status] || PANEL.muted, fontWeight: 600, fontSize: "0.78rem" }}>{transmissaoPendente(it) ? 'Aguardando confirmação' : it.status}</span>
               </div>
             </div>
           ))}

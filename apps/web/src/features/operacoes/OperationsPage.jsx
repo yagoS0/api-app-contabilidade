@@ -1,3 +1,5 @@
+import { useRevisoesLocais, receitaLocal } from './useRevisoesLocais';
+export { estadoLocalCalculado } from './useRevisoesLocais';
 import { OperationsStageModal } from './OperationsStageModal';
 import { OperationsTablePagination } from './OperationsContextualTable';
 import { useOperationsTableContext, orderOperationsRows } from './useOperationsTableContext';
@@ -121,6 +123,9 @@ export function OperationsPage({ api, companies = EMPTY_COMPANIES, competencia, 
   const effectiveStageFilter = !stageFilterAvailable || stageFilter === 'error' && !attentionFilterAvailable ? 'all' : stageFilter;
   const filtered = sortedPanelRows.filter(r => `${nome(r.company)} ${r.company.cnpj || ''}`.toLocaleLowerCase('pt-BR').includes(query.toLocaleLowerCase('pt-BR'))).filter(r => effectiveStageFilter === 'all' || (effectiveStageFilter === 'done' ? r.axes[panel?.key] === true : effectiveStageFilter === 'pending' ? r.axes[panel?.key] === false : effectiveStageFilter === 'error' ? Boolean(r.operation?.blocked || r.operation?.execution?.status && r.operation.execution.status !== 'DONE') : r.axes[panel?.key] == null));
   const page = Math.min(tableContext.page, Math.max(0, Math.ceil(filtered.length / 30) - 1));
+  const localIds = JSON.stringify(stageOpen && panel.key === 'calculado' && !(panel.mode === 'all' && api?.getCompanyOperation) && !unavailable
+    ? filtered.slice(page * 30, page * 30 + 30).filter(row => (row.operation?.regime || row.company.regimeTributario) === 'SIMPLES').map(row => row.company.companyId) : []);
+  const { localStates, localContext } = useRevisoesLocais(api, competencia, localIds, companies);
   const approvalPanel = panel.mode === 'all' && (panel.key === 'confirmado' || panel.key === 'calculado' && api?.getCompanyOperation);
   const accountingPanel = panel && (CHECKLIST_OPERACOES.some(([k]) => k === panel.key) || panel.key === 'contabilizacao');
   const guidePanel = panel && ['guias', 'disponivel', 'enviado', 'pago'].includes(panel.key);
@@ -178,7 +183,7 @@ export function OperationsPage({ api, companies = EMPTY_COMPANIES, competencia, 
           {row.operation?.execution?.message && <p>{row.operation.execution.message}</p>}
         </>}</th>
         {compactCalculationPanel && <td className="operacoes-acao-curta"><Button size="sm" variant="secondary" aria-label={`Ver evidências de ${nome(row.company)}`} onClick={e => { calculationTrigger.current = e.currentTarget; setCalculationRow(row); }}>Detalhes</Button></td>}
-        {compactCalculationPanel ? <td>{statusText(row.axes[panel.key])}</td> : accountingPanel ? CHECKLIST_OPERACOES.map(([key]) => <td key={key}>{statusText(row.axes[key])}{row.fluxo.contabilizacao?.checklistAutomatico?.[key] ? ' · automática' : ''}</td>) : ['calculado','confirmado','transmitido'].map(key => <td key={key}>{statusText(row.axes[key])}</td>)}
+        {compactCalculationPanel ? <td>{statusText(row.axes[panel.key])}{panel.key === 'calculado' && <><small>{localStates[row.company.companyId]?.context === localContext ? localStates[row.company.companyId].text : null}</small><span aria-label="Receita individual">{receitaLocal(localStates[row.company.companyId]?.context === localContext ? localStates[row.company.companyId].local : null)}</span>{localStates[row.company.companyId]?.context === localContext && localStates[row.company.companyId].local?.papel === 'MATRIZ' && localStates[row.company.companyId].local.pendencias.some(p => p.motivo === 'CONSOLIDACAO_ACESSO_INCOMPLETO') && <small>Consolidação: acesso incompleto</small>}</>}</td> : accountingPanel ? CHECKLIST_OPERACOES.map(([key]) => <td key={key}>{statusText(row.axes[key])}{row.fluxo.contabilizacao?.checklistAutomatico?.[key] ? ' · automática' : ''}</td>) : ['calculado','confirmado','transmitido'].map(key => <td key={key}>{statusText(row.axes[key])}</td>)}
 
         {!compactCalculationPanel && <td>{accountingPanel ? <>{row.fluxo.contabilizacao?.conferenciaDesatualizada && <p role="status">Conferência desatualizada · revise a correção do mês fechado.</p>}</> : <><p>Revisão: {row.operation?.revision || 'A verificar'}</p>{row.operation?.blocked && <p role="alert">{row.operation.blocked}</p>}{row.operation?.execution?.message && <p>{row.operation.execution.message}</p>}<Button size="sm" variant="secondary" onClick={e => { calculationTrigger.current = e.currentTarget; setCalculationRow(row); }}>Ver evidências de {nome(row.company)}</Button></>}
           {!accountingPanel && <details><summary>Subetapas e evidências</summary><ul>{(row.fluxo.tarefas || []).map(t => <li key={t.chave}>{t.titulo} · {t.concluida ? 'Concluída' : 'Pendente'}{t.revisar ? ' · Revisar dados alterados' : ''}</li>)}</ul></details>}

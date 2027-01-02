@@ -1,5 +1,6 @@
 jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: {
-  $transaction: jest.fn(), guide: { findMany: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
+  companyFirmAccess:{findUnique:jest.fn()},
+  user:{findUnique:jest.fn()}, $transaction: jest.fn(), guide: { findMany: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
 } }));
 jest.mock('../GuideCompanyEmailService.js', () => ({ sendCompanyGuidesEmail: jest.fn() }));
 jest.mock('../GuiaParcelaEnvioGuard.js', () => ({ conferirParcelasParaEnvio: jest.fn() }));
@@ -19,6 +20,8 @@ const pedido = { portalClientId: ' empresa ', competencia: ' 2026-10 ', userId: 
 
 beforeEach(() => {
   jest.resetAllMocks();
+  prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
+  prisma.user.findUnique.mockResolvedValue({id:'42',role:'admin',status:'active',accountType:'FIRM'});
   prisma.guide.findMany.mockResolvedValue([]);
   prisma.guide.updateMany.mockResolvedValue({ count: 0 });
   prisma.$transaction.mockImplementation(fn => fn(prisma));
@@ -39,7 +42,7 @@ test('liberação normaliza entrada, confere todos os documentos e só escreve o
   expect(prisma.guide.findMany).toHaveBeenCalledWith({ where: { portalClientId: 'empresa', competencia: '2026-10', status: 'PROCESSED' } });
   expect(conferirParcelasParaEnvio).toHaveBeenCalledWith([pendente, liberada]);
   expect(prisma.guide.updateMany).toHaveBeenCalledTimes(1);
-  expect(prisma.guide.updateMany).toHaveBeenCalledWith({ where: { id: 'g', portalClientId: 'empresa', updatedAt: pendente.updatedAt,
+  expect(prisma.guide.updateMany).toHaveBeenCalledWith({ where: { id: 'g', portalClientId: 'empresa', tipo:pendente.tipo, hash:pendente.hash, updatedAt: pendente.updatedAt,
     competencia: '2026-10', status: 'PROCESSED', liberadaCliente: false }, data: { liberadaCliente: true, liberadaEm: expect.any(Date), liberadaPor: '42' } });
   expect(sendCompanyGuidesEmail).toHaveBeenCalledWith({ portalClientId: 'empresa', competencia: '2026-10' });
 });
@@ -90,8 +93,7 @@ test.each([null, { ...guia(), liberadaCliente: true }])('liberação individual 
   expect(await liberarGuiaCliente({ guideId: ' g ' })).toEqual({ liberadas: 0 });
   expect(prisma.guide.findUnique).toHaveBeenCalledWith({ where: { id: 'g' } });
   expect(conferirParcelasParaEnvio).toHaveBeenCalledWith(documento ? [documento] : []);
-  expect(prisma.guide.updateMany).toHaveBeenCalledWith({ where: { id: 'g', ...(documento ? { updatedAt: documento.updatedAt } : {}), status: 'PROCESSED', liberadaCliente: false },
-    data: { liberadaCliente: true, liberadaEm: expect.any(Date), liberadaPor: null } });
+  expect(prisma.guide.updateMany).not.toHaveBeenCalled();
   expect(sendCompanyGuidesEmail).not.toHaveBeenCalled();
 });
 

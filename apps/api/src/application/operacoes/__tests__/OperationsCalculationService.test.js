@@ -1,4 +1,5 @@
 const mockDownloadRbtBoundary = jest.fn();
+import * as fontesComposition from '../../../composition/fontesConferenciaFs12.js';
 const mockParseRbtBoundary = jest.fn();
 jest.mock('../../guides/GuideStorageService.js', () => ({ GuideStorageService: { create: () => ({ downloadBuffer: (...args) => mockDownloadRbtBoundary(...args) }) } }));
 jest.mock('pdf-parse/lib/pdf-parse.js', () => (...args) => mockParseRbtBoundary(...args));
@@ -20,12 +21,14 @@ function fixture() {
  }
  const audit = {empresa:{portalClientId:'a'},competencia:'2026-10',totalAchados:0,foraDaConferencia:{total:0},manutencao:{notasNaoLidas:0},perguntas:[1,2,3].map(id=>({id:String(id),situacao:'CONFERIDA',achados:[],naoAvaliadas:[]}))};
  const db = {
-  user:{findUnique:jest.fn(async()=>({id:'user',role:'admin',status:'active'}))},
+  companyFirmAccess: { findUnique: jest.fn(async () => ({ role: 'FIRM_ADMIN', status: 'ACTIVE' })) },
+    user:{findUnique:jest.fn(async()=>({id:'user',role: 'admin', accountType: 'FIRM', status:'active'}))},
   portalClient:{findUnique:jest.fn(async()=>({id:'a',companyId:'legacy',cnpj:'12345678000199',status:'ATIVA'}))},
   company:{findUnique:jest.fn(async()=>({regimeTributario:'SIMPLES'}))},
   regimeHistorico:{findMany:jest.fn(async()=>[{regime:'SIMPLES',vigenciaInicio:'2020-01-01'}])},
   cadastroFiscal:{findUnique:jest.fn(async()=>({regime:'SIMPLES_NACIONAL',regimeApuracao:'COMPETENCIA'}))},
   apuracaoSnapshot:{findUnique:jest.fn(async()=>snapshot)},
+  apuracaoFs12Revisao:{findFirst:jest.fn(async()=>null)},
   portalInvoice:{count:jest.fn(async()=>0)},
   appSetting:{findUnique:jest.fn(async({where})=>settings.has(where.key)?{value:settings.get(where.key)}:null),upsert:jest.fn(async({create,update})=>settings.set(create.key,update.value))},
   $queryRaw:jest.fn(async()=>[])
@@ -34,6 +37,19 @@ function fixture() {
  return {db,deps,settings,audit,setSnapshot:v=>snapshot=v};
 }
 async function command(f) {return {companyId:'a',competencia:'2026-10',userId:'user',requestId:'request-123',confirmCompetencia:'2026-10',expectedRevision:(await prepararCalculoOperacoes(f.db,'a','2026-10',f.deps)).revision};}
+
+test('prévia usa preparação consultiva e devolve impedimento fiscal sem permitir cálculo', async () => {
+ const f = fixture(), wrapper = jest.spyOn(fontesComposition, 'comFontesDaRevisaoFs12');
+ f.deps.autorId = 'user';
+ f.deps.fiscal = jest.fn(async () => ({ capacidades: { calcular: false }, impedimentos: [{ code: 'FS12_FONTES_ALTERADAS', mensagem: 'Confira as fontes alteradas da folha.' }], preparacao: { itens: [] } }));
+ try {
+  const result = await prepararCalculoOperacoes(f.db, 'a', '2026-11', f.deps);
+  expect(wrapper).toHaveBeenCalledWith({ portalClientId: 'a', competencia: '2026-11', autorId: 'user' }, { db: f.db, consulta: true }, expect.any(Function));
+  expect(result.canCalculate).toBe(false);
+  expect(result.blockers).toContain('Confira as fontes alteradas da folha.');
+  expect(f.deps.collect).not.toHaveBeenCalled(); expect(f.deps.calculate).not.toHaveBeenCalled();
+ } finally { wrapper.mockRestore(); }
+});
 
 test.each([true, false])('primeiro PA em lote exige coleta completa=%s antes de projetar receita corrente', async complete => {
  const f = fixture();

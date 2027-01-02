@@ -1,3 +1,4 @@
+import { exigirAcessoEnvioManual } from '../../composition/envioDas.js';
 import { conferirParcelasParaEnvio } from "./GuiaParcelaEnvioGuard.js";
 import { createHash } from "node:crypto";
 import { prisma } from "../../infrastructure/db/prisma.js";
@@ -72,6 +73,7 @@ export function createGuideReleaseBatchService(deps = {}) {
       try {
         // Revalida todos os documentos da empresa antes de qualquer ato nesta empresa.
         await conferir({ ...linha, portalClientIds: [linha.portalClientId] });
+        await exigirAcessoEnvioManual(db, userId, linha.portalClientId);
         if (linha.email.disponivel) {
           try {
             const out = await email({ portalClientId: linha.portalClientId, mesVencimento: linha.mesVencimento,
@@ -79,7 +81,7 @@ export function createGuideReleaseBatchService(deps = {}) {
             r.email = { ...out, tentado: true, ok: out.status === "sent", message: out.status === "sent" ? "E-mail enviado." : "E-mail não enviado. Confira o histórico." };
           } catch (err) {
             r.email = falha(err);
-            if (err.code === "CONFERENCIA_DIVERGENTE") throw err;
+            if (err.status === 403 || err.code === "CONFERENCIA_DIVERGENTE") throw err;
           }
         } else r.email = { ok: false, tentado: false, naoSeAplica: true, message: linha.email.mensagem };
 
@@ -90,6 +92,7 @@ export function createGuideReleaseBatchService(deps = {}) {
           if (!guide || assinaturaDocumento(guide) !== assinaturaDocumento(anterior)) throw loteAlterado();
           await conferirParcelasParaEnvio([guide], { client: db });
           if (!guide.liberadaCliente) {
+            await exigirAcessoEnvioManual(db, userId, linha.portalClientId);
             const upd = await db.guide.updateMany({ where: { id: guide.id, portalClientId: linha.portalClientId,
               updatedAt: guide.updatedAt, status: "PROCESSED", liberadaCliente: false },
               data: { liberadaCliente: true, liberadaEm: new Date(), liberadaPor: userId || null } });
@@ -111,6 +114,7 @@ export function createGuideReleaseBatchService(deps = {}) {
             const atual = await db.guide.findFirst({ where: { id: guide.id, portalClientId: linha.portalClientId }, select: SELECT_GUIA_PARA_ENVIO });
             if (!atual || assinaturaDocumento(atual) !== assinaturaDocumento(anterior)) throw loteAlterado();
             // A reserva do transportador é por guia/canal/destinatário. Nunca força reenvio.
+            await exigirAcessoEnvioManual(db, userId, linha.portalClientId);
             whatsappIniciado = true;
             const out = await whatsapp({ guide: atual, sequencia: sequencias.get(atual.id), destinatarios: alvos, canal, log, reenviar: false });
             r.whatsapp.push({ ...out, guideId: guide.id, tentado: true,

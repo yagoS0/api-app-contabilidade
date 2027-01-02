@@ -1,6 +1,6 @@
 import { chaveDecisaoRbt12, prefixoDecisoesRbt12, erroDecisaoRbt12 } from '../../domain/decisaoComposicaoRbt12.js';
 import { transacaoCoordenadaFs12 } from './coordenacaoFs12.js';
-import { administradorGlobal, avaliarAcessoEmpresaEscritorio } from '../../../identity/public.js';
+import { avaliarAcessoEmpresaEscritorio } from '../../../identity/public.js';
 
 const ler = async (db, key) => (await db.appSetting.findUnique({ where: { key } }))?.value || null;
 export async function lerDecisoesRbt12(db, entrada) {
@@ -25,7 +25,7 @@ export function transacionarDecisaoRbt12(db, comReserva, consultar) {
         await tx.$queryRaw`SELECT id FROM "CompanyFirmAccess" WHERE "userId" = ${e.autorId} AND "companyId" = ${e.portalClientId} FOR SHARE`;
         const user = await tx.user.findUnique({ where: { id: e.autorId } });
         const link = await tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId: e.portalClientId, userId: e.autorId } } });
-        if (user?.status !== 'active' || (!administradorGlobal(user) && String(user.accountType || '').toUpperCase() !== 'FIRM')) throw erroDecisaoRbt12('RBT12_ACESSO_NEGADO', 'Acesso não autorizado.', 403);
+        if (user?.status !== 'active' || (String(user.accountType || '').toUpperCase() !== 'FIRM')) throw erroDecisaoRbt12('RBT12_ACESSO_NEGADO', 'Acesso não autorizado.', 403);
         const acesso = avaliarAcessoEmpresaEscritorio({ user, link, minRole: 'ACCOUNTANT' });
         if (acesso.error) throw erroDecisaoRbt12(acesso.error, 'Acesso não autorizado.', acesso.status);
         if (!await tx.portalClient.findUnique({ where: { id: e.portalClientId } })) throw erroDecisaoRbt12('RBT12_EMPRESA_AUSENTE', 'Empresa não encontrada.', 404);

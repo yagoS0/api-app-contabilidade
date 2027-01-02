@@ -4,13 +4,14 @@ import { PgdasSimulacaoService, buildDeclaracaoPayload } from '../PgdasSimulacao
 import { SerproPgdasdService } from '../SerproPgdasdService.js';
 import { assinaturasSimulacao } from '../../../notas/apuracao/v2/PeriodosRecusadosService.js';
 import { createHash } from 'node:crypto';
-import { autorizarChamada, autorizarDespacho, concluirChamada } from '../SerproCallGuard.js';
+import { autorizarChamada, autorizarDespacho, concluirChamada, reservaDocumentoDas } from '../SerproCallGuard.js';
 import { lerResposta, guardarResposta } from '../SerproRespostaCache.js';
 jest.mock('axios', () => ({ request: jest.fn(), isAxiosError: () => false }));
-jest.mock('../SerproCallGuard.js', () => ({ autorizarChamada: jest.fn(), autorizarDespacho: jest.fn(), concluirChamada: jest.fn() }));
+jest.mock('../SerproCallGuard.js', () => ({ autorizarChamada: jest.fn(), autorizarDespacho: jest.fn(), concluirChamada: jest.fn(), reservaDocumentoDas: jest.fn(async () => null) }));
 jest.mock('../SerproRespostaCache.js', () => ({ lerResposta: jest.fn(), guardarResposta: jest.fn(), chaveResposta: () => 'assinatura-canonica-local' }));
 jest.mock('../SerproRuntimeSettings.js', () => ({ getResolvedSerproCredentials: jest.fn(async () => ({ baseUrl: 'https://invalid.test', timeoutMs: 1000 })) }));
-jest.mock('../../automacaoCicloFiscalContext.js', () => ({ conferirTransporteCicloFiscal: jest.fn(), conferirContribuinteCicloFiscal: jest.fn() }));
+// These transport/cache scenarios have no automatic DAS job; keep null after resetAllMocks.
+jest.mock('../../automacaoCicloFiscalContext.js', () => ({ execucaoDasAutomaticaAtual: () => null, conferirTransporteCicloFiscal: jest.fn(), conferirContribuinteCicloFiscal: jest.fn() }));
 const payload = dados => ({ pedidoDados: { idSistema: 'PGDASD', idServico: 'TRANSDECLARACAO11', dados: JSON.stringify(dados) } });
 let auth, client;
 beforeEach(() => {
@@ -35,11 +36,34 @@ test.each([{ pa: 202610 }, { _periodoApuracao: '202610' }])('legado %j mantém c
   await expect(client.post('/Declarar', payload(dados))).resolves.toEqual({ salvo: true });
   expect(lerResposta).toHaveBeenCalledTimes(1);
 });
-test.each(['CONSDECLARACAO13', 'GERARDAS12', 'GERARDASCOBRANCA17'])('serviço documental %s preservado', async idServico => {
-  const p = payload({ pa: 202611 }); p.pedidoDados.idServico = idServico;
+test('serviço documental CONSDECLARACAO13 preservado', async () => {
+  const p = payload({ pa: 202611 }); p.pedidoDados.idServico = 'CONSDECLARACAO13';
   lerResposta.mockResolvedValue({ documento: true });
   await expect(client.post('/Consultar', p)).resolves.toEqual({ documento: true });
+  expect(axios.request).not.toHaveBeenCalled();
 });
+
+test.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('cache legado %s sem reserva recusa antes de efeitos documentais', async idServico => {
+  const p = payload({ pa: 202611 }); p.pedidoDados.idServico = idServico;
+  lerResposta.mockResolvedValue({ resposta: { documento: true }, reservaId: null });
+  const validarDocumento = jest.fn(async resposta => resposta);
+  await expect(client.post('/Consultar', p, { validarDocumento })).rejects.toMatchObject({ code: 'SERPRO_REGISTRO_INDETERMINADO', status: 409 });
+  for (const fn of [validarDocumento, reservaDocumentoDas, autorizarChamada, autorizarDespacho, concluirChamada, guardarResposta, auth.authenticate, axios.request]) expect(fn).not.toHaveBeenCalled();
+});
+
+test.each(['GERARDAS12', 'GERARDASCOBRANCA17'])('serviço documental %s com origem identificada preservado', async idServico => {
+  const p = payload({ pa: 202611 }); p.pedidoDados.idServico = idServico;
+  // Transport boundary double: origin validation itself is covered by PostgreSQL tests.
+  const resposta = { documento: true }, reserva = { id: 'reserva-' + idServico, status: 'ok' };
+  lerResposta.mockResolvedValue({ resposta, reservaId: reserva.id });
+  reservaDocumentoDas.mockResolvedValue(reserva);
+  const validarDocumento = jest.fn(async documento => documento);
+  await expect(client.post('/Consultar', p, { validarDocumento })).resolves.toEqual(resposta);
+  expect(reservaDocumentoDas).toHaveBeenCalledWith(p, '/Consultar', undefined, { reservaId: reserva.id, resposta });
+  expect(validarDocumento).toHaveBeenCalledWith(resposta, { reservaId: reserva.id, payload: p, rota: '/Consultar' });
+  for (const fn of [autorizarChamada, autorizarDespacho, concluirChamada, guardarResposta, auth.authenticate, axios.request]) expect(fn).not.toHaveBeenCalled();
+});
+
 test.each(['simular', 'transmitir'])('%s direto recusa antes do builder e adaptador injetado', async metodo => {
   const transmitirDeclaracao = jest.fn();
   const service = new PgdasSimulacaoService({ pgdasService: { transmitirDeclaracao } });

@@ -1,3 +1,9 @@
+import { revisaoConferenciaDas } from '../../../modules/fiscal/publicPgdas.js';
+function conferirManualFixture(guia, numeroDeclaracao = '123') {
+ guia.extracted = {...(guia.extracted || {}), conferenciaManualDas:{autorId:'contador-sintetico',
+ conferidaEm:'2026-12-16T00:00:00.001Z',numeroDeclaracao,revisao:revisaoConferenciaDas(guia)}};
+ return guia;
+}
 import { createHash } from 'node:crypto';
 import { enviarDocumentoGuiaWhatsapp, revisaoDocumentoGuia } from '../EnvioDocumentoGuiaWhatsappService.js';
 import { registrarEnvio, marcarEnviando, marcarEnviado, marcarFalhou, marcarIndeterminado } from '../../guides/EnvioGuiaService.js';
@@ -5,14 +11,23 @@ jest.mock('../../guides/EnvioGuiaService.js', () => ({
   registrarEnvio: jest.fn(), materializarEnvioDeEmailLegado: jest.fn(), marcarEnviando: jest.fn(),
   marcarEnviado: jest.fn(), marcarFalhou: jest.fn(), marcarIndeterminado: jest.fn(),
 }));
-const conteudo = Buffer.from('%PDF-1.4 synthetic');
+import PDFDocument from 'pdfkit';
+let conteudo;
+beforeAll(async () => { conteudo = await new Promise(resolve => { const doc = new PDFDocument({compress:false}), partes=[];
+  doc.on('data', p=>partes.push(p)); doc.on('end',()=>resolve(Buffer.concat(partes)));
+  doc.text('CNPJ: 11222333000181\nPeriodo de Apuracao: 09/2026\nNumero Declaracao: 123'); doc.end(); }); });
 function setup() {
   const records = new Map();
-  const guide = { id: 'g', portalClientId: 'c', tipo: 'SIMPLES', competencia: '2026-09', valor: 100,
-    vencimento: '2026-10-20', hash: createHash('sha256').update(conteudo).digest('hex'), liberadaCliente: true, status: 'PROCESSED' };
+  const guide = { id: 'g', portalClientId: 'c', source: 'LOCAL', tipo: 'SIMPLES', competencia: '2026-09', valor: 100,
+    updatedAt:new Date('2026-12-16T00:00:00.001Z'), pdfBytes:conteudo, vencimento: '2026-10-20', hash: createHash('sha256').update(conteudo).digest('hex'), liberadaCliente: true, status: 'PROCESSED' };
+  conferirManualFixture(guide);
   const conversa = { id: 'conv', portalClientId: 'c', telefoneE164: '5511000000000' };
-  const client = { mensagemWhatsapp: { findUnique: jest.fn(async () => ({ id: 'entrada', conversaId: 'conv', direcao: 'in' })) }, guide: { findFirst: jest.fn(async () => guide), findUnique: jest.fn(async () => guide), updateMany: jest.fn(async () => ({ count: 1 })) },
-    appSetting: { create: jest.fn(async ({ data }) => { if (records.has(data.key)) throw Object.assign(Error(), { code: 'P2002' }); records.set(data.key, data.value); }),
+  const client = { $queryRaw:jest.fn(async(sql,key)=>{
+    if(!sql.join('').includes('INSERT INTO "AppSetting"') || !key?.startsWith('fs12_coord_v1:'))throw Error('SQL não suportado pela fixture');
+    return [{value:{v:1,revision:1}}];
+  }), apuracaoSnapshot:{findUnique:async()=>null}, portalClient: { findUnique:async()=>({ id:guide.portalClientId, cnpj:'11222333000181' }) },
+    companyMonthlyCircular: { findUnique:async()=>({ portalClientId:guide.portalClientId, competencia:'2026-09', pgdasNumeroDeclaracao:'123', updatedAt:new Date('2026-12-16T00:00:00.001Z') }) }, mensagemWhatsapp: { findUnique: jest.fn(async () => ({ id: 'entrada', conversaId: 'conv', direcao: 'in' })) }, guide: { findFirst: jest.fn(async () => guide), findUnique: jest.fn(async () => guide), updateMany: jest.fn(async () => ({ count: 1 })) },
+    appSetting: { findMany:async()=>[], create: jest.fn(async ({ data }) => { if (records.has(data.key)) throw Object.assign(Error(), { code: 'P2002' }); records.set(data.key, data.value); }),
       update: jest.fn(async ({ where, data }) => { records.set(where.key, data.value); }) } };
   const documento = { guideId: 'g', mensagemEntradaId: 'entrada', conteudo, nomeArquivo: 'guia.pdf', revisao: revisaoDocumentoGuia(guide) };
   const antesDeEnviar = jest.fn();
@@ -105,4 +120,13 @@ test('sem atendimento, mensagem de segmento neutro não autoriza empresa', async
   const f = setup(); f.client.mensagemWhatsapp.findUnique.mockResolvedValue({ id: 'entrada', conversaId: 'neutra', direcao: 'in' });
   await expect(f.run()).rejects.toMatchObject({ code: 'GUIA_ENVIO_SEM_ORIGEM' });
   expect(f.records.size).toBe(0); expect(f.transporte).not.toHaveBeenCalled();
+});
+
+// Residual005: unchanged guide bytes do not prove that the declaration is still current.
+test.each([false,true])('005 declaration changes after reservation=%s',async changed=>{
+ const f=setup();f.guide.source='SERPRO';f.guide.pdfBytes=conteudo;f.guide.extracted={custodiaDas:{numeroDeclaracao:'A',portalClientId:'c',competencia:f.guide.competencia,hash:f.guide.hash}};
+ let current='A';f.client.companyMonthlyCircular={findUnique:jest.fn(async()=>({portalClientId:'c',competencia:f.guide.competencia,updatedAt:f.guide.updatedAt,pgdasNumeroDeclaracao:current}))};
+ f.prepararHistorico.mockImplementation(async()=>{if(changed)current='B';});
+ if(changed){await expect(f.run()).rejects.toMatchObject({code:'SN_DAS_DESATUALIZADO'});expect(f.transporte).not.toHaveBeenCalled();expect(marcarFalhou).toHaveBeenCalled();}
+ else {await f.run();expect(f.transporte).toHaveBeenCalledTimes(1);}
 });

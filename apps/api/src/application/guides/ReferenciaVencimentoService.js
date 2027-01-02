@@ -1,3 +1,4 @@
+import { avaliarAcessoEmpresaEscritorio, papelEscritorio } from '../../modules/identity/public.js';
 import { randomUUID } from 'node:crypto';
 import { comandoReferencia, dataCivilReferencia, dtoReferencia, erroReferencia, hashComandoReferencia, identidadeReferencia } from './ReferenciaVencimentoPolicy.js';
 
@@ -5,12 +6,10 @@ async function autorizar(tx, companyId, userId, write) {
   // Identidade vem da sessão; papel e vínculo são relidos inclusive antes do replay.
   const user = await tx.user.findUnique({ where: { id: userId }, select: { role: true, status: true, accountType: true } });
   if (!user || String(user.status).toLowerCase() !== 'active') throw erroReferencia('ACCESS_CHANGED', 'Seu acesso precisa ser conferido.', 403);
-  if (String(user.role).toLowerCase() !== 'admin') {
-    if (user.accountType !== 'FIRM') throw erroReferencia('ACCESS_CHANGED', 'Acesso interno necessário.', 403);
-    const access = await tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId } } });
-    if (access?.status !== 'ACTIVE' || !(write ? ['ACCOUNTANT', 'FIRM_ADMIN'] : ['STAFF', 'ACCOUNTANT', 'FIRM_ADMIN']).includes(access.role)) {
-      throw erroReferencia('ACCESS_CHANGED', 'Seu vínculo não permite esta ação na empresa.', 403);
-    }
+  if (user.accountType !== 'FIRM') throw erroReferencia('ACCESS_CHANGED', 'Acesso interno necessário.', 403);
+  const link = papelEscritorio(user) ? null : await tx.companyFirmAccess.findUnique({ where: { companyId_userId: { companyId, userId } } });
+  if (!avaliarAcessoEmpresaEscritorio({ user, link, minRole: write ? 'ACCOUNTANT' : 'STAFF' }).access) {
+    throw erroReferencia('ACCESS_CHANGED', 'Seu vínculo não permite esta ação na empresa.', 403);
   }
   if (!await tx.portalClient.findUnique({ where: { id: companyId }, select: { id: true } })) throw erroReferencia('COMPANY_NOT_FOUND', 'Empresa não encontrada.', 404);
 }

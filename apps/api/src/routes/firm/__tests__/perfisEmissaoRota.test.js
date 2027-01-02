@@ -61,7 +61,7 @@ import { prisma as prismaMock } from "../../../infrastructure/db/prisma.js";
 
 const PORTAL_ID = "portal-1";
 const COMPANY_LEGACY_ID = "company-legacy-1";
-const CONTADOR = { id: "user-firm-1", role: "admin", accountType: "FIRM", email: "c@e.com" };
+const CONTADOR = { id: "user-firm-1", role: "admin", status: "active", accountType: "FIRM", email: "c@e.com" };
 
 const COMPANY = {
   codigoServicoNacional: "171901",

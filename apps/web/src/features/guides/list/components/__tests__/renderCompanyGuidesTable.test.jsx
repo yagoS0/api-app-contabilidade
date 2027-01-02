@@ -57,7 +57,7 @@ function guiaDoDas(over = {}) {
 
 function guiaDaParcela(over = {}) {
   return guiaDoDas({
-    guideId: "g-parc",
+    guideId: "g-parc", updatedAt: "2026-12-29T15:00:00.000Z", hash: "pdf-parcela",
     parcelamentoId: "p1",
     parcelamentoTipo: "PARCSN",
     parcelamentoNumero: "1234567",
@@ -242,7 +242,7 @@ describe("As outras ações da barra seguem valendo para a parcela", () => {
     const btn = screen.getByRole("button", { name: "Confirmar pagamento" });
     expect(btn).toBeEnabled();
     fireEvent.click(btn);
-    expect(props.onConfirmGuidePayment).toHaveBeenCalledWith("g-parc");
+    expect(props.onConfirmGuidePayment).toHaveBeenCalledWith("g-parc", { updatedAt: "2026-12-29T15:00:00.000Z", hash: "pdf-parcela" });
   });
 
   it("Liberar ao cliente envia o PDF DESTA linha — numa parcela, o DAS da parcela", () => {
@@ -314,4 +314,19 @@ describe("coluna Vencimento", () => {
     renderTabela([guiaDoDas({ competencia: "2026-02", vencimento: "2026-03-20T00:00:00.000Z" })], { competencia: "2026-02" });
     expect(screen.getByText("20/03/2026")).toBeInTheDocument();
   });
+});
+
+
+test.each(['RETIFICACAO_PENDENTE','ATUALIZAR_DAS'])('disponibilidade DAS %s impede envio individual e lote sem atingir INSS', async estado => {
+  const das = guiaDoDas({envioDas:{estado,origem:'MANUAL'}});
+  const inss = guiaDoDas({guideId:'inss',tipo:'INSS'});
+  const onLiberarGuias = jest.fn(async () => []);
+  const props = renderTabela([das,inss], {onLiberarGuias});
+  const caixas = screen.getAllByRole('checkbox',{name:/^Selecionar guia/});
+  fireEvent.click(caixas[0]);
+  expect(screen.getByRole('button',{name:estado === 'RETIFICACAO_PENDENTE' ? 'Retificação pendente' : 'Atualizar DAS'})).toBeDisabled();
+  fireEvent.click(caixas[1]);
+  fireEvent.click(screen.getByRole('button',{name:'Enviar disponíveis (1)'}));
+  await waitFor(() => expect(onLiberarGuias).toHaveBeenCalledWith([expect.objectContaining({guideId:'inss'})]));
+  expect(props.onLiberarGuia).not.toHaveBeenCalled();
 });

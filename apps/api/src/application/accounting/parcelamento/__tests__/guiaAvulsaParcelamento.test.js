@@ -21,6 +21,14 @@ test("subir parcela avulsa não inventa número, calendário, saldo ou provisão
   expect(result).not.toHaveProperty("aberturaEntryId");
   expect(tx.parcela.create).not.toHaveBeenCalled();
 });
+test('016 nova referência religa somente prestação cuja guia anterior está cancelada',async()=>{
+  const candidato={id:'prestacao-antiga',guiaId:'cancelada',updatedAt:new Date(),numeroParcela:3,origem:'GUIA'};
+  const {tx,guide}=contexto({parcelamentoId:'contrato',parcelamento:destino,parcela:null,paymentStatus:'OPEN',extracted:{}},candidato);
+  tx.guide.findFirst.mockImplementation(async({where})=>where.status==='CANCELLED'?{id:'cancelada',status:'CANCELLED'}:guide);
+  await vincularGuiaParcelamentoTx(tx,{portalClientId:'empresa',guideId:'g',parcelamentoId:'contrato',numeroParcela:3});
+  expect(tx.parcela.updateMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({id:candidato.id,guiaId:'cancelada'}),data:{guiaId:'g',origem:'GUIA'}}));
+  expect(tx.parcela.deleteMany).not.toHaveBeenCalled();
+});
 test("guia normal não passa a ser parcelamento por inferência", async () => {
   const { tx } = contexto();
   expect(await prepararParcelamentoDaGuia({ portalClientId: "empresa", metadata: { tipo: "SIMPLES" }, client: tx })).toBeNull();

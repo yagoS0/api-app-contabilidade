@@ -51,6 +51,41 @@ suite('B32 immutable FS12 calculation evidence, PostgreSQL only', () => {
   });
   afterAll(async () => { await db?.$disconnect(); await other?.$disconnect(); });
 
+  test('fontes: rollback conjunto, replay concorrente e revalidação sem exigir prova da revisão manual', async () => {
+    const f = await fixture();
+    const prova = { versao: 1, origem: 'CONFERENCIA_HUMANA_DOCUMENTAL', ...f.identidade,
+      fontesHash: 'a'.repeat(64), meses: ['2026-11'], selecao: { versao: 1, confirmado: true }, documentos: [],
+      resultado: { completa: true, serie: [{ mes: '2026-11', valorCentavos: 137 }] } };
+    const conferirFontes = jest.fn(async () => prova);
+    await prepararFs12ParaNovoCalculo(f.identidade, persist({ conferirFontes }));
+    expect(conferirFontes).not.toHaveBeenCalled();
+    const command = { ...f.identidade, serie: prova.resultado.serie, fontes: { ...prova.selecao, fontesHash: prova.fontesHash },
+      revisaoEsperada: 1, chaveIdempotencia: randomUUID(), contextoRevisao: f.revisao.contextoRevisao, motivo: 'Synthetic documented review' };
+    const withFailure = { $transaction: (run, options) => db.$transaction(tx => run(new Proxy(tx, { get(target, prop) {
+      if (prop === 'appSetting') return new Proxy(target.appSetting, { get(model, method) {
+        if (method === 'create') return async args => { const r = await model.create(args); if (args.data.key.startsWith('fs12_fontes_revisao:')) throw Error('SYNTHETIC_FAILURE_AFTER_SOURCES'); return r; };
+        const value = model[method]; return typeof value === 'function' ? value.bind(model) : value;
+      } });
+      const value = target[prop]; return typeof value === 'function' ? value.bind(target) : value;
+    } })), options) };
+    await expect(confirmarFs12DaApuracao(command, criarPersistenciaFs12(withFailure, { conferirFontes }))).rejects.toThrow('SYNTHETIC_FAILURE_AFTER_SOURCES');
+    expect(await db.apuracaoFs12Revisao.count({ where: { portalClientId: f.portal.id } })).toBe(1);
+    const fontesWhere = { key: { startsWith: 'fs12_fontes_revisao:' }, value: { path: ['portalClientId'], equals: f.portal.id } };
+    expect(await db.appSetting.count({ where: fontesWhere })).toBe(0);
+    const results = await Promise.all([
+      confirmarFs12DaApuracao(command, criarPersistenciaFs12(db, { conferirFontes })),
+      confirmarFs12DaApuracao(command, criarPersistenciaFs12(other, { conferirFontes })),
+    ]);
+    expect(results[0].confirmacao.id).toBe(results[1].confirmacao.id);
+    expect(results.filter(r => r.replay)).toHaveLength(1);
+    expect(await db.apuracaoFs12Revisao.count({ where: { portalClientId: f.portal.id } })).toBe(2);
+    expect(await db.appSetting.count({ where: fontesWhere })).toBe(1);
+    expect((await prepararFs12ParaNovoCalculo(f.identidade, persist({ conferirFontes }))).serie).toEqual(prova.resultado.serie);
+    prova.fontesHash = 'b'.repeat(64);
+    await expect(prepararFs12ParaNovoCalculo(f.identidade, persist({ conferirFontes }))).rejects.toMatchObject({ code: 'FS12_CALCULO_CONFLITO' });
+    expect((await db.apuracaoFs12Revisao.findUnique({ where: { id: f.revisao.id } })).serie).toEqual(f.revisao.serie);
+  });
+
   test('exact frozen envelope, replay, re-opening/history and SQL immutability', async () => {
     const f = await fixture();
     const first = await vincularFs12AoCalculo(f.entrada, persist());

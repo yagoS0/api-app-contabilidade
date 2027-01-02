@@ -1,3 +1,4 @@
+jest.mock('../autorizarEscritaUpload.js',()=>({autorizarEscritaUpload:jest.fn(async()=>{})}));
 jest.mock("../../../infrastructure/db/prisma.js", () => {
   const store = { guide: null, contrato: null, parcela: null };
   const client = {
@@ -19,7 +20,7 @@ jest.mock("../../../infrastructure/db/prisma.js", () => {
 });
 jest.mock("../GuideRuntimeSettings.js", () => ({ getGuideRuntimeSettings: jest.fn(async () => ({ pdfReaderUrl: "mock" })) }));
 jest.mock("../GuideParserClient.js", () => ({ GuideParserClient: { create: () => ({ parsePdf: async () => ({ tipo: "SIMPLES", competencia: "2026-09", valor: 100, vencimento: "2026-09-20", cnpj: "12345678000199" }) }) } }));
-jest.mock("../../accounting/fechamentoContabil.js", () => ({ isMonthClosed: jest.fn(async () => false) }));
+jest.mock("../../accounting/fechamentoContabil.js", () => ({ ...jest.requireActual("../../accounting/fechamentoContabil.js"), bloquearFechamentoContabil:jest.fn(async()=>{}), isMonthClosed: jest.fn(async () => false) }));
 jest.mock("../lerLinhaDigitavelDoPdf.js", () => ({ lerLinhaDigitavelDoPdf: jest.fn(async () => ({})), situacaoDaLinhaDigitavel: jest.fn(() => ({})), NAO_TENTADA: {} }));
 jest.mock("../../accounting/GuideToProvisionService.js", () => ({ generateProvisionsFromGuide: jest.fn(async () => ({})) }));
 import { uploadGuideForPortalClient } from "../GuideUploadService.js";

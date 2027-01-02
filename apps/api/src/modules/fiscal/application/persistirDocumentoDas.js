@@ -2,6 +2,9 @@
 // de Guias conservam a consulta e o funil de escrita legados, sem nova política.
 export async function persistirDocumentoDas({
   existingGuideId,
+  snapshotEsperado,
+  autorizarEscrita,
+  autorIdRecuperacao,
   portalClient,
   mapped,
   sourceFileId,
@@ -24,6 +27,9 @@ export async function persistirDocumentoDas({
     : { paymentStatus: "OPEN" };
 
   const guide = await createOrUpdateGuideFromProcessing({
+    autorIdRecuperacao,
+    ...(snapshotEsperado && { snapshotEsperado, autorizarEscrita }),
+    atualizacaoDaReferencia: Boolean(existingGuideId),
     existingGuideId: existingGuideId || existingGuide?.id || null,
     portalClientId: portalClient.id,
     legacyCompanyId: portalClient.companyId || null,
@@ -36,15 +42,19 @@ export async function persistirDocumentoDas({
     driveFinalFileId: null,
     pdfBytes: mapped.pdfBuffer,
     hash: hashPdf(mapped.pdfBuffer),
-    status: "PROCESSED",
+    status: "PENDING",
     errors: [],
     ...preservedPayment,
-    emailStatusOverride,
+    emailStatusOverride: undefined,
     serproLastCheckedAt: now,
     serproLastCheckResult: labels.checkResult,
     serproLastSeenAt: now,
     serproService: resolvedServiceId,
     extracted: {
+      preparacaoCustodiaDas: true,
+      ...(mapped.acaoInclusaoDas ? { acaoInclusaoDas: mapped.acaoInclusaoDas } : {}),
+      ...(mapped.execucaoSistema ? { execucaoSistema: mapped.execucaoSistema } : {}),
+      emailStatusAposCustodia: emailStatusOverride || null,
       integrationSource: "SERPRO_PGDASD",
       sistema: "PGDASD",
       servico: resolvedServiceId,
@@ -54,6 +64,7 @@ export async function persistirDocumentoDas({
       contribuinteCnpj: portalClient.cnpj,
       referencia: normalizedCompetencia,
       rawPayload: mapped.rawPayload,
+      ...(mapped.operacaoDas ? {operacaoDas:mapped.operacaoDas} : {}),
     },
   });
 

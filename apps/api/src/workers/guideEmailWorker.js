@@ -1,9 +1,13 @@
+import { exigirAceiteIntegralEmail } from '../modules/communication/public.js';
+import { exigirAcessoEnvioManual, conferirEnvioDasAntesEfeito } from '../composition/envioDas.js';
+import { exigirCustodiaDasVigente } from '../composition/custodiaSn.js';
 import { conferirParcelasParaEnvio, bloqueioEnvioParcela, SELECT_PARCELA_ENVIO } from "../application/guides/GuiaParcelaEnvioGuard.js";
+import { pedidoManualEnvioAtual } from '../application/tasks/ManualTaskService.js';
 import { log } from "../config.js";
 import { conferirAutomacaoCicloFiscal } from '../application/fiscal/AutomacaoCicloFiscalService.js';
 import { comAutomacaoCicloFiscal, comAutomacaoEmpresa, conferirContextoCicloFiscal } from '../application/fiscal/automacaoCicloFiscalContext.js';
 import { prisma } from "../infrastructure/db/prisma.js";
-import { reservarSemEntregaExterna } from '../application/guides/EntregaExternaGuiaService.js';
+import { desfazerReservaEmailNegada, documentoValido, reservarSemEntregaExterna } from '../application/guides/EntregaExternaGuiaService.js';
 import { getGuidePdfBuffer } from "../application/guides/GuideService.js";
 import { EmailService } from "../infrastructure/mail/EmailService.js";
 import { releaseGuideLock, tryAcquireGuideLock } from "../application/guides/GuideLockService.js";
@@ -63,7 +67,19 @@ function escapeHtml(text) {
     .replace(/"/g, "&quot;");
 }
 
-async function processOneGuide({ guide, emailService, operationsGuard = null }) {
+async function processOneGuide({ guide, emailService, operationsGuard = null, pedidoDireto = null }) {
+  const manual = pedidoManualEnvioAtual();
+  if (!pedidoDireto && manual) pedidoDireto = {autorId:manual.autorId, esperado:guide};
+  if (pedidoDireto) {
+    const { autorId, esperado } = pedidoDireto;
+    await exigirAcessoEnvioManual(prisma, autorId, guide.portalClientId);
+    if (!esperado || ['id','portalClientId','competencia','tipo','hash'].some(k => esperado[k] !== guide[k])
+        || !documentoValido(guide) || guide.paymentStatus === 'PAID' || guide.clienteConfirmouEm || guide.baixada
+        || guide.emailStatus === 'SENDING' || await prisma.envioGuia.findFirst({
+          where: { guideId:guide.id, status:{in:['enviando','indeterminado']} },
+        })) return {guideId:guide.id, status:'SKIPPED',code:'GUIA_ALTERADA',reason:'Confira o documento e o histórico de envio.',willRetry:false};
+  }
+  const envioAnterior = guide.emailStatus === 'SENT';
   if (operationsGuard) await operationsGuard.beforeDispatch({ guide, canal: 'EMAIL' });
   await conferirContextoCicloFiscal();
   try { await conferirParcelasParaEnvio([guide]); } catch (err) {
@@ -102,7 +118,10 @@ async function processOneGuide({ guide, emailService, operationsGuard = null }) 
   let operationsReceipt = null;
   if (operationsGuard) await operationsGuard.beforeDispatch({ guide, canal: 'EMAIL', destino: destinatario });
   await conferirContextoCicloFiscal();
-  const reserveGuide = tx => tx.guide.update({
+  const anterior = { ...guide };
+  const reserveGuide = async tx => {
+    if (pedidoDireto) await exigirAcessoEnvioManual(tx, pedidoDireto.autorId, guide.portalClientId);
+    return tx.guide.update({
     where: { id: guide.id },
     data: {
       emailStatus: "SENDING",
@@ -110,7 +129,8 @@ async function processOneGuide({ guide, emailService, operationsGuard = null }) 
       emailLastError: null,
       emailNextRetryAt: null,
     },
-  });
+    });
+  };
   try {
     source = operationsGuard
       ? await operationsGuard.reserveEmail({ guide, canal: 'EMAIL', destino: destinatario }, reserveGuide)
@@ -157,6 +177,7 @@ async function processOneGuide({ guide, emailService, operationsGuard = null }) 
     try {
       await validarDestinatariosAtuais(source.portalClientId, to);
       await conferirParcelasParaEnvio([source]);
+      await conferirEnvioDasAntesEfeito(source, prisma, pedidoDireto);
       await conferirContextoCicloFiscal(prisma, { requireCompany: true, portalClientId: source.portalClientId });
       if (operationsGuard) await operationsGuard.beforeDispatch({ guide: source, canal: 'EMAIL', destino: to, pdfBytes: fileBuffer });
       const receipt = await emailService.send({
@@ -164,14 +185,16 @@ async function processOneGuide({ guide, emailService, operationsGuard = null }) 
         subject,
         html,
         attachments: [{ path: tmpPath, filename: fileName }],
-        ...(operationsGuard ? { beforeDispatch: async () => {
+        beforeDispatch: async () => {
           await validarDestinatariosAtuais(source.portalClientId, to);
           await conferirParcelasParaEnvio([source]);
           await conferirContextoCicloFiscal(prisma, { requireCompany: true, portalClientId: source.portalClientId });
-          await operationsGuard.beginDispatch({ guide: source, canal: 'EMAIL', destino: to, pdfBytes: fileBuffer });
+          await conferirEnvioDasAntesEfeito(source, prisma, pedidoDireto);
+          if (operationsGuard) await operationsGuard.beginDispatch({ guide: source, canal: 'EMAIL', destino: to, pdfBytes: fileBuffer });
           operationsStarted = true;
-        } } : {}),
+        },
       });
+      exigirAceiteIntegralEmail(receipt,to);
       if (operationsGuard) {
         if (!operationsStarted) throw Object.assign(new Error('O transporte não confirmou a guarda da prévia.'), { code: 'OPERATIONS_EMAIL_INDETERMINADO' });
         operationsReceipt = receipt;
@@ -197,16 +220,25 @@ async function processOneGuide({ guide, emailService, operationsGuard = null }) 
     if (operationsGuard) await operationsGuard.completeDispatch({ guideId: source.id, receipt: operationsReceipt });
     return { guideId: source.id, status: "SENT", to };
   } catch (err) {
-    const uncertain = operationsGuard && operationsStarted;
-    const message = uncertain ? 'O envio pode ter sido aceito. Concilie o histórico antes de qualquer nova tentativa.' : err?.message || 'unknown_error';
-    const canRetry = !operationsGuard && !err?.code?.startsWith('CICLO_FISCAL_') && !err?.code?.startsWith('AUTOMACAO_EMPRESA_') && attempts < MAX_ATTEMPTS;
-    await prisma.guide.update({
-      where: { id: source.id },
-      data: {
-        emailStatus: "ERROR",
+    if (!operationsStarted && (err?.code === 'forbidden' || err?.status === 403)) {
+      const restaurada = await desfazerReservaEmailNegada(prisma, anterior, source.updatedAt);
+      log.warn({ guideId: guide.id, autorId: pedidoDireto?.autorId, restaurada }, 'Envio recusado antes do transporte');
+      return { guideId: guide.id, status: 'ERROR', code: 'forbidden', willRetry: false };
+    }
+    const uncertain = operationsStarted;
+    const message = uncertain ? 'ENVIO_RESULTADO_INCERTO: O envio pode ter sido aceito. Concilie o histórico antes de qualquer nova tentativa.' : err?.message || 'unknown_error';
+    const canRetry = !uncertain && !pedidoDireto && !operationsGuard && !err?.code?.startsWith('CICLO_FISCAL_') && !err?.code?.startsWith('AUTOMACAO_EMPRESA_') && attempts < MAX_ATTEMPTS;
+    // Não sobrescrever outra revisão após substituição do documento.
+    const registrarFalha = pedidoDireto && !uncertain
+      ? data => prisma.guide.updateMany({
+        where: {id:source.id,portalClientId:source.portalClientId,hash:source.hash,tipo:source.tipo,
+          competencia:source.competencia,emailStatus:'SENDING',emailAttempts:attempts}, data,
+      })
+      : data => prisma.guide.update({where:{id:source.id},data});
+    await registrarFalha({
+        emailStatus: uncertain ? "SENDING" : pedidoDireto && envioAnterior ? "SENT" : "ERROR",
         emailLastError: message,
         emailNextRetryAt: canRetry ? calcNextRetryAt(attempts) : null,
-      },
     });
     return {
       guideId: source.id,
@@ -242,6 +274,7 @@ export async function runGuideEmailWorkerOnce(options = {}) {
         status: "PROCESSED",
         ...(policy?.resumedAt ? { createdAt: { gt: new Date(policy.resumedAt) } } : {}),
         ...whereGuiaPendenteDeEnvio(now),
+        ...(options.pedidoDireto?.empresas ? {portalClientId:{in:options.pedidoDireto.empresas}} : {}),
         ...(visitadas.size ? { id: { notIn: [...visitadas] } } : {}),
       },
       orderBy: { updatedAt: "asc" },
@@ -264,9 +297,11 @@ export async function runGuideEmailWorkerOnce(options = {}) {
       // processa em série para evitar burst no provedor
       // eslint-disable-next-line no-await-in-loop
       try {
-        results.push(await comAutomacaoEmpresa(guide.portalClientId, () => processOneGuide({ guide, emailService }), prisma, { scheduledAt: guide.createdAt }));
+        results.push(await comAutomacaoEmpresa(guide.portalClientId, () => processOneGuide({ guide, emailService,
+          pedidoDireto: options.pedidoDireto && { autorId:options.pedidoDireto.autorId, esperado:guide },
+        }), prisma, { scheduledAt: guide.createdAt }));
       } catch (err) {
-        results.push({ guideId: guide.id, status: 'ERROR', code: err.code, reason: err.message, willRetry: false });
+        results.push({ guideId: guide.id, status: 'ERROR', code: err.status === 403 ? 'forbidden' : err.code, reason: err.message, willRetry: false });
       }
     }
 
@@ -282,7 +317,8 @@ export async function runGuideEmailWorkerOnce(options = {}) {
   }
 }
 
-export async function runGuideEmailWorkerSelected({ guideIds, operationsGuard = null }) {
+export async function runGuideEmailWorkerSelected({ guideIds, operationsGuard = null, pedidoDireto = null }) {
+  const esperados = new Map(pedidoDireto?.guias?.map(g => [g.id, { ...g }]));
   const normalizedIds = Array.isArray(guideIds)
     ? [...new Set(guideIds.map((id) => String(id || "").trim()).filter(Boolean))]
     : [];
@@ -322,9 +358,12 @@ export async function runGuideEmailWorkerSelected({ guideIds, operationsGuard = 
       }
       // eslint-disable-next-line no-await-in-loop
       try {
-        results.push(await comAutomacaoEmpresa(guide.portalClientId, () => processOneGuide({ guide, emailService, operationsGuard })));
+        results.push(await comAutomacaoEmpresa(guide.portalClientId, () => processOneGuide({
+          guide, emailService, operationsGuard,
+          pedidoDireto: pedidoDireto && { autorId:pedidoDireto.autorId, esperado:esperados.get(guideId) },
+        })));
       } catch (err) {
-        results.push({ guideId: guide.id, status: 'ERROR', code: err.code, reason: err.message, willRetry: false });
+        results.push({ guideId: guide.id, status: 'ERROR', code: err.status === 403 ? 'forbidden' : err.code, reason: err.message, willRetry: false });
       }
     }
     return {

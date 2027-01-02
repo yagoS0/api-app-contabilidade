@@ -29,7 +29,7 @@ import { faturamentoEmitDaCompetencia } from "../notas/apuracao/v2/FechamentoSer
  *   depois de uma recusa, e exceção obrigaria todo chamador a envolver em try/catch para um caso
  *   que é esperado.
  */
-export async function marcarSemFaturamento({ portalClientId, competencia, ok, userId = null, origem = "manual" }) {
+export async function marcarSemFaturamento({ portalClientId, competencia, ok, userId = null, origem = "manual", versaoFiscal = null }) {
   if (!/^\d{4}-\d{2}$/.test(String(competencia || ""))) {
     return { ok: false, error: "competencia_required", message: "Competência inválida." };
   }
@@ -94,9 +94,17 @@ export async function marcarSemFaturamento({ portalClientId, competencia, ok, us
 
   const existing = await prisma.companyMonthlyCircular.findUnique({
     where: { portalClientId_competencia: { portalClientId, competencia } },
-    select: { id: true },
+    select: { id: true, ...(versaoFiscal ? {updatedAt:true,pgdasNumeroDeclaracao:true,pgdasDeclaracaoFileId:true,receitaBruta:true,dasTotal:true} : {}) },
   });
-  if (existing) await prisma.companyMonthlyCircular.update({ where: { id: existing.id }, data: dados });
+  if (versaoFiscal) {
+    const recusar=()=>({ok:false,error:'DECLARACAO_ALTERADA',message:'A declaração vigente não comprova o mês zerado.'});
+    if(!existing || !existing.pgdasDeclaracaoFileId || existing.pgdasDeclaracaoFileId!==versaoFiscal.pgdasDeclaracaoFileId
+      || String(existing.pgdasNumeroDeclaracao)!==versaoFiscal.numeroDeclaracao || existing.receitaBruta==null || existing.dasTotal==null
+      || Number(existing.receitaBruta)!==0 || Number(existing.dasTotal)!==0)return recusar();
+    const result=await prisma.companyMonthlyCircular.updateMany({where:{id:existing.id,updatedAt:existing.updatedAt,
+      pgdasNumeroDeclaracao:existing.pgdasNumeroDeclaracao,pgdasDeclaracaoFileId:existing.pgdasDeclaracaoFileId,receitaBruta:0,dasTotal:0},data:dados});
+    if(result.count!==1)return recusar();
+  } else if (existing) await prisma.companyMonthlyCircular.update({ where: { id: existing.id }, data: dados });
   else await prisma.companyMonthlyCircular.create({ data: { portalClientId, competencia, ...dados } });
 
   return { ok: true, competencia, semFaturamento: ok, conferencia: ok ? conferencia : null, origem };

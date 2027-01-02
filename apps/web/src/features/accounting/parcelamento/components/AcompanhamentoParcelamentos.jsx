@@ -1,3 +1,4 @@
+import { avisoConsultaAnterior, divergenciaPagamento } from "../../../fiscal/serpro/lib/consultaResultado";
 import { filtrarAcompanhamento } from "./AcompanhamentoParcelamentos.shared.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../../../components/ui/Button";
@@ -97,7 +98,7 @@ function AcompanhamentoFiscal({ companyId, api, refreshKey = 0, onAtualizado, on
     finally { if (version === request.current) setLoading(false); }
   }, [api, available, companyId]);
   useEffect(() => { load(); return () => { request.current += 1; }; }, [load, refreshKey]);
-  async function agir(key, fn, sucesso) {
+  async function agir(key, fn, sucesso, pagamento = false) {
     if (busy) return;
     setBusy(key); setError(""); setResult("");
     try {
@@ -105,12 +106,23 @@ function AcompanhamentoFiscal({ companyId, api, refreshKey = 0, onAtualizado, on
       if (!mounted.current) return;
       const falhas = (out?.parcelas || out?.resultados || []).filter(p => p.status === "erro" || p.ok === false);
       await load(); if (!mounted.current) return; await onAtualizado?.();
+      if (pagamento) {
+        const aviso = avisoConsultaAnterior(out);
+        if (aviso) return setError(aviso);
+        if (out?.status === "DIVERGENTE") return setError(divergenciaPagamento(out.motivo));
+        if (out?.ok !== true) return setError("Consulta sem confirmação. Confira a parcela antes de repetir.");
+        if (out.skipped === "already_paid") return setResult("Pagamento já confirmado. Acompanhamento atualizado.");
+        if (out.skipped) return setError("Consulta não realizada. Confira a situação da parcela.");
+        if (out.status === "NAO_LOCALIZADO" && out.pago === false) return setResult("Pagamento não localizado no SERPRO.");
+        if (out.status === "CONFIRMADO" && out.pago === true) return setResult("Pagamento confirmado. Confira a baixa contábil separadamente.");
+        return setError("Consulta sem confirmação. Confira a parcela antes de repetir.");
+      }
       if (out?.skipped === "already_paid" || out?.reason === "already_paid") { setResult("Pagamento já confirmado. Acompanhamento atualizado."); return; }
       if (out?.proximaConsultaEm) { setResult(out.message || `Nova consulta disponível em ${dateTime(out.proximaConsultaEm)}.`); return; }
       if (out?.ok === false || out?.skipped) throw new Error(out.message || out.reason || out.motivo || "A operação não foi concluída.");
       if (falhas.length) setError(`${falhas.length} consulta(s) não foram concluídas. ${falhas[0].message || falhas[0].reason || "Confira os detalhes do contrato."}`);
       else setResult(out?.message || sucesso);
-    } catch (err) { if (mounted.current) setError(err.message || "Não foi possível concluir a operação."); }
+    } catch (err) { if (mounted.current) setError(pagamento ? "Falha na consulta de pagamento. Confira a parcela antes de repetir." : err.message || "Não foi possível concluir a operação."); }
     finally { if (mounted.current) setBusy(""); }
   }
   if (!available) return null;
@@ -127,8 +139,8 @@ function AcompanhamentoFiscal({ companyId, api, refreshKey = 0, onAtualizado, on
     }
     if (item.estado === "ENVIAR") return <Button size="sm" variant="secondary" onClick={() => onIrParaGuias?.(item)}>Ver guia e enviar</Button>;
     if (item.estado === "CONFERIR_DOCUMENTO") return <Button size="sm" variant="secondary" onClick={() => setConferirDocumento(item)}>Conferir documento</Button>;
-    if (["CONSULTAR_PAGAMENTO", "CONSULTA_FALHOU"].includes(item.estado) && item.parcelaId) return <Button size="sm" variant="secondary" disabled={Boolean(busy)} onClick={() => agir(item.id, () => api.consultarPagamentoParcela(companyId, item.parcelaId), "Consulta concluída. Confira a situação do pagamento.")}>{busy === item.id ? "Consultando…" : "Consultar pagamento"}</Button>;
-    if (item.estado === "DIVERGENCIA") return <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><Button size="sm" variant="secondary" onClick={e => { const d = e.currentTarget.closest("article")?.querySelector("details"); if (d) { d.open = true; d.querySelector("summary")?.focus(); } }}>Conferir divergência</Button>{item.guideId && <Button size="sm" variant="secondary" onClick={() => onIrParaGuias?.(item)}>Ver guia</Button>}{item.parcelaId && <Button size="sm" variant="secondary" disabled={Boolean(busy)} onClick={() => agir(item.id, () => api.consultarPagamentoParcela(companyId, item.parcelaId), "Pagamento consultado novamente.")}>Consultar novamente</Button>}</div>;
+    if (["CONSULTAR_PAGAMENTO", "CONSULTA_FALHOU"].includes(item.estado) && item.parcelaId) return <Button size="sm" variant="secondary" disabled={Boolean(busy)} onClick={() => agir(item.id, () => api.consultarPagamentoParcela(companyId, item.parcelaId), null, true)}>{busy === item.id ? "Consultando…" : "Consultar pagamento"}</Button>;
+    if (item.estado === "DIVERGENCIA") return <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><Button size="sm" variant="secondary" onClick={e => { const d = e.currentTarget.closest("article")?.querySelector("details"); if (d) { d.open = true; d.querySelector("summary")?.focus(); } }}>Conferir divergência</Button>{item.guideId && <Button size="sm" variant="secondary" onClick={() => onIrParaGuias?.(item)}>Ver guia</Button>}{item.parcelaId && <Button size="sm" variant="secondary" disabled={Boolean(busy)} onClick={() => agir(item.id, () => api.consultarPagamentoParcela(companyId, item.parcelaId), null, true)}>Consultar novamente</Button>}</div>;
     if (item.estado === "CONTABILIZAR") {
       const contrato = contratos.find(c => c.id === item.parcelamentoId);
       return <Button size="sm" variant="secondary" onClick={() => contrato?.aberturaEntryId ? onDarBaixa?.(contrato) : onContabilizar?.(contrato)}>Contabilizar pagamento</Button>;

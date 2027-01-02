@@ -1,4 +1,5 @@
-import { resultadoExtrato, resultadoPagamento, resultadoDocumento } from "../../features/fiscal/serpro/lib/consultaResultado";
+import { avisosDeclaracaoLp } from '../../features/guides/lib/avisosDeclaracaoLp';
+import { avisoGuiaExtrato, recusaExtrato, resultadoExtrato, resultadoPagamento, resultadoDocumento } from "../../features/fiscal/serpro/lib/consultaResultado";
 import { useEffect, useRef, useState } from "react";
 import { detalhesDaConfirmacaoDoResponsavel } from "../../lib/portal/responsavelCompartilhado";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -453,7 +454,16 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
         : await api.syncSerproInss(companyId, { competencia });
       if (vigente()) {
         await loadGuides(companyId);
-        if (vigente()) feedback.setMessage(`Consulta de ${tipo === "das" ? "DAS" : "INSS"} concluída para ${competencia}.`);
+        if (vigente()) {
+          const resultado = resultadoDocumento(tipo, response);
+          const documentoConfirmado = response?.ok === true && (tipo === "inss"
+            ? ["EMITTED", "REUSED"].includes(response?.result?.inss?.status)
+            : response?.result?.guide?.status === "PROCESSED" && Boolean(response.result.guide.guideId || response.result.guide.id));
+          if (!resultado.ok) feedback.setError(resultado.message);
+          if (resultado.ok || (documentoConfirmado && response?.result?.warnings?.some(item => item?.code === "MES_FECHADO"))) {
+            feedback.setMessage(mensagemDaGuia(response?.result, resultado.message, companyId));
+          }
+        }
       }
       return response;
     } catch (err) {
@@ -521,8 +531,9 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
       }
       return { ...payload?.result, ...resumo };
     } catch (err) {
-      if (stillCurrent()) feedback.setError(err?.message || "Falha ao sincronizar o PGDAS-D.");
-      return false;
+      const recusa = recusaExtrato(err);
+      if (stillCurrent()) feedback.setError(recusa?.message || err?.message || "Falha ao sincronizar o PGDAS-D.");
+      return recusa || false;
     } finally {
       setSyncingSerproPgdas(false);
     }
@@ -563,10 +574,13 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
       if (stillCurrent() && typeof onPgdasSynced === "function") {
         try { await onPgdasSynced(companyId, payload?.result || null); } catch { /* best-effort */ }
       }
-      if (stillCurrent()) feedback.setMessage(qtd
+      const aviso = mensagemDaGuia(payload.result, qtd
         ? `Tributos do Presumido buscados: ${qtd} débito(s) na competência; confira as provisões.`
-        : "Consulta feita, mas não havia débito nesta competência.");
-      return { ...payload.result, tentativaEnviada: payload.result.reutilizado !== true, resultadoIncerto: false };
+        : "Consulta feita, mas não havia débito nesta competência.", companyId, competencia);
+      const indefinida = payload.result.skipped === "ordem_indefinida" || payload.result.warnings?.some(item => item?.code === "LP_ORDEM_DECLARACAO_INDEFINIDA");
+      const message = indefinida && (aviso.texto || "Não foi possível identificar a declaração vigente.");
+      if (stillCurrent()) feedback.setMessage(indefinida && !aviso.texto ? message : aviso);
+      return { ...payload.result, ...(indefinida ? { ok: false, message } : {}), tentativaEnviada: payload.result.reutilizado !== true, resultadoIncerto: false };
     } catch (err) {
       if (stillCurrent()) feedback.setError(err?.message || "Falha ao buscar os tributos do Presumido.");
       return { ok: false, message: err?.message || "Falha ao buscar os tributos do Presumido.", tentativaEnviada: true, resultadoIncerto: true };
@@ -580,21 +594,29 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
       feedback.setError("Selecione uma empresa para sincronizar o INSS.");
       return false;
     }
+    const telaOrigem = telaAtual.current;
+    const vigente = () => telaAtual.current === telaOrigem;
     setSyncingSerproInss(true);
     feedback.clearFeedback();
     try {
       const payload = await api.syncSerproInss(companyId, input);
-      feedback.setMessage("INSS sincronizado com sucesso.");
-      if (typeof onInssSynced === "function") {
+      if (vigente() && typeof onInssSynced === "function") {
         try {
           await onInssSynced(companyId, payload?.result || null);
         } catch {
           // best-effort refresh
         }
       }
+      if (vigente()) {
+        const resultado = resultadoDocumento("inss", payload);
+        if (!resultado.ok) feedback.setError(resultado.message);
+        if (resultado.ok || (payload?.ok === true && ["EMITTED", "REUSED"].includes(payload?.result?.inss?.status) && payload?.result?.warnings?.some(item => item?.code === "MES_FECHADO"))) {
+          feedback.setMessage(mensagemDaGuia(payload?.result, "INSS sincronizado com sucesso.", companyId));
+        }
+      }
       return payload?.result || null;
     } catch (err) {
-      feedback.setError(err?.message || "Falha ao sincronizar INSS.");
+      if (vigente()) feedback.setError(err?.message || "Falha ao sincronizar INSS.");
       return false;
     } finally {
       setSyncingSerproInss(false);
@@ -617,6 +639,8 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
         }
         case "conciliar": {
           const payload = await api.syncPgdasCircular(companyId, competencia, { somenteDocumentos: true });
+          const aviso = avisoGuiaExtrato(payload);
+          if (aviso || payload?.ok === false) return { ok: false, message: aviso || payload?.message || "Documentação não confirmada. Confira o resultado na Apuração." };
           const circular = payload?.result?.circular;
           const completa = circular?.pgdasNumeroDeclaracao && circular?.pgdasDeclaracaoFileId && circular?.pgdasReciboFileId;
           return { ok: Boolean(completa), message: completa ? "Entrega confirmada; extrato e recibo disponíveis." : "Documentação não confirmada. Confira o resultado na Apuração." };
@@ -627,7 +651,10 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
           const r = op === "parcelamento" ? await api.captureSerproParcelamento(companyId)
             : op === "das" ? await api.captureSerproPgdasd(companyId, { competencia })
               : await api.syncSerproInss(companyId, { competencia });
-          return resultadoDocumento(op, r);
+          const resultado = resultadoDocumento(op, r);
+          if (op === "parcelamento" || r?.ok !== true) return resultado;
+          const mensagem = mensagemDaGuia(r.result, resultado.message, companyId);
+          return { ...resultado, message: typeof mensagem === "string" ? mensagem : `${resultado.message} ${mensagem.texto}` };
         }
         case "extrato":
           return resultadoExtrato(await api.syncPgdasCircular(companyId, competencia, { atualizar: false }));
@@ -636,16 +663,23 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
           const r = await api.captureSerproLp(companyId, { competencia });
           if (r?.ok === false) return { ok: false, message: r?.message || "DCTFWeb não transmitida" };
           if (!Array.isArray(r?.result?.debitos)) return { ok: false, message: "Resposta sem confirmação. Confira os tributos antes de repetir." };
+          if (r.result.skipped === "ordem_indefinida" || r.result.warnings?.some(item => item?.code === "LP_ORDEM_DECLARACAO_INDEFINIDA")) {
+            const aviso = mensagemDaGuia(r.result, "", companyId, competencia);
+            return { ok: false, message: aviso.texto || "Não foi possível identificar a declaração vigente." };
+          }
           const tot = r?.result?.totais?.principal;
           const reconciliacao = r.result.reconciliacao;
           const itens = reconciliacao?.reconciliacao;
           const confirmada = reconciliacao?.alerta === false && itens?.PIS?.status === "ok" && itens?.COFINS?.status === "ok"
             && Object.values(itens).every(item => item?.status === "ok");
           const base = tot != null ? `Presumido: R$ ${Number(tot).toFixed(2)}` : "Presumido capturado";
-          return { ok: confirmada, message: base + (reconciliacao?.alerta
+          const resultado = { ok: confirmada, message: base + (reconciliacao?.alerta
             ? ". Divergência entre cálculo e DCTFWeb. Confira a reconciliação e as provisões."
             : confirmada ? ". Valores reconciliados; confira as provisões."
             : ". Reconciliação não confirmada. Confira a reconciliação e as provisões.") };
+          const mensagem = mensagemDaGuia(r.result, resultado.message, companyId, competencia);
+          if (typeof mensagem === "string") return resultado;
+          return { ok: false, message: confirmada ? mensagem.texto : `${resultado.message} ${mensagem.texto}` };
         }
         case "pagamento": {
           // Q40/Q43: confirma pagamento das guias OPEN (via PAGTOWEB). competencia é opcional.
@@ -661,6 +695,10 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
           return { ok: false, message: `Operação desconhecida: ${op}` };
       }
     } catch (err) {
+      if (op === "extrato" || op === "conciliar") {
+        const recusa = recusaExtrato(err);
+        if (recusa) return recusa;
+      }
       return { ok: false, code: err?.code || err?.payload?.error, message: err?.message || "Falha na operação SERPRO." };
     }
   }
@@ -830,7 +868,7 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
     return executarEnvioGuias([{ guideId, rotulo: "Guia", reenviarConfirmado: true }], { reenvio: true });
   }
 
-  async function handleConfirmGuidePayment(guideId) {
+  async function handleConfirmGuidePayment(guideId, versao) {
     const telaOrigem = telaAtual.current;
     const vigente = () => telaAtual.current === telaOrigem;
     if (!guideId) {
@@ -840,7 +878,7 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
     guidesState.setConfirmingGuideId(guideId);
     feedback.clearFeedback();
     try {
-      const res = await api.confirmGuidePayment(guideId);
+      const res = await api.confirmGuidePayment(guideId, versao);
       // ⚠ O RELOAD VEM PRIMEIRO. `loadGuides` abre com `feedback.clearFeedback()`, e enquanto ele
       // rodava DEPOIS todas as mensagens abaixo eram apagadas antes de aparecer — inclusive as que
       // pedem uma ação do contador ("Lance a baixa na Circular", "nenhuma provisão correspondente
@@ -1000,7 +1038,7 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
         feedback.setError(`Não houve confirmação de recálculo do INSS de ${competencia}. A consulta não retornou uma nova guia emitida.`);
         return;
       }
-      feedback.setMessage(`INSS de ${competencia} recalculado/atualizado.`);
+      feedback.setMessage(mensagemDaGuia(payload.result, `INSS de ${competencia} recalculado/atualizado.`, companyId));
     } catch (err) {
       if (contextoAtual()) feedback.setError(err?.message || "Falha ao recalcular o INSS.");
     } finally {
@@ -1037,22 +1075,43 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
     }
   }
 
+  function mensagemDaGuia(result, sucesso, companyId, competenciaLp) {
+    const avisos = competenciaLp ? avisosDeclaracaoLp(result, companyId, competenciaLp) : (Array.isArray(result?.warnings) ? result.warnings : []).filter(item => item?.code === "MES_FECHADO");
+    if (!avisos.length) return sucesso;
+    const empresa = companiesState.companies.find(item => item.companyId === companyId);
+    const texto = avisos.map(item => {
+      if (item.companyId !== companyId || !item.competencia || !item.message) {
+        throw new Error("Não foi possível confirmar o aviso desta empresa. Atualize a página.");
+      }
+      return `${empresa?.razao || empresa?.nome || companyId} · ${item.competencia}: ${item.message}`;
+    }).join("\n");
+    return { tom: "pendente", texto };
+  }
+
   async function handleCompanyGuideUpload(file, metadata) {
     const companyId = companiesState.selectedCompanyId;
-    if (!companyId) return null;
+    const telaOrigem = telaAtual.current;
+    const vigente = () => telaAtual.current === telaOrigem && empresaAtualGuias.current === companyId;
+    if (!companyId || !vigente()) return null;
     setUploadingCompanyGuide(true);
     feedback.clearFeedback();
     try {
       const result = await api.uploadCompanyGuide(companyId, file, metadata);
+      if (!vigente()) return result;
       if (result?.needsMetadata) return result;
-      await loadGuides(companyId);
-      const emailMsg = result?.emailStatus === "SENT"
-        ? "E-mail enviado ao cliente com sucesso."
-        : "Guia salva. E-mail pendente de envio.";
-      feedback.setMessage(`Guia salva com sucesso. ${emailMsg}`);
+      if (result?.ok !== false) {
+        await loadGuides(companyId);
+        if (!vigente()) return result;
+        const emailMsg = result?.emailStatus === "SENT"
+          ? "E-mail enviado ao cliente com sucesso."
+          : "Guia salva. E-mail pendente de envio.";
+        feedback.setMessage(mensagemDaGuia(result, `Guia salva com sucesso. ${emailMsg}`, companyId));
+      } else {
+        feedback.setError(result.message || "A guia não pôde ser validada. Confira o documento.");
+      }
       return result;
     } catch (err) {
-      feedback.setError(err?.message || "Falha ao enviar guia.");
+      if (vigente()) feedback.setError(err?.message || "Falha ao enviar guia.");
       return null;
     } finally {
       setUploadingCompanyGuide(false);
@@ -1062,17 +1121,23 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
   // Identifica/completa metadados de uma guia já existente (status ERROR ou faltando tipo/competência).
   async function handleIdentifyGuide(guideId, metadata) {
     const companyId = companiesState.selectedCompanyId;
-    if (!companyId || !guideId) return { ok: false };
+    const telaOrigem = telaAtual.current;
+    const vigente = () => telaAtual.current === telaOrigem && empresaAtualGuias.current === companyId;
+    if (!companyId || !guideId || !vigente()) return { ok: false };
     feedback.clearFeedback();
     try {
       const result = await api.identifyGuide(companyId, guideId, metadata);
+      if (!vigente()) return result;
       if (result?.ok !== false) {
         await loadGuides(companyId);
-        feedback.setMessage("Guia identificada e processada com sucesso.");
+        if (!vigente()) return result;
+        feedback.setMessage(mensagemDaGuia(result, "Guia identificada e processada com sucesso.", companyId));
+      } else {
+        feedback.setError(result.message || "A guia não pôde ser identificada. Confira o documento.");
       }
       return result;
     } catch (err) {
-      feedback.setError(err?.message || "Falha ao identificar guia.");
+      if (vigente()) feedback.setError(err?.message || "Falha ao identificar guia.");
       return { ok: false, message: err?.message };
     }
   }

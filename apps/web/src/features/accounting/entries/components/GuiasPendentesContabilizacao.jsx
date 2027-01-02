@@ -1,3 +1,4 @@
+import { avisosDeclaracaoLp } from "../../../guides/lib/avisosDeclaracaoLp";
 import { useEffect, useRef, useState } from "react";
 import { createApiClient } from "../../../../api/client";
 import { Button } from "../../../../components/ui/Button";
@@ -36,13 +37,14 @@ export function GuiasPendentesContabilizacao({ companyId, competencia, myRole, f
     if (ocupada || fechado || !permissaoAtual.current) return;
     setOcupada(guia.id); setErro(""); setAviso("");
     try {
-      await apiClient.contabilizarGuiaPendente(companyId, guia.id, guia.updatedAt);
+      const resposta = await apiClient.contabilizarGuiaPendente(companyId, guia.id, guia.updatedAt);
       if (atual.current !== contexto) return;
+      const avisos = avisosDeclaracaoLp(resposta, companyId, competencia);
       devolverFoco.current = Boolean(secaoRef.current?.contains(document.activeElement));
       setItens(lista => lista.filter(item => item.id !== guia.id));
-      setAviso("Guia contabilizada.");
+      setAviso(avisos.length ? avisos.map(item => item.message).join(" ") : "Guia contabilizada.");
       try { await aoContabilizar?.(); }
-      catch { if (atual.current === contexto) setErro("Guia contabilizada. Atualize os lançamentos para visualizar o resultado."); }
+      catch { if (atual.current === contexto) setErro(avisos.length ? "Atualize os lançamentos para visualizar o resultado." : "Guia contabilizada. Atualize os lançamentos para visualizar o resultado."); }
     } catch (e) {
       if (atual.current === contexto) setErro(e?.message || "Não foi possível contabilizar a guia. Atualize a lista antes de tentar novamente.");
     } finally { if (atual.current === contexto) setOcupada(null); }
@@ -55,10 +57,10 @@ export function GuiasPendentesContabilizacao({ companyId, competencia, myRole, f
     {!carregando && !itens.length && !erro && releitura > 0 && <p>Nenhuma guia pendente nesta competência.</p>}
     {itens.length > 0 && <>
       <strong style={{ fontWeight: 600 }}>Guia{itens.length > 1 ? "s" : ""} pendente{itens.length > 1 ? "s" : ""} de contabilização · {itens.length}</strong>
-      <p className="hint">{fechado ? "PDF salvo. Reabra o mês para contabilizar a guia." : "PDF salvo. Gere as provisões e confira os lançamentos."}</p>
+      <p className="hint">{!itens.some(item => item.declaracaoSemDarf) && "PDF salvo. "}{fechado ? "Reabra o mês para contabilizar a guia." : "Gere as provisões e confira os lançamentos."}</p>
       {!podeContabilizar && <p className="hint">Seu acesso permite apenas consultar estas guias.</p>}
       <ul style={{ paddingLeft: 18, margin: 0 }}>{itens.map(guia => <li key={guia.id} style={{ marginTop: 8 }}>
-        <span>{guia.tipo} · {fmtMoney(guia.valor)}</span>
+        <span>{guia.declaracaoSemDarf ? "Declaração sem DARF" : guia.tipo} · {fmtMoney(guia.valor)}</span>
         {!fechado && podeContabilizar && <div style={{ marginTop: 6 }}><Button type="button" variant="secondary" disabled={Boolean(ocupada)} onClick={() => contabilizar(guia)}>{ocupada === guia.id ? "Contabilizando…" : "Contabilizar guia"}</Button></div>}
       </li>)}</ul>
     </>}

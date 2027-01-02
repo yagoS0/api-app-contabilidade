@@ -37,6 +37,7 @@ const redeProibida = () => { throw new Error('Rede, modelo ou executor não simu
 globalThis.fetch = redeProibida;
 http.request = http.get = https.request = https.get = redeProibida;
 
+const { revisaoConferenciaDas } = await import('../src/modules/fiscal/domain/disponibilidadeEnvioDas.js');
 const { prisma } = await import('../src/infrastructure/db/prisma.js');
 const { garantirConversa } = await import('../src/application/whatsapp/ConversaWhatsappService.js');
 const { resolverVinculoPorTelefone } = await import('../src/application/whatsapp/ContatoWhatsappService.js');
@@ -133,6 +134,7 @@ async function novoCaso(nome) {
         tipo: 'SIMPLES', competencia: '2026-08', vencimento: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 20)),
         valor: '125.50', status: 'PROCESSED', liberadaCliente: true, paymentStatus: 'OPEN', source: 'LOCAL', storageProvider: 'DATABASE',
         pdfBytes, hash: createHash('sha256').update(pdfBytes).digest('hex') } });
+      await prisma.guide.update({where:{id:guia.id},data:{extracted:{conferenciaManualDas:{autorId:contador.id,conferidaEm:new Date().toISOString(),numeroDeclaracao:'',revisao:revisaoConferenciaDas(guia)}}}});
       ids.guias.push(guia.id);
     }
     await prisma.companyClientUser.create({ data: { companyId: empresa.id, userId: usuario.id, role: 'OWNER', status: 'ACTIVE' } });

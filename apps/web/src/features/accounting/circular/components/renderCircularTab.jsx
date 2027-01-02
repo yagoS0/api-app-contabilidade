@@ -1,4 +1,6 @@
+import { avisoConsultaAnterior, divergenciaPagamento } from "../../../fiscal/serpro/lib/consultaResultado";
 import './circularFechamento.css';
+import { avisosDeclaracaoLp } from '../../../guides/lib/avisosDeclaracaoLp';
 import { Link } from 'react-router-dom';
 import { CircularMonthTags } from './CircularMonthTags';
 import { leituraDoPagamento, tituloDoPagamento } from "../lib/procedenciaDoPagamento";
@@ -122,6 +124,31 @@ const MONTH_LABELS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "S
 const COL_W = 120;
 
 const TIPO_LABELS = { DESPESA: "Despesa", RECEITA: "Receita", FOLHA: "Folha", PROVISAO: "Provisão", BAIXA: "Baixa", OUTRO: "Outro" };
+
+// Divergências ficam ao lado do feedback da matriz, sem alterar saldo ou ações de baixa.
+function AvisosDeclaracaoLp({ declaracoes, companyId, year }) {
+  return Object.entries(declaracoes || {}).sort(([a], [b]) => a.localeCompare(b)).map(([mes, dado]) => {
+    if (!mes.startsWith(year + '-') || !dado?.warnings?.length) return null;
+    let avisos;
+    try {
+      avisos = avisosDeclaracaoLp(dado, companyId, mes);
+    } catch {
+      return <p key={mes} role="alert">Não foi possível confirmar o aviso desta empresa. Atualize a página.</p>;
+    }
+    if (!avisos.length) return null;
+    const ordemIncerta = avisos.some(item => item.code === 'LP_ORDEM_DECLARACAO_INDEFINIDA');
+    const principais = ['PIS', 'COFINS', 'IRPJ', 'CSLL']
+      .filter(tributo => Number.isFinite(dado.principais?.[tributo]))
+      .map(tributo => tributo + ' R$ ' + (fmtValor(dado.principais[tributo]) || '0,00'));
+    return (
+      <div key={mes} role="status" className="hint" style={{ marginBottom: 12 }}>
+        <strong>Lucro Presumido · {mes}</strong>
+        {avisos.map(item => <div key={item.code}>{item.message}</div>)}
+        {principais.length > 0 && <div>{ordemIncerta ? 'Última declaração comprovada' : 'Principal declarado'} · {principais.join(' · ')}</div>}
+      </div>
+    );
+  });
+}
 
 function fmtValor(val) {
   const n = Number(val);
@@ -935,6 +962,13 @@ export function CircularTab({
     try {
       const r = await circularApi.buscarPagamentoGuia(guideId);
       if (pagamentoAtual.current !== pagamentoScope) return;
+      const aviso = avisoConsultaAnterior(r);
+      if (aviso) return setPagamentoFeedback({ ok: false, message: aviso });
+      if (r?.status === "DIVERGENTE") {
+        setPagamentoFeedback({ ok: false, message: divergenciaPagamento(r.motivo) });
+        await onLoad?.();
+        return;
+      }
       if (r?.ok === false || typeof r?.encontrado !== "boolean") throw new Error(r?.motivo || "Consulta de pagamento sem confirmação. Confira antes de repetir a consulta paga.");
       if (r.encontrado) {
         const c = r.comprovante;
@@ -1241,6 +1275,7 @@ Confira a provisão contábil antes de usar "Dar baixa".`
       </div>
 
       {/* Feedback */}
+      <AvisosDeclaracaoLp declaracoes={circularData?.declaracoesLp} companyId={companyId} year={year} />
       {(error || message) && (
         <div style={{ marginBottom: 12, display: "grid", gap: 6 }}>
           {error && (

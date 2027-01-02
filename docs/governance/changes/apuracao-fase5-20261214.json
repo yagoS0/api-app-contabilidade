@@ -1,0 +1,33 @@
+{
+  "summary": "Apuração individual, fase 5 local em 34a0a71. Seis migrations aditivas e adaptadores Prisma para composição, revisões, fechamento, arbitragem, conciliação e custódia. Candidata bloqueada.",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "data",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web",
+    "documentation",
+    "governance"
+  ],
+  "operationalImpact": "Sem mudança aprovada de regra fiscal ou interface. §43.2 permanece exigível. ALTAN_SN_PERSISTENCIA mantém legado por padrão. Modo estruturado restrito ao ensaio local, sem ativação automática ou conversão de AppSetting.",
+  "rollback": "Suspender escritas e envio. Preservar tabelas, documentos e versões. Reconciliar posições externas, comandos em trânsito e fatos exclusivos antes de voltar ao legado. Não excluir nem reenviar.",
+  "tests": [
+    "Reprodução dos três casos na base a411351. Recorte de estabilização 32/32. Evidências intermediárias de isolamento, concorrência e custódia sintéticos.",
+    "34a0a71 passou data-postgres com 222 migrations no piloto. Governança expirou em 120s. Limite de espaço interrompeu API após 25 de 913 suítes, 1707 testes aprovados. Web, portal, builds e leitura integrada pendentes. Nenhum aceite remoto."
+  ],
+  "humanDecisions": [
+    "Autorizados implementação local e ensaio isolado, sem publicação, atos fiscais ou redesenho.",
+    "Exceção da seção 39 com interrupção abaixo de 11 GiB. Execução interrompida, sem limpeza."
+  ],
+  "activation": [
+    "Inventariar destino autorizado, backup restaurável, versão e privilégios PostgreSQL, limites globais legados, vínculos e conflitos entre organizações. Separar owner e runtime NOBYPASSRLS, sem privilégios administrativos.",
+    "Ensaiar migrations em ordem com versões antiga e nova. Havendo dados, reconciliar por organização, carteira, CNPJ, competência e revisão. Conferir totais, fontes, mandato, hashes, versões e auditoria, isolar inconsistências. Nenhuma promoção automática.",
+    "Bloqueios de bases de grupos, revisão de receitas, sem movimento, equivalência com lote, reenvio após rejeição, recuperação sem modo e leitura de versões transferidas. Exigir rastreabilidade e autorização antes de qualquer mudança de modo."
+  ]
+}

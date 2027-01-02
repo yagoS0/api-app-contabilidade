@@ -4,10 +4,12 @@ import { resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import pg from 'pg';
+import { selecionarPerfilCustodiaLocal, assertIdentidadeCustodia } from '../../../../../test-support/perfilCustodiaLocal.js';
 
 // Normal Jest catalogue entry; reuse PR302 scenarios and fixtures.
 // No migration, provider call or application worker is started here.
-const suite = process.env.ALTAN_GOVERNANCE_TEST_DATABASE_URL ? describe : describe.skip;
+const custodyEnv = selecionarPerfilCustodiaLocal(process.env);
+const suite = custodyEnv.ALTAN_GOVERNANCE_TEST_DATABASE_URL ? describe : describe.skip;
 const apiRoot = resolve(__dirname, '../../../../../..');
 const migration = '20261118000000_add_fs12_comando_custodia';
 const execute = promisify(execFile);
@@ -16,15 +18,20 @@ let raw;
 
 suite('E2 integrated FS12 custody persistence (PostgreSQL16, synthetic only)', () => {
   beforeAll(async () => {
-    raw = process.env.ALTAN_GOVERNANCE_TEST_DATABASE_URL;
+    raw = custodyEnv.ALTAN_GOVERNANCE_TEST_DATABASE_URL;
     const url = new URL(raw);
-    if (process.env.NODE_ENV !== 'test' || raw !== process.env.DATABASE_URL
+    if (custodyEnv.NODE_ENV !== 'test' || raw !== custodyEnv.DATABASE_URL
       || !['postgres:', 'postgresql:'].includes(url.protocol)
       || url.hostname !== '127.0.0.1' || url.port !== '54661'
       || url.pathname !== '/altan_rotinas_governance_test' || url.username !== 'altan_test'
       || url.search || url.hash) throw Error('Explicit dedicated E2 disposable database required');
     sql = new pg.Client({ connectionString: raw });
     await sql.connect();
+    const { rows: [identity] } = await sql.query(`SELECT current_database() AS name, current_user AS username,
+      host(inet_server_addr()) AS address, inet_server_port() AS port,
+      current_setting('server_version_num')::int AS "versionNumber"`);
+    assertIdentidadeCustodia({ raw, actual: identity, env: custodyEnv });
+    console.info('FS12 disposable PostgreSQL identity', identity);
     const { rows: [server] } = await sql.query("SELECT current_setting('server_version_num')::int AS version");
     expect(server.version).toBeGreaterThanOrEqual(160000);
     expect(server.version).toBeLessThan(170000);
@@ -52,7 +59,7 @@ suite('E2 integrated FS12 custody persistence (PostgreSQL16, synthetic only)', (
       '--test', resolve(apiRoot, 'scripts/fs12-b33b1-ddl/prisma-migracao.postgres.test.mjs'),
     ], {
       cwd: apiRoot,
-      env: { ...process.env, ALTAN_FS12_DDL_DATABASE_URL: raw },
+      env: { ...custodyEnv, ALTAN_FS12_DDL_DATABASE_URL: raw },
       windowsHide: true,
       timeout: 120000,
       maxBuffer: 4 * 1024 * 1024,

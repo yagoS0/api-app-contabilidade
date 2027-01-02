@@ -24,7 +24,7 @@ function fixture() {
     const previousRow = row, previousEvents = [...events];
     try { return await fn(tx); } catch (e) { row = previousRow; events = previousEvents; throw e; }
   }) };
-  return { db, tx, row: () => row, events: () => events, revokeAccess: () => { access = null; }, inactivate: () => { user.status = 'inactive'; } };
+  return { db, tx, row: () => row, events: () => events, revokeAccess: () => { access = null; user.role = 'assistente'; }, inactivate: () => { user.status = 'inactive'; } };
 }
 describe('persistência da referência sem efeitos externos', () => {
   test('ausência não inventa prazo; salva autoria do servidor e não habilita captura', async () => {
@@ -46,7 +46,7 @@ describe('persistência da referência sem efeitos externos', () => {
     await salvarReferenciaVencimento(f.db, 'empresa_a', 'contador_a', command({ expectedRevision: 1, requestId: 'teste_req_2' }));
     await expect(salvarReferenciaVencimento(f.db, 'empresa_a', 'contador_a', command())).rejects.toMatchObject({ code: 'REFERENCE_CHANGED' });
   });
-  test('replay e leitura revalidam vínculo e usuário ativo', async () => {
+  test('replay e leitura revalidam perfil, atribuição e usuário ativo', async () => {
     const f = fixture();
     await salvarReferenciaVencimento(f.db, 'empresa_a', 'contador_a', command());
     f.revokeAccess();
@@ -72,4 +72,11 @@ describe('persistência da referência sem efeitos externos', () => {
     expect(f.row()).toBeNull();
     expect(f.events()).toHaveLength(0);
   });
+});
+
+test.each(['admin','contador'])('referência de empresa sem atribuição para %s ativo', async role=>{
+  const f = fixture();
+  f.tx.user.findUnique.mockResolvedValue({id:'u',role,accountType:'FIRM',status:'active'});
+  f.tx.companyFirmAccess.findUnique.mockResolvedValue(null);
+  await expect(salvarReferenciaVencimento(f.db,'empresa_a','u',command())).resolves.toMatchObject({revision:1});
 });

@@ -16,7 +16,7 @@ export async function coordenarEscopoFs12(tx,entrada) {
   validarIdentidadeFs12(entrada);
   return coordenarEscopoLocal(tx, entrada);
 }
-async function coordenarEscopoLocal(tx, entrada) {
+export async function coordenarEscopoLocal(tx, entrada) {
   if (typeof entrada.portalClientId !== 'string' || !entrada.portalClientId.trim() || indiceCompetenciaFs12(entrada.competencia) === null)
     throw erroFs12('CONTEXTO_FS12_INVALIDO', 'Informe empresa e competência válidas.', 400);
   const key=chaveCoordenacaoFs12(entrada);

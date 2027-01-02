@@ -7,6 +7,7 @@ jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: {
   accountingEntry: { findMany: jest.fn() }, guide: { findMany: jest.fn() },
   companyMonthlyCircular: { findMany: jest.fn() },
 } }));
+import { createHash } from 'node:crypto';
 import express from 'express';
 import request from 'supertest';
 import { prisma } from '../../../infrastructure/db/prisma.js';
@@ -86,4 +87,45 @@ it('encargos legítimos integram total uma vez e estorno não mantém baixa ativ
   expect(await ler()).toMatchObject({ valor: 1050, pagamentoEfetivo: { principal: 1000, juros: 30, multa: 20 } });
   movimentos.push(...movimentos.map(b => ({ ...b, id: `est-${b.id}`, tipo: 'ESTORNO', estornoDeEntryId: b.id })));
   expect(await ler()).toMatchObject({ statusPagamento: 'ABERTO', baixas: [], baixaEntry: null, pagamentoLocalizado: true });
+});
+
+it.each([true, false])('LP71 a Circular anual separa principal declarado da provisão, prova íntegra %s', async integra => {
+  const competencia = '2026-06', cnpj = '12345678000199';
+  const pdfBase64 = Buffer.from('documento interno de teste').toString('base64');
+  const digest = createHash('sha256').update(Buffer.from(pdfBase64, 'base64')).digest('hex');
+  const registro = { guia: 'lp1', empresa: 'empresa', cnpj, competencia, recibo: 'RET003', digest,
+    principais: { PIS: 140, COFINS: 0, IRPJ: 0, CSLL: 0 }, assinaturas: {} };
+  prisma.portalClient = { findUnique: jest.fn(async () => ({ cnpj, companyId: 'empresa-lp' })) };
+  prisma.company = { findUnique: jest.fn(async () => ({ regimeTributario: 'LUCRO_PRESUMIDO' })) };
+  prisma.guide.findMany.mockImplementation(async ({ where }) => where.tipo === 'OUTRA' ? [{
+    id: 'lp1', portalClientId: 'empresa', cnpj, competencia, sourceFileId: 'serpro:dctfweb:lp:' + cnpj + ':' + competencia,
+    extracted: { numeroRecibo: 'RET003', declaracaoLp: { pdfBase64: integra ? pdfBase64 : 'AAAA', sha256: digest } },
+  }] : []);
+  const key = 'lp:provisao:empresa:' + competencia;
+  prisma.appSetting.findMany.mockImplementation(async ({ where }) => where.key?.in?.includes(key) ? [{ key, value: registro }] : []);
+  const app = express();
+  app.use('/companies/:companyId', createAccountingEntriesRouter({ log: { error: jest.fn(), warn: jest.fn(), info: jest.fn() } }));
+  const r = await request(app).get('/companies/empresa/entries/circular?year=2026');
+  expect(r.status).toBe(200);
+  const dado = r.body.declaracoesLp[competencia];
+  expect(dado.principais).toEqual(integra ? registro.principais : null);
+  expect(dado.warnings).toContainEqual(expect.objectContaining({ companyId: 'empresa', competencia,
+    code: integra ? 'LP_DIVERGENCIA_CONTABIL' : 'LP_DECLARACAO_NAO_COMPROVADA' }));
+  expect(r.body.provisoes).toHaveLength(0);
+  expect(r.text).not.toMatch(/pdfBase64|RET003|assinaturas/);
+  const filtros = prisma.guide.findMany.mock.calls.map(([q]) => q.where).filter(w => w.tipo === 'OUTRA');
+  expect(filtros.at(-1)).toMatchObject({ portalClientId: 'empresa', source: 'SERPRO' });
+  expect(filtros.at(-1).competencia.in).toHaveLength(12);
+});
+
+it('LP71 Circular com provisão não serializa prova fiscal ou recibo da declaração', async () => {
+  const sourceGuide = { id: 'lp2', tipo: 'OUTRA', valor: 300,
+    extracted: { declaracaoLp: { pdfBase64: 'DOCUMENTO_PRIVADO' }, numeroRecibo: 'RECIBO_PRIVADO',
+      referenciaPagamentoLp: [{ tributo: 'PIS', total: 300 }], comprovante: { total: 300 } } };
+  provisoes = [{ id: 'provisao', portalClientId: 'empresa', tipo: 'PROVISAO', subtipo: 'PIS',
+    competencia: '2026-06', status: 'CONFIRMADO', statusPagamento: 'ABERTO', sourceGuideId: 'lp2',
+    sourceGuide, lines: [{ tipo: 'D', valor: 300 }, { tipo: 'C', valor: 300 }], baixas: [] }];
+  const resposta = (await ler(true)).find(p => p.id === 'provisao');
+  expect(resposta.sourceGuide).toMatchObject({ id: 'lp2', extracted: { comprovante: { total: 300 } } });
+  expect(JSON.stringify(resposta)).not.toMatch(/DOCUMENTO_PRIVADO|RECIBO_PRIVADO|referenciaPagamentoLp/);
 });

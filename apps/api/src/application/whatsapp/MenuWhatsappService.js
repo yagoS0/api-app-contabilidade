@@ -310,7 +310,8 @@ async function atenderMenu({ registro, interacao = null, texto = null, agora = n
   const conversaDaGuarda = comercialPublico ? { ...conversa, atendimentoId: null } : conversa;
   const opcoesNoContexto = opcoes => vincularOpcoesAoContexto(opcoes, registro.contexto);
   let encaminhamentoDoMenu = false;
-  const antesDeEnviar = async (ferramenta = null, assinatura = null) => {
+  const registroClient = client;
+  const antesDeEnviar = async (ferramenta = null, assinatura = null, client = registroClient) => {
     await conferirLease();
     if (comercialPublico) {
       const canalAtual = await client.canalWhatsapp.findUnique({ where: { id: conversa.canalId } });
@@ -376,7 +377,7 @@ async function atenderMenu({ registro, interacao = null, texto = null, agora = n
 
   // Declaração vinculada ao destinatário da guia: não concede acesso geral ao portal.
   if (!comercialPublico && (ehInteracaoPagamento(idRecebido) || await fluxoPagamentoAtual(client, conversa, agora))) {
-    const confirmacao = await confirmarPagamentoWhatsapp({ id: idRecebido, conversa, mensagem, client, agora, conferirAcesso: () => antesDeEnviar(null, assinatura) });
+    const confirmacao = await confirmarPagamentoWhatsapp({ id: idRecebido, conversa, mensagem, client, agora, conferirAcesso: tx => antesDeEnviar(null, assinatura, tx) });
     if (confirmacao) {
     await enviar({ tipo: confirmacao.botoes?.length ? 'interactive' : 'text', corpo: confirmacao.texto,
       chamada: () => confirmacao.botoes?.length

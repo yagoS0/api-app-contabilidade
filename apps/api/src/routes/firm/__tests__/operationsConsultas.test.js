@@ -32,7 +32,8 @@ test('consulta autenticada ignora companyId injetado e usa apenas acessos ativos
   expect(r.status).toBe(200); expect(r.body).toMatchObject({ total: 0, items: [], competencia: '2026-10' });
   expect(r.headers['cache-control']).toBe('no-store');
   expect(db.serproChamada.findMany.mock.calls[0][0].where.portalClientId).toEqual({ in: ['a'] });
-  expect(prisma.companyFirmAccess.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 'u', status: 'ACTIVE' } }));
+  expect(prisma.companyFirmAccess.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 'u', status: 'ACTIVE',
+    role: { in: ['FIRM_ADMIN', 'ACCOUNTANT', 'STAFF'] }, user: { status: 'active', accountType: 'FIRM' } } }));
 });
 test('sem sessão, competência inválida ou erro de banco não inventa zero', async () => {
   await request(app(null)).get('/firm/operacoes/consultas?competencia=2026-10').expect(401);

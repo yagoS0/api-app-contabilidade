@@ -1,5 +1,5 @@
 # Contabilidade e Circular · estado
 
-Sem novo marco de entrega nesta migração documental. Consulte o último registro da frente no [roteiro de coordenação](../../../coordination/README.md) e o SHA atual antes de retomar.
+29/12/2026 · [PR335](https://github.com/yagoS0/api-app-contabilidade/pull/335) · f0a582a0. PIS, COFINS, IRPJ e CSLL usam o principal agregado por tributo da declaração comprovada. Provisão, Circular e reconciliação preservam encargos, competência e fechamento.
 
-Para o próximo marco, confira origem do principal, competência, fechamento, baixa e reapresentação do documento. O responsável pode atualizar o ponteiro para PR, SHA, evidência e próxima ação quando houver mudança efetiva. Não copie o diário global nem atribua publicação sem prova.
+Focal75 sobre 8ed6f2f8. Principal, multa e juros por tributo com revalidação do PDF no reprocessamento. Oficial022 não iniciada. [Coordenação](../../../coordination/README.md).

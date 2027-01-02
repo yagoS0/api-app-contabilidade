@@ -8,7 +8,7 @@ const labels = { das: 'DAS', inss: 'INSS', parcDas: 'Parcelamento' };
 export function criarLeituraCicloEnvioGuias({
   lerEmpresa, lerCadastro, lerConfiguracao, lerAgenda, lerAutomacao, lerHistoricoRegime,
   listarFeriados, lerRegistroInss, lerInssManual, listarGuias, listarEnvios, lerRegistroCiclo,
-  compliance, contatos, canal, conferirParcelas, documentoValido, bloqueioEnvioParcela,
+  compliance, contatos, canal, conferirParcelas, conferirDisponibilidadeDas, documentoValido, bloqueioEnvioParcela,
   calendarioEnvioGuias, decidirEnvioGuias, mesOperacionalDaCompetencia, revisaoDocumentoEnvio, now,
 }) {
   async function load(portalClientId, competencia) {
@@ -52,6 +52,7 @@ export function criarLeituraCicloEnvioGuias({
     for (const guide of guides) {
       if (guide.status === 'VAZIO') continue;
       let reason = null;
+      try { await conferirDisponibilidadeDas(guide); } catch(error) { reason = error.message; }
       if (!documentoValido(guide) || guide.status !== 'PROCESSED' || guide.paymentStatus === 'PAID' || !(Number(guide.valor) > 0) || !guide.hash || !(guide.pdfBytes?.length || guide.storageKey)) reason = 'Confira o documento vigente, o valor e o pagamento.';
       if ((guide.parcelamentoId || guide.extracted?.indicacaoParcelamentoId) && !guide.vencimento) reason = 'Confira o vencimento da parcela.';
       if (!guide.parcelamentoId && !guide.extracted?.indicacaoParcelamentoId && guides.filter(g => g.status === 'PROCESSED' && !g.parcelamentoId && !g.extracted?.indicacaoParcelamentoId && g.tipo === guide.tipo && g.competencia === guide.competencia).length > 1) reason = 'Há mais de uma versão deste tipo de guia. Confira qual documento deve ser enviado.';

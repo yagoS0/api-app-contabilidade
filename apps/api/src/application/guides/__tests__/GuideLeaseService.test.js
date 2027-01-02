@@ -19,6 +19,19 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
+test('prova exige chave, validade e expiração exata da reserva renovada', async () => {
+  const lease = await acquireGuideLease('capture', 60000);
+  const anterior = row.lockedUntil;
+  expect(lease.possuiReserva('capture', anterior)).toBe(true);
+  expect(lease.possuiReserva('outra', anterior)).toBe(false);
+  expect(lease.possuiReserva('capture', null)).toBe(false);
+  await jest.advanceTimersByTimeAsync(20000);
+  expect(lease.possuiReserva('capture', anterior)).toBe(false);
+  expect(lease.possuiReserva('capture', row.lockedUntil)).toBe(true);
+  await lease.release();
+  expect(lease.possuiReserva('capture', anterior)).toBe(false);
+});
+
 test("dono antigo não libera reserva retomada depois da expiração", async () => {
   const first = await acquireGuideLease("capture", 60000);
   expect(await acquireGuideLease("capture", 60000)).toBeNull();

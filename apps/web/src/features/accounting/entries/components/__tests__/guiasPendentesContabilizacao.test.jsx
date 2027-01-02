@@ -68,3 +68,28 @@ test("conflito permite reler versão e conserva payload da guia atual",async()=>
  test("handler preparado antes da revogação não escreve após perder permissão",async()=>{
  const view=montar({fechado:false});await screen.findByRole('button',{name:'Contabilizar guia'});const acaoAntiga=mockContabilizar;view.rerender(<GuiasPendentesContabilizacao companyId="c1" competencia="2026-09" fechado={false} myRole="STAFF" apiClient={api}/>);await act(async()=>acaoAntiga());expect(api.contabilizarGuiaPendente).not.toHaveBeenCalled();
  });
+
+test('LP67 reabertura não presume DARF e conserva a diferença de pagamento retornada', async () => {
+  api.getGuiasPendentesContabilizacao.mockResolvedValue({ itens: [{ ...guia, declaracaoSemDarf: true }] });
+  const message = 'Pagamento preservado. Confira as diferenças por tributo.';
+  api.contabilizarGuiaPendente.mockResolvedValue({ ok: true, warnings: [
+    { code: 'LP_DIFERENCA_PAGAMENTO', message, companyId: 'c1', competencia: '2026-09', guideId: guia.id },
+  ] });
+  montar({ fechado: false });
+  const botao = await screen.findByRole('button', { name: 'Contabilizar guia' });
+  expect(screen.queryByText(/PDF salvo/)).toBeNull();
+  expect(screen.getByText(/Declaração sem DARF/)).toBeInTheDocument();
+  fireEvent.click(botao);
+  expect(await screen.findByRole('status')).toHaveTextContent(message);
+  expect(screen.queryByText('Guia contabilizada.')).toBeNull();
+});
+
+test('LP67 aviso alheio não é exibido após contabilização da pendência', async () => {
+  api.contabilizarGuiaPendente.mockResolvedValue({ ok: true, warnings: [
+    { code: 'LP_DIFERENCA_PAGAMENTO', message: 'Não exibir', companyId: 'c2', competencia: '2026-09' },
+  ] });
+  montar({ fechado: false });
+  fireEvent.click(await screen.findByRole('button', { name: 'Contabilizar guia' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível confirmar');
+  expect(screen.queryByText('Não exibir')).toBeNull();
+});

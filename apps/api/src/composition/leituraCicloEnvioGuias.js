@@ -1,3 +1,4 @@
+import { conferirEnvioDasAntesEfeito } from './envioDas.js';
 import { criarLeituraCicloEnvioGuias } from '../modules/operations/public.js';
 import { criarLeiturasOperacionaisCiclo } from '../modules/operations/infrastructure/prisma/leituraCicloEnvioGuias.js';
 import { listarGuiasCicloEnvio } from '../modules/guides/infrastructure/prisma/leituraGuiasCicloEnvio.js';
@@ -16,6 +17,7 @@ export function comporLeituraCicloEnvioGuias({ db, now, compliance, contatos, ca
     lerInssManual: (portalClientId, competencia) => lerInssManual(db, portalClientId, competencia),
     listarGuias: (portalClientId, competencia) => listarGuiasCicloEnvio(db, portalClientId, competencia, SELECT_PARCELA_ENVIO),
     listarEnvios: guideIds => listarEnviosCicloGuias(db, guideIds),
+    conferirDisponibilidadeDas: guia => conferirEnvioDasAntesEfeito(guia, db),
     conferirParcelas: guides => conferirParcelasParaEnvio(guides, { client: db }),
     documentoValido, bloqueioEnvioParcela, calendarioEnvioGuias, decidirEnvioGuias, mesOperacionalDaCompetencia,
     now, compliance, contatos, canal, revisaoDocumentoEnvio,

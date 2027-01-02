@@ -1,3 +1,4 @@
+import { isAdminLikeUser } from "../application/guides/GuideScheduledEmailService.js";
 import { Router } from "express";
 import { prisma } from "../infrastructure/db/prisma.js";
 import { PDF_READER_URL, SERPRO_PGDASD_WORKER_ENABLED } from "../config.js";
@@ -40,11 +41,14 @@ export function createStatusRouter({ ensureAuthorized }) {
 
   router.get("/status", async (req, res) => {
     if (!(await ensureAuthorized(req, res, { allowApiKeyFallback: false }))) return;
-    const latestSerproRun = await prisma.appSetting.findFirst({
+    // O log agrega empresas e inclui dados de pagamentos, inclusive em execuções antigas.
+    const user = req.auth?.user;
+    const acessoGlobal = user?.status === "active" && user.accountType === "FIRM" && isAdminLikeUser(user);
+    const latestSerproRun = acessoGlobal ? await prisma.appSetting.findFirst({
       where: { key: { startsWith: "serpro_pgdasd_log:" } },
       orderBy: { updatedAt: "desc" },
       select: { key: true, value: true, updatedAt: true },
-    });
+    }) : null;
     res.json({
       ok: true,
       guides: {

@@ -1,3 +1,4 @@
+import { revisaoConferenciaDas } from '../../../modules/fiscal/publicPgdas.js';
 // Core, parser, persistência da saída e hidratação reais. Somente banco, lease, transportes e
 // consulta de vínculo e storage são dublês. Não chama modelo, provedor fiscal nem WhatsApp real.
 jest.mock("../../../infrastructure/db/prisma.js", () => ({ prisma: {} }));
@@ -59,8 +60,16 @@ function casa(row, where) {
   return Object.entries(where).every(([key, value]) => key === "OR" ? value.some(f => casa(row, f)) : key === "AND" ? value.every(f => casa(row, f)) : casa(row?.[key], value));
 }
 
+const conferirFixtureDas = guia => {
+  if (guia.tipo !== 'SIMPLES' || guia.parcelamentoId || guia.parcelaId) return guia;
+  const data = new Date('2026-07-01T10:00:00.001Z');
+  Object.assign(guia, { updatedAt: data, reviewedAt: data, reviewedByUserId: 'contador-sintetico' });
+  guia.extracted = { ...(guia.extracted || {}), conferenciaManualDas: { autorId: 'contador-sintetico',
+    conferidaEm: data.toISOString(), revisao: revisaoConferenciaDas(guia), numeroDeclaracao: '' } };
+  return guia;
+};
 function banco() {
-  const rows = { conversaWhatsapp: [], mensagemWhatsapp: [], atendimentoResponsavelWhatsapp: [], resolucaoContextoWhatsapp: [], rascunhoEmissaoWhatsapp: [], acaoPendenteWhatsapp: [], turnoIaWhatsapp: [], encaminhamentoSuporte: [], solicitacaoComando: [], solicitacaoEvento: [], solicitacaoMensagem: [], eventoPushAtendimento: [], appSetting: [], guide: [], envioGuia: [], envioGuiaTentativa: [] };
+  const rows = { companyMonthlyCircular: [], apuracaoSnapshot: [], conversaWhatsapp: [], mensagemWhatsapp: [], atendimentoResponsavelWhatsapp: [], resolucaoContextoWhatsapp: [], rascunhoEmissaoWhatsapp: [], acaoPendenteWhatsapp: [], turnoIaWhatsapp: [], encaminhamentoSuporte: [], solicitacaoComando: [], solicitacaoEvento: [], solicitacaoMensagem: [], eventoPushAtendimento: [], appSetting: [], guide: [], envioGuia: [], envioGuiaTentativa: [] };
   const hooks = {};
   let sequencia = 0;
   const defaults = name => name === "conversaWhatsapp" ? { portalClientId: null, atendimentoId: null, atendidaPor: null, atendidaDesde: null, excluidaEm: null, automacaoInvalidadaEm: null }
@@ -74,6 +83,13 @@ function banco() {
     return row;
   };
   const client = { rows, hooks };
+  // Emula somente o INSERT/UPDATE do mutex existente; guardas fiscais continuam reais.
+  client.$queryRaw = jest.fn(async (sql, key) => {
+    if (!sql.join('').includes('INSERT INTO "AppSetting"') || !key?.startsWith('fs12_coord_v1:')) throw Error('SQL não suportado pela fixture');
+    let row=rows.appSetting.find(r=>r.key===key);
+    if (!row) { row={id:`coord-${++sequencia}`,key,value:{v:1,revision:0}};rows.appSetting.push(row); }
+    row.value.revision+=1;return [{value:copy(row.value)}];
+  });
   for (const name of Object.keys(rows)) {
     const normalizarWhere = where => where?.canal_telefoneE164 || where?.sistemaId_chave || where?.solicitacaoId_mensagemId || where || {};
     const encontrar = where => rows[name].find(row => casa(expandir(name, row), normalizarWhere(where)));
@@ -193,8 +209,10 @@ async function fixtureComMenu(permissoesAssistente = ['GUIAS'], guias = [{ guide
       const conteudo = PDF_GUIA;
       let guia = await f.client.guide.findUnique({ where: { id: input.guideId } });
       if (!guia) guia = await f.client.guide.create({ data: { id: input.guideId, portalClientId: ctx.sessao.portalClientId, tipo: guias.find(g => g.guideId === input.guideId)?.tipoCodigo || 'SIMPLES',
-        competencia: '2026-08', vencimento: '2026-09-20', valor: 100, status: 'PROCESSED', liberadaCliente: true,
-        hash: createHash('sha256').update(conteudo).digest('hex') } });
+        source: 'LOCAL', competencia: '2026-08', vencimento: '2026-09-20', valor: 100, status: 'PROCESSED', liberadaCliente: true,
+        pdfBytes: conteudo, hash: createHash('sha256').update(conteudo).digest('hex') } });
+      conferirFixtureDas(guia);
+      await f.client.guide.update({where:{id:guia.id},data:{updatedAt:guia.updatedAt,reviewedAt:guia.reviewedAt,reviewedByUserId:guia.reviewedByUserId,extracted:guia.extracted}});
       await ctx.enviarDocumento({ conteudo, guideId: guia.id, revisaoDocumento: revisaoDocumentoGuia(guia),
         nomeArquivo: `${input.guideId}.pdf`, legenda: `Aqui está sua guia ${input.guideId}.` }); return { ok: true, enviado: true };
     }

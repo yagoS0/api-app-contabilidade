@@ -8,6 +8,7 @@
 
 import { prisma } from "../infrastructure/db/prisma.js";
 import { transmitirFechamento } from "../application/notas/apuracao/v2/FechamentoService.js";
+import { transmissaoAguardandoConfirmacao } from "../application/notas/apuracao/v2/CalculoConfirmado.js";
 
 const ITEMS_POR_CICLO = 4;   // cap por ciclo (throttling/custo SERPRO)
 
@@ -26,6 +27,8 @@ async function processarItem(item, job) {
       competencia: item.competencia,
       calculoId: job?.resumo?.calculosAprovados?.[item.portalClientId], userId: job?.triggeredBy,
     });
+    if (transmissaoAguardandoConfirmacao(result)) throw Object.assign(new Error('Transmissão aguardando confirmação. Confira a situação da transmissão.'), { code: 'TRANSMISSAO_RESULTADO_INCERTO' });
+    if (result?.ok !== true) throw Object.assign(new Error('A transmissão não foi confirmada. Confira a situação da transmissão.'), { code: 'PGDAS_TRANSMISSAO_NAO_COMPROVADA' });
     await prisma.apuracaoBatchItem.update({
       where: { id: item.id },
       data: {
@@ -138,5 +141,5 @@ export async function runApuracaoBatchToCompletion(jobId, progress = async () =>
   const items = await prisma.apuracaoBatchItem.findMany({ where: { jobId }, select: {
     portalClientId: true, status: true, erroMensagem: true, numeroDeclaracao: true, dasValor: true } });
   return { ok: job?.status === "completed" && job.errorCount === 0, jobId, job, items,
-    message: job?.errorCount ? "Transmissão concluída com pendências. Confira cada empresa antes de uma nova tentativa." : "Processamento da apuração concluído." };
+    message: job?.errorCount || job?.pendenteCount ? "Há transmissões pendentes de conferência. Confira a situação de cada empresa; os envios não serão repetidos automaticamente." : "Processamento da apuração concluído." };
 }

@@ -16,7 +16,7 @@ const par = r => {
 const publico = p => p ? ({ valorInterno: p.interno / 100, valorExterno: p.externo / 100, total: (p.interno + p.externo) / 100 }) : null;
 
 export function comporHistoricoRbt12({ competencia, fontes = [], notas = [], abertura = null, notasLimitadas = false,
-  portalClientId, manifestoFontes, decisoes = { atuais: [], historico: [] }, contextoTributario, limitado = false }) {
+  manual = null, portalClientId, manifestoFontes, decisoes = { atuais: [], historico: [] }, contextoTributario, limitado = false }) {
   const politica = politicaCalculoSimples({ competencia, inicioAtividade: abertura });
   const meses = politica.competencias.map(pa => {
     const candidatos = fontes.flatMap(f => (f.receitas || []).filter(r => r.pa === pa).map(r => ({ fonte: f, valores: par(r) })))
@@ -26,6 +26,8 @@ export function comporHistoricoRbt12({ competencia, fontes = [], notas = [], abe
     const vigenciaIncerta = fontes.filter(f => f.competencia === pa && f.situacao === 'INCONCLUSIVA');
     const valoresDivergentes = candidatos.some(c =>
         (c.valores.interno !== selecionado.valores.interno || c.valores.externo !== selecionado.valores.externo));
+    const preenchida = manual?.serie?.find(m => m.pa === pa);
+    const valoresManuais = preenchida ? { interno: preenchida.valorInternoCentavos, externo: preenchida.valorExternoCentavos } : null;
     const candidatosPublicos = candidatos.map(c => ({ fonteId: c.fonte.id, fonteCompetencia: c.fonte.competencia,
       numeroDeclaracao: c.fonte.numeroDeclaracao, ...publico(c.valores) }));
     const podeConferir = valoresDivergentes && !vigenciaIncerta.length && !limitado && !notasLimitadas
@@ -36,20 +38,23 @@ export function comporHistoricoRbt12({ competencia, fontes = [], notas = [], abe
       pa, candidatos: candidatosPublicos, bloqueada: !podeConferir });
     if (vigente) selecionado = candidatos.find(c => c.fonte.id === decisao.fonteId && c.fonte.competencia === decisao.fonteCompetencia);
     const motivos = [...(vigenciaIncerta.length ? ['VIGENCIA_INCONCLUSIVA'] : []), ...(valoresDivergentes && !vigente ? ['VALORES_DIVERGENTES'] : [])];
+    if (valoresManuais && selecionado && (valoresManuais.interno !== selecionado.valores.interno || valoresManuais.externo !== selecionado.valores.externo)) motivos.push('MANUAL_DIVERGE_DOCUMENTO');
     const conflito = motivos.length > 0;
-    const declarada = conflito ? null : publico(selecionado?.valores);
+    const declarada = conflito ? null : publico(selecionado?.valores || valoresManuais);
+    const origem = declarada ? selecionado ? 'EXTRATO_PGDAS' : 'MANUAL_APURACAO' : null;
     const documentos = notas.filter(n => n.pa === pa);
     const valoresNotas = documentos.map(n => centavos(n.total));
     const documental = !notasLimitadas && documentos.length && valoresNotas.every(v => v !== null)
       ? valoresNotas.reduce((s, v) => s + v, 0) / 100 : null;
     const anteriorAbertura = !!abertura && pa < abertura.slice(0, 7);
-    return { pa, declarada, documental, quantidadeNotas: documentos.length, anteriorAbertura, motivos,
+    return { pa, declarada, documental, origem, manual: preenchida ? { ...preenchida, revisao: manual.revisao, autorId: manual.autorId, registradoEm: manual.registradoEm } : null,
+      quantidadeNotas: documentos.length, anteriorAbertura, motivos,
       candidatos: candidatosPublicos, podeConferir, decisao: decisao ? { ...decisao, situacao: vigente ? 'VIGENTE' : 'OBSOLETA' } : null,
       historicoDecisoes: decisoes.historico.filter(d => d.mesHistorico === pa),
       fontesInconclusivas: vigenciaIncerta.map(f => f.id).sort(),
-      situacao: conflito ? 'CONFLITO' : declarada ? 'DECLARADA' : anteriorAbertura ? 'ANTERIOR_ABERTURA' : 'LACUNA',
+      situacao: conflito ? 'CONFLITO' : declarada ? origem === 'MANUAL_APURACAO' ? 'MANUAL' : 'DECLARADA' : anteriorAbertura ? 'ANTERIOR_ABERTURA' : 'LACUNA',
       divergencia: declarada !== null && documental !== null && centavos(declarada.total) !== centavos(documental),
-      fonteId: declarada ? selecionado.fonte.id : null,
+      fonteId: declarada && selecionado ? selecionado.fonte.id : null,
       fontes: candidatos.map(c => c.fonte.id),
     };
   });
@@ -96,11 +101,12 @@ export function prepararConsumoRbt12(composicao, { receitaAtual = null } = {}) {
     receitaJanela: completo ? composicao.totalDeclarado : null, politica, detalhePorMes,
     coberturaCompleta: completo, elegivelCalculo: completo && impedimentos.length === 0,
     serieExistenciaCompleta: mesesExistencia.length > 0 && mesesExistencia.every(m => m.declarada !== null),
-    origem: completo ? politica.fase === 'PRIMEIRO_PERIODO' ? 'RECEITA_CORRENTE_COMPROVADA' : 'EXTRATO_PGDAS' : 'HISTORICO_INCOMPLETO', impedimentos,
+    origem: completo ? politica.fase === 'PRIMEIRO_PERIODO' ? 'RECEITA_CORRENTE_COMPROVADA' : composicao.meses.some(m => m.origem === 'MANUAL_APURACAO') ? 'COMPOSICAO_MANUAL' : 'EXTRATO_PGDAS' : 'HISTORICO_INCOMPLETO', impedimentos,
     evidencia: { versao: 2, politica, portalClientId: composicao.portalClientId, competencia: composicao.competencia,
       contextoTributario: contexto || null,
       ...(politica.fase === 'PRIMEIRO_PERIODO' ? { receitaAtual: completo ? receitaAtual : null, historicoDeclarado: historico.meses } : {}),
       meses: composicao.meses.map(m => ({ pa: m.pa, declarada: m.declarada, fonteId: m.fonteId, motivos: m.motivos,
+        ...(m.manual ? { origem: m.origem, manual: m.manual } : {}),
         ...(m.decisao ? { decisao: m.decisao, manifesto: composicao.manifesto } : {}),
         fontesInconclusivas: m.fontesInconclusivas })),
       fontes: composicao.fontes.filter(f => composicao.meses.some(m => m.fonteId === f.id || m.fontesInconclusivas?.includes(f.id)))

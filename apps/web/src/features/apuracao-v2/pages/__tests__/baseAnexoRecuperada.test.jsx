@@ -14,36 +14,36 @@ function abrir(calculoRecuperavel, extra={}) {
  return api;
 }
 it('card usa folha e RBT12 do cálculo validado, sem consulta nem recálculo',async()=>{
- const api=abrir(recuperavel(),{referenciaFatorR:{fatorR:0.30,anexoDecidido:'III',receitaJanela:60000,folha12m:18000,folhaMinima:16800}});await screen.findByText(/Fator R desta competência/);
- expect(screen.queryByText(/folha de 12 meses não foi informada/)).not.toBeInTheDocument();
- expect(screen.getByText(/Fator R desta competência/).textContent).toMatch(/30,00%/);
+ const api=abrir(recuperavel(),{referenciaFatorR:{fatorR:0.30,anexoDecidido:'III',receitaJanela:60000,folha12m:18000,folhaMinima:16800}});await screen.findByText(/%$/);
+ expect(screen.queryByText(/Anexo III \/ V a conferir/)).not.toBeInTheDocument();
+ expect(screen.getByText('30%')).toBeVisible();
  expect(api.calcularFechamento).not.toHaveBeenCalled();expect(api.syncPgdasCircular).not.toHaveBeenCalled();
 });
 it('atividade validada sem Fator R substitui sugestão de Fator R e não exibe razão irrelevante',async()=>{
  abrir(recuperavel(semFatorR));await screen.findByText(/Anexo III/);
- expect(screen.queryByText(/folha de 12 meses não foi informada/)).not.toBeInTheDocument();
+ expect(screen.queryByText(/Anexo III \/ V a conferir/)).not.toBeInTheDocument();
  expect(screen.queryByText(/Fator R desta competência/)).not.toBeInTheDocument();
 });
 it('cálculo desatualizado/legado readonly não fornece base corrente ao card',async()=>{
  abrir(null,{calculoSalvo:recuperavel(),calculoRecuperacaoMotivo:'Dados alterados'});
- await screen.findByText(/folha de 12 meses não foi informada/);
+ await screen.findByText(/Anexo III \/ V a conferir/);
  expect(screen.queryByText(/Fator R desta competência/)).not.toBeInTheDocument();
 });
 it('zero explicitamente informado continua válido, sem NaN',async()=>{
- const api=abrir(recuperavel(fatorR,[{pa:'2026-08',valor:0}]),{referenciaFatorR:{fatorR:0.01,anexoDecidido:'V',receitaJanela:60000,folha12m:0,folhaMinima:16800}});await screen.findByText(/Fator R desta competência/);
- expect(screen.getByText(/Fator R desta competência/).textContent).toMatch(/1,00%/);
+ const api=abrir(recuperavel(fatorR,[{pa:'2026-08',valor:0}]),{referenciaFatorR:{fatorR:0.01,anexoDecidido:'V',receitaJanela:60000,folha12m:0,folhaMinima:16800}});await screen.findByText(/%$/);
+ expect(screen.getByText('1%')).toBeVisible();
  expect(api.calcularFechamento).not.toHaveBeenCalled();expect(api.syncPgdasCircular).not.toHaveBeenCalled();
- expect(document.body.textContent).not.toContain('NaN');expect(screen.queryByText(/folha de 12 meses não foi informada/)).not.toBeInTheDocument();
+ expect(document.body.textContent).not.toContain('NaN');expect(screen.queryByText(/Anexo III \/ V a conferir/)).not.toBeInTheDocument();
 });
 it.each([{folha:[]},{folha:[{pa:'2026-08',valor:null}]},{folha:[{pa:'2026-08',valor:'inválido'}]}])('folha ausente ou inválida não vira zero (%j)',async ({folha})=>{
- abrir(recuperavel(fatorR,folha));await screen.findByText(/folha de 12 meses não foi informada/);
+ abrir(recuperavel(fatorR,folha));await screen.findByText(/Anexo III \/ V a conferir/);
  await waitFor(()=>expect(screen.queryByText(/Fator R desta competência/)).not.toBeInTheDocument());
 });
 
 it('Fator R conhecido truncado a zero é exibido sem confundir com referência ausente',async()=>{
  const calculo={...recuperavel(fatorR,[{pa:'2026-08',valor:50}]),rbt12:10000};
  const api=abrir(calculo,{referenciaFatorR:{fatorR:0,anexoDecidido:'V',receitaJanela:10000,folha12m:50,folhaMinima:2800}});
- expect((await screen.findByText(/Fator R desta competência/)).textContent).toMatch(/0,00%/);
+ expect(await screen.findByText('0%')).toBeVisible();
  expect(document.body.textContent).not.toContain('NaN');
  expect(api.calcularFechamento).not.toHaveBeenCalled();expect(api.syncPgdasCircular).not.toHaveBeenCalled();
 });

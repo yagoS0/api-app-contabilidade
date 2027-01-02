@@ -13,11 +13,14 @@ jest.mock("../../../../../infrastructure/db/prisma.js", () => {
   return {
     prisma: {
       portalClient: model(),
+      guide: model(),
+      envioGuia: model(),
       apuracaoPeriodoRecusado: model(),
       serproChamada: model(),
       entregaObrigacaoArquivo: model(),
       portalInvoice: model(),
       apuracaoSnapshot: model(),
+      apuracaoFs12Revisao: model(),
       cadastroFiscal: model(),
       filaPendencia: model(),
       companyMonthlyCircular: model(),
@@ -35,7 +38,7 @@ const mockTransmitir = jest.fn();
 const mockIndice = jest.fn();
 jest.mock("../../../../fiscal/serpro/PgdasSimulacaoService.js", () => ({
   PgdasSimulacaoService: jest.fn().mockImplementation(() => ({ simular: mockSimular, transmitir: mockTransmitir })),
-  parseRetornoSimulacao: jest.fn(),
+  parseRetornoSimulacao: jest.requireActual("../../../../fiscal/serpro/PgdasSimulacaoService.js").parseRetornoSimulacao,
   buildDeclaracaoPayload: jest.requireActual("../../../../fiscal/serpro/PgdasSimulacaoService.js").buildDeclaracaoPayload,
 }));
 jest.mock("../../../../fiscal/serpro/SerproPgdasdService.js", () => ({ SerproPgdasdService: jest.fn().mockImplementation((options) => options?.client ? new (jest.requireActual("../../../../fiscal/serpro/SerproPgdasdService.js").SerproPgdasdService)(options) : ({consultarDeclaracaoIndice: mockIndice})) }));
@@ -82,7 +85,7 @@ jest.mock("../../../../guides/GuideLockService.js", () => ({ acquireGuideLease: 
 jest.mock("../RecuperacaoCalculo.js", () => ({ ...jest.requireActual("../RecuperacaoCalculo.js"), contextoOrigemCalculo: jest.fn() }));
 jest.mock("../PeriodosRecusadosService.js", () => ({ ...jest.requireActual("../PeriodosRecusadosService.js"), executarComRetomada: jest.fn((run, params, { ajustarPeriodos }) => ajustarPeriodos(run, params)) }));
 import { prisma } from "../../../../../infrastructure/db/prisma.js";
-import { calcularFechamento, salvarFechamento, transmitirFechamento, getDadosFechamento } from "../FechamentoService.js";
+import { calcularFechamento, salvarFechamento, transmitirFechamento, getDadosFechamento, reabrirFechamento } from "../FechamentoService.js";
 import { criarVinculoCalculo } from "../CalculoConfirmado.js";
 import { contextoOrigemCalculo } from "../RecuperacaoCalculo.js";
 import { acquireGuideLease } from "../../../../guides/GuideLockService.js";
@@ -110,7 +113,7 @@ test.each(['sucesso', 'base', 'selecao', 'recusa'])('R2A preparo real, snapshot 
     getRbt12.mockResolvedValue(mockBaseRbt(args));
     if (scenario === 'recusa') {
       getRbt12.mockResolvedValue(mockBaseRbt(args, true));
-      mockSimular.mockRejectedValueOnce(Object.assign(new Error('Foi enviada receita bruta de um período desnecessário: 09/2026.'), { code: 'SERPRO_BUSINESS_ERROR', status: 400 }));
+      mockSimular.mockRejectedValueOnce(Object.assign(new Error('Foi enviada receita bruta de um período desnecessário: 09/2026.'), { code: 'SERPRO_BUSINESS_ERROR', status: 400, desfecho: { estado: 'ERRO_VALIDACAO', recusaComprovada: true } }));
     }
     const rows = new Map([['ciclo_simples_config:p1', { enabled: true, fontes: ['NFSE'] }]]);
     rows.set('opcao_apuracao:p1:2026-10', opcaoSintetica);
@@ -168,7 +171,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   getRbt12.mockReset().mockImplementation(async input => mockBaseRbt(input));
   lease.assertActive.mockReset();
-  prisma.appSetting = { findUnique: jest.fn(async ({ where }) => where.key === 'opcao_apuracao:p1:2026-10' ? { value: opcaoSintetica } : null) };
+  prisma.appSetting = { findMany: jest.fn(async()=>[]), findUnique: jest.fn(async ({ where }) => where.key === 'opcao_apuracao:p1:2026-10' ? { value: opcaoSintetica } : null) };
   prisma.$transaction = run => run(prisma);
   prisma.$queryRaw = jest.fn(async () => [{ value: { v: 1, revision: 1 } }]);
   acquireGuideLease.mockResolvedValue(lease);
@@ -191,6 +194,19 @@ test("GET mantém legado readonly e valor salvo", async () => {
   expect(r.calculoRecuperavel).toBeNull(); expect(r.calculoSalvo).toMatchObject({ dasValor: 6, formulario: form });
   expect(r.calculoSalvo).not.toHaveProperty("calculoId");
   expect(mockSimular).not.toHaveBeenCalled();
+});
+
+test('GET expõe formulário transmitido comprovado somente para leitura, sem consultar provedor', async () => {
+  const s = snapshot();
+  Object.assign(s, args, { estado: 'transmitida', numeroDeclaracao: 'declaracao-1' });
+  s.simulacaoSerpro._portalTransmissao = { resultado: 'TRANSMITIDA', evidencia: {
+    origem: 'ALTAN', contribuinteCnpj: origem.contribuinteCnpj, competencia: args.competencia, numeroDeclaracao: 'declaracao-1',
+  } };
+  prisma.apuracaoSnapshot.findUnique.mockResolvedValue(s);
+  const r = await getDadosFechamento(args);
+  expect(r.calculoRecuperavel).toBeNull();
+  expect(r.formularioTransmitido).toMatchObject({ formulario: form, revisao: s.idempotencyKey, numeroDeclaracao: 'declaracao-1' });
+  expect(mockSimular).not.toHaveBeenCalled(); expect(mockIndice).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled();
 });
 test("Calcular novamente com mesmos insumos reaproveita resultado sem simular", async () => {
   const r = await calcularFechamento({ ...args, ...form });
@@ -412,4 +428,30 @@ test.each(['sucesso', 'antes', 'depois'])('atalho manual revalida junto ao trans
  if(scenario==='sucesso'){await expect(call).resolves.toMatchObject({ok:true});expect(steps).toEqual(['antes','transporte','depois']);expect(prisma.apuracaoSnapshot.updateMany).toHaveBeenCalledTimes(1);}
  else {await expect(call).rejects.toThrow('base mudou');expect(prisma.apuracaoSnapshot.updateMany).not.toHaveBeenCalled();expect(prisma.apuracaoSnapshot.create).not.toHaveBeenCalled();expect(mockSimular).toHaveBeenCalledTimes(scenario==='antes'?0:1);}
  expect(mockTransmitir).not.toHaveBeenCalled();
+});
+
+test('GET separa formulário histórico quando declaração oficial difere, sem efeito externo', async () => {
+  const s = snapshot();
+  Object.assign(s, args, { estado: 'transmitida', numeroDeclaracao: 'declaracao-local' });
+  s.simulacaoSerpro._portalTransmissao = { resultado: 'TRANSMITIDA', evidencia: {
+    origem: 'ALTAN', contribuinteCnpj: origem.contribuinteCnpj, competencia: args.competencia, numeroDeclaracao: 'declaracao-local',
+  } };
+  prisma.apuracaoSnapshot.findUnique.mockResolvedValue(s);
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ portalClientId: args.portalClientId, competencia: args.competencia, pgdasNumeroDeclaracao: 'declaracao-oficial', receitaBruta: 200, dasTotal: 12 });
+  const r = await getDadosFechamento(args);
+  expect(r.divergenciaVersoes).toMatchObject({ divergente: true, numeroLocal: 'declaracao-local', numeroOficial: 'declaracao-oficial' });
+  expect(r.formularioTransmitido).toBeNull();
+  expect(r.formularioTransmitidoHistorico).toMatchObject({ numeroDeclaracao: 'declaracao-local', formulario: form });
+  expect(r.snapshot.numeroDeclaracao).toBe('declaracao-local');
+  expect(mockSimular).not.toHaveBeenCalled(); expect(mockIndice).not.toHaveBeenCalled(); expect(mockTransmitir).not.toHaveBeenCalled();
+});
+
+test('reabertura recusa versão oficial divergente sem alterar intenção ou histórico', async () => {
+  const s = { ...snapshot(), ...args, estado: 'transmitida', numeroDeclaracao: 'local' };
+  prisma.apuracaoSnapshot.findUnique.mockResolvedValue(s);
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ portalClientId: args.portalClientId, competencia: args.competencia, pgdasNumeroDeclaracao: 'oficial' });
+  await expect(reabrirFechamento({ ...args, motivo: 'Corrigir valores' })).rejects.toMatchObject({ code: 'PGDAS_VERSAO_DIVERGENTE' });
+  expect(prisma.apuracaoSnapshot.updateMany).not.toHaveBeenCalled();
+  expect(s.estado).toBe('transmitida');
+  expect(mockTransmitir).not.toHaveBeenCalled();
 });

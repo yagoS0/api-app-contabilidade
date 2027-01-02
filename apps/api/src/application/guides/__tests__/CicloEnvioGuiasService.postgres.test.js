@@ -1,11 +1,13 @@
+import { serializacaoFs12, chaveCoordenacaoFs12 } from '../../../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { PrismaClient } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { randomUUID,createHash } from 'node:crypto';
+import {revisaoConferenciaDas} from '../../../modules/fiscal/publicPgdas.js';
 import { createCicloEnvioGuiasService } from '../CicloEnvioGuiasService.js';
 import { enviarGuiasExatasDoCiclo } from '../GuideCompanyEmailService.js';
 import { comAutomacaoCicloFiscal, comAutomacaoEmpresa } from '../../fiscal/automacaoCicloFiscalContext.js';
 
 const url=process.env.TEST_CICLO_PG_URL;
-(url?test:test.skip)('PostgreSQL: serviço, reserva exata e transporte fictício concorrentes; reinício preserva identidade e não repete',async()=>{
+(url?test:test.skip).each(['estruturada','legada'])('PostgreSQL %s: serviço, reserva exata e transporte fictício concorrentes; reinício preserva identidade e não repete',async(reviewMode)=>{
  const parsed=new URL(url);
  if(!['127.0.0.1','localhost'].includes(parsed.hostname)||!parsed.pathname.endsWith('_governance_test'))throw new Error('Banco descartável loopback obrigatório.');
  const pg=new PrismaClient({datasources:{db:{url}}});
@@ -28,10 +30,12 @@ const url=process.env.TEST_CICLO_PG_URL;
   await pg.regimeHistorico.create({data:{companyId,regime:'SIMPLES',vigenciaInicio:new Date('2020-01-01')}});
   await pg.appSetting.create({data:{key:monthlyKey,value:{state:{applicable:false,responsible:'Contador fictício',dueDate:null,note:'Teste',reason:'Sem obrigação nesta competência fictícia'},changedAt:scheduledAt,changedBy:'test-accountant'}}});
   await pg.appSetting.create({data:{key:configKey,value:{enabled:true,selectionToken:'synthetic-selection'}}});
-  await pg.guide.create({data:{id:guideId,portalClientId:id,competencia:'2026-10',tipo:'SIMPLES',status:'PROCESSED',valor:'100.00',hash:randomUUID(),pdfBytes:Buffer.from('%PDF-test-only'),vencimento:new Date('2026-11-20'),emailStatus:'PENDING'}});
+  const bytes=Buffer.from('%PDF-test-only-'+guideId);  const manual=await pg.guide.create({data:{id:guideId,portalClientId:id,competencia:'2026-10',tipo:'SIMPLES',source:'LOCAL',status:'PROCESSED',valor:'100.00',hash:createHash('sha256').update(bytes).digest('hex'),pdfBytes:bytes,vencimento:new Date('2026-11-20'),emailStatus:'PENDING'}});
+  if(reviewMode==='legada')await pg.guide.update({where:{id:guideId},data:{reviewedByUserId:'test-accountant',reviewedAt:manual.updatedAt,updatedAt:manual.updatedAt}});
+  else await pg.guide.update({where:{id:guideId},data:{extracted:{conferenciaManualDas:{autorId:'test-accountant',conferidaEm:new Date().toISOString(),numeroDeclaracao:'',revisao:revisaoConferenciaDas(manual)}}}});
   const concurrent=await Promise.allSettled([execute(),execute()]);
   expect(concurrent.some(r=>r.status==='fulfilled')).toBe(true);
-  for(const r of concurrent.filter(r=>r.status==='rejected')) expect(['P2034','P2002','ENVIO_GUIAS_CONCORRENTE']).toContain(r.reason.code);
+  for(const r of concurrent.filter(r=>r.status==='rejected')) expect(serializacaoFs12(r.reason) || ['P2002','ENVIO_GUIAS_CONCORRENTE'].includes(r.reason.code)).toBe(true);
   expect(transport).toHaveBeenCalledTimes(1);
   const persisted=await pg.appSetting.findUnique({where:{key}});
   expect(persisted.value.attempts).toHaveLength(1);expect(persisted.value.attempts[0]).toMatchObject({guideId,status:'SENT',channel:'EMAIL',destination:'destino@example.test'});
@@ -44,6 +48,6 @@ const url=process.env.TEST_CICLO_PG_URL;
   await pg.guide.update({where:{id:guideId},data:{hash:randomUUID()}});
   await execute();expect(transport).toHaveBeenCalledTimes(1);
  } finally {
-  try {await pg.envioGuiaTentativa.deleteMany({where:{envioGuia:{guideId}}});await pg.envioGuia.deleteMany({where:{guideId}});await pg.guide.deleteMany({where:{id:guideId,portalClientId:id}});await pg.appSetting.deleteMany({where:{key:{in:[key,configKey,monthlyKey]}}});await pg.portalClient.deleteMany({where:{id,razao:'ENVIO SINTETICO'}});await pg.client.deleteMany({where:{id:clientId,name:'ENVIO SINTETICO'}});}finally{await pg.$disconnect();}
+  try {await pg.envioGuiaTentativa.deleteMany({where:{envioGuia:{guideId}}});await pg.envioGuia.deleteMany({where:{guideId}});await pg.guide.deleteMany({where:{id:guideId,portalClientId:id}});await pg.appSetting.deleteMany({where:{key:{in:[key,configKey,monthlyKey,chaveCoordenacaoFs12({portalClientId:id,competencia:'2026-10'})]}}});await pg.portalClient.deleteMany({where:{id,razao:'ENVIO SINTETICO'}});await pg.client.deleteMany({where:{id:clientId,name:'ENVIO SINTETICO'}});}finally{await pg.$disconnect();}
  }
 },30000);

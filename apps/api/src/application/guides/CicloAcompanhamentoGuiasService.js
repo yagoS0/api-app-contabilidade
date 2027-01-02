@@ -1,3 +1,4 @@
+import { autorizarPagamentoAgendado } from './autorizarPagamentoEmpresa.js';
 import { conferirVigenciaDocumentoAcompanhamento } from './VigenciaDocumentoAcompanhamento.js';
 import { lerAgendaEventosEmpresa } from '../fiscal/serpro/AgendaEventosService.js';
 import { calendarioEventosGuia } from './calendarioEventosGuia.js';
@@ -127,7 +128,11 @@ export async function acompanharGuia({ guideId, scheduledAt, agora = new Date(),
             // fica vinculada ao banco que criou o claim, nunca a um argumento externo.
             if (!await conferirReservaConsulta(input, db)) return false;
             return verificarLocal(db);
-          } }, () => consultar({ guideId, scheduledAt, assertActive: async () => { await assertActive(); await verificarLocal(db); } })), db);
+          } }, () => consultar({ guideId, guiaEsperada: original, scheduledAt, assertActive: async tx => {
+            await assertActive(tx);
+            if (tx) await autorizarPagamentoAgendado(tx, companyId, 'avisos_guias_whatsapp');
+            await verificarLocal(tx || db);
+          } })), db);
         if (consulta?.pago === true) return { status: 'ENCERRADO', consulta: { resultado: 'PAGA' } };
         if (consulta?.skipped) return { status: 'PENDENTE', motivo: 'CONSULTA_A_CONFERIR', mensagem: 'Consulta já reservada ou inconclusiva; confira o histórico, sem nova consulta automática.', consulta };
       }

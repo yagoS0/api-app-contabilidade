@@ -1,7 +1,14 @@
-import { STATUS_DOCUMENTO } from './lib/documentoNaoArrecadatorio.js';
-import { reconfirmacaoPagamentoTx, listarConfirmacoesPagamento, resumoConfirmacaoPagamento, versaoPagamentoGuia } from './ConfirmacaoPagamentoClienteService.js';
+import { exigirDocumentoInss, inssSerproMensal } from '../../modules/guides/public.js';
+import { avaliarAcessoEmpresaEscritorio } from '../../modules/identity/public.js';
+import { lerConsultaIndicePgdas } from '../../modules/fiscal/infrastructure/prisma/estadoDocumentalPgdas.js';
+import { disponibilidadeEnvioDas, dasMensal } from '../../modules/fiscal/publicPgdas.js';
+import { impedimentoFiscalDas } from '../../modules/fiscal/domain/referenciaDeclaratoriaDas.js';
+import { buildPgdasGuidePayload } from '../../modules/fiscal/domain/interpretacaoDas.js';
+import { STATUS_DOCUMENTO, exigirGuiaArrecadatoria } from './lib/documentoNaoArrecadatorio.js';
+import { mesmaRevisaoConfirmada, reconfirmacaoPagamentoTx, listarConfirmacoesPagamento, resumoConfirmacaoPagamento, versaoConfirmacaoCliente, versaoPagamentoGuia } from './ConfirmacaoPagamentoClienteService.js';
 import crypto from "node:crypto";
-import { atualizarGuiaComEvidencia } from "./atualizarGuiaComEvidencia.js";
+import { getGuideNumeroDocumento } from "./guideContract.js";
+import { erroGuiaAlterada, tipoGuiaDesconhecido, atualizarGuiaComEvidencia, preservarProvasGuia } from "./atualizarGuiaComEvidencia.js";
 import { prisma } from "../../infrastructure/db/prisma.js";
 import {
   enviosPorGuia,
@@ -16,7 +23,7 @@ import {
   SELECT_PARCELAMENTO_DA_GUIA,
   whereGuiaPendenteDeEnvio,
 } from "./guideContract.js";
-import { isMonthClosed } from "../accounting/fechamentoContabil.js";
+import { isMonthClosed, bloquearFechamentoContabil } from "../accounting/fechamentoContabil.js";
 import {
   canGuideConfirmPayment, canGuideRecalculate, isGuideOverdue, vencimentoDaGuia, avisoDeRecalculo,
   especieDoRecalculo,
@@ -124,6 +131,9 @@ export async function findPortalClientByCnpj(cnpj) {
 /** PDF da guia: coluna `pdfBytes` no banco ou storage legado (S3/R2/local). */
 export { getGuidePdfBuffer } from "../../modules/guides/public.js";
 
+// Marca interna da projeção do Portal, nunca persistida ou serializada.
+const INSS_RECUSADO = Symbol('INSS_RECUSADO');
+
 export async function listGuidesByCompany({
   portalClientId,
   guideId,
@@ -149,7 +159,7 @@ export async function listGuidesByCompany({
   const skip = (pageNum - 1) * take;
   const where = {
     portalClientId: String(portalClientId),
-    AND: [{ status: { not: STATUS_DOCUMENTO } }],
+    AND: [{ status: { notIn: [STATUS_DOCUMENTO, 'CANCELLED'] } }],
     ...(guideId ? { id: String(guideId) } : {}),
     ...(competencia ? { competencia: normalizeCompetencia(competencia) } : {}),
     ...(status ? { status: String(status).toUpperCase() } : {}),
@@ -221,11 +231,35 @@ export async function listGuidesByCompany({
   if (simplesCompetencias.length > 0) {
     const circulars = await prisma.companyMonthlyCircular.findMany({
       where: { portalClientId: String(portalClientId), competencia: { in: simplesCompetencias } },
-      select: { competencia: true, dasTotal: true },
+      select: { portalClientId: true, competencia: true, dasTotal: true, pgdasNumeroDeclaracao: true, serproLastSyncAt: true, serproSyncStatus: true, pgdasDeclaracaoFileId: true, pgdasReciboFileId: true, metadata: true },
     });
     circularByComp = new Map(circulars.map((c) => [c.competencia, c]));
   }
+  const snapshotsDas = paraOEscritorio && simplesCompetencias.length ? await prisma.apuracaoSnapshot.findMany({
+    where: { portalClientId: String(portalClientId), competencia: { in: simplesCompetencias } },
+  }) : [];
+  const companyDas = paraOEscritorio && simplesCompetencias.length ? await prisma.portalClient.findUnique({ where: { id: String(portalClientId) }, select: { id: true, cnpj: true } }) : null;
+  const consultasDas = new Map();
+  if (paraOEscritorio) for (const competenciaDas of simplesCompetencias) consultasDas.set(competenciaDas,
+    await lerConsultaIndicePgdas(prisma, { portalClientId: String(portalClientId), competencia: competenciaDas }, companyDas,
+      circularByComp.get(competenciaDas), snapshotsDas.find(s => s.competencia === competenciaDas)));
+  for (const g of rawItems) if (paraOEscritorio && dasMensal(g)) g.envioDas = disponibilidadeEnvioDas(g, {
+    consulta: consultasDas.get(g.competencia),
+    circular: circularByComp.get(g.competencia), snapshot: snapshotsDas.find(s => s.competencia === g.competencia),
+  });
   for (const g of rawItems) g.versaoPagamento = versaoPagamentoGuia(g);
+  // Preserva o registro histórico e a paginação. Um PDF não comprovado não pode
+  // fornecer ao cliente dados fiscais ou pagamento de outro contribuinte.
+  if (apenasLiberadas && !paraOEscritorio) for (const g of rawItems.filter(inssSerproMensal)) {
+    try { await exigirDocumentoInss(g); }
+    catch (e) {
+      if (e.code !== 'GUIA_DOCUMENTO_INVALIDO') throw e;
+      Object.assign(g, { [INSS_RECUSADO]: true, valor: null, valorOriginal: null, valorRecalculado: null,
+        vencimento: null, cnpj: null, pdfBytes: null, storageKey: null, storageUrl: null, sourceFileId: null,
+        linhaDigitavel: null, linhaDigitavelLidaEm: null, linhaDigitavelMotivo: null,
+        linhaDigitavelValorLidoCentavos: null, extracted: null });
+    }
+  }
   const items = rawItems.map((g) => {
     // ⚠⚠ A PARCELA SAI AQUI, antes de qualquer conta. O valor dela é o dela.
     if (!ehDasDoMes(g)) return g;
@@ -264,7 +298,7 @@ export async function listGuidesByCompany({
   const enviosPorId = paraOEscritorio ? await enviosPorGuia(items.map((g) => g.id)) : new Map();
   const comprovantes = paraOEscritorio && items.length ? await prisma.arquivoWhatsapp.findMany({
     where: { portalClientId: String(portalClientId), comprovanteGuiaId: { in: items.map(g => g.id) } },
-    select: { id: true, comprovanteGuiaId: true, nomeArquivo: true, estado: true, dataPagamentoDeclarada: true },
+    select: { id: true, analiseComprovante: true, comprovanteGuiaId: true, nomeArquivo: true, estado: true, dataPagamentoDeclarada: true },
     orderBy: [{ recebidoEm: "desc" }, { id: "desc" }],
   }) : [];
   const confirmacoes = items.some(g => g.paymentStatusSource === 'CLIENTE')
@@ -272,8 +306,10 @@ export async function listGuidesByCompany({
   confirmacoes.sort((a, b) => String(b.confirmadoEm).localeCompare(String(a.confirmadoEm)));
   const itensComEnvio = await Promise.all(items.map(async (g) => ({ ...g,
     reconfirmacaoPagamento: await reconfirmacaoPagamentoTx(prisma, g, confirmacoes),
-    confirmacaoCliente: resumoConfirmacaoPagamento(confirmacoes.find(c => c.guideId === g.id && c.estadoBaixa !== 'SUBSTITUIDA')), envios: enviosPorId.get(g.id) || [],
-    comprovantesCliente: comprovantes.filter(a => a.comprovanteGuiaId === g.id),
+    confirmacaoCliente: resumoConfirmacaoPagamento(confirmacoes.find(c => c.estadoBaixa !== 'SUBSTITUIDA' && mesmaRevisaoConfirmada(g, c))), envios: enviosPorId.get(g.id) || [],
+    comprovantesCliente: comprovantes
+      .filter(a => a.comprovanteGuiaId === g.id && a.analiseComprovante?.versaoPagamento === versaoConfirmacaoCliente(g, g.versaoPagamento))
+      .map(({ analiseComprovante, ...arquivo }) => arquivo),
   })));
 
   return { items: itensComEnvio, total, page: pageNum, limit: take };
@@ -355,7 +391,10 @@ export function toGuideResponse(item, { publico = PUBLICO.CLIENTE } = {}) {
   const now = new Date();
   return {
     guideId: item.id,
-    versaoPagamento: item.versaoPagamento || versaoPagamentoGuia(item),
+    ...(publico === PUBLICO.ESCRITORIO ? { envioDas: item.envioDas || null, hash: item.hash || null, updatedAt: item.updatedAt?.toISOString?.() || null } : {}),
+    versaoPagamento: publico === PUBLICO.CLIENTE
+      ? versaoConfirmacaoCliente(item, item.versaoPagamento)
+      : item.versaoPagamento || versaoPagamentoGuia(item),
     confirmacaoCliente: item.confirmacaoCliente || null,
     reconfirmacaoPagamento: item.reconfirmacaoPagamento || null,
     companyId: item.portalClientId,
@@ -383,13 +422,14 @@ export function toGuideResponse(item, { publico = PUBLICO.CLIENTE } = {}) {
     // front, e `OVERDUE` só num mapa de rótulo. O contador clicava em Recalcular sem saber que ia
     // receber uma guia NOVA, com juros e multa. O veredito é do BACKEND (é ele que escolhe entre
     // `GERARDASCOBRANCA17` e `GERARDAS12`) e desce pronto — a tela não o recalcula.
-    vencida: isGuideOverdue(item, now),
+    // Não inferir vencimento pelo mês quando a identidade do PDF foi recusada.
+    vencida: !item[INSS_RECUSADO] && isGuideOverdue(item, now),
     // ⚠⚠ E A DATA PODE SER DERIVADA: sem `Guide.vencimento`, a regra assume o dia 20 do mês
     // seguinte. Sem esta marca a tela diria "venceu em 20/07" sobre uma data que ninguém registrou.
-    vencimentoEstimado: vencimentoDaGuia(item, now).derivado,
+    vencimentoEstimado: !item[INSS_RECUSADO] && vencimentoDaGuia(item, now).derivado,
     // ⚠ O texto do aviso vem PRONTO daqui, e os dois portais leem o mesmo. Escrito em cada tela,
     // eles divergiriam na primeira correção — e este é o aviso que precede um gasto e um valor maior.
-    avisoDeRecalculo: avisoDeRecalculo({ guide: item, now, ehCliente: publico !== PUBLICO.ESCRITORIO }),
+    avisoDeRecalculo: item[INSS_RECUSADO] ? null : avisoDeRecalculo({ guide: item, now, ehCliente: publico !== PUBLICO.ESCRITORIO }),
     /**
      * ⚠⚠ SE O CONTADOR JÁ LIBEROU ESTA GUIA (30/08/2026).
      *
@@ -559,8 +599,77 @@ export function toUnidentifiedGuideResponse(item) {
   };
 }
 
+export const MENSAGEM_DAS_EXISTENTE = 'Já existe um DAS para esta competência.\nExclua a guia atual antes de adicionar outra.';
+
+export function exigirIdentidadeDaReferenciaDas(anterior, destino) {
+  if (!dasMensal(anterior) || !anterior.portalClientId) return;
+  if (!dasMensal(destino) || destino.portalClientId !== anterior.portalClientId
+    || destino.competencia !== anterior.competencia || destino.source !== anterior.source)
+    throw Object.assign(new Error(MENSAGEM_DAS_EXISTENTE), { code: 'GUIDE_DUPLICATE_OPERATION', status: 409 });
+}
+
+export async function lerDasMensalParaInclusao(db, { portalClientId, competencia, autorId, existingGuideId = null }) {
+  const { contextoInclusaoDasMensal } = await import('../../composition/grupoEstabelecimentosPgdas.js');
+  const contexto = await contextoInclusaoDasMensal({ portalClientId, competencia, autorId }, db);
+  return db.guide.findFirst({ where: {
+    portalClientId: { in: contexto.portalClientIds }, competencia, tipo: 'SIMPLES', parcelamentoId: null,
+    numeroParcela: null, parcela: null, status: { notIn: ['CANCELLED'] },
+    OR: [{ status: { not: 'VAZIO' } }, { pdfBytes: { not: null } }, { storageKey: { not: null } }, { storageUrl: { not: null } }],
+    ...(existingGuideId ? { id: { not: existingGuideId } } : {}),
+  } });
+}
+
+export async function exigirAusenciaDasMensal(db, entrada) {
+  const ativa = await lerDasMensalParaInclusao(db, entrada);
+  if (ativa) throw Object.assign(new Error(MENSAGEM_DAS_EXISTENTE), {
+    code: 'GUIDE_DUPLICATE_OPERATION', status: 409,
+  });
+}
+
+async function conferirVersaoDaPreparacaoDas(db, data) {
+  if (data.source !== 'SERPRO' || data.tipo !== 'SIMPLES' || data.parcelamentoId
+    || !data.extracted?.preparacaoCustodiaDas) return;
+  // First lock, shared with cache mutation/reservation/dispatch. Locking the rows
+  // also refuses a stale Serializable snapshot after a concurrent cache removal.
+  await db.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(73517001)`;
+  const operacao = data.extracted.operacaoDas;
+  if (!operacao?.reservaId || !data.extracted.rawPayload)
+    throw Object.assign(new Error('Preparação DAS sem reserva de origem comprovada.'), { code: 'SERPRO_REGISTRO_INDETERMINADO', status: 409 });
+  const prova = await db.$queryRaw`
+    SELECT r.id, c.resposta FROM public.serpro_chamadas r JOIN public.serpro_respostas_cache c ON c.chave = r.assinatura
+    WHERE r.id = ${operacao.reservaId} AND r."portalClientId" = ${data.portalClientId}
+      AND r.competencia = ${data.competencia} AND r.cnpj = ${data.cnpj}
+      AND r."idSistema" = 'PGDASD' AND r."idServico" IN ('GERARDAS12','GERARDASCOBRANCA17')
+      AND (r.status IN ('reservada','incerta') OR (r.status = 'ok' AND r."httpStatus" = 200))
+      AND c.resposta->>'tipo' = 'ALTAN_DAS_CACHE_V1' AND c.resposta->>'reservaId' = r.id
+      AND c.resposta->'resposta' = ${JSON.stringify(data.extracted.rawPayload)}::jsonb
+    FOR SHARE OF c, r`;
+  if (prova.length !== 1)
+    throw Object.assign(new Error('A prova da resposta DAS mudou antes da preparação.'), { code: 'SERPRO_REGISTRO_INDETERMINADO', status: 409 });
+  let bytes;
+  try { bytes = buildPgdasGuidePayload({ response: prova[0].resposta.resposta }).pdfBuffer; } catch { /* refuse below */ }
+  if (!Buffer.isBuffer(bytes) || !bytes.equals(Buffer.from(data.pdfBytes || [])) || hashPdf(bytes) !== data.hash
+    || (Object.hasOwn(prova[0].resposta, 'hashDocumento') && prova[0].resposta.hashDocumento !== data.hash))
+    throw Object.assign(new Error('Os bytes não correspondem à resposta DAS comprovada.'), { code: 'SERPRO_REGISTRO_INDETERMINADO', status: 409 });
+  // An older envelope without hash remains recoverable: custody retains its existing
+  // exact-response CAS enrichment. This check derives bytes, never provenance.
+  const where = { portalClientId_competencia: { portalClientId: data.portalClientId, competencia: data.competencia } };
+  const [snapshot, circular] = await Promise.all([
+    db.apuracaoSnapshot.findUnique({ where }), db.companyMonthlyCircular.findUnique({ where }),
+  ]);
+  const impedimento = impedimentoFiscalDas(data, { snapshot, circular });
+  if (impedimento || String(circular?.pgdasNumeroDeclaracao || '') !== String(data.extracted.pgdasNumeroDeclaracao || ''))
+    throw Object.assign(new Error('A versão fiscal mudou antes da gravação do DAS.'), { code: impedimento?.motivo || 'PGDAS_VERSAO_DIVERGENTE', status: 409 });
+}
+
 export async function createOrUpdateGuideFromProcessing({
+  transactionClient = null,
+  conferenciaManual = false,
   existingGuideId = null,
+  snapshotEsperado,
+  autorizarEscrita,
+  autorIdRecuperacao,
+  atualizacaoDaReferencia = false,
   parcelamentoId,
   portalClientId,
   legacyCompanyId,
@@ -594,6 +703,8 @@ export async function createOrUpdateGuideFromProcessing({
   //   - undefined (default): comportamento legado — sempre PENDING para PROCESSED, null caso contrário.
   emailStatusOverride,
 }) {
+  const client = transactionClient || prisma;
+  const transacionar = fn => transactionClient ? fn(transactionClient) : prisma.$transaction(fn, { isolationLevel: 'Serializable' });
   // Guardar o PDF é uma operação documental, permitida mesmo no mês fechado.
   // Nesse caso, não executar o hook de provisão: o fechamento contábil permanece intacto.
   const hasDbPdf =
@@ -602,22 +713,25 @@ export async function createOrUpdateGuideFromProcessing({
     pdfBytesInput.length > 0;
   const origem = String(source || "UPLOAD").toUpperCase();
   const _compGuard = normalizeCompetencia(parsed?.competencia);
+  if (!existingGuideId && normalizeGuideType(parsed?.tipo) === 'SIMPLES' && !parcelamentoId
+    && !parsed?.numeroParcela && portalClientId && _compGuard)
+    await exigirAusenciaDasMensal(client, { portalClientId, competencia: _compGuard, autorId: autorIdRecuperacao });
   const periodoFechado = Boolean(
-    origem !== "SERPRO"
-    && portalClientId && _compGuard
-    && (await isMonthClosed(portalClientId, _compGuard))
+    origem !== "SERPRO" && portalClientId && _compGuard
+    && (await isMonthClosed(portalClientId, _compGuard, client))
   );
-  const uploadDocumental = origem === "UPLOAD" && hasDbPdf;
-  if (periodoFechado && !uploadDocumental) {
+  const uploadDocumental = hasDbPdf;
+  if (periodoFechado && !uploadDocumental && origem !== "SERPRO") {
     const err = new Error("Mês fechado — reabra a empresa para subir guias desta competência.");
     err.code = "MES_FECHADO";
     throw err;
   }
 
   // Se "PRESERVE", busca o emailStatus atual da guia para manter o estado de envio
+  const preparacaoCustodia = source === "SERPRO" && extracted?.preparacaoCustodiaDas === true && normalizeGuideType(parsed?.tipo) === "SIMPLES";
   let preservedEmail = null;
-  if (emailStatusOverride === "PRESERVE" && existingGuideId) {
-    const current = await prisma.guide.findUnique({
+  if ((emailStatusOverride === "PRESERVE" || preparacaoCustodia) && existingGuideId) {
+    const current = await client.guide.findUnique({
       where: { id: String(existingGuideId) },
       select: { emailStatus: true, emailSentAt: true, emailAttempts: true, emailLastError: true, emailNextRetryAt: true },
     });
@@ -625,7 +739,9 @@ export async function createOrUpdateGuideFromProcessing({
   }
 
   let resolvedEmailStatus;
-  if (emailStatusOverride === "PRESERVE" && preservedEmail) {
+  if (preparacaoCustodia) {
+    resolvedEmailStatus = null;
+  } else if (emailStatusOverride === "PRESERVE" && preservedEmail) {
     resolvedEmailStatus = preservedEmail.emailStatus;
   } else if (typeof emailStatusOverride === "string" && emailStatusOverride !== "PRESERVE") {
     resolvedEmailStatus = emailStatusOverride;
@@ -642,6 +758,7 @@ export async function createOrUpdateGuideFromProcessing({
     valor: Number.isFinite(Number(parsed?.valor)) ? Number(parsed.valor) : null,
     vencimento: parsed?.vencimento ? new Date(parsed.vencimento) : null,
     cnpj: normalizeCnpj(parsed?.cnpj),
+    ...(conferenciaManual && autorIdRecuperacao ? { reviewedByUserId:autorIdRecuperacao, reviewedAt:new Date() } : {}),
     source: source || "UPLOAD",
     sourceFileId: sourceFileId || null,
     sourcePath: sourcePath || null,
@@ -649,7 +766,7 @@ export async function createOrUpdateGuideFromProcessing({
     driveFinalFolderId: driveFinalFolderId || null,
     driveFinalFileId: driveFinalFileId || null,
     // Hash só é persistido para guias finalizadas em PROCESSED.
-    hash: status === "PROCESSED" ? hash || null : null,
+    hash: status === "PROCESSED" || (source === "SERPRO" && extracted?.preparacaoCustodiaDas === true && normalizeGuideType(parsed?.tipo) === "SIMPLES") ? hash || null : null,
     status: status || "PENDING",
     emailStatus: resolvedEmailStatus,
     emailAttempts: preservedEmail ? preservedEmail.emailAttempts : 0,
@@ -657,7 +774,7 @@ export async function createOrUpdateGuideFromProcessing({
     emailSentAt: preservedEmail ? preservedEmail.emailSentAt : null,
     emailNextRetryAt: preservedEmail ? preservedEmail.emailNextRetryAt : null,
     errors: errors || [],
-    extracted: extracted || parsed || {},
+    extracted: preparacaoCustodia ? {...extracted,emailStatusAnteriorCustodia:preservedEmail?.emailStatus || null} : extracted || parsed || {},
     paymentStatus: paymentStatus || "OPEN",
     paymentStatusSource: paymentStatusSource || null,
     paymentConfirmedAt: paymentConfirmedAt || null,
@@ -720,29 +837,100 @@ export async function createOrUpdateGuideFromProcessing({
     }
   }
 
+  async function preservarFechamento(db) {
+    if (!data.portalClientId || !data.competencia || data.status !== 'PROCESSED') return;
+    await bloquearFechamentoContabil(db, data.portalClientId);
+    if (await isMonthClosed(data.portalClientId, data.competencia, db))
+      data.extracted = {...data.extracted, contabilizacaoPendente:{motivo:'MES_FECHADO',em:new Date().toISOString()}};
+  }
+  if (data.status === 'PROCESSED' && pdfBytesInput !== undefined
+      && (!hasDbPdf || data.linhaDigitavelMotivo === 'pdf_ilegivel')) {
+    if (existingGuideId) throw Object.assign(new Error('O novo PDF não pôde ser validado. O documento anterior foi preservado.'),{code:'GUIA_DOCUMENTO_INVALIDO',status:409});
+    data.status = 'ERROR'; data.emailStatus = null; data.hash = null;
+    data.errors = [...data.errors, {code:'GUIA_DOCUMENTO_INVALIDO',message:'O PDF não pôde ser validado. Importe um documento íntegro.'}];
+  }
   let savedGuide;
   if (existingGuideId) {
+    const atualizar = async db => {
+    await autorizarEscrita?.(db, await db.guide.findUnique({where:{id:existingGuideId}}));
+    await preservarFechamento(db);
+    await conferirVersaoDaPreparacaoDas(db, data);
+    if (data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela && data.portalClientId) {
+      const anterior = await db.guide.findUnique({ where: { id: existingGuideId }, include: { parcela: true } });
+      exigirGuiaArrecadatoria(anterior);
+      if (anterior?.portalClientId && (anterior.portalClientId !== data.portalClientId || anterior.competencia !== data.competencia
+        || anterior.parcelamentoId || anterior.numeroParcela || anterior.parcela || anterior.source !== data.source))
+        throw Object.assign(new Error(MENSAGEM_DAS_EXISTENTE), { code: 'GUIDE_DUPLICATE_OPERATION', status: 409 });
+      if (anterior?.portalClientId && hasDbPdf) {
+        const declaracaoAnterior = anterior.extracted?.pgdasNumeroDeclaracao;
+        if ((!atualizacaoDaReferencia && anterior.hash !== data.hash)
+          || (declaracaoAnterior && extracted?.pgdasNumeroDeclaracao && declaracaoAnterior !== extracted.pgdasNumeroDeclaracao))
+          throw Object.assign(new Error(MENSAGEM_DAS_EXISTENTE), { code: 'GUIDE_DUPLICATE_OPERATION', status: 409 });
+        if (!atualizacaoDaReferencia)
+          throw Object.assign(new Error(MENSAGEM_DAS_EXISTENTE), { code: 'GUIDE_DUPLICATE_OPERATION', status: 409 });
+      }
+      // Identificação de um upload pendente é inclusão; recálculo da mesma
+      // referência preserva a autorização própria do cliente/canal chamador.
+      if (!anterior?.portalClientId) await exigirAusenciaDasMensal(db, { portalClientId: data.portalClientId, competencia: data.competencia,
+        autorId: autorIdRecuperacao, existingGuideId });
+    }
     // Captura documental não confirma nem desfaz pagamento. Omitir estes campos preserva
     // inclusive uma confirmação concorrente, em vez de regravar o snapshot lido antes da API.
     for (const campo of ["paymentStatus", "paymentStatusSource", "paymentConfirmedAt", "paymentConfirmedByUserId"]) delete data[campo];
     // Cada tentativa relê a evidência; confirmação concorrente não é perdida.
-    savedGuide = await atualizarGuiaComEvidencia(prisma, existingGuideId, anterior => ({
+    return atualizarGuiaComEvidencia(db, existingGuideId, anterior => {
+      if ((anterior.portalClientId && anterior.portalClientId !== data.portalClientId)
+          || (anterior.tipo !== data.tipo && !tipoGuiaDesconhecido(anterior)))
+        throw Object.assign(new Error('A identidade da guia não pode ser alterada. Exclua e importe novamente.'),{code:'GUIA_IDENTIDADE_IMUTAVEL',status:409});
+      // Uma recaptura genérica não possui o histórico de substituição da LP.
+      // Conservar a confirmação somente quando o documento permanece o mesmo.
+      if ((anterior.paymentStatus === 'PAID' || anterior.baixada || anterior.clienteConfirmouEm
+        || anterior.paymentConfirmedAt || anterior.comprovantePdfFileId || anterior.extracted?.comprovante)
+        && (!anterior.hash || anterior.hash !== data.hash || anterior.competencia !== data.competencia
+          || getGuideNumeroDocumento(anterior) !== getGuideNumeroDocumento(data))) throw erroGuiaAlterada();
+      // Judge the current source on every CAS attempt, even when the requested
+      // destination is DARF/another type and does not enter the monthly branch.
+      exigirIdentidadeDaReferenciaDas(anterior, { ...data, numeroParcela: parsed?.numeroParcela });
+      return {
       ...data,
       extracted: {
         ...data.extracted,
+        ...(preparacaoCustodia && anterior.extracted?.preparacaoCustodiaDas ? {emailStatusAnteriorCustodia:anterior.extracted.emailStatusAnteriorCustodia || null} : {}),
         ...(anterior.extracted?.contabilizacaoPendente ? { contabilizacaoPendente: anterior.extracted.contabilizacaoPendente } : {}),
         ...(anterior.extracted?.recalculoGuia ? { recalculoGuia: anterior.extracted.recalculoGuia } : {}),
         ...(anterior.extracted?.comprovante ? { comprovante: anterior.extracted.comprovante } : {}),
       },
-    }));
+      };
+    }, { includeAtual: { parcela: true }, esperado: snapshotEsperado, autorizar: atual => autorizarEscrita?.(db,atual) });
+    };
+    savedGuide = data.portalClientId || autorizarEscrita || (data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela)
+      ? await transacionar(atualizar) : await atualizar(client);
   } else {
     // Na criação, valorOriginal = valor (mesmo número da 1ª captura, imutável depois).
-    savedGuide = await prisma.guide.create({
-      data: {
-        ...data,
-        valorOriginal: data.valor,
-      },
-    });
+    const criar = async tx => {
+      await autorizarEscrita?.(tx, null);
+      await preservarFechamento(tx);
+      await conferirVersaoDaPreparacaoDas(tx, data);
+      if (data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela && data.portalClientId && data.competencia)
+        await exigirAusenciaDasMensal(tx, { ...data, autorId: autorIdRecuperacao });
+      const cancelada = data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela && data.portalClientId && data.competencia ? await tx.guide.findFirst({where:{portalClientId:data.portalClientId,competencia:data.competencia,tipo:data.tipo,parcelamentoId:data.parcelamentoId || null,numeroParcela:parsed?.numeroParcela || null,...(!data.parcelamentoId?{parcela:null}:{}),status:'CANCELLED'},orderBy:{updatedAt:'desc'}}) : null;
+      const base = {...preservarProvasGuia(null,data),valorOriginal:data.valor};
+      if (cancelada) {
+        // A guarda de inclusão acima já revalida a autorização vigente. Histórico
+        // excluído não acrescenta uma exigência de intervenção humana.
+        base.extracted={...base.extracted,novaReferenciaGuia:{anteriorId:cancelada.id,criadaEm:new Date().toISOString(),autorId:autorIdRecuperacao || null}};
+        base.emailStatus=null; base.emailNextRetryAt=null;
+      }
+      return tx.guide.create({data:base});
+    };
+    try {
+      savedGuide = data.portalClientId || autorizarEscrita || data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela
+        ? await transacionar(criar) : await criar(client);
+    } catch (error) {
+      if (data.tipo === 'SIMPLES' && !data.parcelamentoId && !parsed?.numeroParcela && ['P2002', 'P2034'].includes(error.code))
+        error.dasMensalConflito = true;
+      throw error;
+    }
   }
 
   // Hook Q5: toda guia PROCESSED gera AccountingEntry tipo=PROVISAO (best-effort, não bloqueante).
@@ -750,7 +938,8 @@ export async function createOrUpdateGuideFromProcessing({
   if (savedGuide?.status === "PROCESSED" && savedGuide?.portalClientId && !periodoFechado && !savedGuide.extracted?.contabilizacaoPendente) {
     try {
       const { generateProvisionsFromGuide } = await import("../accounting/GuideToProvisionService.js");
-      await generateProvisionsFromGuide({ guideId: savedGuide.id });
+      const provision = await generateProvisionsFromGuide({ guideId: savedGuide.id, ...(transactionClient ? {tx:transactionClient} : {}), autorizarEscrita });
+      if (provision?.skipped === 'MES_FECHADO') savedGuide = await client.guide.findUnique({where:{id:savedGuide.id}});
     } catch (provErr) {
       // Não derruba o fluxo principal — gerar entry é melhoria, não pré-requisito.
       // eslint-disable-next-line no-console
@@ -766,4 +955,13 @@ export function buildGuideFinalFileName(parsed) {
     tipo: parsed?.tipo,
     competencia: normalizeCompetencia(parsed?.competencia),
   });
+}
+
+// Reutilizada antes da consulta externa e revalidada na transação de criação.
+export async function autorizarNovaReferenciaGuia(tx, portalClientId, autorId) {
+  const user = autorId ? await tx.user.findUnique({where:{id:String(autorId)}}) : null;
+  const acesso = user ? await tx.companyFirmAccess.findUnique({where:{companyId_userId:{companyId:portalClientId,userId:user.id}}}) : null;
+  if (user?.status!=='active' || user.accountType!=='FIRM' || !avaliarAcessoEmpresaEscritorio({user,link:acesso,minRole:'ACCOUNTANT'}).access)
+    throw Object.assign(new Error('Realize uma nova recuperação ou importação autenticada.'),{code:'GUIA_NOVA_REFERENCIA_NAO_AUTORIZADA',status:403});
+  return user;
 }

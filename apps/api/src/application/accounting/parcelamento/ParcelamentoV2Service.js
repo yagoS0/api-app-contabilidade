@@ -991,7 +991,7 @@ function lerComposicaoDeclarada(raw) {
  * @throws {Error} code "MES_FECHADO" · "CONFERENCIA_OBRIGATORIA" · "CONFERENCIA_DIVERGENTE"
  */
 async function gerarPagamentoParcela({
-  portalClientId, guideId, dataPagamento, userId, classificacaoComprovante = null,
+  assertActive, portalClientId, guideId, dataPagamento, userId, classificacaoComprovante = null,
   composicaoDeclarada = null, origem = "MANUAL", exigirContas = false,
 }, client, transaction) {
   const guide = await client.guide.findFirst({
@@ -1000,11 +1000,12 @@ async function gerarPagamentoParcela({
     // o primeiro é o total contra o qual a soma dos tributos é conferida; o segundo carrega a
     // composição que o `pdf-reader` extraiu do DAS.
     select: {
-      id: true, parcelamentoId: true, numeroParcela: true, lancamentoId: true,
+      id: true, status: true, updatedAt: true, parcelamentoId: true, numeroParcela: true, lancamentoId: true,
       competencia: true, vencimento: true, valor: true, extracted: true,
     },
   });
   if (!guide) return { skipped: true, reason: "guide_not_found" };
+  if (guide.status === 'CANCELLED' || guide.extracted?.cancelamentoGuia) throw Object.assign(new Error('Guia cancelada definitivamente.'),{code:'GUIA_CANCELADA',status:409});
   if (!guide.parcelamentoId) return { skipped: true, reason: "nao_e_parcela" }; // guia normal — nada a fazer
   if (guide.lancamentoId) return { skipped: true, reason: "ja_baixada" };
 
@@ -1127,6 +1128,7 @@ async function gerarPagamentoParcela({
   const { contaPorPapel, historicoPorPapel } = mapasDaConfigPagamento(parcelamento.configPagamento);
 
   return transaction(async (tx) => {
+    await assertActive?.(tx);
     // ⚠ A GUIA É RESERVADA ANTES DE QUALQUER LANÇAMENTO — e é isto que impede a baixa DUPLICADA.
     //
     // As duas verificações lá em cima (`guide.lancamentoId` e `baixaExistente`) são
@@ -1144,7 +1146,7 @@ async function gerarPagamentoParcela({
     // nada. As verificações de cima continuam onde estão — elas dão o motivo legível no caminho
     // normal; esta é a que vale quando há corrida.
     const reserva = await tx.guide.updateMany({
-      where: { id: guide.id, portalClientId, lancamentoId: null, updatedAt: guide.updatedAt, status: { not: "DOCUMENTO_NAO_ARRECADATORIO" } },
+      where: { id: guide.id, portalClientId, lancamentoId: null, updatedAt: guide.updatedAt, status: { notIn: ["DOCUMENTO_NAO_ARRECADATORIO",'CANCELLED'] } },
       data: { baixada: true, dataBaixa: data },
     });
     if (reserva.count !== 1) return { skipped: true, reason: "ja_baixada" };
@@ -1284,7 +1286,7 @@ export function gerarPagamentoParcelaFromGuideTx(tx, args) { return gerarPagamen
  * @throws {Error} code `MES_FECHADO` · `CONFERENCIA_OBRIGATORIA` · `CONFERENCIA_DIVERGENTE`
  */
 export async function gerarPagamentoParcelaManual({
-  portalClientId, parcelaId, dataPagamento, valorJuros, valorMulta, totalConferido, userId,
+  assertActive, portalClientId, parcelaId, dataPagamento, valorJuros, valorMulta, totalConferido, userId,
 }) {
   void userId; // reservado p/ auditoria futura (o mesmo TODO que `gerarPagamentoInssFromGuide` tem)
 
@@ -1391,6 +1393,7 @@ export async function gerarPagamentoParcelaManual({
   };
 
   return prisma.$transaction(async (tx) => {
+    await assertActive?.(tx);
     // ⚠ A PARCELA É RESERVADA ANTES DE QUALQUER LANÇAMENTO — e é ela, não a guia, o recurso a
     // reservar neste caminho.
     //
@@ -1700,8 +1703,13 @@ export async function corrigirValorPrevistoParcela({
  *
  * @returns {Promise<{avaliadas: number, atualizadas: number, porEstado: object}>}
  */
-export async function recalcularEstadosParcelasEmAberto({ portalClientId = null, agora = new Date() } = {}) {
-  const escopo = portalClientId ? { portalClientId: String(portalClientId) } : {};
+export async function recalcularEstadosParcelasEmAberto({
+  portalClientId = null, competencia = null, agora = new Date(), assertActive = () => {},
+} = {}) {
+  const escopo = {
+    ...(portalClientId ? { portalClientId: String(portalClientId) } : {}),
+    ...(competencia ? { competencia, anoMesParcela: competencia.replace("-", "") } : {}),
+  };
 
   // ⚠ F2.1 — A VARREDURA PASSOU A SER ANCORADA NA PARCELA, NÃO NA GUIA.
   //
@@ -1712,9 +1720,18 @@ export async function recalcularEstadosParcelasEmAberto({ portalClientId = null,
   const parcelas = await prisma.parcela.findMany({
     where: {
       ...escopo,
-      guia: { parcelaEstado: { in: ESTADOS_EM_ABERTO }, baixada: false },
+      guia: { parcelaEstado: { in: ESTADOS_EM_ABERTO }, baixada: false, ...(competencia ? { competencia } : {}) },
     },
-    select: { id: true, guia: { select: { id: true, parcelaEstado: true, vencimento: true, paymentStatus: true } } },
+    select: {
+      id: true, portalClientId: true, guiaId: true, parcelamentoId: true, numeroParcela: true, anoMesParcela: true,
+      competencia: true, updatedAt: true, origemBaixa: true, baixadaEm: true, pagamentoStatus: true,
+      pagamentoEm: true, valorPago: true, pagamentoErro: true,
+      guia: { select: {
+        id: true, portalClientId: true, parcelamentoId: true, numeroParcela: true, competencia: true,
+        anoMesParcela: true, updatedAt: true, hash: true, status: true, parcelaEstado: true, vencimento: true,
+        paymentStatus: true, paymentConfirmedAt: true, clienteConfirmouEm: true, baixada: true,
+      } },
+    },
   });
 
   const porEstado = {};
@@ -1723,11 +1740,44 @@ export async function recalcularEstadosParcelasEmAberto({ portalClientId = null,
     const g = p.guia;
     // ⚠ Guia paga fora do fluxo da parcela (baixa manual, por exemplo) não vira "em atraso" porque
     // o vencimento passou. O filtro por `baixada` não pega esse caso — o estado do PAGAMENTO pega.
-    if (String(g.paymentStatus || "").toUpperCase() === "PAID") continue;
+    if (!g || g.id !== p.guiaId || g.portalClientId !== p.portalClientId || g.parcelamentoId !== p.parcelamentoId
+        || (g.numeroParcela != null && g.numeroParcela !== p.numeroParcela)
+        || (g.anoMesParcela && g.anoMesParcela !== p.anoMesParcela)
+        || (p.competencia && g.competencia && p.competencia !== g.competencia)
+        || g.baixada || g.paymentConfirmedAt || g.clienteConfirmouEm || g.paymentStatus === "PAID"
+        || p.origemBaixa || p.baixadaEm || p.pagamentoEm || Number(p.valorPago) > 0
+        || p.pagamentoStatus === "CONFIRMADO" || p.pagamentoErro === "PAGAMENTO_PARCIAL") continue;
     const novo = estadoRecalculado({ estadoAtual: g.parcelaEstado, vencimento: g.vencimento, agora });
     if (!novo) continue;
     // eslint-disable-next-line no-await-in-loop
-    await prisma.guide.update({ where: { id: g.id }, data: { parcelaEstado: novo } });
+    const gravou = await prisma.$transaction(async tx => {
+      // Mesma ordem da confirmação. A autorização mantém suas travas até o commit.
+      await assertActive(tx);
+      const [guia] = await tx.$queryRaw`SELECT id FROM "Guide" WHERE id = ${g.id}
+        AND "portalClientId" = ${p.portalClientId} FOR UPDATE`;
+      if (!guia) return false;
+      const [parcela] = await tx.$queryRaw`SELECT id FROM parcelas WHERE id = ${p.id}
+        AND "portalClientId" = ${p.portalClientId} AND "guiaId" = ${g.id}
+        AND "parcelamentoId" = ${p.parcelamentoId} AND "updatedAt" = (${p.updatedAt}::timestamptz AT TIME ZONE 'UTC')
+        AND "numeroParcela" IS NOT DISTINCT FROM ${p.numeroParcela}
+        AND competencia IS NOT DISTINCT FROM ${p.competencia}
+        AND "anoMesParcela" IS NOT DISTINCT FROM ${p.anoMesParcela}
+        AND "origemBaixa" IS NULL AND "baixadaEm" IS NULL AND "pagamentoEm" IS NULL
+        AND COALESCE("valorPago", 0) = 0 AND "pagamentoStatus" IS DISTINCT FROM 'CONFIRMADO'
+        AND "pagamentoErro" IS DISTINCT FROM 'PAGAMENTO_PARCIAL' FOR UPDATE`;
+      if (!parcela) return false;
+      const atualizada = await tx.guide.updateMany({
+        where: {
+          id: g.id, portalClientId: p.portalClientId, parcelamentoId: p.parcelamentoId, numeroParcela: g.numeroParcela,
+          competencia: g.competencia, anoMesParcela: g.anoMesParcela, updatedAt: g.updatedAt, status: g.status,
+          hash: g.hash, parcelaEstado: g.parcelaEstado, vencimento: g.vencimento, baixada: false,
+          paymentStatus: g.paymentStatus, paymentConfirmedAt: null, clienteConfirmouEm: null,
+        },
+        data: { parcelaEstado: novo },
+      });
+      return atualizada.count === 1;
+    });
+    if (!gravou) continue;
     porEstado[novo] = (porEstado[novo] || 0) + 1;
     atualizadas += 1;
   }

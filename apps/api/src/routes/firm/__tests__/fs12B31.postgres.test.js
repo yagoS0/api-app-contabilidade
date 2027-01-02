@@ -47,12 +47,12 @@ function app(user) {
   a.use('/firm/companies/:companyId', createApuracaoV2Router());
   return a;
 }
-async function fixture({ opening = '2020-01-01', start = '2020-01-01' } = {}) {
+async function fixture({ role = 'contador', opening = '2020-01-01', start = '2020-01-01' } = {}) {
   const id = randomUUID();
   const client = await mockDb.client.create({ data: { name: 'SYNTHETIC FS12 B31', login: id, email: `${id}@example.test`, passwordHash: 'not-a-login' } });
   const company = await mockDb.company.create({ data: { clientId: client.id, razaoSocial: 'SYNTHETIC FS12 B31', cnpj: id, atividades: [], dataAbertura: date(opening) } });
   const portal = await mockDb.portalClient.create({ data: { companyId: company.id, razao: 'SYNTHETIC FS12 B31', cnpj: id } });
-  const user = await mockDb.user.create({ data: { name: 'Contador sintético', email: `${key()}@example.test`, passwordHash: 'not-a-login', role: 'contador', accountType: 'FIRM', status: 'active' } });
+  const user = await mockDb.user.create({ data: { name: 'Contador sintético', email: `${key()}@example.test`, passwordHash: 'not-a-login', role, accountType: 'FIRM', status: 'active' } });
   const access = await mockDb.companyFirmAccess.create({ data: { companyId: portal.id, userId: user.id, role: 'ACCOUNTANT', status: 'ACTIVE' } });
   const history = await mockDb.regimeHistorico.create({ data: { companyId: company.id, regime: 'SIMPLES', vigenciaInicio: date(start) } });
   return { company, portal, user, access, history };
@@ -156,7 +156,7 @@ suite('B3.1 manual FS12: real PostgreSQL16 and authenticated HTTP', () => {
     const changed = { ...input, serie: input.serie.map(x => ({ ...x, valorCentavos: 1 })) };
     expect((await post(f, changed)).body.error).toBe('FS12_IDEMPOTENCIA_CONFLITO');
     expect((await post(f, { ...input, chaveIdempotencia: key() })).body.error).toBe('FS12_REVISAO_CONFLITO');
-    const admin = await mockDb.user.create({ data: { email: `${key()}@example.test`, passwordHash: 'not-a-login', role: 'admin', status: 'active' } });
+    const admin = await mockDb.user.create({ data: { email: `${key()}@example.test`, passwordHash: 'not-a-login', role: 'admin', accountType:'FIRM', status: 'active' } });
     expect((await post(f, input, '2026-11', admin)).body.error).toBe('FS12_IDEMPOTENCIA_CONFLITO');
     expect(await count(f)).toBe(1);
   });
@@ -182,7 +182,7 @@ suite('B3.1 manual FS12: real PostgreSQL16 and authenticated HTTP', () => {
   });
 
   test('real guards reject unauthenticated, revoked, inactive, staff and other tenant; admin remains authorized', async () => {
-    const f = await fixture(); const other = await fixture(); const input = await command(f);
+    const f = await fixture({role:'assistente'}); const other = await fixture(); const input = await command(f);
     expect((await post(f, input, '2026-11', null)).status).toBe(401);
     expect((await post(other, input, '2026-11', f.user)).status).toBe(403);
     for (const status of ['INACTIVE', 'REMOVED']) {
@@ -194,12 +194,12 @@ suite('B3.1 manual FS12: real PostgreSQL16 and authenticated HTTP', () => {
     // A stale privileged session cannot override the current database identity.
     expect((await post(f, input, '2026-11', { ...f.user, role: 'admin' })).status).toBe(403);
     expect(await count(f)).toBe(0);
-    const admin = await mockDb.user.create({ data: { email: `${key()}@example.test`, passwordHash: 'not-a-login', role: 'admin', status: 'active' } });
+    const admin = await mockDb.user.create({ data: { email: `${key()}@example.test`, passwordHash: 'not-a-login', role: 'admin', accountType:'FIRM', status: 'active' } });
     expect((await post(f, input, '2026-11', admin)).status).toBe(200);
   });
 
   test('canonical role normalization is preserved by both route and transactional authorization', async () => {
-    const f = await fixture(); const input = await command(f);
+    const f = await fixture({role:'assistente'}); const input = await command(f);
     await otherDb.companyFirmAccess.update({ where: { id: f.access.id }, data: { role: ' accountant ' } });
     expect((await post(f, input)).status).toBe(200);
     expect((await get(f)).status).toBe(200);
@@ -207,7 +207,7 @@ suite('B3.1 manual FS12: real PostgreSQL16 and authenticated HTTP', () => {
   });
 
   test('access revoked between HTTP middleware and transactional use case is refused, including replay', async () => {
-    const f = await fixture(); const input = await command(f);
+    const f = await fixture({role:'assistente'}); const input = await command(f);
     mockBeforeTransaction = () => otherDb.companyFirmAccess.update({ where: { id: f.access.id }, data: { status: 'REMOVED' } });
     expect((await post(f, input)).status).toBe(403); expect(await count(f)).toBe(0);
     await otherDb.companyFirmAccess.update({ where: { id: f.access.id }, data: { status: 'ACTIVE' } });
@@ -295,7 +295,7 @@ suite('B3.1 manual FS12: real PostgreSQL16 and authenticated HTTP', () => {
   });
 
   test('history GET performs no DML and rejects an unrelated user without returning data', async () => {
-    const f = await fixture(); const other = await fixture();
+    const f = await fixture(); const other = await fixture({role:'assistente'});
     expect((await post(f, await command(f))).status).toBe(200); queries = [];
     const r = await get(f); expect(r.status).toBe(200); expect(r.body.fs12.historico).toHaveLength(1);
     expect(queries.some(q => /\b(INSERT INTO|UPDATE |DELETE FROM)\b/i.test(q))).toBe(false);

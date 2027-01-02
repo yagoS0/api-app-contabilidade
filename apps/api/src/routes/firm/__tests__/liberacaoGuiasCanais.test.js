@@ -1,11 +1,11 @@
 import express from "express";
 import request from "supertest";
-jest.mock("../../../infrastructure/db/prisma.js", () => ({ prisma: { guide: { findFirst: jest.fn() } } }));
+jest.mock("../../../infrastructure/db/prisma.js", () => ({ prisma: { guide: { findFirst: jest.fn(), findMany: jest.fn(async()=>[]) } } }));
 jest.mock("../../../middlewares/requireFirmCompanyAccess.js", () => ({ requireFirmCompanyAccess: () => (_req, _res, next) => next() }));
 jest.mock("../empresasVisiveis.js", () => ({ empresasVisiveis: jest.fn(async () => ["c1"]) }));
 jest.mock("../../../application/guides/GuideReleaseBatchService.js", () => ({ createGuideReleaseBatchService: jest.fn() }));
 jest.mock("../../../application/whatsapp/EnvioGuiaWhatsappService.js", () => ({
-  SELECT_GUIA_PARA_ENVIO: {}, carregarCanal: jest.fn(async () => ({ disponivel: true })),
+  executarLote:jest.fn(), SELECT_GUIA_PARA_ENVIO: {}, carregarCanal: jest.fn(async () => ({ disponivel: true })),
   enviarParaTodosOsDestinatarios: jest.fn(async () => ({ ok: true, estado: "aceito" })), EnvioGuiaWhatsappError: class extends Error {},
 }));
 jest.mock("../../../application/guides/EnvioGuiaService.js", () => ({
@@ -19,7 +19,8 @@ jest.mock("../../../application/whatsapp/ContatoWhatsappService.js", () => ({
 }));
 import { createWhatsappGuiasRouter } from "../whatsappGuias.js";
 import { createGuideReleaseBatchService } from "../../../application/guides/GuideReleaseBatchService.js";
-import { enviarParaTodosOsDestinatarios } from "../../../application/whatsapp/EnvioGuiaWhatsappService.js";
+import { empresasVisiveis } from "../empresasVisiveis.js";
+import { executarLote, enviarParaTodosOsDestinatarios } from "../../../application/whatsapp/EnvioGuiaWhatsappService.js";
 import { enviosPorGuia } from "../../../application/guides/EnvioGuiaService.js";
 import { prisma } from "../../../infrastructure/db/prisma.js";
 import { destinatariosDeEnvio } from "../../../application/whatsapp/ContatoWhatsappService.js";
@@ -66,4 +67,19 @@ test("novo número recebe a guia sem duplicar o WhatsApp entregue ao destinatár
   enviosPorGuia.mockResolvedValue(new Map([["g1", [{ canal: "WHATSAPP", destino: "5511999990000", status: "entregue" }]]]));
   await request(app()).post("/companies/c1/guides/g1/enviar-whatsapp").send({ complementar: true }).expect(200);
   expect(enviarParaTodosOsDestinatarios).toHaveBeenCalledWith(expect.objectContaining({ destinatarios: [novo], reenviar: false }));
+});
+
+test('retira os dados da empresa revogada durante o lote de WhatsApp',async()=>{
+  empresasVisiveis.mockResolvedValueOnce(['c1','c2']).mockResolvedValueOnce(['c2']);
+  const negada = {portalClientId:'c1',guideId:'g1',destino:'privado@example.test',ok:false};
+  const permitida = {portalClientId:'c2',guideId:'g2',ok:true};
+  executarLote.mockResolvedValueOnce({
+    whatsapp:{resultados:[negada,permitida],falhas:[negada]},
+    email:{linhas:[negada,permitida],guideIds:['g1','g2'],assinaturasPorEmpresa:{c1:'privada',c2:'publica'}},
+  });
+  const r=await request(app()).post('/guides/whatsapp/lote').send({enviarPorEmail:false});
+  expect(r.status).toBe(200);
+  expect(r.text).not.toMatch(/privad|g1|c1/);
+  expect(r.body.whatsapp.resultados).toMatchObject([{motivo:'forbidden'},permitida]);
+  expect(r.body.email.guideIds).toEqual(['g2']);
 });

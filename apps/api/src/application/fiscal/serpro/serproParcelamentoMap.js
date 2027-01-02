@@ -1,3 +1,4 @@
+import { jsonPagamento } from "./validacaoPagamento.js";
 // Q21 (spec v2) — ÚNICO arquivo do sistema que conhece os nomes de campo das respostas
 // do SERPRO Integra-Parcelamento (OBTERPARC164 / DETPAGTOPARC165).
 //
@@ -195,3 +196,23 @@ export function mapearParcelasDisponiveis(raw) {
 }
 
 export function mapearParcelasGeraveis(raw) { return mapearParcelasDisponiveis(raw).map(p => p.anoMesParcela); }
+
+// DETPAGTOPARC usa o mesmo envelope para ausência e confirmação de pagamento.
+export function envelopePagamentoParcela(raw, tipo) {
+  const invalido = () => Object.assign(new Error("Não foi possível conferir a resposta do pagamento da parcela."),
+    { code: "PARCELA_PAGAMENTO_RETORNO_INVALIDO" });
+  try {
+    const envelope = jsonPagamento(raw);
+    if (![200, "200"].includes(envelope?.status)) throw invalido();
+    const dados = jsonPagamento(envelope.dados);
+    if (!dados || typeof dados !== "object" || Array.isArray(dados)) throw invalido();
+    for (const fonte of [envelope, dados]) {
+      if (fonte.erro || fonte.erros?.length || "Dados" in fonte || "Mensagens" in fonte
+        || ("status" in fonte && ![200,"200"].includes(fonte.status))) throw invalido();
+      if ("mensagens" in fonte && (!Array.isArray(fonte.mensagens) || fonte.mensagens.some(m =>
+        m?.codigo !== "[Sucesso-" + tipo + "]" || !["ok", "requisição efetuada com sucesso."].includes(m?.texto?.trim().toLowerCase()))))
+        throw invalido();
+    }
+    return { envelope, dados };
+  } catch { throw invalido(); }
+}

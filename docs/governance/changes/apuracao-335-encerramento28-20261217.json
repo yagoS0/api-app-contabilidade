@@ -1,0 +1,47 @@
+{
+  "id": "apuracao-335-encerramento28-20261217",
+  "authorization": "Comando mestre17/12/2026; AUTORIZACAO-ENCERRAMENTO28-20261217.md na memória canônica",
+  "baseline": "ec026631bc10a9ecdd8cf8503ffe9544fb4fbfd5",
+  "risk": "critical",
+  "scope": "Tratamento manual conforme conferência do contador, disponibilidade do DAS pela retificação, correções WhatsApp e três estados da interface existente",
+  "rules": [
+    "R01",
+    "R02",
+    "R04",
+    "R06",
+    "R10",
+    "R16",
+    "R19",
+    "R20",
+    "seção42",
+    "seção43.4"
+  ],
+  "operationalImpact": "Distingue manual/automática, preserva envios e suspende apenas DAS afetado por reabertura/retificação. Não altera cálculo, RLS/grants ou modelo de autorização.",
+  "owners": {
+    "runtime": "/root/encerramento24_backend",
+    "frontend": "/root/encerramento26_frontend",
+    "diagnostic": "/root/encerramento23_qa",
+    "fiscal": "/root/encerramento25_fiscal",
+    "coordination": "/root"
+  },
+  "tests": {
+    "status": "pending",
+    "scenarios": [
+      "GMR01",
+      "GMR02",
+      "GMR03",
+      "GMR04",
+      "GMR05",
+      "GMR06",
+      "GMR07",
+      "GMR08",
+      "GMR09",
+      "GMR10"
+    ]
+  },
+  "reviews": {
+    "status": "pending"
+  },
+  "rollback": "Preservar checkpoints ec026631/93c9138c e versões/documentos/reservas; plano de publicação separado, sem rollback destrutivo ou reemissão.",
+  "productionAuthorization": false
+}

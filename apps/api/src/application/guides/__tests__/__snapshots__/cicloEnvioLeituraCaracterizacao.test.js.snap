@@ -43,7 +43,7 @@ exports[`preserva DTO integral e sequência de leitura: WhatsApp indisponível: 
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": null,
       "state": "REVIEW",
@@ -227,6 +227,162 @@ exports[`preserva DTO integral e sequência de leitura: WhatsApp indisponível: 
     "operation": "appSetting.findUnique",
   },
   {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
     "operation": "now",
     "value": "2026-11-13T11:00:00.000Z",
   },
@@ -269,7 +425,7 @@ exports[`preserva DTO integral e sequência de leitura: agenda desligada: DTO le
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": null,
       "state": "PENDING",
@@ -453,6 +609,162 @@ exports[`preserva DTO integral e sequência de leitura: agenda desligada: ordem 
     "operation": "appSetting.findUnique",
   },
   {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
     "operation": "now",
     "value": "2026-11-13T11:00:00.000Z",
   },
@@ -495,7 +807,7 @@ exports[`preserva DTO integral e sequência de leitura: comprovante externo sem 
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": null,
       "state": "REVIEW",
@@ -679,6 +991,162 @@ exports[`preserva DTO integral e sequência de leitura: comprovante externo sem 
     "operation": "appSetting.findUnique",
   },
   {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
     "operation": "now",
     "value": "2026-11-13T11:00:00.000Z",
   },
@@ -721,7 +1189,7 @@ exports[`preserva DTO integral e sequência de leitura: configuração ausente: 
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": null,
       "state": "PENDING",
@@ -903,6 +1371,162 @@ exports[`preserva DTO integral e sequência de leitura: configuração ausente: 
       },
     ],
     "operation": "appSetting.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
   },
   {
     "operation": "now",
@@ -1146,7 +1770,7 @@ exports[`preserva DTO integral e sequência de leitura: documento substituído a
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "9e00303db823c1e63a3030b754bec58f46a8e717acdd80538716ced65fc509ba",
+      "documentRevision": "c47ddcaca276db2f2a39fb5ef0c3e2edcae5537de3799ac1f585c4d13851a7ea",
       "guideId": "g",
       "reason": null,
       "state": "REVIEW",
@@ -1330,6 +1954,162 @@ exports[`preserva DTO integral e sequência de leitura: documento substituído a
     "operation": "appSetting.findUnique",
   },
   {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
     "operation": "now",
     "value": "2026-11-13T11:00:00.000Z",
   },
@@ -1372,7 +2152,7 @@ exports[`preserva DTO integral e sequência de leitura: envio confirmado: DTO le
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": null,
       "state": "SENT",
@@ -1556,6 +2336,162 @@ exports[`preserva DTO integral e sequência de leitura: envio confirmado: ordem 
     "operation": "appSetting.findUnique",
   },
   {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
     "operation": "now",
     "value": "2026-11-13T11:00:00.000Z",
   },
@@ -1598,7 +2534,7 @@ exports[`preserva DTO integral e sequência de leitura: guia liberada: DTO legad
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": null,
       "state": "PENDING",
@@ -1782,6 +2718,162 @@ exports[`preserva DTO integral e sequência de leitura: guia liberada: ordem das
     "operation": "appSetting.findUnique",
   },
   {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
     "operation": "now",
     "value": "2026-11-13T11:00:00.000Z",
   },
@@ -1824,7 +2916,7 @@ exports[`preserva DTO integral e sequência de leitura: guia não liberada: DTO 
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": null,
       "state": "PENDING",
@@ -2008,6 +3100,162 @@ exports[`preserva DTO integral e sequência de leitura: guia não liberada: orde
     "operation": "appSetting.findUnique",
   },
   {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
     "operation": "now",
     "value": "2026-11-13T11:00:00.000Z",
   },
@@ -2050,7 +3298,7 @@ exports[`preserva DTO integral e sequência de leitura: guia paga: DTO legado 1`
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": "Confira o documento vigente, o valor e o pagamento.",
       "state": "REVIEW",
@@ -2234,6 +3482,162 @@ exports[`preserva DTO integral e sequência de leitura: guia paga: ordem das con
     "operation": "appSetting.findUnique",
   },
   {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
     "operation": "now",
     "value": "2026-11-13T11:00:00.000Z",
   },
@@ -2276,7 +3680,7 @@ exports[`preserva DTO integral e sequência de leitura: histórico ausente: DTO 
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": null,
       "state": "PENDING",
@@ -2469,6 +3873,162 @@ exports[`preserva DTO integral e sequência de leitura: histórico ausente: orde
     "operation": "appSetting.findUnique",
   },
   {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
     "operation": "now",
     "value": "2026-11-13T11:00:00.000Z",
   },
@@ -2515,7 +4075,7 @@ exports[`preserva DTO integral e sequência de leitura: ledger indeterminado ap�
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": null,
       "state": "REVIEW",
@@ -2699,6 +4259,162 @@ exports[`preserva DTO integral e sequência de leitura: ledger indeterminado ap�
     "operation": "appSetting.findUnique",
   },
   {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
     "operation": "now",
     "value": "2026-11-13T11:00:00.000Z",
   },
@@ -2741,7 +4457,7 @@ exports[`preserva DTO integral e sequência de leitura: pausa da empresa: DTO le
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": null,
       "state": "PENDING",
@@ -2925,6 +4641,162 @@ exports[`preserva DTO integral e sequência de leitura: pausa da empresa: ordem 
     "operation": "appSetting.findUnique",
   },
   {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
     "operation": "now",
     "value": "2026-11-13T11:00:00.000Z",
   },
@@ -2967,7 +4839,7 @@ exports[`preserva DTO integral e sequência de leitura: pausa global: DTO legado
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": null,
       "state": "PENDING",
@@ -3151,6 +5023,162 @@ exports[`preserva DTO integral e sequência de leitura: pausa global: ordem das 
     "operation": "appSetting.findUnique",
   },
   {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
     "operation": "now",
     "value": "2026-11-13T11:00:00.000Z",
   },
@@ -3193,7 +5221,7 @@ exports[`preserva DTO integral e sequência de leitura: recibo tardio de falha a
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": null,
       "state": "REVIEW",
@@ -3377,6 +5405,162 @@ exports[`preserva DTO integral e sequência de leitura: recibo tardio de falha a
     "operation": "appSetting.findUnique",
   },
   {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
     "operation": "now",
     "value": "2026-11-13T11:00:00.000Z",
   },
@@ -3419,7 +5603,7 @@ exports[`preserva DTO integral e sequência de leitura: resultado indeterminado:
         },
       ],
       "competencia": "2026-10",
-      "documentRevision": "e393057f83b0dbb4c40174513f77cb4ca60fbc35592f843c26ff97e27e874656",
+      "documentRevision": "96818037d4ffb211b75c794458ba8217fe04cef1c4cbdcac721342981992d61b",
       "guideId": "g",
       "reason": null,
       "state": "REVIEW",
@@ -3601,6 +5785,162 @@ exports[`preserva DTO integral e sequência de leitura: resultado indeterminado:
       },
     ],
     "operation": "appSetting.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "id": "g",
+        },
+      },
+    ],
+    "operation": "guide.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "companyMonthlyCircular.findUnique",
+  },
+  {
+    "args": [
+      {
+        "where": {
+          "portalClientId_competencia": {
+            "competencia": "2026-10",
+            "portalClientId": "a",
+          },
+        },
+      },
+    ],
+    "operation": "apuracaoSnapshot.findUnique",
+  },
+  {
+    "args": [
+      {
+        "select": {
+          "cnpj": true,
+          "id": true,
+        },
+        "where": {
+          "id": "a",
+        },
+      },
+    ],
+    "operation": "portalClient.findUnique",
+  },
+  {
+    "args": [
+      {
+        "orderBy": [
+          {
+            "createdAt": "desc",
+          },
+          {
+            "key": "desc",
+          },
+        ],
+        "select": {
+          "value": true,
+        },
+        "where": {
+          "key": {
+            "startsWith": "pgdas_indice_documental:a:2026-10:",
+          },
+        },
+      },
+    ],
+    "operation": "appSetting.findMany",
   },
   {
     "operation": "now",

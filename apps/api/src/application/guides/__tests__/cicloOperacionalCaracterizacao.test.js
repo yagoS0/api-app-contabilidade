@@ -14,7 +14,7 @@ jest.mock('../GuideStorageService.js', () => ({ GuideStorageService: { create: j
 const empresa = { id: 'empresa-teste', company: { regimeTributario: 'SIMPLES' } };
 const pdf = Buffer.from('%PDF-1.4\n% fixture do leitor de bytes');
 const guia = {
-  id: 'guia-teste', portalClientId: empresa.id, tipo: 'SIMPLES', competencia: '2026-12',
+  id: 'guia-teste', portalClientId: empresa.id, source: 'LOCAL', tipo: 'SIMPLES', competencia: '2026-12',
   vencimento: '2027-01-20', valor: 100, status: 'PROCESSED', paymentStatus: 'OPEN',
   pdfBytes: pdf, hash: hashPdf(pdf), liberadaCliente: false,
 };

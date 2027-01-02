@@ -236,6 +236,11 @@ function parsePfxDocument(pfxBuffer, password) {
   }
 }
 
+// Mesma resolução da agenda pública, sem ler/descriptografar credenciais.
+export function resolverAutorizacaoRotinaDas(stored = {}) {
+  return { enabled: stored.enabled ?? getSerproConfig().enabled, agenda: resolveRotinas(stored).das };
+}
+
 export async function getSerproRuntimeSettings() {
   const coletaAdn = await prisma.appSetting.findUnique({ where: { key: 'coleta_documental_adn_agenda' } });
   const config = getSerproConfig();

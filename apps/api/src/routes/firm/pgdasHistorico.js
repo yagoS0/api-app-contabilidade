@@ -9,7 +9,7 @@ export function createPgdasHistoricoRouter({ prisma, requireFirmCompanyAccess, s
   const validar = (req, res, next) => /^\d{4}-(0[1-9]|1[0-2])$/.test(req.params.competencia)
     ? next() : res.status(400).json({ error: "competencia_invalida" });
   router.get(base, requireFirmCompanyAccess(), validar, async (req, res, next) => {
-    try { res.setHeader("Cache-Control", "no-store"); res.json({ ok: true, ...await listarHistoricoPgdas(req.params.companyId, req.params.competencia, prisma) }); }
+    try { res.setHeader("Cache-Control", "no-store"); res.json({ ok: true, ...await listarHistoricoPgdas(req.params.companyId, req.params.competencia, prisma, { autorId: req.auth.user.id }) }); }
     catch (err) { next(err); }
   });
   router.get(base + "/:versao/pdf", requireFirmCompanyAccess(), validar, async (req, res, next) => {
@@ -17,7 +17,7 @@ export function createPgdasHistoricoRouter({ prisma, requireFirmCompanyAccess, s
     if (!["declaracao", "recibo"].includes(tipo) || !/^[a-f0-9]{64}$/.test(req.params.versao)) return res.status(400).json({ error: "versao_ou_tipo_invalido" });
     try {
       const documento = await baixarArquivoHistoricoPgdas(req.params.companyId, req.params.competencia, req.params.versao, tipo, prisma,
-        criarLeitorDownloadDocumentoPgdas(entrada => storage().downloadBuffer(entrada)));
+        criarLeitorDownloadDocumentoPgdas(entrada => storage().downloadBuffer(entrada)), { autorId: req.auth.user.id });
       if (documento.erro) return res.status(['PDF_AUSENTE', 'VINCULO_DOCUMENTAL_INVALIDO'].includes(documento.erro) ? 404 : 409).json({ error: documento.erro });
       const buf = documento.buffer;
       res.setHeader("Content-Type", "application/pdf");

@@ -105,3 +105,19 @@ describe("Circular — o desfecho da busca de pagamento fala pt-BR", () => {
     expect(texto).not.toContain("null");
   });
 });
+
+test("Circular identifica divergência sem expor código da parcela nem sugerir baixa", async () => {
+  mockBuscarPagamentoGuia.mockResolvedValue({ ok: false, encontrado: false, status: "DIVERGENTE", motivo: "COMPOSICAO_DIVERGENTE" });
+  renderTab();
+  buscar();
+  expect(await screen.findByText(/composição do pagamento/i)).toBeVisible();
+  expect(document.body).not.toHaveTextContent("COMPOSICAO_DIVERGENTE");
+});
+
+test("Circular distingue consulta anterior da nova consulta", async () => {
+  mockBuscarPagamentoGuia.mockResolvedValue({ ok:false, skipped:"intervalo_minimo", consultadoEm:"2026-09-24T01:30:00Z", resultadoAnterior:"DIVERGENTE", motivo:"PRINCIPAL_DIVERGENTE", proximaConsultaEm:"2026-09-25T01:30:00Z", status:"intervalo_minimo", encontrado:false });
+  renderTab();
+  buscar();
+  expect(await screen.findByText(/23\/09\/2026.*divergente/i)).toBeVisible();
+  expect(document.body).not.toHaveTextContent("PRINCIPAL_DIVERGENTE");
+});

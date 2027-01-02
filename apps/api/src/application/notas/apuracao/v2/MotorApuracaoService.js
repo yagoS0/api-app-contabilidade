@@ -219,7 +219,7 @@ export async function calcularApuracaoLocal({ portalClientId, competencia, folha
   // ─── RBT12 (móvel 12m) ────────────────────────────────────────────────────
   const rbt12Base = await getRbt12({ portalClientId, competencia, persistir });
   const { rbt12 } = rbt12Base;
-  if (rbt12 == null || rbt12Base.origem !== 'EXTRATO_PGDAS' || rbt12Base.elegivelCalculo !== true) return {
+  if (rbt12 == null || !['EXTRATO_PGDAS', 'COMPOSICAO_MANUAL'].includes(rbt12Base.origem) || rbt12Base.elegivelCalculo !== true) return {
     ok: false, estado: 'bloqueada_pendencias', receitaPorTipo, rbt12Base,
     blockers: [{ tipo: 'RBT12_NAO_COMPROVADO', mensagem: 'Confira a composição histórica do RBT12 antes de calcular.',
       impedimentos: rbt12Base.impedimentos || [] }],

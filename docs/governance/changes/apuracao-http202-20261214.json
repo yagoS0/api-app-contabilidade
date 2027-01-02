@@ -1,0 +1,23 @@
+{
+  "summary": "Correção crítica de transmissão PGDAS-D. Preservar HTTP real e impedir repetição ou confirmação indevida em espera, inclusive após interrupção e nos fluxos de Operações.",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "operationalImpact": "Cumpre a regra existente de não retransmitir resultado desconhecido. Consulta e recuperação não provam por si sós a autoria. Sem nova regra tributária, autorização, esquema, ativação ou alteração dos gates.",
+  "rollback": "Suspender novos despachos e reconciliar pendências antes de substituir o código. Manter snapshots, versões, reservas e registros de custódia. Não restaurar envio automático após retorno incerto.",
+  "tests": [
+    "Regressão vermelha em 3ef1165, quatro casos de HTTP 202, transporte em d215073 com 90 aprovações. Evidências do candidato em altan-fase5/critica202/relatorio.md."
+  ],
+  "humanDecisions": [
+    "Ordem 2fd7a032, até 12 chamadas em cinco pares e uma reserva delimitada por reprovação independente ou regressão direta. Sem publicação, atos fiscais reais, exclusões ou novas migrations."
+  ]
+}

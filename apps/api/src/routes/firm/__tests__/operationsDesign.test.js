@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { revisaoConferenciaDas } from '../../../modules/fiscal/publicPgdas.js';
+import { contextoPedidoManualEnvio, pedidoManualEnvioAtual } from '../../../application/tasks/ManualTaskService.js';
 import express from 'express';
 import request from 'supertest';
 import PDFDocument from 'pdfkit';
@@ -19,6 +22,8 @@ import { createFirmPortalRouter } from '../index.js';
 import { runGuideEmailWorkerSelected } from '../../../workers/guideEmailWorker.js';
 import { createOperationsGuideEvidence } from '../../../application/operacoes/OperationsGuideEvidence.js';
 import { lerOperacao } from '../../../application/operacoes/OperationsService.js';
+import * as composicaoRbt12 from '../../../composition/composicaoRbt12.js';
+import { listarEvidenciasOperacoes } from '../../../application/operacoes/OperationsConsultas.js';
 
 let app, db, storage, user, records;
 let fixture;
@@ -33,6 +38,25 @@ beforeAll(async () => {
 const versionId = 'a'.repeat(64);
 const selection = { companyId: 'a', competencia: '2026-10', releaseId: 'r', versionId, tipo: 'extrato' };
 const base = '/companies/a/operacoes/2026-10/transmission-documents';
+
+test('GET evidências solicita preparação consultiva e preserva pendência individual sem dispensar ACL', async () => {
+  const wrapper = jest.spyOn(composicaoRbt12, 'comDocumentosAutomaticosRbt12');
+  try {
+    user.role = 'user';
+    accessDb.companyFirmAccess.findMany = jest.fn(async () => [{ companyId: 'a' }, { companyId: 'b' }]);
+    db.apuracaoFs12Revisao = { findFirst: jest.fn(async () => null) };
+    db.apuracaoSnapshot.findMany = jest.fn(async () => []);
+    const items = [{ companyId: 'a', impedimentos: ['FS12_FONTES_ALTERADAS'] }, { companyId: 'b', impedimentos: [] }];
+    listarEvidenciasOperacoes.mockResolvedValue({ items });
+    const out = await request(app).get('/operacoes/evidencias?competencia=2026-11');
+    expect(out.status).toBe(200); expect(out.body.items).toEqual(items);
+    expect(wrapper).toHaveBeenCalledWith(db, ['a', 'b'], '2026-11', expect.any(Function), { autorId: user.id, consulta: true });
+    expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'RepeatableRead', timeout: 20000 });
+    expect(executarOperacao).not.toHaveBeenCalled();
+    listarEvidenciasOperacoes.mockRejectedValueOnce(Object.assign(new Error('Acesso negado'), { status: 403 }));
+    expect((await request(app).get('/operacoes/evidencias?competencia=2026-11')).status).toBe(403);
+  } finally { wrapper.mockRestore(); }
+});
 
 function currentDocumentApp() {
   accessDb.portalClient = { findUnique: jest.fn(async () => ({ id: 'a', cnpj: '12345678000190' })) };
@@ -119,7 +143,25 @@ test('ZIP rechecks the same ACL for each identity and returns no denied PDF', as
   expect(response.status).toBe(200); expect(response.headers['content-type']).toContain('application/zip');
   expect(storage.downloadBuffer).toHaveBeenCalledTimes(1);
   expect(GuideStorageService.create).not.toHaveBeenCalled();
-  expect(accessDb.companyFirmAccess.findUnique.mock.calls.map(([args]) => args.where.companyId_userId.companyId)).toEqual(['a', 'a', 'denied']);
+  expect(accessDb.companyFirmAccess.findUnique.mock.calls.map(([args]) => args.where.companyId_userId.companyId)).toEqual(['a', 'a', 'denied', 'a']);
+  expect(executarOperacao).not.toHaveBeenCalled();
+});
+
+test('ZIP refuses held PDF bytes when access is revoked while preparing later identities', async () => {
+  let revoked = false;
+  accessDb.companyFirmAccess.findUnique.mockImplementation(async ({ where }) => {
+    if (where.companyId_userId.companyId === 'denied') { revoked = true; return null; }
+    return revoked ? null : { role: 'STAFF', status: 'ACTIVE' };
+  });
+  const response = await request(app).post('/operacoes/transmission-documents/zip').send({ items: [selection, { ...selection, companyId: 'denied' }] });
+  expect(response.status).toBe(403);
+  expect(response.headers['content-type']).toContain('application/json');
+  expect(response.headers['cache-control']).toBe('private, no-store');
+  expect(response.body).toEqual({ ok: false, message: 'Seu acesso à empresa mudou.' });
+  expect(response.text).not.toContain('%PDF');
+  expect(storage.downloadBuffer).toHaveBeenCalledTimes(1);
+  expect(accessDb.companyFirmAccess.findUnique.mock.calls.map(([args]) => args.where.companyId_userId.companyId)).toEqual(['a', 'a', 'denied', 'a']);
+  expect(GuideStorageService.create).not.toHaveBeenCalled();
   expect(executarOperacao).not.toHaveBeenCalled();
 });
 test('changed version, wrong period and corrupt storage do not return a PDF', async () => {
@@ -137,7 +179,13 @@ test('evidence GET rechecks persisted user and does not issue a preview or send'
 });
 
 test('send-task binds the token to actual selection and propagates its server guard to selected email',async()=>{
- const g={id:'g',portalClientId:'a',competencia:'2026-10',tipo:'SIMPLES',status:'PROCESSED',paymentStatus:'OPEN',valor:100,hash:'fixture',pdfBytes:Buffer.from('%PDF-fixture'),vencimento:new Date('2026-11-20')};
+ const g={id:'g',portalClientId:'a',competencia:'2026-10',tipo:'SIMPLES',source:'LOCAL',status:'PROCESSED',paymentStatus:'OPEN',valor:100,hash:createHash('sha256').update(fixture).digest('hex'),pdfBytes:fixture,updatedAt:new Date('2026-12-16'),vencimento:new Date('2026-11-20')};
+ g.extracted={conferenciaManualDas:{autorId:'u',conferidaEm:'2026-12-16T00:00:00Z',numeroDeclaracao:'123',revisao:revisaoConferenciaDas(g)}};
+ accessDb.guide.findMany=jest.fn(async()=>[g]);
+ accessDb.apuracaoSnapshot={findUnique:jest.fn(async()=>null)};
+ accessDb.companyMonthlyCircular={findUnique:jest.fn(async()=>({portalClientId:'a',competencia:'2026-10',pgdasNumeroDeclaracao:'123',updatedAt:new Date('2026-12-16')}))};
+ accessDb.portalClient={findUnique:jest.fn(async()=>({id:'a',cnpj:'12345678000190'}))};
+ accessDb.$queryRaw=jest.fn(async(sql,key)=>{if(!sql.join('').includes('INSERT INTO "AppSetting"')||!key?.startsWith('fs12_coord_v1:'))throw Error('SQL não suportado pela fixture');return [{value:{v:1,revision:1}}];});
  const values=new Map();
  accessDb.user.findUnique.mockResolvedValue({id:'u',status:'active',role:'contador',accountType:'FIRM'});
  accessDb.guide.findUnique.mockResolvedValue(g);accessDb.guide.findFirst.mockResolvedValue(g);
@@ -232,3 +280,13 @@ test.each([
  expect(executarOperacao).not.toHaveBeenCalled();
  expect(storage.downloadBuffer).not.toHaveBeenCalled();
 });
+
+ test('falha DB na captura do pedido retorna500 sem despacho e não vaza contexto para nova solicitação',async()=>{
+ let rejeitadoId,aceitoId;const executar=jest.fn((_req,res)=>{aceitoId=pedidoManualEnvioAtual().id;return res.json({ok:true});});
+ accessDb.guide.findMany=jest.fn().mockImplementationOnce(async()=>{rejeitadoId=pedidoManualEnvioAtual().id;throw Error('DB sintético indisponível');}).mockResolvedValue([]);
+ const api=express();api.use((req,_res,next)=>{req.auth={user:{id:'u'}};next();});
+ api.post('/companies/:companyId/send',contextoPedidoManualEnvio,executar);
+ api.use((err,_req,res,_next)=>res.status(500).json({ok:false,error:'DB_UNAVAILABLE'}));
+ const first=await request(api).post('/companies/a/send');expect(first.status).toBe(500);expect(executar).not.toHaveBeenCalled();expect(runGuideEmailWorkerSelected).not.toHaveBeenCalled();expect(accessDb.$transaction).not.toHaveBeenCalled();expect(pedidoManualEnvioAtual()).toBeUndefined();
+ const second=await request(api).post('/companies/a/send');expect(second.status).toBe(200);expect(executar).toHaveBeenCalledTimes(1);expect(aceitoId).not.toBe(rejeitadoId);expect(pedidoManualEnvioAtual()).toBeUndefined();
+ });

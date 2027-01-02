@@ -101,7 +101,8 @@ export function especieDoRecalculo(guide) {
 }
 
 export function canGuideRecalculate(guide) {
-  if (isGuidePaid(guide)) return false;
+  if (isGuidePaid(guide) || guide?.baixada || guide?.paymentConfirmedAt || guide?.clienteConfirmouEm
+    || guide?.lancamentoId || guide?.paymentStatus === "PARTIAL") return false;
   return especieDoRecalculo(guide) !== null;
 }
 

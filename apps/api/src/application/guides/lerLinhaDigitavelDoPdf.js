@@ -83,7 +83,7 @@ function recusa(motivo, lidaEm, valorLidoCentavos = null) {
  * Extrai o texto de um PDF. Isolado para o teste poder injetar um leitor e não depender de um
  * binário real — e porque `pdf-parse` é CJS e só pode entrar por import dinâmico.
  */
-async function textoPadraoDoPdf(buffer) {
+export async function textoPadraoDoPdf(buffer) {
   const pdfParse = (await import("pdf-parse")).default;
   // pdf.js legado pode ler fora do slice de um Buffer pequeno alocado no pool do Node.
   // Uma cópia com offset zero evita "bad XRef entry" em PDFs válidos.

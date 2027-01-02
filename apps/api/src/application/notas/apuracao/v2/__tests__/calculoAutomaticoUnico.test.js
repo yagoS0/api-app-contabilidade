@@ -17,7 +17,7 @@ function contexto(tentativaUnica = true) {
     },
   };
 }
-const recusa = () => Object.assign(new Error('Foi enviada receita bruta de um período desnecessário: 08/2026.'), { code: 'SERPRO_BUSINESS_ERROR', status: 400 });
+const recusa = () => Object.assign(new Error('Foi enviada receita bruta de um período desnecessário: 08/2026.'), { code: 'SERPRO_BUSINESS_ERROR', status: 400, desfecho: { estado: 'ERRO_VALIDACAO', recusaComprovada: true } });
 
 test('automático registra recusa e encerra após uma simulação, sem chamar o payload ajustado', async () => {
   const ctx = contexto();

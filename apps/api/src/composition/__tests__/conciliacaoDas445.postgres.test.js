@@ -176,7 +176,7 @@ suite('4.4.5 PostgreSQL16 selection, isolation and zero mutations', () => {
     await db.appSetting.create({ data: { key: `contabil:cliente:confirmacao:${f.id}:revision`, value: { id: 'revision', companyId: f.id, guideId: f.guideId, versaoGuia: revision, estadoBaixa: 'PENDENTE', origem: 'CLIENTE' } } });
     await db.appSetting.create({ data: { key: `contabil:cliente:estado:${f.id}:revision`, value: { estadoBaixa: 'CONCLUIDA', revisao: 1 } } });
     let r = await consult(f); expect(r.guias.pagamentos.items[0]).toMatchObject({ revisaoCompativel: true, estadoBaixaNoEvento: 'PENDENTE', estadoAtualRegistrado: { estadoBaixa: 'CONCLUIDA' } });
-    await db.guide.update({ where: { id: f.guideId }, data: { hash: digest('replacement') } });
+    await db.guide.update({ where: { id: f.guideId }, data: { hash: digest('replacement:' + f.id) } });
     r = await consult(f); expect(r.guias.pagamentos.items[0].revisaoCompativel).toBe(false);
     expect(r.guias.lacunas).toContain('CONFIRMACAO_PAGAMENTO_DE_REVISAO_ANTERIOR');
     expect(r.contabilidade.lancamentos.items).toEqual([]);

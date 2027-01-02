@@ -16,7 +16,7 @@
 // baixa de parcela e do estorno.
 
 import { Router } from "express";
-import { respondWithTask } from "../../application/tasks/ManualTaskService.js";
+import { respondWithTask, contextoPedidoManualEnvio } from "../../application/tasks/ManualTaskService.js";
 import { prisma } from "../../infrastructure/db/prisma.js";
 import { requireFirmCompanyAccess } from "../../middlewares/requireFirmCompanyAccess.js";
 import { empresasVisiveis } from "./empresasVisiveis.js";
@@ -43,7 +43,7 @@ export function createWhatsappGuiasRouter({ log } = {}) {
   const liberacao = createGuideReleaseBatchService();
 
   for (const [sufixo, executar] of [["/previa", false], ["", true]]) {
-    router.post(`/guides/liberacao/lote${sufixo}`, async (req, res) => {
+    router.post(`/guides/liberacao/lote${sufixo}`, contextoPedidoManualEnvio, async (req, res) => {
       if (!somenteAdminOuContador(req, res)) return undefined;
       try {
         const input = { items: req.body?.items, assinatura: req.body?.assinatura,
@@ -99,7 +99,7 @@ export function createWhatsappGuiasRouter({ log } = {}) {
    * template não aprovado e integração desligada são consertos diferentes, e a tela precisa dizer
    * qual é. E a guia continua podendo ir por e-mail — a resposta traz `canalSugerido`.
    */
-  router.post("/companies/:companyId/guides/:guideId/enviar-whatsapp", requireFirmCompanyAccess(), createIndividualGuideHandler({ log }));
+  router.post("/companies/:companyId/guides/:guideId/enviar-whatsapp", requireFirmCompanyAccess({ minRole:"ACCOUNTANT" }), contextoPedidoManualEnvio, createIndividualGuideHandler({ log }));
   /**
    * A PRÉVIA DO LOTE — a tabela que o contador confere. NÃO ENVIA NADA.
    *
@@ -130,7 +130,7 @@ export function createWhatsappGuiasRouter({ log } = {}) {
    * do lote e não viram uma segunda implementação de envio de e-mail aqui dentro.
    * `enviarPorEmail: false` desliga essa parte (o contador quis só o canal novo).
    */
-  router.post("/guides/whatsapp/lote", async (req, res) => {
+  router.post("/guides/whatsapp/lote", contextoPedidoManualEnvio, async (req, res) => {
     if (!somenteAdminOuContador(req, res)) return undefined;
     try {
       const escopo = await escopoDoLote(req);
@@ -175,6 +175,22 @@ export function createWhatsappGuiasRouter({ log } = {}) {
         };
       }
 
+      // A seleção pode ter mudado durante os envios. Não devolver dados de contato
+      // nem identificadores descobertos pelo servidor depois da revogação.
+      const atuais = new Set(await empresasVisiveis(req));
+      const negada = { ok:false, motivo:'forbidden', enviada:false };
+      const visivel = linha => atuais.has(linha.portalClientId) ? linha : negada;
+      const whatsapp = resultado.whatsapp;
+      whatsapp.resultados = whatsapp.resultados.map(visivel);
+      whatsapp.falhas = whatsapp.falhas.map(visivel);
+      const permitidas = email.linhas.filter(l => atuais.has(l.portalClientId));
+      const ids = new Set(permitidas.map(l => l.guideId));
+      email.linhas = email.linhas.map(visivel);
+      email.guideIds = email.guideIds.filter(id => ids.has(id));
+      if (email.resultados) email.resultados = email.resultados.map(r => ids.has(r.guideId)
+        ? r : {status:'ERROR',code:'forbidden',willRetry:false});
+      if (email.assinaturasPorEmpresa) email.assinaturasPorEmpresa = Object.fromEntries(
+        Object.entries(email.assinaturasPorEmpresa).filter(([id]) => atuais.has(id)));
       return res.json({ ok: true, ...resultado, email });
       } catch (err) { return falhar(res, err, { competencia: req.body?.competencia }); }
       });
@@ -263,12 +279,15 @@ export function createIndividualGuideHandler({ log } = {}) { return async (req, 
         // `ok: false` — e o motivo era o de UM deles, sem dizer qual. Agora o desfecho parcial é
         // dito com todas as letras, e `enviarParaTodosOsDestinatarios` já traz o motivo de quem
         // falhou (não o de quem deu certo).
+        if (resultado.motivo === 'forbidden' || resultado.resultados?.some(r => r.motivo === 'forbidden'))
+          return res.status(403).json({ok:false,error:'forbidden'});
         const status = resultado.ok ? 200 : 422;
         return res.status(status).json({
           ...resultado,
           error: resultado.ok ? undefined : resultado.motivo,
         });
       } catch (err) {
+        if (err.status === 403) return res.status(403).json({ok:false,error:'forbidden'});
         log?.error?.({ err: err?.message, companyId, guideId }, "Falha no envio de guia");
         return res.status(err instanceof EnvioGuiaWhatsappError ? err.status : 500).json({ ok: false, error: err.code || "erro_interno", message: err instanceof EnvioGuiaWhatsappError ? err.message : "Erro interno." });
       }

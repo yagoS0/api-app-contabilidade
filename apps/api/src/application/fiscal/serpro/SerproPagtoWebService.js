@@ -1,3 +1,5 @@
+import { identidadePagamento, jsonPagamento } from "./validacaoPagamento.js";
+import { conferirComprovante, numeroArrecadacao, referenciaComprovante } from "./conferirComprovante.js";
 import { Buffer } from "node:buffer";
 import {
   INTEGRACAO_SERPRO_PAGTOWEB,
@@ -7,79 +9,85 @@ import {
 import { getResolvedSerproCredentials } from "./SerproRuntimeSettings.js";
 import { SerproHttpClient } from "./SerproHttpClient.js";
 
-// ⚠ Q40 — NÃO INVENTAR: idSistema/idServico/payload do PAGTOWEB (COMPARRECADACAO) são o palpite da
-// spec; precisam ser confirmados no catálogo oficial + validados no sandbox antes de ligar a flag
-// INTEGRACAO_SERPRO_PAGTOWEB. Enquanto a flag estiver OFF, este serviço nunca é chamado em produção.
-// O parse é defensivo: comprovante PDF (base64) presente = PAGO; mensagem "não localizado"/vazio = não pago.
 const VERIFICADO_TRIAL = false;
 
 function onlyDigits(value) {
   return String(value || "").replace(/\D+/g, "");
 }
 
-function parseNestedJsonString(value) {
-  const raw = String(value || "").trim();
-  if (!raw) return null;
-  if (!(raw.startsWith("{") || raw.startsWith("["))) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
+// PAGTOWEB só documentou dados.pdf. Um arquivo arbitrário ou uma lista de
+// documentos não identifica qual comprovante corresponde à consulta.
+async function validarPdf(base64, referencia) {
+  if (typeof base64 !== "string") return null;
+  const raw = base64.trim();
+  const bytes = Buffer.from(raw, "base64");
+  if (bytes.toString("base64") !== raw || bytes.subarray(0, 5).toString("latin1") !== "%PDF-") return null;
+  // pdf.js pode reconstruir um arquivo truncado. Não aceitar essa recuperação
+  // silenciosa como prova nem combinar texto de páginas/documentos distintos.
+  const fim = bytes.subarray(-128).toString("latin1").match(/startxref\s+(\d+)\s+%%EOF\s*$/);
+  if (!fim || bytes.lastIndexOf("%PDF-") !== 0) return null;
+  const offset = Number(fim[1]);
+  if (!/^(?:xref\b|\d+\s+\d+\s+obj\b)/.test(bytes.subarray(offset, offset + 40).toString("latin1"))) return null;
+  const pdfParse = (await import("pdf-parse")).default;
+  const { text, numpages } = await pdfParse(new Uint8Array(bytes));
+  if (numpages !== 1 || !text?.trim()) return null;
+  const prova = conferirComprovante(text, referencia);
+  return prova && { ...prova, comprovantePdfBuffer: bytes };
 }
 
-function searchValueDeep(input, matcher) {
-  if (input == null) return null;
-  if (Array.isArray(input)) {
-    for (const item of input) {
-      const found = searchValueDeep(item, matcher);
-      if (found != null) return found;
+// Só uma negativa explícita com ambas as identidades pode encerrar o acompanhamento.
+// No sucesso, dados.pdf identifica a emissão. Todo eco adicional deve concordar.
+const ausencia = /^(?:(?:comprovante(?: de (?:pagamento|arrecadação))?|pagamento|documento) (?:n[aã]o (?:foi )?(?:localizado|encontrado)|inexistente|sem registro)|nenhum (?:comprovante|pagamento|documento)(?: (?:localizado|encontrado))?|sem pagamento)\.?$/i;
+const sucesso = /^(?:Sucesso-PAGTOWEB-00000(?::\s*)?)?(?:sucesso|(?:requisi[cç][aã]o|opera[cç][aã]o|solicita[cç][aã]o|consulta) (?:realizada|efetuada|processada) com sucesso)?\.?$/i;
+
+function conferirEnvelope(data, httpStatus, referencia, positivo) {
+  const { contribuinte, numeroDocumento, guide } = referencia;
+  if (!data || typeof data !== "object" || Array.isArray(data)
+      || (Object.hasOwn(data, "dados") && Object.hasOwn(data, "Dados"))) return null;
+  let cnpj = false, documento = false, negativa = null;
+  const visitar = (obj, mensagem = false, origem = false) => {
+    if (Array.isArray(obj)) return mensagem && obj.every(v => visitar(v, true));
+    if (typeof obj === "string" && mensagem) {
+      const texto = obj.trim();
+      if (positivo) return Boolean(texto) && sucesso.test(texto);
+      if (!ausencia.test(texto)) return false;
+      negativa = texto;
+      return true;
     }
-    return null;
-  }
-  if (typeof input === "string") {
-    const parsed = parseNestedJsonString(input);
-    if (parsed) return searchValueDeep(parsed, matcher);
-    return null;
-  }
-  if (typeof input !== "object") return null;
-  for (const [key, value] of Object.entries(input)) {
-    if (matcher(key, value)) return value;
-    if (typeof value === "string") {
-      const parsed = parseNestedJsonString(value);
-      if (parsed != null) {
-        const nested = searchValueDeep(parsed, matcher);
-        if (nested != null) return nested;
+    if (!obj || typeof obj !== "object") return false;
+    return Object.entries(obj).every(([key, valor]) => {
+      const k = key.toLowerCase();
+      if (k === "dados") {
+        if (positivo) return obj === data && ["dados", "Dados"].includes(key);
+        if (valor === null) return true;
+        return obj === data && visitar(jsonPagamento(valor), false, true);
       }
-    }
-    const found = searchValueDeep(value, matcher);
-    if (found != null) return found;
-  }
-  return null;
-}
-
-function extractComprovantePdfBase64(payload) {
-  const raw = searchValueDeep(payload, (key, value) => {
-    const normalized = String(key || "").toLowerCase();
-    if (!/(pdf|comprovante|arquivo|documento|arrecad)/.test(normalized)) return false;
-    return typeof value === "string" && value.length > 100;
-  });
-  return raw ? String(raw).trim() : null;
-}
-
-function extractNotFoundMessage(payload) {
-  const value = searchValueDeep(payload, (key, val) => {
-    const normalized = String(key || "").toLowerCase();
-    if (!/(mensagem|status|texto|erro|situac)/.test(normalized)) return false;
-    if (typeof val !== "string" || /certificado|cadastro|servi[cç]o|autentica|autoriza|credencial|procura[cç][aã]o|par[aâ]metro/i.test(val)) return false;
-    return /(?:comprovante|pagamento|documento).{0,100}(?:n[aã]o (?:localiz|encontrad)|inexist|sem registro)|(?:nenhum|n[aã]o (?:foi )?(?:localiz|encontrad)).{0,80}(?:comprovante|pagamento|documento)|sem pagamento/i.test(val);
-  });
-  if (value == null) return null;
-  const text = String(value);
-  if (/nao localiz|não localiz|inexist|nenhum|sem pagamento|nao encontrad|não encontrad|sem documento/i.test(text)) {
-    return text;
-  }
-  return null;
+      if (k === "contribuinte") {
+        cnpj ||= origem;
+        return identidadePagamento(valor, ["numero"], contribuinte, true) && visitar(valor);
+      }
+      if (["cnpj", "contribuintecnpj", "cnpjcontribuinte", "numerocnpj"].includes(k)) {
+        cnpj ||= origem;
+        return identidadePagamento(obj, [key], contribuinte, true);
+      }
+      if (["numerodocumento", "numerodocumentoarrecadacao", "numerodoc", "numerodas"].includes(k)) {
+        documento ||= origem;
+        return numeroArrecadacao(valor) === numeroArrecadacao(numeroDocumento);
+      }
+      if (["competencia", "periodoapuracao", "pa"].includes(k))
+        return identidadePagamento(obj, [key], guide?.competencia, true);
+      if (["tributo", "tipoguia", "tipotributo"].includes(k)) return valor === guide?.tipo;
+      if (["status", "httpstatus", "statuscode"].includes(k)) return valor === httpStatus || valor === String(httpStatus);
+      if (/^(mensagens|mensagem|texto|descricao|descrição)$/.test(k)) return (origem || mensagem) && visitar(valor, true);
+      if (k === "codigo") return positivo && ["Sucesso-PAGTOWEB-00000", "[Sucesso-PAGTOWEB-00000]"].includes(valor);
+      if (/autoriz|credencial|certificado|recusa|invalido|pdf|arquivo|comprovante|erro|falha|pago|pagamento|arrecadacao|parcela|saldo|valor|total|situac|multa|juros|principal/.test(k)) return false;
+      if (typeof valor === "string" && /^\s*[\[{]/.test(valor)) return visitar(jsonPagamento(valor));
+      if (typeof valor === "string" && /falha|erro|n[aã]o autorizad|sem procura[cç][aã]o/i.test(valor)) return false;
+      return valor === null || typeof valor !== "object" || visitar(valor);
+    });
+  };
+  if (!visitar(data, false, true)) return null;
+  return positivo ? true : cnpj && documento && negativa;
 }
 
 // ✅ VALIDADO em produção (27/07/2026) com o probe `scripts/probe-pagtoweb.mjs`:
@@ -91,7 +99,7 @@ function extractNotFoundMessage(payload) {
 //     serviço responde 500 / Erro-PAGTOWEB-00099 (erro interno genérico) — era isso que fazia a
 //     confirmação de pagamento nunca funcionar.
 function buildPagtoWebPayload({ numeroDocumento }) {
-  const doc = String(numeroDocumento || "").replace(/\D+/g, "");
+  const doc = numeroArrecadacao(numeroDocumento);
   if (!doc) {
     const err = new Error("numero_documento_required");
     err.code = "SERPRO_PAGTOWEB_NUMERO_DOCUMENTO_REQUIRED";
@@ -107,18 +115,10 @@ function buildPagtoWebPayload({ numeroDocumento }) {
   };
 }
 
-/**
- * Consulta o comprovante de arrecadação de um documento (DAS/DARF/INSS) no PAGTOWEB.
- * Retorna { pago, comprovantePdfBuffer?, mensagem?, verificadoTrial, rawPayload }.
- * - pago=true quando o SERPRO devolve o comprovante (PDF base64).
- * - pago=false quando devolve "não localizado" / vazio (ainda não pago).
- * Só roda com a flag INTEGRACAO_SERPRO_PAGTOWEB ligada (senão lança SERPRO_PAGTOWEB_DISABLED).
- */
-// Concatena as mensagens do envelope (para o diagnóstico da 1ª resposta real do trial).
 function extractMensagensTexto(payload) {
   if (payload == null) return "";
   let obj = payload;
-  if (typeof payload === "string") obj = parseNestedJsonString(payload) || {};
+  if (typeof payload === "string") obj = jsonPagamento(payload) || {};
   if (typeof obj !== "object") return String(payload);
   const bag = [];
   const m = obj.mensagens || obj.Mensagens || obj.mensagem || obj.Mensagem;
@@ -131,7 +131,7 @@ function extractMensagensTexto(payload) {
   return bag.filter(Boolean).join(" | ");
 }
 
-export async function confirmarPagamento({ contratanteCnpj, contribuinteCnpj, numeroDocumento, logger = null }) {
+export async function confirmarPagamento({ contratanteCnpj, contribuinteCnpj, numeroDocumento, guide, logger = null }) {
   if (!INTEGRACAO_SERPRO_PAGTOWEB) {
     const err = new Error("serpro_pagtoweb_disabled");
     err.code = "SERPRO_PAGTOWEB_DISABLED";
@@ -146,12 +146,16 @@ export async function confirmarPagamento({ contratanteCnpj, contribuinteCnpj, nu
     throw err;
   }
   const contribuinte = onlyDigits(contribuinteCnpj);
-  if (!contribuinte || contribuinte.length !== 14) {
+  if (contribuinte.length !== 14 || !identidadePagamento({ contribuinteCnpj }, ["contribuinteCnpj"], contribuinte)) {
     const err = new Error("serpro_contribuinte_cnpj_invalid");
     err.code = "SERPRO_CONTRIBUINTE_CNPJ_INVALID";
     throw err;
   }
 
+  const referencia = { contribuinte, numeroDocumento, guide };
+  if (guide && !referenciaComprovante(guide, contribuinte, numeroDocumento)) {
+    throw Object.assign(new Error("Não foi possível identificar a guia."), { code: "SERPRO_PAGTOWEB_CONSULTA_NAO_CONCLUIDA" });
+  }
   const client = new SerproHttpClient();
   // raw + validateStatus: não estoura em 4xx (documento não pago/não localizado é resposta de negócio,
   // não erro de rede). versaoSistema "1.0" (COMPARRECADACAO72) — NÃO reusar o 2.0 do SITFIS.
@@ -166,65 +170,39 @@ export async function confirmarPagamento({ contratanteCnpj, contribuinteCnpj, nu
   const data = resp.data;
   const mensagem = extractMensagensTexto(data);
 
-  // Diagnóstico (validação no trial): status + mensagem + chaves do `dados` de saída — fixa o parse depois.
-  const parsedDados = (() => {
-    try { const d = data && (data.dados ?? data.Dados); return typeof d === "string" ? JSON.parse(d) : d; } catch { return null; }
-  })();
-  logger?.warn?.(
-    { httpStatus, mensagem, dadosKeys: parsedDados && typeof parsedDados === "object" ? Object.keys(parsedDados) : null },
-    "PAGTOWEB: resposta /Emitir",
-  );
-
-  // 200 com comprovante (PDF base64) = PAGO.
-  const pdfBase64 = extractComprovantePdfBase64(data);
-  if (httpStatus === 200 && pdfBase64) {
-    const pdfBuffer = Buffer.from(pdfBase64, "base64");
-    if (pdfBuffer.subarray(0, 5).toString("ascii") === "%PDF-") {
-      // O comprovante só vem como PDF (validado: `dados` = { pdf }, sem campos estruturados).
-      // Lemos o texto pra obter a DATA DE ARRECADAÇÃO e a quebra principal/juros/multa — é isso
-      // que permite baixar na data certa em vez de "hoje" + valor devido da guia.
-      // Best-effort: falha na leitura NÃO invalida o pagamento (o PDF é a prova).
-      let comprovante = null;
-      // A COMPOSIÇÃO POR CÓDIGO DE RECEITA, do mesmo texto. É ela que distingue, dentro de uma
-      // parcela de parcelamento, a dívida consolidada sendo amortizada (códigos-tributo) do
-      // encargo corrente do mês (códigos TJLP) — duas naturezas contábeis no mesmo documento.
-      // O bloco "Totais" que o `comprovante` traz não permite essa separação.
-      let composicao = null;
+  const dados = data?.dados ?? data?.Dados;
+  const documento = jsonPagamento(dados);
+  if (httpStatus === 200 && documento?.pdf != null) {
+    const contradicao = !conferirEnvelope(data, httpStatus, referencia, true)
+      || Object.keys(documento).length !== 1;
+    let prova = null;
+    if (!contradicao) {
       try {
-        const pdfParse = (await import("pdf-parse")).default;
-        const { parseComprovanteArrecadacao } = await import("./parseComprovanteArrecadacao.js");
-        const { parseComposicaoComprovante } = await import("./parseComposicaoComprovante.js");
-        const out = await pdfParse(pdfBuffer);
-        const texto = out?.text || "";
-        comprovante = parseComprovanteArrecadacao(texto);
-        composicao = parseComposicaoComprovante(texto);
-      } catch (err) {
-        logger?.warn?.({ err: err?.message }, "PAGTOWEB: não consegui ler o texto do comprovante (segue com o PDF)");
+        prova = await validarPdf(documento.pdf, referencia);
+      } catch {
+        // O erro do leitor pode conter texto do contribuinte.
       }
-      return {
-        pago: true,
-        comprovantePdfBuffer: pdfBuffer,
-        // `confiavel:false` = não conseguimos a quebra com segurança (a soma não fechou) →
-        // quem chama deve pedir conferência humana em vez de lançar valores.
-        comprovante,
-        composicao,
-        mensagem: null,
-        verificadoTrial: VERIFICADO_TRIAL,
-        rawPayload: data,
-      };
     }
+    if (!prova) {
+      const code = "SERPRO_PAGTOWEB_CONSULTA_NAO_CONCLUIDA";
+      logger?.warn?.({ httpStatus, code }, "PAGTOWEB: comprovante inconclusivo");
+      throw Object.assign(new Error("Não foi possível validar o comprovante de pagamento."), {
+        code, details: { httpStatus },
+      });
+    }
+    return { pago: true, ...prova, mensagem: null, verificadoTrial: VERIFICADO_TRIAL, rawPayload: data };
   }
 
   // 5xx = indisponibilidade transitória → erro (cliente re-tenta depois).
   if (httpStatus >= 500) {
-    const err = new Error(mensagem || "serpro_pagtoweb_indisponivel");
+    const err = new Error("serpro_pagtoweb_indisponivel");
     err.code = "SERPRO_PAGTOWEB_INDISPONIVEL";
-    err.details = { httpStatus, mensagem };
+    err.details = { httpStatus };
     throw err;
   }
 
   // Falta de autorização/entrada inválida/retorno vazio não é resposta sobre pagamento.
-  const negativa = extractNotFoundMessage(data);
+  const negativa = conferirEnvelope(data, httpStatus, referencia, false);
   if (![200, 400, 404].includes(httpStatus) || !negativa
       || /autoriza|autentica|certificado|cadastro|servi[cç]o.*(?:inexist|encontrad)|procura[cç][aã]o|credencial|par[aâ]metro|entrada.*incorreta/i.test(mensagem)) {
     const codigoSerpro = mensagem.match(/\b[A-Za-z]+-PAGTOWEB-\d+\b/)?.[0] || null;
@@ -234,7 +212,7 @@ export async function confirmarPagamento({ contratanteCnpj, contribuinteCnpj, nu
         ? "SERPRO_PAGTOWEB_SEM_AUTORIZACAO"
         : /par[aâ]metro|entrada.*incorreta|documento.*inv[aá]lid/i.test(mensagem)
           ? "SERPRO_PAGTOWEB_DOCUMENTO_INVALIDO" : "SERPRO_PAGTOWEB_CONSULTA_NAO_CONCLUIDA";
-    throw Object.assign(new Error(mensagem || "Retorno de pagamento não reconhecido."), {
+    throw Object.assign(new Error("Retorno de pagamento não reconhecido."), {
       code, details: { httpStatus, codigoSerpro },
     });
   }

@@ -97,7 +97,7 @@ import { saveCompanyRotinas } from "../../../application/fiscal/serpro/CompanyRo
 
 const USUARIO_LOGADO = {
   id: "user-firm-1",
-  role: "contador",
+  role: "contador", status: "active",
   accountType: "FIRM",
   email: "contador@escritorio.com",
 };
@@ -152,7 +152,7 @@ function planoGlobalCompleto() {
 }
 
 function caminhoFelizNoBanco({ ownerExistente = null } = {}) {
-  prismaMock.user.findUnique.mockResolvedValue(ownerExistente);
+  prismaMock.user.findUnique.mockImplementation(async ({where})=>where.id ? USUARIO_LOGADO : ownerExistente);
   prismaMock.user.create.mockImplementation(async ({ data }) => ({ id: "user-owner-novo", ...data }));
   prismaMock.client.findUnique.mockResolvedValue(null);
   prismaMock.client.create.mockImplementation(async ({ data }) => ({ id: "client-legacy-1", ...data }));
@@ -203,11 +203,17 @@ describe("POST /firm/companies — caracterização do provisionamento de empres
     expect(prismaMock.company.create).toHaveBeenCalledTimes(1);
   });
 
+  test('e-mail de funcionário não é vinculado como proprietário de cliente', async()=>{
+    caminhoFelizNoBanco({ownerExistente:USUARIO_LOGADO});
+    await request(app).post('/firm/companies').send(payloadValido()).expect(409);
+    expect(prismaMock.companyClientUser.upsert).not.toHaveBeenCalled();
+  });
+
   // 3
   test("usuário novo sem senha → 400 owner_password_required_min_8", async () => {
     const body = payloadValido();
     delete body.ownerPassword;
-    prismaMock.user.findUnique.mockResolvedValue(null);
+    prismaMock.user.findUnique.mockImplementation(async ({where})=>where.id ? USUARIO_LOGADO : null);
 
     const res = await request(app).post("/firm/companies").send(body);
 
@@ -248,7 +254,7 @@ describe("POST /firm/companies — caracterização do provisionamento de empres
   });
 
   // 6 — sem o vínculo do CHAMADOR a empresa nasce órfã: ninguém do escritório a enxerga.
-  test("companyFirmAccess.upsert recebe FIRM_ADMIN e o userId de quem chamou", async () => {
+  test("companyFirmAccess.upsert recebe ACCOUNTANT e o userId de quem chamou", async () => {
     await request(app).post("/firm/companies").send(payloadValido());
 
     expect(prismaMock.companyFirmAccess.upsert).toHaveBeenCalledTimes(1);
@@ -257,16 +263,16 @@ describe("POST /firm/companies — caracterização do provisionamento de empres
     expect(arg.create).toMatchObject({
       companyId: "portal-1",
       userId: "user-firm-1",
-      role: "FIRM_ADMIN",
+      role: "ACCOUNTANT",
       status: "ACTIVE",
     });
-    expect(arg.update).toMatchObject({ role: "FIRM_ADMIN", status: "ACTIVE" });
+    expect(arg.update).toMatchObject({ role: "ACCOUNTANT", status: "ACTIVE" });
   });
 
   // 7 — o dono já pode ter conta (uma pessoa com duas empresas). Nesse caso a senha não é exigida
   // e nenhum User novo é criado.
   test("owner já existente → não cria User e não exige senha", async () => {
-    prismaMock.user.findUnique.mockResolvedValue({ id: "user-owner-antigo", email: "dono@empresa.com" });
+    prismaMock.user.findUnique.mockImplementation(async ({where})=>where.id ? USUARIO_LOGADO : { id: "user-owner-antigo", email: "dono@empresa.com", accountType:"CLIENT",status:"active" });
     const body = payloadValido();
     delete body.ownerPassword;
 

@@ -7,19 +7,68 @@
 //
 // Função PURA (sem I/O) — fácil de testar. NÃO decide nada fiscal; só estrutura o dado.
 
-// Mapa código de receita (4 primeiros dígitos) → tributo.
-const CODIGO_TRIBUTO = {
-  "8109": "PIS",
-  "2172": "COFINS",
-  "2089": "IRPJ",
-  "2372": "CSLL",
-  // Confirmado no relatório oficial: "3208-06 IRRF - ALUG E ROYALTIES PAGOS A PF".
-  "3208": "IRRF",
-};
+import { CODIGOS_RECEITA_NAO_PREVIDENCIARIOS, composicaoSomentePrevidenciaria } from "./parseArrecadacao.js";
 
-// Identifica o tributo pelo NOME que vem na descrição do extrato da DCTFWeb — é a fonte confiável
-// quando o código de receita varia (o extrato sempre traz o nome). Sem isso, PIS/COFINS/CSLL/IRPJ
-// ficavam indiferenciados no lançamento (todos caíam em "OUTROS_TRIBUTOS").
+// Além do mapa de arrecadação, os códigos de IRPJ/CSLL já reconhecidos por
+// guideCompliance e GuideToProvisionService. Identificar não decide elegibilidade.
+const CODIGO_TRIBUTO = Object.freeze({
+  ...CODIGOS_RECEITA_NAO_PREVIDENCIARIOS,
+  "2362": "IRPJ", "2456": "IRPJ", "0220": "IRPJ",
+  "2484": "CSLL", "6012": "CSLL",
+  "3208": "IRRF",
+});
+
+export function tributoPorCodigoDctfweb(codigoReceita) {
+  if (typeof codigoReceita !== "string" && !Number.isInteger(codigoReceita)) return null;
+  const codigo = /^(\d{4})(?:[-./]\d{2})?$/.exec(String(codigoReceita).trim())?.[1];
+  if (!codigo) return null;
+  return CODIGO_TRIBUTO[codigo] || (composicaoSomentePrevidenciaria([{ codigo }]) ? "INSS" : null);
+}
+
+// A declaração é prova automática. Detectar todas as identidades, inclusive
+// quando uma delas é incompatível com a primeira. Evitar termos genéricos como
+// "imposto de renda", que não distingue IRPJ de retenção, ou "contribuição social".
+const IDENTIDADES = [
+  ["PIS", /\b(?:PIS|PASEP)\b/],
+  ["COFINS", /\b(?:COFINS|FINANCIAMENTO DA SEGURIDADE)\b/],
+  ["CSLL", /\b(?:CSLL|SOBRE O LUCRO LIQUIDO)\b/],
+  ["IRRF", /\b(?:IRRF|RETIDO NA FONTE|RETENCAO NA FONTE)\b/],
+  ["IRPJ", /\b(?:IRPJ|RENDA (?:DA |DAS |DE )?PESSOAS? JUR(?:IDICAS?)?)\b/],
+  ["INSS", /\b(?:INSS|CP[- ](?:DESCONTADA )?(?:SEGUR(?:ADOS?)?|PATRONAL|TERCEIROS)|(?:CONT|CONTR|CONTRIB|CONTRIBUICAO)\.? PREV(?:IDENCIARIA)?)\b/],
+];
+
+export function identificarTributoDctfweb(codigoReceita, descricao) {
+  const tributo = tributoPorCodigoDctfweb(codigoReceita);
+  if (!tributo || typeof descricao !== "string") return null;
+  // O PDF pode juntar as células de outra linha ("2172COFINS"). Não
+  // deixar a fronteira entre dígito e letra ocultar o segundo tributo.
+  const texto = descricao.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase();
+  const nome = texto.replace(/\s+/g, " ");
+  const separado = nome.replace(/(?<=\d)(?=[A-Z])|(?<=[A-Z])(?=\d)/g, " ");
+  // Um código extra, mesmo seguido do mesmo nome, não prova um débito único.
+  // Preservar números de leis e artigos, sem retirar nomes da análise abaixo.
+  const semReferencias = texto.replace(/\b(?:ART(?:IGO)?|LEI|L|MP|DECRETO|IN)\.?\s*(?:N[º°.]?\s*)?\d[\d./-]*/g, "");
+  if (/(?<![\d./])\d{4}(?:[-./]\d{2})?[A-Z]/.test(semReferencias)) return null;
+  if (/^\s*\d{4}(?:[-./]\d{2})?(?=[A-Z]|\s|$)/m.test(semReferencias)) return null;
+  for (const [, codigo] of semReferencias.matchAll(/(?<![\d./])(\d{4})(?!\d)/g)) {
+    if (tributoPorCodigoDctfweb(codigo)) return null;
+  }
+  if (/\b(?:ISS(?:QN)?|FGTS|SIMPLES|IPI|IOF|ICMS)\b/.test(separado)) return null;
+  if (tributo !== "IRRF" && tributo !== "IRPJ" && /\bIMPOSTO (?:DE |SOBRE A )?RENDA\b/.test(separado)) return null;
+  const identificados = IDENTIDADES.filter(([, padrao]) => padrao.test(separado));
+  if (identificados.length !== 1 || identificados[0][0] !== tributo) return null;
+  // Separar células coladas só serve para detectar conflito, nunca para criar prova.
+  return identificados[0][1].test(nome) ? tributo : null;
+}
+
+function erroIdentidadeTributaria() {
+  return Object.assign(new Error("Não foi possível comprovar o tributo de cada débito. Confira o código da receita e a descrição da declaração."), {
+    code: "DCTFWEB_TRIBUTO_NAO_COMPROVADO",
+  });
+}
+
+// O recibo de parcelamento usa a sugestão pelo nome, sujeita à conferência
+// manual. Preservar esse contrato fora da prova automática da declaração.
 export function tributoDaDescricao(descricao) {
   const s = String(descricao || "").toUpperCase();
   if (/COFINS|FINANCIAMENTO DA SEGURIDADE/.test(s)) return "COFINS";
@@ -75,22 +124,30 @@ export function parseDctfwebDeclaracao(pdfTexto) {
   };
 
   // Blocos de débito: "Código da Receita\n<cod>\nDescrição\n<desc>\n...\nDébito Apurado\n<v>\nSaldo a Pagar\n<v>"
-  const re = /Código da Receita\s*\n\s*([0-9A-Za-z.\-/]+)\s*\n\s*Descrição\s*\n\s*([^\n]+)[\s\S]*?Débito Apurado\s*\n\s*([\d.]*,\d{2})\s*\n\s*Saldo a Pagar\s*\n\s*([\d.]*,\d{2})/g;
+  const re = /Código da Receita\s*\n\s*([0-9A-Za-z.\-/]+)\s*\n\s*Descrição\s*\n\s*([^\n]+)([\s\S]*?)Débito Apurado\s*\n\s*([\d.]*,\d{2})\s*\n\s*Saldo a Pagar\s*\n\s*([\d.]*,\d{2})/g;
 
   const debitos = [];
   let m;
   while ((m = re.exec(texto)) !== null) {
     const codigoReceita = m[1].trim();
-    const cod4 = codigoReceita.replace(/\D+/g, "").slice(0, 4);
     const descricao = m[2].trim();
+    const tributo = identificarTributoDctfweb(codigoReceita, descricao);
+    // Texto adicional até o valor não pode ocultar um segundo nome de tributo.
+    if (!tributo || (m[3].trim() && identificarTributoDctfweb(codigoReceita, descricao + m[3]) !== tributo)) {
+      throw erroIdentidadeTributaria();
+    }
     debitos.push({
       codigoReceita,
-      // Prioriza o NOME da descrição (sempre presente no extrato); código é fallback.
-      tributo: tributoDaDescricao(descricao) || CODIGO_TRIBUTO[cod4] || null,
+      tributo,
       descricao,
-      debitoApurado: parseValorBR(m[3]),
-      saldoAPagar: parseValorBR(m[4]),
+      debitoApurado: parseValorBR(m[4]),
+      saldoAPagar: parseValorBR(m[5]),
     });
+  }
+
+  // Uma linha incompleta não pode desaparecer silenciosamente na expressão de extração.
+  if (debitos.length !== (texto.match(/^[ \t]*Código da Receita[ \t]*$/gmi) || []).length) {
+    throw erroIdentidadeTributaria();
   }
 
   const porTributo = {};
@@ -99,7 +156,7 @@ export function parseDctfwebDeclaracao(pdfTexto) {
   for (const d of debitos) {
     totDeb += d.debitoApurado || 0;
     totSaldo += d.saldoAPagar || 0;
-    const key = d.tributo || d.codigoReceita;
+    const key = d.tributo;
     porTributo[key] = round2((porTributo[key] || 0) + (d.debitoApurado || 0));
   }
 

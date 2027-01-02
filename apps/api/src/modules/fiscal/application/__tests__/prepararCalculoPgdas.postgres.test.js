@@ -17,12 +17,12 @@ const suite = process.env.ALTAN_TESTE_POSTGRES === '1' ? describe : describe.ski
 let db; let outra;
 const b32 = (client = db, tx) => criarPersistenciaFs12DoCalculo({ db: client, tx, validarSnapshot: validarCalculoConfirmado });
 const copia = value => JSON.parse(JSON.stringify(value));
-async function fixture() {
+async function fixture(role = 'contador') {
   const id = randomUUID(); const cnpj = BigInt(`0x${id.replaceAll('-', '').slice(0, 11)}`).toString().padStart(14, '0');
   const client = await db.client.create({ data: { name: 'SYNTHETIC PGDAS FLOW', login: id, email: `${id}@example.test`, passwordHash: 'not-a-login' } });
   const company = await db.company.create({ data: { clientId: client.id, razaoSocial: 'SYNTHETIC PGDAS FLOW', cnpj, atividades: [], dataAbertura: new Date('2020-01-01T00:00:00Z') } });
   const portal = await db.portalClient.create({ data: { companyId: company.id, razao: company.razaoSocial, cnpj } });
-  const user = await db.user.create({ data: { name: 'Synthetic accountant', email: `${randomUUID()}@example.test`, passwordHash: 'not-a-login', role: 'contador', accountType: 'FIRM', status: 'active' } });
+  const user = await db.user.create({ data: { name: 'Synthetic accountant', email: `${randomUUID()}@example.test`, passwordHash: 'not-a-login', role, accountType: 'FIRM', status: 'active' } });
   await db.companyFirmAccess.create({ data: { companyId: portal.id, userId: user.id, role: 'ACCOUNTANT', status: 'ACTIVE' } });
   await db.regimeHistorico.create({ data: { companyId: company.id, regime: 'SIMPLES', vigenciaInicio: new Date('2020-01-01T00:00:00Z') } });
   const identidade = { portalClientId: portal.id, competencia: '2026-11', autorId: user.id };
@@ -122,7 +122,7 @@ suite('FS12 B31/B32 → payload sintético → cálculo/vínculo, PostgreSQL16 d
   });
 
   test('mudança da confirmação durante preparo e acesso a outra empresa bloqueiam antes de simular', async () => {
-    const f = await fixture(); const g = await fixture();
+    const f = await fixture('assistente'); const g = await fixture();
     await expect(prepararCalculoPgdas({ ...f.entrada, portalClientId: g.portal.id }, f.portas)).rejects.toMatchObject({ status: 403 });
     const original = f.portas.lerParametrosCalculo;
     f.portas.lerParametrosCalculo = async () => { await confirmarNova(f); return original(); };
@@ -141,7 +141,7 @@ suite('FS12 B31/B32 → payload sintético → cálculo/vínculo, PostgreSQL16 d
   });
 
   test('rollback após vínculo e revogação de autorização preservam ausência de efeitos parciais', async () => {
-    const f = await fixture(); const preparado = await prepararCalculoPgdas(f.entrada, f.portas);
+    const f = await fixture('assistente'); const preparado = await prepararCalculoPgdas(f.entrada, f.portas);
     const calculo = await simular(f, preparado, async () => retornoSintetico);
     await expect(persistirEnsaio(f, calculo, db, true)).rejects.toThrow('SYNTHETIC_FAILURE_AFTER_LINK');
     expect(await db.apuracaoSnapshot.count({ where: { portalClientId: f.portal.id } })).toBe(0);

@@ -312,29 +312,12 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
      * visita. Mandar `OWNER` daqui faria a TELA oferecer emissão de nota e gestão de usuários que o
      * servidor recusaria — botão impossível, e no caminho que pratica ato fiscal.
      */
-    const ehVisitaDoEscritorio = req.auth?.user?.podeAbrirPortalDoCliente === true;
-    /**
-     * ⚠⚠ O MESTRE — decisão do dono, 01/09/2026: *"o meu login e senha em ambos os portais é de
-     * mestre, eu posso executar o que eu quiser, emitir nota em qualquer empresa etc, apenas o meu
-     * deve fazer isso."*
-     *
-     * ⚠⚠ ISTO REVERTE, PARA O `admin` E SÓ PARA ELE, o piso FINANCEIRO de 30/08. A mecânica já
-     * existia inteira: `role === "admin"` é o bypass dos três middlewares — em
-     * `requireClientCompanyAccess` ele vira OWNER ANTES do ramo da visita, e no portão de emissão
-     * ele passa por `isAdminLike` sem nunca receber a marca `visitaDoEscritorio`. O que faltava era
-     * ESTA listagem dizer a verdade: ela mandava `FINANCEIRO`, e a tela escondia botões que o
-     * servidor aceitaria — o "botão impossível" ao contrário, igualmente ruim.
-     *
-     * ⚠ O papel serializado ESPELHA o que `requireClientCompanyAccess` vai conceder — nunca decide.
-     * ⚠ A visita SEM `admin` continua exatamente como era: FINANCEIRO, só para ver. É o "apenas o
-     * meu": mestre é o role, não a marca da porta.
-     */
-    const ehMestre = String(req.auth?.user?.role || "").toLowerCase() === "admin";
+    const ehVisitaDoEscritorio = req.auth.user.accountType === "FIRM" && req.auth.user.podeAbrirPortalDoCliente === true;
     const links = ehVisitaDoEscritorio
       ? (await prisma.companyFirmAccess.findMany({
           where: { userId, status: "ACTIVE" },
           include: { company: { select: LEGACY_COMPANY_DA_LISTA } },
-        })).map((l) => ({ ...l, role: ehMestre ? "OWNER" : "FINANCEIRO" }))
+        })).map((l) => ({ ...l, role: "FINANCEIRO" }))
       : await prisma.companyClientUser.findMany({
           where: { userId, status: "ACTIVE" },
           include: { company: { select: LEGACY_COMPANY_DA_LISTA } },
@@ -385,10 +368,7 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
           // sendo `ensureEmissaoNfseAutorizada` (empresa liberada **e** papel ≥ CLIENT_ADMIN), no
           // servidor, a cada emissão. Aqui é só o que a tela precisa para não oferecer um botão que
           // vai ser recusado. `=== true` porque autorização não se abre por coerção de tipo.
-          // ⚠ O MESTRE vê o botão de emitir em toda empresa: `ensureEmissaoNfseAutorizada` o
-          // aceita por `isAdminLike` SEM consultar a flag, e esconder o botão aqui seria a tela
-          // recusando o que o servidor aceita. Para todo mundo, a flag continua mandando.
-          emissaoNfseLiberada: (ehVisitaDoEscritorio && ehMestre) || link.company.emissaoClienteLiberada === true,
+          emissaoNfseLiberada: !ehVisitaDoEscritorio && link.company.emissaoClienteLiberada === true,
           guideNotificationEmail: link.company.guideNotificationEmail || null,
           email: legacyEmail,
           telefone: legacy?.telefone || null,
@@ -1269,23 +1249,38 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
   router.get(
     "/companies/:companyId/guides/:guideId/download",
     requireClientCompanyAccess(),
-    async (req, res) => {
-      const { companyId, guideId } = req.params || {};
-      const guide = await prisma.guide.findFirst({
-        // Portal Cliente (#3.1): cliente só baixa guia liberada.
-        where: { id: String(guideId), portalClientId: String(companyId), liberadaCliente: true, status: { not: STATUS_DOCUMENTO } },
-      });
-      if (!guide) return res.status(404).json({ error: "not_found" });
-      const buf = await getGuidePdfBuffer(guide);
-      if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
-      const fileName = guide.sourcePath || `guia-${guide.competencia || "sem-competencia"}.pdf`;
-      return res.json({
-        url: null,
-        contentBase64: buf.toString("base64"),
-        fileName,
-        mimeType: "application/pdf",
-        expiresIn: null,
-      });
+    async (req, res, next) => {
+      try {
+        const { companyId, guideId } = req.params || {};
+        const guide = await prisma.guide.findFirst({
+          // Portal Cliente (#3.1): cliente só baixa guia liberada.
+          where: { id: String(guideId), portalClientId: String(companyId), liberadaCliente: true, status: { not: STATUS_DOCUMENTO } },
+        });
+        if (!guide) return res.status(404).json({ error: "not_found" });
+        const buf = await getGuidePdfBuffer(guide, { autorId: req.auth?.user?.id, historico: true });
+        if (!buf?.length) return res.status(404).json({ error: "file_not_available" });
+        const vigente = await prisma.guide.findFirst({
+          where: { id: String(guideId), portalClientId: String(companyId), liberadaCliente: true, status: { not: STATUS_DOCUMENTO } },
+        });
+        if (!vigente || vigente.updatedAt?.valueOf() !== guide.updatedAt?.valueOf() || vigente.hash !== guide.hash)
+          return res.status(404).json({error:'not_found'});
+        let autorizado = false;
+        await requireClientCompanyAccess()(req, res, () => { autorizado = true; });
+        if (!autorizado) return;
+        res.setHeader('Cache-Control','private, no-store');
+        const fileName = guide.sourcePath || `guia-${guide.competencia || "sem-competencia"}.pdf`;
+        return res.json({
+          url: null,
+          contentBase64: buf.toString("base64"),
+          fileName,
+          mimeType: "application/pdf",
+          expiresIn: null,
+        });
+      } catch (error) {
+        if (['GUIA_CONTEXTO_INCOMPLETO', 'SN_DAS_CUSTODIA_PENDENTE'].includes(error?.code))
+          return res.status(409).json({ error: error.code });
+        return next(error);
+      }
     }
   );
 
@@ -1349,14 +1344,16 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
         // um ADMIN do escritório, e o cliente não é um.
         const contexto = { origem: "cliente:recalcular", userId: req.auth?.user?.id, forcar: false };
 
+        const recalculo = { apresentada: guide, canal: 'portal', userId: req.auth.user.id };
         if (especie === ESPECIE_RECALCULO.DARF_PRESUMIDO) {
           const darf = await comContextoSerpro(contexto, () => reemitirDarfLp({
             portalClientId: String(companyId),
             competencia: guide.competencia,
             guideId: guide.id,
+            recalculo,
           }));
-          await registrarRecalculoGuia(prisma, { guiaAnterior: guide, guiaId: guide.id, especie, userId: req.auth?.user?.id });
-          await markGuideOpenBySerpro({ guideId: guide.id });
+          await registrarRecalculoGuia(prisma, { recalculo, guiaAnterior: guide, guiaId: guide.id, especie, userId: req.auth?.user?.id });
+          await markGuideOpenBySerpro({ recalculo, guideId: guide.id });
           const atualizada = await prisma.guide.findUnique({ where: { id: guide.id } });
           return res.json({
             ok: true,
@@ -1372,16 +1369,21 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
           portalClientId: String(companyId),
           competencia: guide.competencia,
           existingGuideId: guide.id,
+          recalculo,
           serviceId: SERPRO_PGDASD_SERVICE_COBRANCA,
         }));
-        await registrarRecalculoGuia(prisma, { guiaAnterior: guide, guiaId: result.guide.guideId, especie, userId: req.auth?.user?.id });
-        await markGuideOpenBySerpro({ guideId: result.guide.guideId });
+        await registrarRecalculoGuia(prisma, { recalculo, guiaAnterior: guide, guiaId: result.guide.guideId, especie, userId: req.auth?.user?.id });
+        await markGuideOpenBySerpro({ recalculo, guideId: result.guide.guideId });
         const atualizada = await prisma.guide.findUnique({ where: { id: result.guide.guideId } });
         return res.json({
           ok: true,
           guide: toGuideResponse(atualizada, { publico: PUBLICO.CLIENTE }),
         });
       } catch (err) {
+        if (err.code === 'ACESSO_REVOGADO' || err.code === 'forbidden')
+          return res.status(403).json({ ok: false, error: 'forbidden', message: 'Acesso à guia não confirmado.' });
+        if (['GUIA_COM_PAGAMENTO', 'GUIA_ALTERADA'].includes(err.code))
+          return res.status(409).json({ ok: false, error: err.code, message: 'Confira a guia e os pagamentos antes de recalcular.' });
         const recusa = traduzirRecusaParaCliente(err);
         // ⚠ Duas famílias, dois status, porque são consertos diferentes para quem está na tela:
         // as travas de ritmo/orçamento são NOSSAS (429, "espere ou fale com o contador"); o resto é
@@ -1433,7 +1435,7 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
           guideId: guide.id, companyId: String(companyId), userId: req.auth?.user?.id, pagoEm,
           reconfirmaConfirmacaoId: req.body?.reconfirmaConfirmacaoId, expectedVersion: req.body?.versaoPagamento, eventId: String(req.body?.eventoId || `portal:${req.auth?.user?.id}:${guide.id}:${req.body?.versaoPagamento}`),
         });
-        return res.json({ ...resultado, guide: toGuideResponse(resultado.guide, { publico: PUBLICO.CLIENTE }) });
+        return res.json({ ...resultado, guide: resultado.guide ? toGuideResponse(resultado.guide, { publico: PUBLICO.CLIENTE }) : null });
       } catch (err) {
         const codigos = ['RECONFIRMACAO_INDISPONIVEL', 'CONFIRMACAO_SUBSTITUIDA', 'ACESSO_REVOGADO', 'GUIA_ALTERADA', 'GUIA_JA_CONFIRMADA', 'GUIA_INDISPONIVEL', 'CONFIRMACAO_INVALIDA'];
         return res.status(codigos.includes(err.code) ? 409 : 500).json({ ok: false, error: err.code || 'confirmacao_indisponivel',

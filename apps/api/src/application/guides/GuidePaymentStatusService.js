@@ -1,7 +1,8 @@
+import { registrarConfirmacaoManual, consultarPagamentoVinculado } from './lib/confirmacaoManual.js';
 import { confirmarPagamentoCliente } from './ConfirmacaoPagamentoClienteService.js';
-import { atualizarGuiaComEvidencia } from "./atualizarGuiaComEvidencia.js";
+import { atualizarGuiaComEvidencia, exigirSnapshotGuia, erroGuiaAlterada } from "./atualizarGuiaComEvidencia.js";
 import { prisma } from "../../infrastructure/db/prisma.js";
-import { SELECT_PARCELAMENTO_DA_GUIA } from "./guideContract.js";
+import { SELECT_PARCELAMENTO_DA_GUIA, getGuideNumeroDocumento } from "./guideContract.js";
 import { dataDoComprovante, comprovanteParaRegistro } from "./lib/comprovantePagamento.js";
 
 // ⚠⚠ AS REGRAS PURAS SAÍRAM DAQUI EM 27/08/2026 e moram em `lib/recalculoDaGuia.js`.
@@ -29,6 +30,82 @@ export {
   PREFIXO_DARF_LP,
   traduzirRecusaParaCliente,
 } from "./lib/recalculoDaGuia.js";
+
+// O índice pertence à versão consultada. A trava da circular e o CAS da guia
+// impedem que uma retificadora receba a intenção de pagamento anterior.
+async function atualizarPagamentoDaDeclaracao(guideId, construirDados, esperado, { guiaEsperada, assertActive, guardarComprovante, publicarIndice, abrir } = {}) {
+  if (guiaEsperada) {
+    try {
+      return await prisma.$transaction(async tx => {
+        // Bloqueios somente na persistência. A consulta fiscal já terminou.
+        await assertActive?.(tx);
+        const [empresa] = await tx.$queryRaw`SELECT cnpj FROM "PortalClient" WHERE id = ${guiaEsperada.portalClientId} AND status = 'ATIVA' FOR SHARE`;
+        if (!empresa || empresa.cnpj !== guiaEsperada.portalClient?.cnpj) throw erroGuiaAlterada();
+        if (esperado) await conferirDeclaracao(tx, esperado);
+        await tx.$queryRaw`SELECT id FROM "Guide" WHERE id = ${guideId} FOR UPDATE`;
+        const atual = await tx.guide.findUnique({ where: { id: guideId } });
+        exigirSnapshotGuia(atual, guiaEsperada);
+        if (getGuideNumeroDocumento(atual) !== getGuideNumeroDocumento(guiaEsperada)
+            || atual.source !== guiaEsperada.source || atual.storageKey !== guiaEsperada.storageKey
+            || atual.sourceFileId !== guiaEsperada.sourceFileId || atual.driveFinalFileId !== guiaEsperada.driveFinalFileId
+            || atual.extracted?.ordemDeclaracaoLpPendente) throw erroGuiaAlterada();
+        if (esperado) conferirGuiaDas(atual, esperado);
+        if (publicarIndice) {
+          // Uma negativa do índice não estorna uma baixa, inclusive parcial, nem
+          // substitui a evidência que já vincula esta guia à provisão mensal.
+          if (atual.paymentStatus === 'PARTIAL' || (abrir && (
+            atual.baixada || atual.lancamentoId || atual.paymentStatus === 'PAID'
+            || atual.clienteConfirmouEm || atual.paymentConfirmedAt || atual.comprovantePdfFileId
+            || await consultarPagamentoVinculado(tx, atual)
+          ))) recusarDeclaracao();
+        }
+        const include = { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } };
+        const confirmada = await atualizarGuiaComEvidencia(tx, guideId, construirDados, {
+          esperado: guiaEsperada, include,
+        });
+        await publicarIndice?.(tx, confirmada);
+        // Apenas a confirmação vencedora chega ao storage. O vínculo com o PDF
+        // será publicado no mesmo commit do pagamento, sob a trava da guia.
+        const comprovantePdfFileId = await guardarComprovante?.();
+        if (!comprovantePdfFileId) return confirmada;
+        return atualizarGuiaComEvidencia(tx, guideId, () => ({ comprovantePdfFileId }), {
+          esperado: confirmada, include,
+        });
+      }, { isolationLevel: 'Serializable' });
+    } catch (err) {
+      if ((publicarIndice && err.code === 'P2025') || err.code === 'P2034' || err.meta?.code === '40001') throw erroGuiaAlterada();
+      throw err;
+    }
+  }
+  if (!esperado) return atualizarGuiaComEvidencia(prisma,guideId,construirDados,{include:{parcelamento:{select:SELECT_PARCELAMENTO_DA_GUIA}}});
+  return prisma.$transaction(async tx => {
+    await conferirDeclaracao(tx, esperado);
+    return atualizarGuiaComEvidencia(tx, guideId, atual => {
+      conferirGuiaDas(atual, esperado);
+      return construirDados(atual);
+    }, { include: { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } } });
+  }, { isolationLevel: 'Serializable' });
+}
+
+function recusarDeclaracao() {
+  throw Object.assign(new Error('Declaração ou guia alterada antes do pagamento.'), { code: 'SN_DAS_CUSTODIA_PENDENTE', status: 409 });
+}
+
+async function conferirDeclaracao(tx, esperado) {
+  await tx.$queryRaw`SELECT id FROM company_monthly_circulars WHERE "portalClientId"=${esperado.portalClientId} AND competencia=${esperado.competencia} FOR UPDATE`;
+  const circular = await tx.companyMonthlyCircular.findUnique({where:{portalClientId_competencia:{portalClientId:esperado.portalClientId,competencia:esperado.competencia}}});
+  if (!circular?.pgdasDeclaracaoFileId || circular.pgdasDeclaracaoFileId !== esperado.pgdasDeclaracaoFileId
+      || String(circular.pgdasNumeroDeclaracao) !== esperado.numeroDeclaracao) recusarDeclaracao();
+}
+
+function conferirGuiaDas(atual, esperado) {
+  if (atual.portalClientId !== esperado.portalClientId || atual.competencia !== esperado.competencia
+      || atual.hash !== esperado.hash || !esperado.updatedAt || +new Date(atual.updatedAt) !== +new Date(esperado.updatedAt)
+      || (esperado.source && atual.source !== esperado.source)
+      || (esperado.numeroDocumento && getGuideNumeroDocumento(atual) !== esperado.numeroDocumento)
+      || (!(['LOCAL','UPLOAD'].includes(esperado.source) && atual.source === esperado.source)
+        && String(atual.extracted?.custodiaDas?.numeroDeclaracao || '') !== esperado.numeroDeclaracao)) recusarDeclaracao();
+}
 
 async function updateGuidePaymentStatus(guideId, data) {
   return atualizarGuiaComEvidencia(prisma, guideId, () => data, {
@@ -61,7 +138,8 @@ async function updateGuidePaymentStatus(guideId, data) {
  *
  * @param {{guideId: string, userId: string, pagoEm?: Date|null}} p
  */
-export async function markGuidePaidManual({ guideId, userId, pagoEm = null, comprovante = null, preservarBaixa = false }) {
+export async function markGuidePaidManual({ db = prisma, esperado, guideId, userId, pagoEm = null, comprovante = null, preservarBaixa = false, provisaoId }) {
+  if (db === prisma || !userId) throw erroGuiaAlterada();
   const data = {
     paymentStatus: "PAID",
     paymentStatusSource: "MANUAL",
@@ -69,13 +147,22 @@ export async function markGuidePaidManual({ guideId, userId, pagoEm = null, comp
     paymentConfirmedByUserId: String(userId),
     serproLastCheckResult: "MANUAL_CONFIRMED",
   };
-  if (comprovante || preservarBaixa) {
-    return atualizarGuiaComEvidencia(prisma, guideId, anterior => ({
-      ...(preservarBaixa && anterior.baixada ? {} : data),
-      ...(comprovante ? { extracted: { ...(anterior.extracted || {}), comprovante: comprovanteParaRegistro(comprovante) } } : {}),
-    }), { include: { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } } });
-  }
-  return updateGuidePaymentStatus(guideId, data);
+  await db.$queryRaw`SELECT id FROM "Guide" WHERE id = ${guideId} FOR UPDATE`;
+  let anterior;
+  const guia = await atualizarGuiaComEvidencia(db, guideId, atual => {
+    if (atual.status !== 'PROCESSED' || atual.extracted?.ordemDeclaracaoLpPendente
+        || (atual.paymentStatus === 'PAID' && atual.paymentStatusSource !== 'CLIENTE')
+        || (preservarBaixa && (atual.baixada || atual.lancamentoId))) throw erroGuiaAlterada();
+    anterior = atual;
+    return {
+      ...data,
+      ...(comprovante ? { extracted: { ...(atual.extracted || {}), comprovante: comprovanteParaRegistro(comprovante) } } : {}),
+    };
+  }, { esperado, include: { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } } });
+  await registrarConfirmacaoManual(db, anterior, guia, {
+    userId, origem: preservarBaixa ? 'GUIA' : 'BAIXA', provisaoId,
+  });
+  return guia;
 }
 
 // R25: o relato e a baixa real ficam vinculados; PAID sozinho não converte legados.
@@ -84,24 +171,32 @@ export async function markGuidePaidByCliente({ guideId, companyId, userId, pagoE
     eventId, canal: 'PORTAL', autor: { userId } }, prisma);
 }
 
-export async function markGuidePaidBySerpro({ guideId }) {
+export async function markGuidePaidBySerpro({ guideId, esperado, guiaEsperada, assertActive, publicarIndice }) {
   const now = new Date();
-  return updateGuidePaymentStatus(guideId, {
-    paymentStatus: "PAID",
-    paymentStatusSource: "SERPRO",
-    serproLastCheckedAt: now,
-    serproLastCheckResult: "NOT_FOUND",
-    paymentConfirmedAt: null,
-    paymentConfirmedByUserId: null,
-  });
+  return atualizarPagamentoDaDeclaracao(guideId, atual => {
+    // O índice positivo da declaração é prova independente. Uma baixa ou
+    // confirmação manual anterior conserva a data e a autoria originais.
+    if (atual.paymentStatus === 'PAID' && atual.paymentStatusSource === 'MANUAL') {
+      return { paymentStatusSource: 'SERPRO', serproLastCheckedAt: now };
+    }
+    if (atual.baixada || atual.paymentStatus === 'PAID' || atual.clienteConfirmouEm) return { serproLastCheckedAt: now };
+    return {
+      paymentStatus: 'PAID',
+      paymentStatusSource: 'SERPRO',
+      serproLastCheckedAt: now,
+      serproLastCheckResult: 'NOT_FOUND',
+      paymentConfirmedAt: null,
+      paymentConfirmedByUserId: null,
+    };
+  }, esperado, { guiaEsperada, assertActive, publicarIndice });
 }
 
 // Q40: pagamento confirmado pelo comprovante oficial (PAGTOWEB/COMPARRECADACAO).
 // Diferente de markGuidePaidBySerpro (que usa a heurística "sem débito = pago"): aqui o
 // SERPRO devolveu o comprovante de arrecadação, então gravamos paymentConfirmedAt + o PDF.
-export async function markGuidePaidByComprovante({ guideId, comprovantePdfFileId = null, comprovante = null }) {
+export async function markGuidePaidByComprovante({ guideId, comprovantePdfFileId = null, comprovante = null, esperado, guiaEsperada, assertActive, guardarComprovante }) {
   const now = new Date();
-  return atualizarGuiaComEvidencia(prisma, guideId, anterior => ({
+  return atualizarPagamentoDaDeclaracao(guideId, anterior => ({
     paymentStatus: "PAID",
     paymentStatusSource: "SERPRO",
     // Baixa registrada conserva data/autoria; evidência divergente continua separada.
@@ -111,7 +206,7 @@ export async function markGuidePaidByComprovante({ guideId, comprovantePdfFileId
     serproLastCheckResult: "COMPROVANTE_FOUND",
     ...(comprovantePdfFileId ? { comprovantePdfFileId } : {}),
     ...(comprovante ? { extracted: { ...(anterior.extracted || {}), comprovante: comprovanteParaRegistro(comprovante) } } : {}),
-  }), { include: { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } } });
+  }), esperado, { guiaEsperada, assertActive, guardarComprovante });
 }
 
 export async function markGuideOverdueBySerpro({ guideId }) {
@@ -143,15 +238,26 @@ export async function markGuideOverdueBySerpro({ guideId }) {
  * distinção fica no REGISTRO — o `paymentStatus` continua `OPEN`, que é o estado em que a guia já
  * estava, e nada aqui marca inadimplência.
  */
-export async function markGuideOpenBySerpro({ guideId, checkResult = "FOUND" }) {
+export async function markGuideOpenBySerpro({ guideId, checkResult = "FOUND", esperado, guiaEsperada, assertActive, recalculo, publicarIndice }) {
+  if (recalculo) {
+    const { protegerRecalculo } = await import('./protegerRecalculo.js');
+    const agora = new Date();
+    return prisma.$transaction(tx => atualizarGuiaComEvidencia(tx, guideId, () => ({
+      paymentStatus: 'OPEN', paymentStatusSource: 'SERPRO', serproLastCheckedAt: agora,
+      serproLastSeenAt: agora, serproLastCheckResult: checkResult,
+    }), {
+      esperado: recalculo.emitida,
+      autorizar: guia => protegerRecalculo(tx, guia, { ...recalculo, apresentada: recalculo.emitida }),
+    }), { isolationLevel: 'Serializable' });
+  }
   const now = new Date();
-  return atualizarGuiaComEvidencia(prisma, guideId, atual => atual.baixada || atual.paymentStatus === "PAID" || atual.clienteConfirmouEm ? { serproLastCheckedAt: now } : {
+  return atualizarPagamentoDaDeclaracao(guideId, atual => atual.baixada || atual.paymentStatus === "PAID" || atual.clienteConfirmouEm ? { serproLastCheckedAt: now } : {
     paymentStatus: "OPEN",
     paymentStatusSource: "SERPRO",
     serproLastCheckedAt: now,
     serproLastSeenAt: now,
     serproLastCheckResult: checkResult,
-  }, { include: { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } } });
+  }, esperado, { guiaEsperada, assertActive, publicarIndice, abrir: true });
 }
 
 /** O que se grava quando o PAGTOWEB não localizou o comprovante. Vocabulário do mock desde sempre. */

@@ -24,9 +24,10 @@ test('active company accountant is allowed and body actor cannot replace server 
   expect(prisma.companyFirmAccess.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { companyId_userId: { companyId: 'empresa-a', userId: 'real' } } }));
   expect(prisma.guide.findMany).toHaveBeenCalledTimes(1);
 });
-test('admin exception is the canonical existing policy; no global accountant exception', async () => {
-  await consultarConciliacaoDas445Interna(input, { auth: { user: { id: 'u', role: 'admin' } } });
-  expect(prisma.companyFirmAccess.findUnique).not.toHaveBeenCalled();
+test('mestre ativo tem acesso sem atribuição', async () => {
+  prisma.companyFirmAccess.findUnique.mockResolvedValue(null);
+  await consultarConciliacaoDas445Interna(input, { auth: { user: { id: 'u', role: 'admin', status:'active', accountType:'FIRM' } } });
+  expect(prisma.companyFirmAccess.findUnique).toHaveBeenCalled();
   expect(prisma.guide.findMany).toHaveBeenCalledTimes(1);
 });
 test('authorization read failure is fatal and not converted into an empty projection', async () => {

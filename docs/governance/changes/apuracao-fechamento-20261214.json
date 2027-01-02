@@ -1,0 +1,23 @@
+{
+  "summary": "Fechamento dos requisitos da Apuração Individual. Exibição conjunta de origem e pendência e seleção do perfil explícito de custódia no ambiente isolado da suíte FS12.",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "operationalImpact": "Preservar a distinção entre existência, origem, autorização e tentativa incerta. Sem mudança de regra fiscal ou de cálculo, APIs, esquema, critérios de aprovação ou CI. Somente apresentação e configuração de testes.",
+  "rollback": "Reverter separadamente os componentes de apresentação ou a configuração de teste. Preservar as reservas e as proteções de 11afd8d. Não permitir reenvio após retorno inconclusivo.",
+  "tests": [
+    "Registro para congelamento do candidato. Plano de execução dos sete gates no mesmo SHA, perfis locais PostgreSQL observados, testes de consumidores e auditoria SEM_NOTAS. Evidências em altan-fase5/fechamento/relatorio.md."
+  ],
+  "humanDecisions": [
+    "Ordem 27d07cc5. Até oito chamadas, com reserva para reprovação ou regressão e par fiscal exclusivo para divergência demonstrada. Sem simulação de CI, expansão de produto, envio ou integração remota."
+  ]
+}

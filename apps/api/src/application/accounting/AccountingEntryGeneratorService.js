@@ -218,10 +218,15 @@ const AMOUNT_SOURCE_TO_TRIBUTO = Object.freeze({
 // ⚠ EXPORTADO para o detector (`divergenciaDeFonte.js`) perguntar "quanto a circular manda" com
 // ESTA leitura — inclusive o desvio para `acrescimos.<tributo>.principal`. Ler `dasTotal` cru no
 // detector acusaria como divergência a guia vencida com juros, que é o caso legítimo.
-export function resolveAmount(circular, amountSource) {
+export function resolveAmount(circular, amountSource, { edicaoManual = false } = {}) {
   // Frente B: quando há split principal/juros/multa (guia recalculada após vencimento),
   // a PROVISÃO usa o PRINCIPAL (valor original) — os juros/multa ficam só destacados na circular.
   const tributo = AMOUNT_SOURCE_TO_TRIBUTO[amountSource];
+  // O principal declarado não é substituído pela composição da arrecadação.
+  if (tributo === "DAS" && circular?.pgdasNumeroDeclaracao) {
+    if (!circular.pgdasDeclaracaoFileId && !edicaoManual) return null;
+    return parseDecimal(circular.dasTotal);
+  }
   if (tributo && circular?.acrescimos && typeof circular.acrescimos === "object") {
     const principal = parseDecimal(circular.acrescimos?.[tributo]?.principal);
     if (principal != null) return principal;
@@ -230,10 +235,10 @@ export function resolveAmount(circular, amountSource) {
   return parseDecimal(circular?.[field]);
 }
 
-function buildEventsFromCircular(circular) {
+function buildEventsFromCircular(circular, { edicaoManual = false } = {}) {
   const events = [];
   for (const [eventType, definition] of Object.entries(EVENT_DEFINITIONS)) {
-    const amount = resolveAmount(circular, definition.amountSource);
+    const amount = resolveAmount(circular, definition.amountSource, { edicaoManual });
     if (amount != null && amount > 0) {
       events.push({
         eventType,
@@ -611,7 +616,7 @@ async function upsertGeneratedEntry(tx, { edicaoManual = false, fonteValor = FON
 // desfez tudo, corretamente, e nada foi gravado. Dentro do Railway (worker, rota) a latência é de
 // rede interna e o default sempre bastou; subir o default para todo mundo seria afrouxar uma
 // guarda de produção para resolver um problema de quem está do lado de fora.
-export async function generateEntriesFromCircular({ portalClientId, competencia, now = new Date(), edicaoManual = false, fonteValor = FONTE_VALOR_GUIA, txTimeoutMs, exigirExtratoCompleto = false }) {
+export async function generateEntriesFromCircular({ portalClientId, competencia, now = new Date(), edicaoManual = false, fonteValor = FONTE_VALOR_GUIA, txTimeoutMs, exigirExtratoCompleto = false, versaoFiscal = null }) {
   const normalizedPortalClientId = String(portalClientId || "").trim();
   const normalizedCompetencia = normalizeCompetencia(competencia);
   if (!normalizedPortalClientId) {
@@ -641,6 +646,7 @@ export async function generateEntriesFromCircular({ portalClientId, competencia,
       throw err;
     }
 
+    if (versaoFiscal) await tx.$queryRaw`SELECT id FROM company_monthly_circulars WHERE "portalClientId"=${normalizedPortalClientId} AND competencia=${normalizedCompetencia} FOR UPDATE`;
     const circular = await tx.companyMonthlyCircular.findUnique({
       where: {
         portalClientId_competencia: {
@@ -659,6 +665,10 @@ export async function generateEntriesFromCircular({ portalClientId, competencia,
       };
     }
 
+    if (versaoFiscal && (!circular.pgdasDeclaracaoFileId || circular.pgdasDeclaracaoFileId !== versaoFiscal.pgdasDeclaracaoFileId
+      || String(circular.pgdasNumeroDeclaracao) !== versaoFiscal.numeroDeclaracao)) {
+      return { ok: false, reason: 'declaracao_incompleta', generatedEntries: [], circular };
+    }
     if (circular.fechadoContabilEm) return { ok: false, reason: "mes_fechado", generatedEntries: [], circular };
     // PDF disponível não comprova extração dos valores. Zero explícito é válido.
     // A sincronização documental exige ambos os valores; edição de um evento
@@ -671,7 +681,10 @@ export async function generateEntriesFromCircular({ portalClientId, competencia,
       });
       return { ok: false, reason: "extrato_incompleto", generatedEntries: [], circular: pending };
     }
-    const events = buildEventsFromCircular(circular);
+    if (!edicaoManual && circular.pgdasNumeroDeclaracao && !circular.pgdasDeclaracaoFileId) {
+      return { ok: false, reason: 'declaracao_incompleta', generatedEntries: [], circular };
+    }
+    const events = buildEventsFromCircular(circular, { edicaoManual });
     const generatedEntries = [];
     const skipped = [];
     const divergences = [];

@@ -1,3 +1,5 @@
+import { consultarPagamentoVinculado, confirmacaoAtiva, correspondeAConfirmacao, registrarEstornoManual, temProvaIndependente, vinculoProvisao } from '../guides/lib/confirmacaoManual.js';
+import { atualizarGuiaComEvidencia, erroGuiaAlterada, exigirSnapshotGuia } from '../guides/atualizarGuiaComEvidencia.js';
 // ESTORNO DA BAIXA — a transição administrativa, com motivo, auditoria e contra-lançamento.
 //
 // ════════════════════════════════════════════════════════════════════════════════════════════
@@ -240,7 +242,7 @@ async function carregarParcelaDaBaixa(client, { portalClientId, entry }) {
  * rescisão). É esta função que alimenta essa tela — e é o `totalEstornado` daqui que a execução
  * exige de volta como conferência.
  */
-export async function previewEstorno({ portalClientId, entryId, agora = new Date() }) {
+export async function previewEstorno({ portalClientId, entryId, agora = new Date() }, observarGuia) {
   const entry = await prisma.accountingEntry.findFirst({
     where: { id: entryId, portalClientId },
     select: SELECT_LANCAMENTO,
@@ -288,15 +290,19 @@ export async function previewEstorno({ portalClientId, entryId, agora = new Date
     ? await prisma.guide.findFirst({
       where: { id: entry.sourceGuideId, portalClientId },
       select: {
+        updatedAt:true, hash:true, extracted:true, status:true, portalClientId:true, comprovantePdfFileId:true, serproLastCheckResult:true,
         id: true, tipo: true, competencia: true, valor: true, vencimento: true,
         numeroParcela: true, parcelamentoId: true, parcelaEstado: true,
         paymentStatus: true, paymentStatusSource: true, lancamentoId: true, baixada: true,
       },
     })
     : null;
+  observarGuia?.(guide);
 
+  const registro = guide && await confirmacaoAtiva(prisma, guide);
+  const pagamentoSeraDesfeito = Boolean(guide && guide.paymentStatusSource === 'MANUAL'
+    && !temProvaIndependente(guide) && !registro?.comProva && registro?.origem !== 'GUIA');
   const estadoNovo = guide ? estadoAposEstorno({ estadoAtual: guide.parcelaEstado }) : null;
-  const pagamentoSeraDesfeito = Boolean(guide) && String(guide.paymentStatusSource || "").toUpperCase() === "MANUAL";
 
   // ── A ÂNCORA ────────────────────────────────────────────────────────────────────────────────
   // ⚠ Ela é lida do LANÇAMENTO, não recebida por parâmetro, e é ela que decide o que mais será
@@ -399,7 +405,7 @@ export async function previewEstorno({ portalClientId, entryId, agora = new Date
 // isso: para TODA origem de baixa, estornar restaura o estado anterior por completo.
 
 /** Âncora GUIA — o caminho de sempre: a guia reabre e volta para a fila. */
-async function reverterGuia(tx, { portalClientId, lote, ids }) {
+async function reverterGuia(tx, { portalClientId, lote, ids, auditoria }) {
   const guideId = lote.find((e) => e.sourceGuideId)?.sourceGuideId || null;
   if (!guideId) return {};
 
@@ -414,10 +420,6 @@ async function reverterGuia(tx, { portalClientId, lote, ids }) {
   });
   const guide = await tx.guide.findFirst({
     where: { id: guideId, portalClientId },
-    select: {
-      id: true, paymentStatusSource: true, lancamentoId: true,
-      parcelamentoId: true, parcelaEstado: true, vencimento: true,
-    },
   });
   if (!guide) return {};
 
@@ -433,10 +435,14 @@ async function reverterGuia(tx, { portalClientId, lote, ids }) {
   // TRANSIÇÃO ADMINISTRATIVA NOMEADA: … → ESTORNADA (`parcelaStateMachine.js`). Não é mais um
   // desvio de código: quem não pode ser estornada (CANCELADA, ou parcela nunca paga) não está na
   // tabela administrativa e devolve `null` — o estado fica como está.
+  const registro = await confirmacaoAtiva(tx, guide);
+  const fromManual = guide.paymentStatusSource === 'MANUAL' && !temProvaIndependente(guide)
+    && !registro?.comProva && registro?.origem !== 'GUIA';
+  if (fromManual && registro) {
+    if (!correspondeAConfirmacao(guide, registro)) throw erroGuiaAlterada();
+    await registrarEstornoManual(tx, guide, registro, auditoria);
+  }
   const estadoNovo = estadoAposEstorno({ estadoAtual: guide.parcelaEstado });
-  // Só desfaz o PAGAMENTO se ele veio DESTA baixa (fonte MANUAL). Confirmação do SERPRO fica: o
-  // dinheiro saiu e o comprovante existe; o que se desfaz é o lançamento, não o fato.
-  const fromManual = String(guide.paymentStatusSource || "").toUpperCase() === "MANUAL";
   const guiaAtualizada = await tx.guide.update({
     where: { id: guide.id },
     data: {
@@ -445,7 +451,7 @@ async function reverterGuia(tx, { portalClientId, lote, ids }) {
       lancamentoId: null,
       ...(estadoNovo ? { parcelaEstado: estadoNovo } : {}),
       ...(fromManual
-        ? {
+        ? registro?.anterior ?? {
           paymentStatus: "OPEN",
           paymentStatusSource: null,
           paymentConfirmedAt: null,
@@ -515,21 +521,31 @@ async function reverterParcela(tx, { portalClientId, preview }) {
   };
 }
 
-/**
- * Âncora LANCAMENTO — a baixa genérica (`POST /entries/:id/baixa`), que não tem guia nem
- * prestação. Não há terceiro efeito: os lançamentos já saíram e a provisão já foi recalculada.
- * ⚠ Existe explicitamente para que "não há o que reverter" seja uma DECISÃO declarada, e não o
- * silêncio de um `if` que não casou.
- */
-async function reverterNada() {
-  return {};
+// Só a marcação derivada desta provisão pode sair. Uma confirmação independente
+// ou uma nova versão da guia não pertence ao estorno deste lançamento.
+async function reverterProvisao(tx, { portalClientId, lote, auditoria }) {
+  const id = lote[0]?.openEntryId;
+  if (!id) return {};
+  const vinculo = await vinculoProvisao(tx, portalClientId, id);
+  if (!vinculo) return {};
+  const atual = await tx.accountingEntry.findFirst({ where: { portalClientId, id }, select: { statusPagamento: true } });
+  if (!atual || atual.statusPagamento === 'PAGO') return {};
+  await tx.$queryRaw`SELECT id FROM "Guide" WHERE id = ${vinculo.guideId} FOR UPDATE`;
+  const guia = await tx.guide.findFirst({ where: { id: vinculo.guideId, portalClientId } });
+  if (!guia || guia.baixada || guia.lancamentoId || temProvaIndependente(guia)) return {};
+  const registro = await confirmacaoAtiva(tx, guia);
+  if (!registro || registro.id !== vinculo.id || registro.provisaoId !== id
+      || registro.origem !== 'BAIXA' || registro.comProva || !correspondeAConfirmacao(guia, registro)) return {};
+  const guiaAtualizada = await atualizarGuiaComEvidencia(tx, guia.id, () => registro.anterior, { esperado: guia });
+  await registrarEstornoManual(tx, guia, registro, auditoria);
+  return { guiaAtualizada };
 }
 
 /** A TABELA DO DESPACHO. Toda âncora de `ancoraBaixa.js` tem de estar aqui — o contrato exige. */
 export const REVERSORES = Object.freeze({
   [ANCORAS.GUIA]: reverterGuia,
   [ANCORAS.PARCELA]: reverterParcela,
-  [ANCORAS.LANCAMENTO]: reverterNada,
+  [ANCORAS.LANCAMENTO]: reverterProvisao,
 });
 
 /**
@@ -541,20 +557,12 @@ export const REVERSORES = Object.freeze({
  *   de bater com o total que está prestes a sair.
  */
 export async function executarEstorno({
-  portalClientId, entryId, motivo, userId, totalConferido = null, agora = new Date(),
+  portalClientId, entryId, motivo, userId, assertActive, totalConferido = null, agora = new Date(),
 }) {
-  const motivoLimpo = String(motivo || "").trim();
-  if (motivoLimpo.length < MOTIVO_MIN) {
-    // ⚠ A PRIMEIRA COISA CHECADA, e antes de qualquer leitura. Sem motivo não se lê, não se
-    // escreve, não se recusa "no final": a operação não começa.
-    throw new EstornoRecusado(
-      "MOTIVO_OBRIGATORIO",
-      `Informe o motivo do estorno (mínimo ${MOTIVO_MIN} caracteres). Desfazer uma baixa confirmada é o tipo de operação que alguém vai questionar meses depois — sem o motivo, o registro responde "o quê" e deixa "por quê" para a memória de quem clicou.`,
-      { minimo: MOTIVO_MIN },
-    );
-  }
+  const motivoLimpo = validarMotivo(motivo);
 
-  const preview = await previewEstorno({ portalClientId, entryId, agora });
+  let esperada;
+  const preview = await previewEstorno({ portalClientId, entryId, agora }, guia => { esperada = guia; });
   if (preview.bloqueios.length) {
     const b = preview.bloqueios[0];
     throw new EstornoRecusado(b.code, b.message, { competencia: b.competencia });
@@ -573,6 +581,11 @@ export async function executarEstorno({
   const ids = preview.lancamentos.map((l) => l.id);
 
   return prisma.$transaction(async (tx) => {
+    await assertActive?.(tx);
+    if (esperada) {
+      await tx.$queryRaw`SELECT id FROM "Guide" WHERE id = ${esperada.id} FOR UPDATE`;
+      exigirSnapshotGuia(await tx.guide.findUnique({ where: { id: esperada.id } }), esperada);
+    }
     const lote = await tx.accountingEntry.findMany({
       where: { id: { in: ids }, portalClientId },
       select: SELECT_LANCAMENTO,
@@ -636,7 +649,8 @@ export async function executarEstorno({
         { ancora: preview.ancora },
       );
     }
-    const revertido = await reverter(tx, { portalClientId, preview, lote, ids });
+    const revertido = await reverter(tx, { portalClientId, preview, lote, ids,
+      auditoria: { motivo: motivoLimpo, userId, agora, ids } });
     const guideAtualizada = revertido.guiaAtualizada || null;
     const parcelaAtualizada = revertido.parcelaAtualizada || null;
     const estadoAnterior = revertido.estadoAnterior ?? null;
@@ -710,6 +724,49 @@ export async function executarEstorno({
       recalculo,
     };
   });
+}
+
+function validarMotivo(motivo) {
+  const motivoLimpo = typeof motivo === "string" ? motivo.trim() : "";
+  if (motivoLimpo.length < MOTIVO_MIN) {
+    // ⚠ A PRIMEIRA COISA CHECADA, e antes de qualquer leitura. Sem motivo não se lê, não se
+    // escreve, não se recusa "no final": a operação não começa.
+    throw new EstornoRecusado(
+      "MOTIVO_OBRIGATORIO",
+      `Informe o motivo do estorno (mínimo ${MOTIVO_MIN} caracteres). Desfazer uma baixa confirmada é o tipo de operação que alguém vai questionar meses depois — sem o motivo, o registro responde "o quê" e deixa "por quê" para a memória de quem clicou.`,
+      { minimo: MOTIVO_MIN },
+    );
+  }
+
+  return motivoLimpo;
+}
+
+// Desfaz só a confirmação. A baixa, quando existe, continua com seu próprio
+// preview, motivo e controle de competência. Nenhum ato bancário é iniciado.
+export async function estornarConfirmacaoManual({ guia, motivo, userId, assertActive }) {
+  const motivoLimpo = validarMotivo(motivo);
+  const { id, portalClientId } = guia;
+  try {
+    return await prisma.$transaction(async tx => {
+      await assertActive(tx);
+      await tx.$queryRaw`SELECT id FROM "Guide" WHERE id = ${id} FOR UPDATE`;
+      const atual = await tx.guide.findUnique({ where: { id } });
+      exigirSnapshotGuia(atual, guia);
+      const registro = await confirmacaoAtiva(tx, atual);
+      if (atual.status !== 'PROCESSED' || atual.extracted?.ordemDeclaracaoLpPendente
+          || !correspondeAConfirmacao(atual, registro) || registro.comProva || temProvaIndependente(atual))
+        throw new EstornoRecusado('PAGAMENTO_PROTEGIDO', 'Não há confirmação exclusivamente manual comprovada para desfazer nesta versão.');
+      const vinculada = await consultarPagamentoVinculado(tx, atual);
+      if (registro.origem !== 'GUIA' || atual.baixada || atual.lancamentoId || vinculada)
+        throw new EstornoRecusado('USE_ESTORNO', 'Confira a baixa vinculada na contabilidade antes de desfazer o pagamento.');
+      const alterada = await atualizarGuiaComEvidencia(tx, id, () => registro.anterior, { esperado: atual });
+      await registrarEstornoManual(tx, atual, registro, { motivo: motivoLimpo, userId, agora: new Date() });
+      return { ok: true, guideId: id, paymentStatus: alterada.paymentStatus, updatedAt: alterada.updatedAt };
+    }, { isolationLevel: 'Serializable' });
+  } catch (err) {
+    if (err.code === 'P2034' || err.meta?.code === '40001') throw erroGuiaAlterada();
+    throw err;
+  }
 }
 
 export { PARCELA_ESTADOS };

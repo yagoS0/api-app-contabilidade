@@ -60,7 +60,15 @@ test("executa uma vez com empresa, competência e cálculo preservados após ace
   expect(transmitirFechamento).not.toHaveBeenCalled();
   const result = await execute(jest.fn()); expect(result.statusCode).toBe(200);
   expect(transmitirFechamento).toHaveBeenCalledTimes(1);
-  expect(transmitirFechamento).toHaveBeenCalledWith({ portalClientId: "minha", competencia: "2026-09", userId: "contador", calculoId: "calculo-1" });
+  expect(transmitirFechamento).toHaveBeenCalledWith({ portalClientId: "minha", competencia: "2026-09", userId: "contador", calculoId: "calculo-1", transmissaoInterativa: true, chaveIdempotencia: undefined });
+});
+test("preserva a chave de idempotência explícita na transmissão adiada", async () => {
+  const chaveIdempotencia = "8d8bcb80-7dc7-4cee-94c0-15ca50f06345";
+  await request(app()).post("/companies/minha/fechamento/2026-09/transmitir").set("Prefer", "respond-async").send({ confirmCompetencia: "2026-09", calculoId: "calculo-1", chaveIdempotencia }).expect(202);
+  expect(transmitirFechamento).not.toHaveBeenCalled();
+  const result = await execute(jest.fn()); expect(result.statusCode).toBe(200);
+  expect(transmitirFechamento).toHaveBeenCalledTimes(1);
+  expect(transmitirFechamento).toHaveBeenCalledWith({ portalClientId: "minha", competencia: "2026-09", userId: "contador", calculoId: "calculo-1", transmissaoInterativa: true, chaveIdempotencia });
 });
 test("retificação exige a segunda confirmação sem transmitir nada", async () => {
   await request(app()).post("/companies/minha/fechamento/2026-09/retificar").set("Prefer", "respond-async").send({ confirmCompetencia: "2026-09" }).expect(202);
@@ -72,4 +80,20 @@ test("retificação exige a segunda confirmação sem transmitir nada", async ()
  calcularFechamento.mockRejectedValueOnce(Object.assign(new Error('Operação interrompida. Nenhuma nova tentativa iniciada.'),{code}));
  await request(app()).post('/companies/minha/fechamento/2026-09/calcular').set('Prefer','respond-async').send({}).expect(202);
  const result=await execute(jest.fn());expect(result.statusCode).toBe(status);expect(result.body.error).toBe(code);
+});
+
+test.each(['transmitir','retificar'])('revogação posterior ao ato fiscal protege resposta e tarefa de %s',async action=>{
+  const pos={guia:{skipped:true,code:'forbidden'}};
+  const result={ok:true, snapshot:{dados:'privado'},numeroDeclaracao:'privado',posTransmissao:pos,posRetificacao:pos};
+  transmitirFechamento.mockResolvedValueOnce(result).mockResolvedValueOnce(result);
+  const post=()=>request(app()).post('/companies/minha/fechamento/2026-09/'+action);
+  const body={confirmCompetencia:'2026-09',confirmRetificar:true,calculoId:'calculo-1'};
+  const direct=await post().send(body);
+  expect(direct.status).toBe(403);
+  expect(direct.text).not.toContain('privado');
+  expect(direct.body.message).toMatch(/não retransmita/i);
+  await post().set('Prefer','respond-async').send(body).expect(202);
+  const task=await execute(jest.fn());
+  expect(task).toEqual({statusCode:403,body:direct.body});
+  expect(transmitirFechamento).toHaveBeenCalledTimes(2);
 });

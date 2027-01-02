@@ -1,6 +1,8 @@
 import request from 'supertest';
 import express from 'express';
 jest.mock('../../../infrastructure/db/prisma.js', () => ({ prisma: {
+  user:{findUnique:jest.fn(async()=>({id:'u1',role:'admin',status:'active',accountType:'FIRM'}))},
+  portalClient:{findMany:jest.fn(async()=>[{id:'p1'}])},
   guide: { findUnique: jest.fn(), findFirst: jest.fn() },
   companyFirmAccess: { findUnique: jest.fn(async () => null) },
 } }));
@@ -24,7 +26,7 @@ const guide = { id: 'g1', portalClientId: 'p1', competencia: '2026-07', source: 
 function app() {
   const a = express();
   a.use(express.json());
-  a.locals.ensureAuthorized = async (req) => { req.auth = { user: { id: 'u1', accountType: 'FIRM', role: 'admin' } }; return true; };
+  a.locals.ensureAuthorized = async (req) => { req.auth = { user: { id: 'u1', status:'active', accountType: 'FIRM', role: 'admin' } }; return true; };
   a.use('/firm', createFirmPortalRouter({ ensureAuthorized: a.locals.ensureAuthorized, log: { info: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn() } }));
   return a;
 }

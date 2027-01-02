@@ -1,5 +1,9 @@
+import { pedidoManualEnvioAtual } from '../tasks/ManualTaskService.js';
+import { exigirAceiteIntegralEmail } from '../../modules/communication/public.js';
+import { conferirEnvioDasAntesEfeito, exigirAcessoEnvioManual } from '../../composition/envioDas.js';
+import { exigirCustodiaDasVigente } from '../../composition/custodiaSn.js';
 import { conferirParcelasParaEnvio, bloqueioEnvioParcela, SELECT_PARCELA_ENVIO } from "./GuiaParcelaEnvioGuard.js";
-import { reservarSemEntregaExterna } from './EntregaExternaGuiaService.js';
+import { desfazerReservaEmailNegada, reservarSemEntregaExterna } from './EntregaExternaGuiaService.js';
 import { registrarEnvio, marcarEnviando, marcarEnviado, marcarFalhou, marcarIndeterminado, enviosPorGuia } from './EnvioGuiaService.js';
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +17,11 @@ import { SEM_DESTINATARIO_DE_GUIA, resolveCompanyNotificationEmails, validarDest
 import { whereGuiaPendenteDeEnvio } from "./guideContract.js";
 import { conferirGuiasVencimento } from "./GuideDueBatchService.js";
 import { loteAlterado, periodoVencimento, assinaturaGuias } from "./loteVencimento.js";
+
+async function conferirAutorDaReserva(db, companyId) {
+  const pedido = pedidoManualEnvioAtual();
+  if (pedido) await exigirAcessoEnvioManual(db, pedido.autorId, companyId);
+}
 
 async function conferirLedgerEmail(db, ids) {
   const blocked = await db.envioGuia.findFirst({ where: { guideId: { in: ids }, canal: 'EMAIL', status: { in: ['enviando', 'indeterminado', 'enviado', 'entregue', 'lido'] } } });
@@ -123,13 +132,17 @@ export async function sendLatestGuidesEmailByCompany({ portalClientId, to, maxFi
   const toSend = maxFilesPerRun ? pendingGuides.slice(0, maxFilesPerRun) : pendingGuides;
   const toSendIds = toSend.map((g) => g.id);
 
-  await reservarSemEntregaExterna(prisma, toSend, async tx => { await conferirLedgerEmail(tx, toSendIds); const r = await tx.guide.updateMany({
-    where: { id: { in: toSendIds }, ...whereGuiaPendenteDeEnvio() },
+  const reservaEm = new Date();
+  await reservarSemEntregaExterna(prisma, toSend, async tx => {
+    await conferirLedgerEmail(tx, toSendIds);
+    await conferirAutorDaReserva(tx, portal.id);
+    const r = await tx.guide.updateMany({
+    where: { id: { in: toSendIds }, ...wherePendenteNestaSolicitacao() },
     data: {
       emailStatus: "SENDING",
       emailLastError: null,
       emailNextRetryAt: null,
-      emailAttempts: { increment: 1 },
+      emailAttempts: { increment: 1 }, updatedAt: reservaEm,
     },
   }); if (r.count !== toSendIds.length) throw loteAlterado(); });
 
@@ -138,6 +151,7 @@ export async function sendLatestGuidesEmailByCompany({ portalClientId, to, maxFi
   let attachmentsBytes = 0;
   const usedNames = new Set();
   const email = new EmailService();
+  let despachoIniciado = false;
 
   try {
     for (const guide of toSend) {
@@ -168,7 +182,14 @@ export async function sendLatestGuidesEmailByCompany({ portalClientId, to, maxFi
     // Os anexos podem demorar a carregar. Um contato removido nesse intervalo não recebe.
     to = await validarDestinatariosAtuais(portal.id, to);
     await conferirParcelasParaEnvio(toSend);
-    await email.send({ to, subject, html, attachments });
+    for(const guide of toSend)await exigirCustodiaDasVigente(guide);
+    const receipt = await email.send({ to, subject, html, attachments, beforeDispatch: async () => {
+      await validarDestinatariosAtuais(portal.id, to);
+      await conferirParcelasParaEnvio(toSend);
+      for (const guia of toSend) await conferirEnvioDasAntesEfeito(guia, prisma);
+      despachoIniciado = true;
+    } });
+    exigirAceiteIntegralEmail(receipt,to);
 
     const sentAt = new Date();
     await prisma.guide.updateMany({
@@ -198,11 +219,16 @@ export async function sendLatestGuidesEmailByCompany({ portalClientId, to, maxFi
       status: "sent",
     };
   } catch (err) {
+    if (!despachoIniciado && err?.code === 'forbidden') {
+      for (const guia of toSend) await desfazerReservaEmailNegada(prisma, guia, reservaEm);
+      throw err;
+    }
     await prisma.guide.updateMany({
       where: { id: { in: toSendIds } },
       data: {
-        emailStatus: "ERROR",
-        emailLastError: err?.message || "guide_email_send_failed",
+        emailStatus: despachoIniciado ? "SENDING" : "ERROR",
+        emailLastError: despachoIniciado ? "ENVIO_RESULTADO_INCERTO: confira o resultado antes de repetir." : err?.message || "guide_email_send_failed",
+        emailNextRetryAt: null,
       },
     });
     const sendErr = new Error(err?.message || "guide_email_send_failed");
@@ -303,7 +329,7 @@ export async function sendCompanyGuidesEmail({ portalClientId, competencia, mesV
       ...(mesVencimento ? { vencimento: periodoVencimento(mesVencimento), id: { in: selectedGuideIds },
         AND: [{ OR: [{ paymentStatus: null }, { paymentStatus: { not: "PAID" } }] }] } : { competencia }),
       status: "PROCESSED",
-      ...whereGuiaPendenteDeEnvio(),
+      ...wherePendenteNestaSolicitacao(),
     },
     orderBy: { updatedAt: "asc" },
   });
@@ -324,12 +350,15 @@ export async function sendCompanyGuidesEmail({ portalClientId, competencia, mesV
   await conferirParcelasParaEnvio(guides, { atualizar: false });
   const guideIds = guides.map((g) => g.id);
   const reservaEm = new Date();
-  const reservar = (db) => db.guide.updateMany({
-    where: { id: { in: guideIds }, AND: [whereGuiaPendenteDeEnvio(),
+  const reservar = async (db) => {
+    await conferirAutorDaReserva(db, portal.id);
+    return db.guide.updateMany({
+    where: { id: { in: guideIds }, AND: [wherePendenteNestaSolicitacao(),
       { OR: [{ paymentStatus: null }, { paymentStatus: { not: "PAID" } }] },
       { OR: guides.map((g) => ({ id: g.id, updatedAt: g.updatedAt })) }] },
-    data: { emailStatus: "SENDING", emailLastError: null, emailNextRetryAt: null, emailAttempts: { increment: 1 }, ...(mesVencimento ? { updatedAt: reservaEm } : {}) },
-  });
+    data: { emailStatus: "SENDING", emailLastError: null, emailNextRetryAt: null, emailAttempts: { increment: 1 }, updatedAt: reservaEm },
+    });
+  };
   if (mesVencimento) {
     if (guides.length !== selectedGuideIds.length) throw loteAlterado();
     await reservarSemEntregaExterna(prisma, guides, async (tx) => {
@@ -344,6 +373,7 @@ export async function sendCompanyGuidesEmail({ portalClientId, competencia, mesV
   let attachmentsBytes = 0;
   const usedNames = new Set();
   const email = new EmailService();
+  let despachoIniciado = false;
 
   try {
     for (const guide of guides) {
@@ -380,7 +410,14 @@ export async function sendCompanyGuidesEmail({ portalClientId, competencia, mesV
         || g.competencia !== guides.find((x) => x.id === g.id)?.competencia)) throw loteAlterado();
     }
     await conferirParcelasParaEnvio(guides);
-    await email.send({ to, subject, html, attachments });
+    for(const guide of guides)await exigirCustodiaDasVigente(guide);
+    const receipt = await email.send({ to, subject, html, attachments, beforeDispatch: async () => {
+      await validarDestinatariosAtuais(portal.id, to);
+      await conferirParcelasParaEnvio(guides);
+      for (const guia of guides) await conferirEnvioDasAntesEfeito(guia, prisma);
+      despachoIniciado = true;
+    } });
+    exigirAceiteIntegralEmail(receipt,to);
 
     const sentAt = new Date();
     await prisma.guide.updateMany({
@@ -400,9 +437,13 @@ export async function sendCompanyGuidesEmail({ portalClientId, competencia, mesV
       status: "sent",
     };
   } catch (err) {
+    if (!despachoIniciado && err?.code === 'forbidden') {
+      for (const guia of guides) await desfazerReservaEmailNegada(prisma, guia, reservaEm);
+      throw err;
+    }
     await prisma.guide.updateMany({
       where: { id: { in: guideIds } },
-      data: { emailStatus: "ERROR", emailLastError: err?.message || "guide_email_send_failed" },
+      data: { emailStatus: despachoIniciado ? "SENDING" : "ERROR", emailLastError: despachoIniciado ? "ENVIO_RESULTADO_INCERTO: confira o resultado antes de repetir." : err?.message || "guide_email_send_failed", emailNextRetryAt:null },
     });
     const sendErr = new Error(err?.message || "guide_email_send_failed");
     sendErr.code = err?.code || "GUIDE_EMAIL_SEND_FAILED";
@@ -433,7 +474,7 @@ export async function enviarGuiasExatasDoCiclo({ portalClientId, guides, destino
   await beforeDispatch({ stage: 'prepare' });
   await reservarSemEntregaExterna(db, guides, async tx => {
     const locked = await tx.guide.updateMany({ where: { id: { in: ids }, portalClientId, status: 'PROCESSED',
-      AND: [whereGuiaPendenteDeEnvio(), { OR: [{ paymentStatus: null }, { paymentStatus: { not: 'PAID' } }] }] },
+      AND: [wherePendenteNestaSolicitacao(), { OR: [{ paymentStatus: null }, { paymentStatus: { not: 'PAID' } }] }] },
       data: { emailStatus: 'SENDING', emailAttempts: { increment: 1 }, emailNextRetryAt: null, liberadaCliente: true, liberadaEm: new Date(), liberadaPor: releaseActorId } });
     if (locked.count !== ids.length) throw loteAlterado();
     for (const guide of guides) for (const destino of destinos) {
@@ -459,6 +500,7 @@ export async function enviarGuiasExatasDoCiclo({ portalClientId, guides, destino
       beforeDispatch: async () => {
         await validateTo(portalClientId, to);
         await conferirParcelasParaEnvio(guides, { client: db });
+        for(const guide of guides)await conferirEnvioDasAntesEfeito(guide,db);
         await beforeDispatch({ stage: 'dispatch' });
         dispatched = true;
       } });
@@ -482,4 +524,10 @@ export async function enviarGuiasExatasDoCiclo({ portalClientId, guides, destino
     await db.guide.updateMany({ where: { id: { in: ids }, portalClientId, emailStatus: 'SENDING' }, data: { emailStatus: 'ERROR', emailLastError: dispatched ? 'Resultado incerto; conferir antes de repetir.' : 'Envio interrompido; conferir configuração.' } });
     throw Object.assign(error, { dispatched });
   }
+}
+
+function wherePendenteNestaSolicitacao() {
+  const where=whereGuiaPendenteDeEnvio();
+  if(pedidoManualEnvioAtual())where.OR.push({emailStatus:'CANCELLED'});
+  return where;
 }

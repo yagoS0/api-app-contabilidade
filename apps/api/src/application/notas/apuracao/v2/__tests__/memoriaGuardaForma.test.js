@@ -184,18 +184,28 @@ describe("⚠ o valor vazio não desarma o que subiu junto", () => {
   it("e0d13e3b — atividade COM valor NÃO vira 'sem valor': a chave `atividades` continua no payload", () => {
     const payload = buildDeclaracaoPayload({
       contribuinteCnpj: "10.111.222/0001-58", competencia: "2026-07", indicadorTransmissao: false,
-      atividades: [{ idAtividade: 30, valorInterno: null, valorExterno: 12000 }],
+      atividades: [{ idAtividade: 30, valorInterno: 0, valorExterno: 12000 }],
     });
     const est = payload.declaracao.estabelecimentos[0];
     expect(est.atividades).toEqual([expect.objectContaining({ idAtividade: 30, valorAtividade: 12000 })]);
     expect(payload.declaracao.receitaPaCompetenciaExterno).toBe(12000);
   });
 
-  it("e0d13e3b — com TODOS os valores `null` a chave some, como na declaração zerada", () => {
+  it("e0d13e3b — com zeros explícitos a chave some, como na declaração zerada", () => {
     const payload = buildDeclaracaoPayload({
       contribuinteCnpj: "10.111.222/0001-58", competencia: "2026-07", indicadorTransmissao: false,
-      atividades: [{ idAtividade: 1, valorInterno: null, valorExterno: null }],
+      atividades: [{ idAtividade: 1, valorInterno: 0, valorExterno: 0 }],
     });
     expect("atividades" in payload.declaracao.estabelecimentos[0]).toBe(false);
+  });
+
+  it.each([
+    { idAtividade: 30, valorInterno: null, valorExterno: 12000 },
+    { idAtividade: 1, valorInterno: null, valorExterno: null },
+  ])("recusa valores ausentes no payload fiscal: %j", (atividade) => {
+    expect(() => buildDeclaracaoPayload({
+      contribuinteCnpj: "10.111.222/0001-58", competencia: "2026-07", indicadorTransmissao: false,
+      atividades: [atividade],
+    })).toThrow(expect.objectContaining({ code: "PGDAS_TRATAMENTO_INVALIDO", status: 400 }));
   });
 });

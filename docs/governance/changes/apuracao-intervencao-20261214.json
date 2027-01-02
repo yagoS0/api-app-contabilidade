@@ -1,0 +1,30 @@
+{
+  "summary": "Intervenção extraordinária da apuração do Simples. Código eecdb2e, base bb5e2d2. Custódia por versão, preparação e lote, resposta e interface. Integração bloqueada.",
+  "risk": "high",
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "data",
+    "fiscal",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
+  "operationalImpact": "Seção 43.2 preservada. Confirmar ausência de movimento individualmente em linha com ambos os mercados explicitamente zerados, sem marcar automaticamente. Bloqueio de mês sem parcelas comprovadas e sem rateio. Sem ativação estruturada no destino.",
+  "rollback": "Suspender despachos e escritas antes de alterar modo. Preservar posições, auditoria e todas as migrations. Reconciliar versões e comandos sem reenvio automático. Não reintroduzir leitura indiscriminada de PDFs.",
+  "tests": [
+    "eecdb2e: governança 105/105, data-postgres, portal e ambos builds aprovados. Gates de API e web reprovados.",
+    "Catálogo e complementos deduplicados no SHA funcional: API 14883 aprovados, 2 falhos e 2 desativados de caracterização anterior. Web 7424 aprovados e 1 falho. Portal 1610 aprovados.",
+    "PostgreSQL 16 isolado, cinco ensaios em rollback, concorrência de reserva, 12 capturas locais. Sem aprovação remota."
+  ],
+  "humanDecisions": [
+    "Exceção expressa de 8 chamadas consumidas sem renovação. Apenas uma migration local aditiva da função sn_autorizar_leitura. Preservar as seis anteriores.",
+    "Autorizada confirmação Sem movimento por estabelecimento zerado e compatibilidade dos contratos de anexo e modo legado. Não integrar nem publicar."
+  ],
+  "blockers": [
+    "Autorização da circular e da sugestão de atividades históricas, recuperação de resposta HTTP e de modo sem evidência, paridade do lote e três falhas de testes."
+  ]
+}

@@ -1,3 +1,4 @@
+import { autorizarProvaGrupo, exigirGrupoEstabelecimentos } from './grupoEstabelecimentosPgdas.js';
 import { coordenarEscopoFs12, transacaoCoordenadaFs12 } from '../modules/fiscal/infrastructure/prisma/coordenacaoFs12.js';
 import { clienteLeituraFs12 } from './execucaoFs12.js';
 import { randomUUID } from 'node:crypto';
@@ -113,6 +114,7 @@ export function criarRuntimeFiscalFs12({db,cifraResposta,cifraEnvelope,stageResp
     const comandos=await db.fs12Comando.findMany({where:{...scope(entrada),...(entrada.comandoId?{id:entrada.comandoId}:{})},orderBy:{criadoEm:'desc'}});
     if (!comandos.length) return {ok:true,confirmada:false,estado:'DESCONHECIDA',mensagem:'Não há resposta local correlacionada. A consulta documental não libera reenvio.'};
     const comando=comandos[0];
+    await autorizarProvaGrupo({...scope(entrada),autorId:entrada.autorId,grupoEstabelecimentos:comando.esperado.preparacao?.formulario?.grupoEstabelecimentos},db);
     const encerrado=entrada.encerrarSemDespacho===true?await encerrarSemDespacho(comando,entrada.autorId):null;
     if(encerrado) return encerrado;
     try { await importar(comando); }
@@ -127,7 +129,14 @@ export function criarRuntimeFiscalFs12({db,cifraResposta,cifraEnvelope,stageResp
     if(!/^[a-zA-Z0-9_-]{16,100}$/.test(entrada.chaveIdempotencia)) fail();
     const comando=await db.fs12Comando.findUnique({where:{portalClientId_competencia_chaveIdempotencia:{...scope(entrada),chaveIdempotencia:entrada.chaveIdempotencia}}});
     if(!comando) return null;
-    if(comando.autorId!==entrada.autorId || comando.intencao!==entrada.intencao || comando.esperado.preparacao?.pedidoHash!==entrada.pedidoHash) fail();
+    const prep=comando.esperado.preparacao;
+    const formulario=prep?.formulario;
+    const pedidoHash=entrada.calculoId && ['TRANSMITIR','RETIFICAR'].includes(entrada.intencao)
+      ? hashCalculo({intencao:entrada.intencao,calculoId:entrada.calculoId,...(formulario?.grupoEstabelecimentos?{grupoEstabelecimentos:formulario.grupoEstabelecimentos,totaisEstabelecimentos:formulario.totaisEstabelecimentos,totaisConsolidados:formulario.totaisConsolidados}:{})})
+      : entrada.pedidoHash;
+    if(comando.portalClientId!==entrada.portalClientId || comando.competencia!==entrada.competencia
+      || comando.autorId!==entrada.autorId || comando.intencao!==entrada.intencao || prep?.pedidoHash!==pedidoHash) fail();
+    await autorizarProvaGrupo({...scope(entrada),autorId:entrada.autorId,grupoEstabelecimentos:formulario?.grupoEstabelecimentos},db);
     const result=await recuperar({...scope(entrada),autorId:entrada.autorId,comandoId:comando.id,encerrarSemDespacho:false});
     if(!result.calculoId && !result.confirmada) throw Object.assign(erroFs12('FS12_TENTATIVA_PENDENTE','A tentativa original permanece sem conclusão. Use a conciliação; nenhum reenvio foi realizado.',409),{comandoId:comando.id,tentativaId:comando.tentativaId});
     return {...result,comandoId:comando.id,tentativaId:comando.tentativaId};
@@ -140,6 +149,7 @@ export function criarRuntimeFiscalFs12({db,cifraResposta,cifraEnvelope,stageResp
     const congelado=copiar(entrada.provaPreparacao);
     const prepararNoServidor=async (pedido,tx)=>{
       const prep=pedido.preparacaoOriginal || congelado;
+      await exigirGrupoEstabelecimentos({...scope(pedido),autorId:entrada.autorId,grupoEstabelecimentos:prep?.formulario?.grupoEstabelecimentos},tx);
       await exigirOpcaoDaCompetencia(scope(pedido),tx,prep?.parametros?.regimeApuracao);
       if (!prep || hashCalculo(await contextoOrigemCalculo(scope(pedido),tx))!==hashCalculo(prep.contextoOrigem)) fail();
       if (pedido.prova.revisaoFs12!==prep.fs12.revisao || pedido.prova.contextoHash!==prep.fs12.contextoHash

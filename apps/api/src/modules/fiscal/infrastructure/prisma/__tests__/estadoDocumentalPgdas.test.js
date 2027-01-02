@@ -8,7 +8,7 @@ function fixture() {
       findUnique: jest.fn(async ({ where }) => rows.get(where.key)),
       findMany: jest.fn(async args => [...rows.values()].filter(r => r.key.startsWith(args.where.key.startsWith))) },
     companyMonthlyCircular: { findUnique: jest.fn(async () => null) }, apuracaoSnapshot: { findUnique: jest.fn(async () => null) },
-    guide: { findFirst: jest.fn(async () => null) }, entregaObrigacaoArquivo: { findFirst: jest.fn(async () => null) } };
+    guide: { findMany: jest.fn(async () => []) }, entregaObrigacaoArquivo: { findFirst: jest.fn(async () => null) } };
   return { db, rows };
 }
 test('replay preserva evidência e ator originais sem sobrescrever', async () => {

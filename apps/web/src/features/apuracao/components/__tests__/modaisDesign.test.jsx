@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { BatchProgressModal } from '../BatchProgressModal';
 import { FechamentoModal } from '../FechamentoModal';
 it('acompanhamento tem progresso acessível e saída sem nova transmissão',async()=>{const onClose=jest.fn();const api={getApuracaoBatch:jest.fn(async()=>({job:{status:'processing',totalEmpresas:2,okCount:1},items:[]}))};render(<BatchProgressModal api={api} jobId="1" onClose={onClose}/>);await screen.findByText('1/2 processadas');expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow','1');fireEvent.click(screen.getByRole('button',{name:'Continuar em segundo plano'}));expect(onClose).toHaveBeenCalledTimes(1);expect(api.getApuracaoBatch).toHaveBeenCalledTimes(1);});
@@ -11,8 +11,14 @@ it('recuar da confirmação preserva o cálculo e não transmite', async () => {
     transmitirFechamento: jest.fn(),
   };
   render(<FechamentoModal api={api} portalClientId="1" competencia="2026-09" razao="Teste" onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole('button', { name: /Calcular/ }));
-  fireEvent.click(await screen.findByRole('button', { name: /Apurar\/Transmitir/ }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /Calcular/ })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: /Calcular/ }));
+  await waitFor(() => {
+    expect(api.calcularFechamento).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/R\$\s*6,00/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Apurar\/Transmitir/ })).toBeEnabled();
+  });
+  fireEvent.click(screen.getByRole('button', { name: /Apurar\/Transmitir/ }));
   fireEvent.change(await screen.findByLabelText('Competência para confirmar'), { target: { value: '2026-09' } });
   fireEvent.click(screen.getByRole('button', { name: 'Voltar à conferência' }));
   expect(screen.queryByLabelText('Competência para confirmar')).not.toBeInTheDocument();

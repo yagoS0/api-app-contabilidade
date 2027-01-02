@@ -113,3 +113,14 @@ describe("marcarSemFaturamento", () => {
     expect(prisma.companyMonthlyCircular.create).not.toHaveBeenCalled();
   });
 });
+
+test.each(['changed','cas','same'])('005 automatic zero declaration is version bound: %s',async mode=>{
+ const current={id:'c',updatedAt:new Date(),pgdasNumeroDeclaracao:mode==='changed'?'B':'A',pgdasDeclaracaoFileId:'file-A',receitaBruta:0,dasTotal:0};
+ prisma.companyMonthlyCircular.findUnique.mockResolvedValue(current);
+ prisma.companyMonthlyCircular.updateMany=jest.fn(async()=>({count:mode==='cas'?0:1}));
+ const result=await marcarSemFaturamento({...BASE,origem:'extrato_pgdas_zerado',versaoFiscal:{numeroDeclaracao:'A',pgdasDeclaracaoFileId:'file-A'}});
+ expect(result.ok).toBe(mode==='same');if(mode!=='same')expect(result.error).toBe('DECLARACAO_ALTERADA');
+ expect(prisma.companyMonthlyCircular.update).not.toHaveBeenCalled();expect(prisma.companyMonthlyCircular.create).not.toHaveBeenCalled();
+ if(mode==='changed')expect(prisma.companyMonthlyCircular.updateMany).not.toHaveBeenCalled();
+ else expect(prisma.companyMonthlyCircular.updateMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({pgdasNumeroDeclaracao:'A',pgdasDeclaracaoFileId:'file-A',updatedAt:current.updatedAt,receitaBruta:0,dasTotal:0})}));
+});

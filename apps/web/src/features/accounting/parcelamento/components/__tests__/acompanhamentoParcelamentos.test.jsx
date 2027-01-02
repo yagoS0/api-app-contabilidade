@@ -57,3 +57,27 @@ test("troca de empresa fecha cadastro e descarta resultado de consulta anterior"
   rerender(<AcompanhamentoParcelamentos companyId="c3" api={api} />);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test.each([
+  ["DIVERGENTE", "TOTAL_DIVERGENTE", "alert", /Confira o total pago/],
+  ["NAO_LOCALIZADO", null, "status", /Pagamento não localizado/],
+  ["CONFIRMADO", null, "status", /Pagamento confirmado/],
+  [undefined, null, "alert", /sem confirmação/],
+])("consulta individual de pagamento comunica %s", async (status, motivo, role, texto) => {
+  const value = { ...dados(), itens: [{ id: "p", parcelaId: "p", estado: "CONSULTAR_PAGAMENTO", tipo: "PARCMEI" }] };
+  const api = { getAcompanhamentoParcelamentos: async () => value, consultarPagamentoParcela: async () => ({
+    ok: true, pago: status === "CONFIRMADO", status, motivo, message: "conteúdo interno",
+  }) };
+  render(<AcompanhamentoParcelamentos companyId="c" api={api} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Consultar pagamento" }));
+  await waitFor(() => expect(screen.getByRole(role)).toHaveTextContent(texto));
+  expect(document.body).not.toHaveTextContent("conteúdo interno");
+});
+
+test("intervalo mantém divergência pendente e data em Brasília", async () => {
+  const value={ ...dados(), itens:[{ id:"p", parcelaId:"p", estado:"CONSULTAR_PAGAMENTO", tipo:"PARCMEI" }] };
+  const api={ getAcompanhamentoParcelamentos:async()=>value, consultarPagamentoParcela:async()=>({ ok:false, skipped:"intervalo_minimo", consultadoEm:"2026-09-24T01:30:00Z", resultadoAnterior:"DIVERGENTE", motivo:"PRINCIPAL_DIVERGENTE", proximaConsultaEm:"2026-09-25T01:30:00Z" }) };
+  render(<AcompanhamentoParcelamentos companyId="c" api={api} />);
+  fireEvent.click(await screen.findByRole("button",{name:"Consultar pagamento"}));
+  await waitFor(()=>expect(screen.getByRole("alert")).toHaveTextContent(/23\/09\/2026.*divergente.*principal.*24\/09\/2026/i));
+});

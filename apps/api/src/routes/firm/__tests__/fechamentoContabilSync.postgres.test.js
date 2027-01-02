@@ -47,7 +47,7 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
     clientId = randomUUID(); second = new PrismaClient();
     await prisma.portalClient.create({ data: { id: clientId, cnpj: CNPJ_DATAS, razao: 'FECHAMENTO SYNC SINTETICO' } });
     tenantBaseline = await second.portalClient.findUnique({ where: { id: clientId } });
-    user = await prisma.user.create({ data: { email: randomUUID() + '@example.invalid', passwordHash: 'synthetic', role: 'user', accountType: 'FIRM' } });
+    user = await prisma.user.create({ data: { email: randomUUID() + '@example.invalid', passwordHash: 'synthetic', role: 'user', accountType: 'FIRM', status:'active' } });
     await prisma.companyFirmAccess.create({ data: { companyId: clientId, userId: user.id, role: 'ACCOUNTANT', status: 'ACTIVE' } });
     await prisma.portalSyncState.create({ data: { clientId, lastCursor: 10n } });
     invoice = await upsertPortalInvoiceSafe({ clientId, data: { type: 'NFSE', status: 'EMITIDA',
