@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { AlertaErro, Chip } from "../../components/ui";
 import { baixarBlob } from "../../lib/baixarBlob";
@@ -143,7 +143,7 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
   const [lote, setLote] = useState(null);
   const [emitindo, setEmitindo] = useState(false);
   const [erroEmissao, setErroEmissao] = useState(null);
-  const [emissaoNegada, setEmissaoNegada] = useState(false);
+  const [emissaoNegada, setEmissaoNegada] = useState(null);
   const [desatualizado, setDesatualizado] = useState(false);
   const [reconhecido, setReconhecido] = useState(false);
 
@@ -152,11 +152,11 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
   if (contextoRef.current.companyId !== companyId) {
     contextoRef.current = { companyId, versao: 0, ocupado: false };
   }
-  useEffect(() => () => { contextoRef.current.versao += 1; }, []);
+  useLayoutEffect(() => () => { contextoRef.current.versao += 1; }, []);
 
-  function iniciarOperacao() {
+  function iniciarOperacao({ somenteLeitura = false } = {}) {
     const contexto = contextoRef.current;
-    if (contexto.ocupado || emissaoNegada || desatualizado) return null;
+    if (contexto.ocupado || (!somenteLeitura && (emissaoNegada || desatualizado))) return null;
     contexto.ocupado = true;
     const versao = ++contexto.versao;
     return {
@@ -238,14 +238,14 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
 
   useEffect(() => {
     limparDados();
-    setEmissaoNegada(false);
+    setEmissaoNegada(null);
   }, [companyId]);
 
   function interromperAcesso() {
     contextoRef.current.versao += 1;
     contextoRef.current.ocupado = false;
     limparDados();
-    setEmissaoNegada(true);
+    setEmissaoNegada("acesso");
     setErro({ acessoLoteInterrompido: true });
   }
 
@@ -342,6 +342,7 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
     contextoRef.current.versao += 1;
     contextoRef.current.ocupado = false;
     setEmitindo(false);
+    setConfirmando(false);
     const escolhido = evento.target.files?.[0] || null;
     setDesatualizado(false);
     setArquivo(escolhido);
@@ -448,12 +449,12 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
     return true;
   }
 
-  async function revalidarLeitura(err, operacao) {
+  async function revalidarLeitura(err, operacao, origem = "emissao") {
     if (err.status === 401) {
       interromperAcesso();
       return;
     }
-    setEmissaoNegada(true);
+    setEmissaoNegada(origem);
     try {
       // Antes de criar o lote, a única prova de leitura é uma nova
       // conferência autorizada da mesma planilha. Nunca repetir /emissao.
@@ -474,9 +475,41 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
         interromperAcesso();
         return;
       }
+      setDesatualizado(false);
       setLote(atual);
     } catch {
       if (operacao.atual()) interromperAcesso();
+    }
+  }
+
+  async function baixarDanfse(linha) {
+    const contexto = contextoRef.current;
+    if (contexto.ocupado || contexto.companyId !== companyId) return;
+    const versao = contexto.versao;
+    const atual = () => contextoRef.current === contexto && contexto.versao === versao;
+    try {
+      const blob = await api.fetchDanfseBlob(companyId, linha.serviceInvoiceId);
+      if (!atual()) return;
+      const base = String(linha.rpsNumero || linha.serviceInvoiceId).replace(/[^\w.-]/g, "");
+      baixarBlob(blob, `danfse-${base || "nota"}.pdf`);
+    } catch (err) {
+      if (!atual()) return;
+      if (err?.status === 401) return interromperAcesso();
+      if (err?.status !== 403) throw err;
+      // Invalida também outros PDFs em trânsito. Só o GET do relatório pode
+      // restabelecer a leitura, sem reabilitar comandos fiscais.
+      const operacao = iniciarOperacao({ somenteLeitura: true });
+      if (!operacao) return;
+      // A invalidação também torna obsoletos o progresso e o finally da consulta pendente.
+      pararRef.current = true;
+      setProgresso(null);
+      setFase("ocioso");
+      setEmitindo(true);
+      try {
+        await revalidarLeitura(err, operacao, "danfse");
+      } finally {
+        if (operacao.atual()) { operacao.finalizar(); setEmitindo(false); }
+      }
     }
   }
 
@@ -725,10 +758,12 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
               precisa existir —, e nunca enquanto a consulta em série ainda está correndo. */}
           {erroEmissao ? <AlertaErro erro={erroEmissao} /> : null}
 
-          {emissaoNegada && <p role="alert">Emissão não autorizada. A consulta permanece disponível.</p>}
+          {emissaoNegada && <p role="alert">{emissaoNegada === "danfse"
+            ? "Download do DANFSe não autorizado. Apenas a consulta está disponível."
+            : "Emissão não autorizada. A consulta permanece disponível."}</p>}
           {lote ? (
             <RelatorioDoLote
-              companyId={companyId}
+              aoBaixarDanfse={baixarDanfse}
               lote={lote}
               reconhecido={reconhecido}
               emissaoNegada={emissaoNegada}
@@ -1041,7 +1076,7 @@ function BlocoDeEmissao({
  * ⚠ Sem `serviceInvoiceId` a linha NÃO virou nota (recusada, não tentada), e aí não há o que
  * baixar. O traço diz isso; um botão desabilitado sugeriria que existe um PDF esperando.
  */
-function BotaoDanfseDaLinha({ linha, companyId }) {
+function BotaoDanfseDaLinha({ linha, aoBaixarDanfse }) {
   const [estado, setEstado] = useState({ fase: "ocioso", erro: null });
   /**
    * ⚠⚠ O DESFECHO DECIDE, NÃO A PRESENÇA DO id (31/08/2026).
@@ -1060,11 +1095,7 @@ function BotaoDanfseDaLinha({ linha, companyId }) {
   async function baixar() {
     setEstado({ fase: "gerando", erro: null });
     try {
-      const blob = await api.fetchDanfseBlob(companyId, linha.serviceInvoiceId);
-      // ⚠ O nome leva o número da NOTA, não o da linha da planilha: é o número que o cliente vai
-      // procurar depois, e o da linha não significa nada fora desta tela.
-      const base = String(linha.rpsNumero || linha.serviceInvoiceId).replace(/[^\w.-]/g, "");
-      baixarBlob(blob, `danfse-${base || "nota"}.pdf`);
+      await aoBaixarDanfse(linha);
       setEstado({ fase: "ocioso", erro: null });
     } catch (err) {
       // ⚠⚠ A RECUSA CHEGA NOMEADA. `danfse_sem_qrcode` (503) é um DANFSe que não vale como
@@ -1087,7 +1118,7 @@ function BotaoDanfseDaLinha({ linha, companyId }) {
   );
 }
 
-function RelatorioDoLote({ companyId, lote, reconhecido, ocupado: solicitando, emissaoNegada, desatualizado, aoRetomar, aoRetentar }) {
+function RelatorioDoLote({ aoBaixarDanfse, lote, reconhecido, ocupado: solicitando, emissaoNegada, desatualizado, aoRetomar, aoRetentar }) {
   const resumo = resumoDaEmissao(lote);
   const ocupado = solicitando || lote.ativo === true || (lote.ativo == null && lote.semProgresso !== 30 && (resumo.enviando > 0
     || (aindaCorrendo(lote) && (!reconhecido || resumo.naoTentadas > 0))));
@@ -1285,7 +1316,7 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado: solicitando, e
                       aqui carimbaria de fato o que nunca aconteceu. */}
                   <td>{fmtDataHora(l.tentadaEm)}</td>
                   <td>{observacaoDaLinha(l, lote)}</td>
-                  <td><BotaoDanfseDaLinha linha={l} companyId={companyId} /></td>
+                  <td><BotaoDanfseDaLinha linha={l} aoBaixarDanfse={aoBaixarDanfse} /></td>
                 </tr>
               );
             })}

@@ -91,7 +91,7 @@ function planilha(linhas) {
   return XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
 }
 
-function app({ mestre = false, visita = false, log = null } = {}) {
+function app({ mestre = false, visita = false, log = null, resolverCompanyId = async () => "company-legada-1" } = {}) {
   const a = express();
   a.use(express.json());
   a.use((req, _res, next) => {
@@ -101,7 +101,7 @@ function app({ mestre = false, visita = false, log = null } = {}) {
   });
   a.use(
     "/client/companies/:companyId/nfse/lote",
-    createNfseLoteRouter({ log, ensureAuthorized: sessao, resolverCompanyId: async () => "company-legada-1" })
+    createNfseLoteRouter({ log, ensureAuthorized: sessao, resolverCompanyId })
   );
   return a;
 }
@@ -401,6 +401,24 @@ describe("⚠⚠ retentar — o servidor recusa reemitir o que já virou nota", 
       expect(adquirirExclusao).not.toHaveBeenCalled();
       expect(mockIssue).not.toHaveBeenCalled();
     });
+
+  test.each(["", "/lote-1/retomar", "/lote-1/retentar"])("empresa existente e ausente têm a mesma negativa auditada antes da resolução (%s)", async caminho => {
+    const log = { warn: jest.fn() };
+    const resolverCompanyId = jest.fn(async id => id === "pc-1" ? "company-legada-1" : null);
+    mockPrisma.companyClientUser.findUnique.mockResolvedValue(null);
+    for (const empresaPortalId of ["pc-1", "ausente"]) {
+      const envio = request(app({ mestre: true, log, resolverCompanyId }))
+        .post(BASE.replace("pc-1", empresaPortalId) + "/emissao" + caminho);
+      const resposta = await (caminho ? envio.send({ versao: "anterior" }) : envio.attach("arquivo", planilha([LINHA_OK]), "teste.xlsx"));
+      expect(resposta.status).toBe(403);
+      expect(resposta.body).toEqual({ error: "emissao_cliente_nao_autorizada" });
+      expect(log.warn).toHaveBeenCalledWith({ usuarioId: "u-1", empresaPortalId,
+        acao: "/emissao" + caminho.replace("/lote-1", "/:loteId"), motivo: "emissao_cliente_nao_autorizada" }, expect.any(String));
+    }
+    expect(resolverCompanyId).not.toHaveBeenCalled();
+    expect(mockGate).not.toHaveBeenCalled();
+    expect(mockIssue).not.toHaveBeenCalled();
+  });
 
   it("a última linha já foi emitida — 409 para versão antiga e 422 para a atual", async () => {
     const banco = semear({ ...LOTE_BASE, totalLinhas: 1 }, [linhaDoLote(2, "nao_tentada")]);

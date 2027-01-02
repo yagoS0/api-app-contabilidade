@@ -215,10 +215,10 @@ export function createRealApi() {
     // O preço é não ter o refresh single-flight — por isso o 401 é traduzido para o MESMO
     // `ApiError(401, "unauthorized")` que o resto do app já sabe ler.
     async fetchDanfseBlob(companyId, notaId) {
-      const { accessToken } = lerSessao();
+      const { accessToken, user } = lerSessao();
       const res = await fetchCru(
         `/client/companies/${encodeURIComponent(companyId)}/notas/${encodeURIComponent(notaId)}/danfse`,
-        { method: "GET" },
+        { method: "GET", cache: "no-store" },
         accessToken
       );
       if (!res.ok) {
@@ -234,7 +234,14 @@ export function createRealApi() {
         err.motivo = corpo?.motivo ?? null;
         throw err;
       }
-      return res.blob();
+      const blob = await res.blob();
+      // A renovação de tokens preserva o usuário da sessão. Logout ou nova
+      // autenticação durante a leitura invalidam o documento recebido.
+      const atual = lerSessao();
+      if (atual.user !== user || (accessToken && !atual.accessToken)) {
+        throw new ApiError(401, "session_expired");
+      }
+      return blob;
     },
 
     // O ZIP COM OS DANFSe DE VÁRIAS NOTAS — `GET /client/companies/:id/invoices/danfse/bulk`.
@@ -581,7 +588,7 @@ export function createRealApi() {
     // --- O LOTE POR PLANILHA: baixar o modelo e conferir o preenchido ------------------------
     //
     // ⚠⚠ **NENHUMA DAS DUAS EMITE NADA.** Uma baixa um .xlsx; a outra manda a planilha preenchida
-    // e recebe as linhas CLASSIFICADAS. A emissão em lote é fase seguinte e não existe nesta tela.
+    // e recebe as linhas CLASSIFICADAS. Os comandos fiscais ficam no bloco de emissão abaixo.
     //
     // Contrato lido em `apps/api/src/routes/nfseLoteRoutes.js` (não deduzido):
     //   GET  /client/companies/:companyId/nfse/lote/modelo   -> o .xlsx cru
@@ -682,7 +689,7 @@ export function createRealApi() {
     //   POST /client/companies/:id/nfse/lote/emissao/:loteId/retentar -> 202 {lote, retentativa}
     //                                                                   422 `nada_a_retentar`
     //
-    // ⚠ Com `INTEGRACAO_NFSE_LOTE` desligada as três respondem **503 `emissao_lote_desligada`**, e
+    // ⚠ Com `INTEGRACAO_NFSE_LOTE` desligada as quatro respondem **503 `emissao_lote_desligada`**, e
     // essa recusa é NOMEADA — ou seja, o fallback do mock **não a engole** (ver `api/index.js`).
 
     /**

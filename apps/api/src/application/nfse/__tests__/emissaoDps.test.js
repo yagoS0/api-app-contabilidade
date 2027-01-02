@@ -86,7 +86,7 @@ import { NfseService } from "../NfseService.js";
 import { fingerprintConfirmacaoEmissao } from '../fingerprintConfirmacaoEmissao.js';
 import { prepararDadosFiscaisDoCliente } from '../preparacaoFiscalDoCliente.js';
 import { NfseRepository } from '../../../infrastructure/db/NfseRepository.js';
-import { criarOuReconhecerLote, processarLoteEmissao, DESFECHO_LINHA } from '../lote/emissaoLote.js';
+import { criarOuReconhecerLote, processarLoteEmissao, DESFECHO_LINHA, MODO } from '../lote/emissaoLote.js';
 
 const log = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
 
@@ -204,12 +204,13 @@ test('competência mensal com mudança de regime no mês recusa antes de reserva
   expect(postMock).not.toHaveBeenCalled();
 });
 
-test('lote persistido em JSON passa pelo serviço real e conserva o dia no XML, sem reemitir', async () => {
+async function prepararLoteDeUmaLinha() {
   montarCenario();
   let lote;
   let linha;
   const bancoLote = {
     serviceInvoice: {
+      findMany: jest.fn(async () => [{ id: "original", status: "cancelled" }]),
       findUnique: jest.fn(async ({ where }) => {
         const reserva = prisma.serviceInvoice.create.mock.calls[0][0].data;
         if (where.id !== "inv-1" || where.companyId !== reserva.companyId) return null;
@@ -243,6 +244,29 @@ test('lote persistido em JSON passa pelo serviço real e conserva o dia no XML, 
   };
   await criarOuReconhecerLote({ prisma: bancoLote, companyId: PAYLOAD_BASE.companyId,
     linhasProntas: [{ numero: 2, dados: PAYLOAD_BASE }] });
+  return { bancoLote, lote, linha };
+}
+
+test.each([false, true])("período indisponível no serviço real não envia nem reserva em lote (cancelada=%s)", async cancelada => {
+  const { bancoLote, lote, linha } = await prepararLoteDeUmaLinha();
+  prisma.apuracao.findUnique.mockRejectedValueOnce(new Error("indisponível"));
+  if (cancelada) Object.assign(linha, { desfecho: "emitida", serviceInvoiceId: "original", rpsNumero: "42", rpsSerie: "1" });
+  const emitir = jest.fn(NfseService.issue);
+  const resultado = await processarLoteEmissao({ prisma: bancoLote, loteId: lote.id, companyId: lote.companyId,
+    emitir, log, modo: cancelada ? MODO.RETENTATIVA : MODO.RETOMADA });
+  expect(emitir).toHaveBeenCalledTimes(1);
+  expect(emitir.mock.calls[0][0].retryInvoiceId).toBeNull();
+  expect(resultado.linhas[0]).toMatchObject({ desfecho: "recusada_nossa", camada: "NOSSA", codigo: "NFSE_PERIODO_INDISPONIVEL" });
+  expect(linha.serviceInvoiceId ?? null).toBeNull();
+  expect(linha.rpsNumero ?? null).toBeNull();
+  expect(__tx.$queryRaw).not.toHaveBeenCalled();
+  expect(prisma.serviceInvoice.create).not.toHaveBeenCalled();
+  expect(prisma.serviceInvoice.update).not.toHaveBeenCalled();
+  expect(postMock).not.toHaveBeenCalled();
+});
+
+test('lote persistido em JSON passa pelo serviço real e conserva o dia no XML, sem reemitir', async () => {
+  const { bancoLote, lote, linha } = await prepararLoteDeUmaLinha();
   expect(linha.dados.competencia).toBe('2026-01-23T00:00:00.000Z');
   const executar = () => processarLoteEmissao({ prisma: bancoLote, loteId: lote.id,
     companyId: PAYLOAD_BASE.companyId, emitir: NfseService.issue, log });

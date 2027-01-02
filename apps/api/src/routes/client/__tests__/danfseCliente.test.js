@@ -94,6 +94,44 @@ beforeEach(() => {
 });
 
 describe("quem alcança a porta", () => {
+  it("mestre sem vínculo não alcança o PDF e o vínculo de cliente ativo autoriza leitura", async () => {
+    const mestre = { id: "mestre", role: "admin", accountType: "FIRM" };
+    expect((await baixar(mestre)).status).toBe(403);
+    expect(gerarDanfseDaNota).not.toHaveBeenCalled();
+    cenario.clientLink = { status: "ACTIVE", role: "CLIENT_USER" };
+    expect((await baixar(mestre)).status).toBe(200);
+  });
+
+  it("visita exige autorização vigente da carteira", async () => {
+    const visitante = { id: "contador", role: "contador", accountType: "FIRM", podeAbrirPortalDoCliente: true };
+    cenario.firmLink = { status: "ACTIVE" };
+    expect((await baixar(visitante)).status).toBe(200);
+    cenario.firmLink.status = "INACTIVE";
+    expect((await baixar(visitante)).status).toBe(403);
+    expect(gerarDanfseDaNota).toHaveBeenCalledTimes(1);
+  });
+
+  it("a troca de identidade durante a geração impede a entrega", async () => {
+    const cliente = usuarioCliente();
+    gerarDanfseDaNota.mockImplementationOnce(async () => {
+      cliente.id = "outro";
+      return { pdf: Buffer.from("%PDF"), nomeArquivo: "restrito.pdf" };
+    });
+    const resposta = await baixar(cliente);
+    expect(gerarDanfseDaNota).toHaveBeenCalledTimes(1);
+    expect(resposta.status).toBe(403);
+  });
+
+  it("revogação durante a geração não entrega PDF", async () => {
+    gerarDanfseDaNota.mockImplementationOnce(async () => {
+      cenario.clientLink = null;
+      return { pdf: Buffer.from("%PDF"), nomeArquivo: "restrito.pdf" };
+    });
+    const resposta = await baixar(usuarioCliente());
+    expect(gerarDanfseDaNota).toHaveBeenCalledTimes(1);
+    expect(resposta.status).toBe(403);
+    expect(resposta.headers["content-type"]).not.toContain("application/pdf");
+  });
   it("membro ATIVO baixa o PDF — o piso é o mesmo das outras rotas financeiras (sem `minRole`)", async () => {
     const r = await baixar(usuarioCliente("FINANCEIRO"));
     expect(r.status).toBe(200);

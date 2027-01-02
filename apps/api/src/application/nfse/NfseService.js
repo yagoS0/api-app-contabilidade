@@ -2060,8 +2060,17 @@ export class NfseService {
       const portalPeriodo = await prisma.portalClient.findUnique({ where: { companyId: company.id }, select: { id: true } });
       if (!portalPeriodo) throw new Error('Cadastro fiscal indisponível para conferir o período.');
       periodoDaEmissao = await situacaoDoPeriodo(prisma, { portalClientId: portalPeriodo.id, competencia: data.competencia || new Date() });
-    } catch (error) {
-      return recusaAntesDeEscrever(Object.assign(new Error('Não foi possível conferir fechamento e apuração. Atualize a prévia antes de emitir.'), { code: 'NFSE_PERIODO_INDISPONIVEL' }), 'competência');
+    } catch {
+      // Esta consulta precede a reserva, inclusive ao reemitir uma nota cancelada.
+      const codigo = "NFSE_PERIODO_INDISPONIVEL";
+      log.error({ companyId: company.id, code: codigo, camada: CAMADA.NOSSA },
+        "NFS-e: emissão recusada antes de reservar numeração (competência)");
+      return {
+        status: STATUS.FALHA_ENVIO, camada: CAMADA.NOSSA, codigo,
+        message: "Não foi possível conferir fechamento e apuração. Atualize a prévia antes de emitir.",
+        correcao: "Atualize a prévia antes de emitir.",
+        antesDoPost: true, numeroReutilizavel: true, nfse: null,
+      };
     }
 
     // ── 2. NUMERAÇÃO: RESERVA TRANSACIONAL ───────────────────────────────────────────────

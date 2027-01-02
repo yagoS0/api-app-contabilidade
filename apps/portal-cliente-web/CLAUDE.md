@@ -104,7 +104,7 @@ src/
                           `lib/impostosDaNota.js`   - quais campos de imposto a nota LEVA (e envia)
                           `lib/tomadoresEmitidos.js`- a memória de tomadores, do lado da TELA
                           `SeletorTomador.jsx`      - a busca "encontra, nunca escolhe"
-    lote/               - planilha de emissão em lote: modelo, leitura e CONFERÊNCIA (⚠ NÃO emite)
+    lote/               - conferência, emissão, relatório e retomada de lotes. Retentativa explícita com novo número para canceladas confirmadas. Downloads exigem leitura vigente.
     guias/              - guias + linha digitável
     fiscal/             - situação fiscal (SITFIS): a tabela que o escritório já salvou
                           ⚠ SÓ LEITURA, e o piso é CLIENT_ADMIN — ver a seção própria

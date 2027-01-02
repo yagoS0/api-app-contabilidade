@@ -8,12 +8,13 @@
 //   `POST /leitura`                   lê e classifica. ⚠ Continua sem gravar e sem emitir nada.
 //   `POST /emissao`                   ⚠⚠ EMITE NOTA FISCAL EM SÉRIE.
 //   `GET  /emissao/:loteId`           o relatório (polling).
-//   `POST /emissao/:loteId/retomar`   ⚠⚠ EMITE — as linhas DEPOIS da indeterminada.
-//   `POST /emissao/:loteId/retentar`  ⚠⚠ EMITE — as linhas cujo desfecho PROVA que não existe nota.
+//   `POST /emissao/:loteId/retomar`   pode emitir linhas ainda não tentadas após a parada.
+//   `POST /emissao/:loteId/retentar`  pode emitir linhas não tentadas, recusas elegíveis
+//     e notas com cancelamento confirmado, estas com nova numeração.
+// Retomar e retentar conferem a versão do relatório e preservam resultados indeterminados.
 //
-// ⚠⚠ AS TRÊS ÚLTIMAS NASCEM DESLIGADAS por `INTEGRACAO_NFSE_LOTE`, e a recusa é do SERVIDOR (503
-// nomeado), não da tela. Uma tela que emite em série não pode chegar à produção ligada por acidente
-// de deploy.
+// O servidor recusa os três comandos fiscais e o relatório com 503
+// `emissao_lote_desligada` quando `INTEGRACAO_NFSE_LOTE` está desligada.
 //
 // ─── ONDE ESTÁ MONTADO (19/08/2026) ─────────────────────────────────────────────────────────────
 //
@@ -21,7 +22,7 @@
 //     router.use(
 //       "/companies/:companyId/nfse/lote",
 //       requireClientCompanyAccess(),
-//       createNfseLoteRouter({ log, resolverCompanyId: resolveLegacyCompanyId })
+//       createNfseLoteRouter({ log, ensureAuthorized, resolverCompanyId: resolveLegacyCompanyId })
 //     );
 //
 // ⚠⚠ **`resolverCompanyId` NÃO É OPCIONAL NA PRÁTICA, E A AUSÊNCIA DELE É SILENCIOSA.** O
@@ -37,14 +38,11 @@
 // todo mundo, e ninguém acha isso testando. É a mesma família do `legacyCompanySelect`.
 //
 // O padrão é a IDENTIDADE para quem montar este router num caminho que já fale o id legado (é o
-// caso do teste da própria fábrica). ⚠ **Só o escopo da MEMÓRIA muda** — o portão de acesso
-// continua sendo `requireClientCompanyAccess()` sobre o id do PATH, sempre.
+// caso do teste da própria fábrica). A memória e o lote usam a Company legada.
 //
-// ⚠ **`requireClientCompanyAccess()` SEM `minRole`, e é decisão, não descuido.** Estas rotas não
-// emitem: baixar um modelo e conferir uma planilha são LEITURA, e o piso das rotas financeiras do
-// cliente é "membro ativo" — é o mesmo raciocínio já registrado para o DANFSe do cliente. O portão
-// de emissão (`ensureEmissaoNfseAutorizada`, que exige `CLIENT_ADMIN` **e** a liberação do
-// contador) é da EMISSÃO, e vai na rota que emitir — na fase seguinte, não nesta.
+// O middleware comum admite leitura. Cada comando fiscal exige vínculo atual de cliente
+// no PortalClient do path, inclusive para o mestre, papel de emissão e liberação da empresa.
+// A execução revalida a sessão e a autorização por linha e antes da transmissão.
 //
 // ⚠ O `companyId` vem do PATH, sempre. Nenhuma destas rotas aceita empresa vinda do corpo: foi
 // exatamente `{...body, companyId}` invertido que produziu o furo de multi-tenancy medido na F1 do
@@ -111,7 +109,7 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
   }
 
   // O OWNER sintético do mestre não comprova vínculo no Portal.
-  async function autorizarLeitura(req, res) {
+  async function autorizarVinculo(req, res, { emissao = false } = {}) {
     const userId = req.auth?.user?.id;
     if (!userId) {
       auditarNegativa(req, "sessao_ausente");
@@ -119,11 +117,15 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
       return false;
     }
     const visita = req.access?.visitaDoEscritorio === true;
+    if (emissao && (visita || req.visitaDoEscritorio || req.auth.user.podeAbrirPortalDoCliente)) {
+      return negarEmissao(req, res);
+    }
     const tabela = visita ? prisma.companyFirmAccess : prisma.companyClientUser;
     const vinculo = await tabela.findUnique({
       where: { companyId_userId: { companyId: String(req.params.companyId), userId } }, select: { status: true },
     });
     if (vinculo?.status === "ACTIVE" && (!visita || req.auth.user.podeAbrirPortalDoCliente === true)) return true;
+    if (emissao) return negarEmissao(req, res);
     auditarNegativa(req, "leitura_nao_autorizada");
     res.status(403).json({ error: "forbidden" });
     return false;
@@ -160,7 +162,7 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
    * nomeada**, e nada é aplicado.
    */
   router.post("/leitura", upload.single("arquivo"), async (req, res) => {
-    if (!(await autorizarLeitura(req, res))) return;
+    if (!(await autorizarVinculo(req, res))) return;
     // ⚠ O id do PATH é o que o portão já autorizou. A memória de tomadores fala outro id — ver o
     // cabeçalho deste arquivo. A tradução acontece AQUI e não muda o escopo de acesso.
     const idDoPath = String(req.params.companyId || "");
@@ -303,6 +305,7 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
    */
   router.post("/emissao", upload.single("arquivo"), async (req, res) => {
     if (recusarSeDesligada(res)) return;
+    if (!(await autorizarVinculo(req, res, { emissao: true }))) return;
 
     const idDoPath = String(req.params.companyId || "");
     const companyId = resolverCompanyId ? await resolverCompanyId(idDoPath) : idDoPath;
@@ -387,6 +390,10 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
     }
     const autorizar = autorizacao(req, companyId);
     if (await autorizar()) return true;
+    return negarEmissao(req, res);
+  }
+
+  function negarEmissao(req, res) {
     auditarNegativa(req, "emissao_cliente_nao_autorizada");
     res.status(403).json({ error: "emissao_cliente_nao_autorizada" });
     return false;
@@ -453,7 +460,7 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
   function existente(modo) {
     return async (req, res) => {
       if (recusarSeDesligada(res)) return;
-      if (!modo && !(await autorizarLeitura(req, res))) return;
+      if (!(await autorizarVinculo(req, res, { emissao: Boolean(modo) }))) return;
       const idDoPath = String(req.params.companyId || "");
       const companyId = resolverCompanyId ? await resolverCompanyId(idDoPath) : idDoPath;
       if (!companyId) return res.status(404).json({ error: "company_not_found" });

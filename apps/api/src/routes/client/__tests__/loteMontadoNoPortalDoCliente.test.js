@@ -54,7 +54,7 @@ describe("⚠⚠ o id da MEMÓRIA é resolvido; o do ACESSO é o do path", () =>
   });
 });
 
-describe("⚠ o portão: LEITURA, sem `minRole` — e nenhum portão de emissão", () => {
+describe("Montagem comum às leituras e aos comandos fiscais do lote", () => {
   const bloco = blocoDaMontagem();
 
   it("entra com `requireClientCompanyAccess()` sem papel mínimo", () => {
@@ -62,7 +62,7 @@ describe("⚠ o portão: LEITURA, sem `minRole` — e nenhum portão de emissão
     expect(bloco).not.toMatch(/requireClientCompanyAccess\("/);
   });
 
-  it("⚠⚠ o portão de EMISSÃO não entra aqui — ele é da emissão, que é fase seguinte", () => {
+  it("o portão fiscal fica nos três comandos de emissão do router, preservando as leituras", () => {
     expect(bloco).not.toContain("ensureEmissaoNfseAutorizada");
     expect(bloco).not.toContain("NfseService");
   });

@@ -1,11 +1,14 @@
 import { StrictMode } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { LotePlanilhaPage } from "../LotePlanilhaPage";
+import { baixarBlob } from "../../../lib/baixarBlob";
+
+jest.mock("../../../lib/baixarBlob", () => ({ baixarBlob: jest.fn() }));
 
 // Transporte HTTP substituído; parsing, ApiError e métodos de realApi são reais.
 jest.mock("../../../api", () => ({ api: require("../../../api/real/realApi").createRealApi() }));
 jest.mock("../../../api/sessionStore", () => ({
-  lerSessao: () => ({ accessToken: "token-isolado" }),
+  lerSessao: jest.fn(() => ({ accessToken: "token-isolado" })),
   definirTokens: jest.fn(), limparSessao: jest.fn(),
 }));
 
@@ -30,6 +33,7 @@ let loteInicial, planoInicial, respostaRetry, respostaPolling, poll;
 const fetchOriginal = global.fetch;
 
 beforeEach(() => {
+  baixarBlob.mockClear();
   loteInicial = antigo(); planoInicial = undefined; respostaRetry = responder(422, recusa()); poll = null;
   respostaPolling = responder(200, { lote: antigo() });
   jest.spyOn(global, "setInterval").mockImplementation(fn => { poll = fn; return 123; });
@@ -369,6 +373,90 @@ test.each([422, 202])("resposta tardia %s não atravessa troca de empresa e reto
   await act(async () => aguardar.resolver(responder(status, status === 422 ? recusa() : { lote: antigo() })));
   expect(document.querySelector('[data-emissao="relatorio"]')).toBeNull();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+function selecionarArquivo(nome) {
+  const campo = screen.getByLabelText(/Planilha \(.xlsx\)/);
+  campo.focus();
+  fireEvent.change(campo, { target: { files: [new File(["fixture"], nome)] } });
+}
+
+test("a confirmação por teclado da planilha A não passa para a B", async () => {
+  montar();
+  for (const nome of ["a.xlsx", "b.xlsx"]) {
+    selecionarArquivo(nome);
+    const convite = await screen.findByRole("button", { name: "Emitir 1 nota" });
+    expect(screen.queryByRole("button", { name: "Confirmar e emitir" })).toBeNull();
+    convite.focus();
+    fireEvent.keyDown(convite, { key: "Enter" });
+    fireEvent.click(convite, { detail: 0 });
+    expect(screen.getByRole("region", { name: "Confirmar emissão do lote" })).toHaveFocus();
+  }
+  expect(global.fetch.mock.calls.every(([url]) => url.endsWith("/leitura"))).toBe(true);
+});
+
+async function abrirComDanfse(ativo = false) {
+  loteInicial = { ...antigo(), ativo };
+  Object.assign(loteInicial.linhas[0], { desfecho: "emitida", serviceInvoiceId: "nota-1", codigo: null });
+  const tela = montar();
+  await subir({ bloqueado: true });
+  return tela;
+}
+const baixar = () => fireEvent.click(screen.getByRole("button", { name: /Baixar$/ }));
+const pdf = { ok: true, status: 200, blob: async () => new Blob(["%PDF"]) };
+
+test.each([false, true])("download pendente após renovação de token (nova sessão=%s)", async novaSessao => {
+  const { lerSessao } = require("../../../api/sessionStore");
+  const user = { id: "usuario" };
+  await abrirComDanfse();
+  lerSessao.mockReturnValueOnce({ user, accessToken: "inicial" })
+    .mockReturnValueOnce({ user: novaSessao ? { ...user } : user, accessToken: "renovado" });
+  global.fetch.mockResolvedValueOnce(pdf);
+  await act(async () => { baixar(); });
+  expect(baixarBlob).toHaveBeenCalledTimes(novaSessao ? 0 : 1);
+  if (novaSessao) expect(screen.queryByText("Tomador 0")).toBeNull();
+});
+
+test("PDF de uma autorizada é entregue no mesmo contexto", async () => {
+  await abrirComDanfse();
+  global.fetch.mockResolvedValueOnce(pdf);
+  await act(async () => { baixar(); });
+  expect(baixarBlob).toHaveBeenCalledTimes(1);
+  expect(global.fetch.mock.calls.at(-1)[0]).toMatch(/portal-a\/notas\/nota-1\/danfse$/);
+});
+
+test.each(["empresa", "arquivo", "revogação"])("PDF tardio é descartado após mudança de %s", async motivo => {
+  const tela = await abrirComDanfse(true);
+  const espera = pendente();
+  global.fetch.mockImplementationOnce(() => espera.promessa);
+  baixar();
+  if (motivo === "empresa") {
+    tela.rerender(<StrictMode><LotePlanilhaPage empresa={{ ...empresa, companyId: "portal-b" }} /></StrictMode>);
+    tela.rerender(<StrictMode><LotePlanilhaPage empresa={empresa} /></StrictMode>);
+  } else if (motivo === "arquivo") {
+    await act(async () => selecionarArquivo("b.xlsx"));
+  } else {
+    respostaPolling = responder(403, { error: "forbidden" });
+    await act(async () => { await poll(); });
+    expect(screen.getByRole("alert")).toHaveTextContent(/acesso ao lote interrompido/i);
+  }
+  await act(async () => espera.resolver(pdf));
+  expect(baixarBlob).not.toHaveBeenCalled();
+});
+
+test.each([[401, null], [403, 403], [403, 503], [403, 200]])("DANFSe %i com leitura %s trata o acesso ao relatório", async (status, acesso) => {
+  await abrirComDanfse();
+  respostaPolling = responder(acesso, { lote: loteInicial });
+  global.fetch.mockResolvedValueOnce(responder(status, { error: "forbidden" }));
+  await act(async () => { baixar(); });
+  expect(baixarBlob).not.toHaveBeenCalled();
+  expect(consultasLote()).toHaveLength(acesso ? 1 : 0);
+  expect(Boolean(screen.queryByText("Tomador 0"))).toBe(acesso === 200);
+  if (acesso === 200) {
+    expect(screen.getByRole("alert")).toHaveTextContent("Download do DANFSe não autorizado");
+    expect(screen.queryByRole("button", { name: /Tentar emitir/ })).toBeNull();
+  }
+  expect(chamadasRetry()).toHaveLength(0);
 });
 
 test("troca de planilha e operação nova descartam catch e finally antigos", async () => {
