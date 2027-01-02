@@ -28,6 +28,7 @@ jest.mock("../../infrastructure/db/prisma.js", () => ({
   prisma: {
     portalClient: { findUnique: jest.fn() },
     companyClientUser: { findUnique: jest.fn() },
+    companyFirmAccess: { findUnique: jest.fn() },
     tomadorEmitido: { findMany: jest.fn(async () => []) },
     loteEmissaoNfse: {
       create: jest.fn(),
@@ -90,11 +91,12 @@ function planilha(linhas) {
   return XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
 }
 
-function app() {
+function app({ mestre = false, visita = false } = {}) {
   const a = express();
   a.use(express.json());
   a.use((req, _res, next) => {
-    req.auth = { user: { id: "u-1" } };
+    req.auth = { user: { id: "u-1", role: mestre ? "admin" : "client", podeAbrirPortalDoCliente: visita } };
+    req.access = { visitaDoEscritorio: visita };
     next();
   });
   a.use(
@@ -526,6 +528,30 @@ describe("⚠⚠ o RECONHECIDO diz o que dá para fazer — e a data e hora cheg
 });
 
 describe("exclusão e autorização vigente do lote", () => {
+  test("mestre precisa de vínculo ativo e visita depende da carteira atual para consultar", async () => {
+    semear(LOTE_BASE, [linhaDoLote(2, "emitida")]);
+    const url = BASE + "/emissao/lote-1";
+    mockPrisma.companyClientUser.findUnique.mockResolvedValueOnce(null);
+    const negada = await request(app({ mestre: true })).get(url);
+    expect(negada.status).toBe(403);
+    expect(negada.body.lote).toBeUndefined();
+    mockPrisma.companyClientUser.findUnique.mockResolvedValueOnce({ status: "ACTIVE", role: "FINANCEIRO" });
+    expect((await request(app({ mestre: true })).get(url)).status).toBe(200);
+    mockPrisma.companyFirmAccess.findUnique.mockResolvedValueOnce({ status: "ACTIVE" }).mockResolvedValueOnce(null);
+    expect((await request(app({ visita: true })).get(url)).status).toBe(200);
+    expect((await request(app({ visita: true })).get(url)).status).toBe(403);
+  });
+
+  test.each(["retomar", "retentar"])("%s com envio interrompido na única linha protege a reserva sem emitir", async acao => {
+    const banco = semear({ ...LOTE_BASE, totalLinhas: 1 }, [linhaDoLote(2, "enviando", { rpsNumero: "70", serviceInvoiceId: "si-70" })]);
+    const url = BASE + "/emissao/lote-1";
+    const { body: { lote } } = await request(app()).get(url);
+    expect(lote.ativo).toBe(false);
+    expect((await request(app()).post(url + "/" + acao).send({ versao: lote.versao })).status).toBe(202);
+    await drenar();
+    expect(banco.get("linha-2")).toMatchObject({ desfecho: "indeterminada", rpsNumero: "70", serviceInvoiceId: "si-70" });
+    expect(mockIssue).not.toHaveBeenCalled();
+  });
   test.each(["retomar", "retentar"])("%s não promove envio ativo nem aceita versão anterior", async acao => {
     const banco = semear(LOTE_BASE, [linhaDoLote(2, "recusada_nossa"), linhaDoLote(3, "nao_tentada")]);
     const url = BASE + "/emissao/lote-1";

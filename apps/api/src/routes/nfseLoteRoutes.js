@@ -374,7 +374,7 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
       if (atual.companyId !== companyId) return res.status(404).json({ error: "lote_nao_encontrado" });
       const plano = planoDeRetentativa(atual);
       const inicial = paraTela(atual, false);
-      if (modo === MODO.RETENTATIVA && !plano.quantas) {
+      if (modo === MODO.RETENTATIVA && !plano.quantas && !atual.linhas.some(l => l.desfecho === "enviando")) {
         return res.status(422).json({
           error: "nada_a_retentar", codigo: "NADA_A_RETENTAR",
           message: "Nenhuma linha deste lote pode ser emitida de novo. Só voltam a ser tentadas as linhas "
@@ -414,6 +414,20 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
       const companyId = resolverCompanyId ? await resolverCompanyId(idDoPath) : idDoPath;
       if (!companyId) return res.status(404).json({ error: "company_not_found" });
       if (modo && !(await ensureEmissaoNfseAutorizada(req, res, companyId, { log })).ok) return;
+      // O middleware legado concede OWNER ao mestre. O relatório requer
+      // vínculo atual de cliente ou visita de leitura autorizada no servidor.
+      if (!modo) {
+        const userId = req.auth?.user?.id;
+        if (!userId) return res.status(401).json({ error: "unauthorized" });
+        const visita = req.access?.visitaDoEscritorio === true;
+        const tabela = visita ? prisma.companyFirmAccess : prisma.companyClientUser;
+        const vinculo = await tabela.findUnique({
+          where: { companyId_userId: { companyId: idDoPath, userId } }, select: { status: true },
+        });
+        if (vinculo?.status !== "ACTIVE" || (visita && req.auth.user.podeAbrirPortalDoCliente !== true)) {
+          return res.status(403).json({ error: "forbidden" });
+        }
+      }
       const lote = await prisma.loteEmissaoNfse.findUnique({ where: { id: String(req.params.loteId) } });
       if (!lote || lote.companyId !== companyId) return res.status(404).json({ error: "lote_nao_encontrado" });
       if (modo) return iniciar(req, res, lote, modo);

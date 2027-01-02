@@ -242,9 +242,21 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
         const r = await api.consultarLoteEmissao(companyId, lote.id);
         if (vivo && contextoRef.current === contexto && contexto.versao === versao
           && r?.lote?.id === lote.id) setLote(anterior => atualizarAcompanhamento(anterior, r.lote));
-      } catch {
-        // ⚠ Falha de polling NÃO é falha do lote — ele segue no servidor. Silenciar aqui é o certo:
-        // um erro na tela faria a pessoa achar que a emissão parou, e ela não parou.
+      } catch (err) {
+        // Perder acesso encerra a consulta, sem deduzir o desfecho da emissão.
+        if (vivo && contextoRef.current === contexto && contexto.versao === versao
+          && [401, 403].includes(err?.status)) {
+          vivo = false;
+          contexto.versao += 1;
+          setLote(null);
+          setLeitura(null);
+          setArquivo(null);
+          setConsultas({});
+          setAjustes({});
+          setEmAjuste(null);
+          setErroEmissao(null);
+          setErro({ acessoLoteInterrompido: true });
+        }
       } finally { consultando = false; }
     }, 2000);
     return () => {
@@ -398,6 +410,7 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
     try {
       const r = await api.retomarLoteEmissao(companyId, lote.id, ...(lote.versao ? [lote.versao] : []));
       if (operacao.atual() && r?.lote?.id === lote.id) {
+        setReconhecido(false);
         setLote(acompanharTentativa(r.lote, r.lote.linhas.filter(l =>
           l.desfecho === DESFECHO.NAO_TENTADA && l.numeroLinha > (r.lote.linhaIndeterminada ?? -Infinity))));
       }
@@ -513,7 +526,9 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
         ) : null}
       </div>
 
-      <AlertaErro erro={erro} padrao="Não foi possível falar com o servidor." />
+      <AlertaErro erro={erro} padrao={erro?.acessoLoteInterrompido
+        ? "Acesso ao lote interrompido. Confirme o resultado com o contador antes de tentar novamente."
+        : "Não foi possível falar com o servidor."} />
 
       {recusa ? (
         <div className="alerta alerta-erro" role="alert">
@@ -984,13 +999,19 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado: solicitando, a
   const ocupado = solicitando || lote.ativo === true || (lote.ativo == null && lote.semProgresso !== 30 && (resumo.enviando > 0
     || (aindaCorrendo(lote) && (!reconhecido || resumo.naoTentadas > 0))));
   const aviso = avisoDaLinhaIndeterminada(lote);
-  const convite = conviteParaRetomar(lote);
-  const retentativa = conviteParaRetentar(lote);
+  const interrompido = lote.ativo === false && resumo.enviando > 0;
+  const convite = interrompido
+    ? { ressalva: "O envio foi interrompido. A retomada marcará o resultado como desconhecido para conferência, sem enviar notas." }
+    : conviteParaRetomar(lote);
+  const retentativa = interrompido ? null : conviteParaRetentar(lote);
 
   return (
     <div style={{ marginTop: "12px" }} data-emissao="relatorio" data-status-lote={lote.status}>
       {lote.ativo && <p role="status">Lote em processamento. O relatório será atualizado automaticamente.</p>}
-      {reconhecido ? (
+      {!lote.ativo && lote.status === STATUS_LOTE.ERRO && (
+        <p role="alert">{lote.paradoMotivo || "Processamento interrompido. Confira as linhas antes de continuar."}</p>
+      )}
+      {reconhecido && !lote.ativo ? (
         <p className="muted" style={{ fontSize: ".85rem" }} data-emissao="reconhecido">
           {/* ⚠⚠ ESTA FRASE AFIRMAVA "já havia sido emitida" MESMO COM ZERO NOTAS EMITIDAS — e foi
               ela que, em 21/08/2026, fez o dono achar que um erro consertado tinha voltado. Hoje
@@ -1020,7 +1041,7 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado: solicitando, a
           </p>
           {/* ⚠⚠ O texto vem do SERVIDOR (`paradoMotivo`/`correcao`) — reescrevê-lo aqui criaria uma
               segunda explicação do mesmo fato, e as duas divergiriam na primeira correção. */}
-          {aviso.motivo ? <p style={{ margin: "4px 0" }}>{aviso.motivo}</p> : null}
+          {aviso.motivo && lote.status !== STATUS_LOTE.ERRO ? <p style={{ margin: "4px 0" }}>{aviso.motivo}</p> : null}
           {aviso.correcao ? <p className="muted" style={{ fontSize: ".85rem" }}>{aviso.correcao}</p> : null}
         </div>
       ) : null}
@@ -1033,7 +1054,9 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado: solicitando, a
         <div className="card" style={{ padding: "12px" }}>
           <div className="rotulo">Emitidas</div>
           <div className="numero destaque" data-emissao-conta="emitidas">{resumo.emitidas}</div>
-          <div className="apoio">de {resumo.total} linhas</div>
+          <div className="apoio">de {resumo.total} linhas
+            {resumo.enviando > 0 && <span data-emissao-conta="enviando"> · {resumo.enviando} {interrompido ? "com envio interrompido" : "em envio"}</span>}
+          </div>
         </div>
         <div className="card" style={{ padding: "12px" }}>
           <div className="rotulo">Recusadas</div>
@@ -1103,7 +1126,7 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado: solicitando, a
               esperando que aquela nota fosse resolvida — e ela não será, nem deve ser. */}
           <p style={{ margin: "4px 0" }}>{convite.ressalva}</p>
           <button type="button" className="btn" onClick={aoRetomar} disabled={ocupado}>
-            {ocupado ? "Retomando…" : `Emitir as ${convite.quantas} linhas seguintes`}
+            {ocupado ? "Retomando…" : interrompido ? "Conferir envio interrompido" : `Emitir as ${convite.quantas} linhas seguintes`}
           </button>
         </div>
       ) : null}

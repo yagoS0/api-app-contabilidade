@@ -1,7 +1,7 @@
 {
   "summary": "Acompanhar a emissão em lote, impedir execução concorrente e revalidar a autorização antes da reserva e do POST. Mitigar E0008 sem alterar dhEmi.",
-  "operationalImpact": "Seções 39, 42 e 44 a 44.3. Sem nova regra de negócio. O Portal consulta o andamento e confirma a versão do relatório na retomada e na retentativa. Uma sessão direta do PostgreSQL por execução exclui comandos concorrentes do mesmo lote. Revogação interrompe o processamento. A espera após assinatura acrescenta um segundo por DPS em série. Sem mudança em cálculo, cadastro, emissão individual, contrato SEFIN, Apuração ou Simples. A sincronização documental da referência e do hash foi revisada separadamente em 32146460.",
-  "risk": "high",
+  "operationalImpact": "Seções 39, 42 e 44 a 44.3. Sem nova regra de negócio. O Portal consulta o andamento e confirma a versão do relatório na retomada e na retentativa. Uma sessão direta do PostgreSQL por execução exclui comandos concorrentes do mesmo lote. Revogação interrompe o processamento. A espera após assinatura acrescenta um segundo por DPS em série. Sem mudança em cálculo, cadastro, emissão individual, contrato SEFIN, Apuração ou Simples. A sincronização documental da referência e do hash foi revisada separadamente em 32146460. Risco crítico pelo §39 por envolver transmissão e permissão. O piso automático do mapa é high. POST de retomada e retentativa exigem versao. Em disputa ou relatório vencido retornam 409, sem retransmissão. Publicar Portal e API juntos com execuções drenadas e renovar abas antigas. A consulta do relatório exige vínculo vigente ou visita de leitura comprovada. Recusa local pode conservar reserva própria. E0014 não permite reenvio. Com conciliação incerta o lote para. A retomada de uma linha interrompida a marca como indeterminada sem transmissão.",
+  "risk": "critical",
   "domains": [
     "accounting",
     "api",
@@ -21,10 +21,13 @@
     "Simulação local separada com banco e provedor em memória. Reconhecimento 200, retentativa 202, GET do relatório reproduzido no Portal, oito autorizadas, uma indeterminada preservada e uma E0008. Segundo comando explícito seleciona só a recusada e conserva o número.",
     "Duas DPS novas com relógio simulado 500 ms atrasado. Onze XMLs sintéticos com 050102 validados em XmlSchemaSet 1.01. Sem homologação SEFIN.",
     "Relógio simulado com 9, 100, 1000 e 5000 linhas sequenciais. Acréscimo máximo testado de 5000 segundos apenas pela espera. Cobertura de concorrência, relatório obsoleto, visita após reserva, interrupção parcial e recusa auditada por item.",
-    "Controlador local inicial em awaiting_remote. Executor da continuação alcançou o timeout de 600 s (escalated). Correção focal e validação local pelo coordenador no mesmo incremento. Revisão local de segurança confirmou o tratamento de visita e auditoria. Revisão técnica motivou manter a parada em disputa ou numeração indeterminada, com dois testes. Parecer remoto sobre SHA e CI pendentes."
+    "Controlador local inicial em awaiting_remote. Executor da continuação alcançou o timeout de 600 s (escalated). Correção focal e validação local pelo coordenador no mesmo incremento. Revisão local de segurança confirmou o tratamento de visita e auditoria. Revisão técnica motivou manter a parada em disputa ou numeração indeterminada, com dois testes. Parecer remoto sobre SHA e CI pendentes.",
+    "A CI 53255626933 passou e foi autenticada em 6f4649ed, inclusive o teste PostgreSQL. Revisão de 14 chamadas encerrada em escalated. Correções focais do mesmo escopo em cancelamento, indeterminação, consulta, retomada, acompanhamento e documentação. Necessária nova CI e revisão no SHA seguinte.",
+    "Candidata corrigida com 402 testes de API em 13 suítes e 186 de Portal em 10 suítes. PostgreSQL reservado à CI. Repetição simulada de lote novo, retentativa exclusiva, disputa, versão antiga e 11 DPS no XSD 1.01. Relatório React e CSS em Chromium local com conteúdo sintético de 375 e 1366 px, sem excesso horizontal nos estados em envio, interrompido e final. Botões de retomada e retentativa dentro dos limites. Nenhuma conexão a provedor fiscal nos testes."
   ],
   "rollback": "Suspender novos comandos, aguardar encerramento das execuções e restaurar em conjunto as versões anteriores da API e do Portal. Não misturar executores antigos e novos durante a transição. Preservar históricos, numeração e resultados incertos, sem reenvio automático. Sem migração.",
   "humanDecisions": [
-    "Autorizados continuidade local, revisão, commit e push somente na branch codex/nfse-lote-20270102, PR e CI. Sem emissão real, alteração cadastral, merge ou deploy. PRs 335 e 341 preservados."
+    "Autorizados continuidade local, revisão, commit e push somente na branch codex/nfse-lote-20270102, PR e CI. Sem emissão real, alteração cadastral, merge ou deploy. PRs 335 e 341 preservados.",
+    "Publicação crítica exige aprovação específica posterior à apresentação de CI, julgamento, limitações e reversão. Sem nova transmissão para testes ou liberação de número. Sem credenciais de homologação sintéticas."
   ]
 }

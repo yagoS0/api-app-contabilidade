@@ -1021,8 +1021,9 @@ APLICADA** (⚠ o `schema.prisma` foi editado junto: models NOVOS que nenhuma co
   sem tocar no arquivo). Segunda subida devolve **200 com o lote existente**, não 409.
 - ⚠ **Só `PRONTA` entra.** `CONFERIR` também carrega `dados` — filtrar por "tem dados" deixaria
   passar tudo que a conferência rebaixou. Há teste.
-- ⚠ **Recusa da camada `NOSSA` NÃO queima número**: ela acontece no pré-voo, antes da reserva. A
-  linha fica com `rpsNumero` NULO, e o relatório não pode dizer o contrário.
+- A recusa local anterior à reserva deixa a nova tentativa sem número. Se houver reserva antes
+  da recusa local, conservar o ID, a série e o número para conferência e reutilização permitida.
+  A nota cancelada permanece no histórico e nunca fornece o número da nova emissão.
 - ⚠⚠ **Exceção não classificada PARA o lote como indeterminada.** Só uma lista FECHADA de códigos
   de pré-voo vira recusa local: o `catch` de `issue` grava com `markIssued`, e se ESSA gravação
   falhar a exceção escapa **depois de o POST ter saído**.
@@ -1050,8 +1051,8 @@ existe agora é uma porta própria que reemite por linha, com o portão e a regr
 
 | desfecho | retenta? | por quê |
 |---|---|---|
-| `RECUSADA_RECEITA` | **sim** | a Receita analisou e recusou: a recusa é anterior ao documento, não existe nota, e o número volta a ser reutilizável |
-| `RECUSADA_NOSSA` | **sim** | recusa de pré-voo — nada saiu da máquina, nenhum número foi reservado |
+| `RECUSADA_RECEITA` | condicionada | requer recusa definitiva sem impedimento de reutilização. E0014 fica bloqueado e conciliação inconclusiva para o lote como indeterminada |
+| `RECUSADA_NOSSA` | condicionada | confirmar ausência de envio, conferir a reserva e preservar bloqueios de numeração |
 | `NAO_TENTADA` | **sim** | ninguém encostou nela |
 | `EMITIDA` | ⚠⚠ **NUNCA** | a nota EXISTE. Reemitir é duplicar documento fiscal |
 | `INDETERMINADA` | ⚠⚠ **NUNCA** | a nota PODE existir e ninguém sabe qual |
@@ -1074,8 +1075,12 @@ existe agora é uma porta própria que reemite por linha, com o portão e a regr
   inutilização na NFS-e, e reservar número novo a cada tentativa abriria buraco permanente. Numa
   linha nunca tentada isso é `null` e o comportamento é o de antes. Quem recusa o reuso continua
   sendo `NfseService.issue` (falha de TRANSPORTE não libera número).
-- **A rota:** `POST /emissao/:loteId/retentar` — flag, portão, escopo por empresa (404), e **422
-  `nada_a_retentar`** quando o plano volta vazio (é por aqui que passa o lote inteiramente emitido).
+- Em `POST /emissao/:loteId/retentar` e `/retomar`, enviar a `versao` do relatório atual.
+  A exclusão por lote dura toda a execução na sessão direta de PostgreSQL. Conflito ou versão
+  vencida retorna 409. O 202 inicia acompanhamento por GET enquanto `ativo` for verdadeiro.
+  A autorização é verificada no comando, antes da reserva e antes do POST fiscal. A espera
+  de 1 s após assinatura mitiga E0008. Uma retentativa vazia retorna 422, exceto quando há
+  envio interrompido a marcar como indeterminado sem transmissão.
   Ela **não** filtra linha e **não** aceita a planilha de novo: o payload de cada linha está
   congelado em `dados`.
 - ⚠ **O `POST /emissao` reconhecido devolve `retentativa`** (o plano), para a tela oferecer sem uma

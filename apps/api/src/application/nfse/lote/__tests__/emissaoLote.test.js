@@ -711,6 +711,23 @@ test.each(["NFSE_RETRY_NAO_PERMITIDO", "NFSE_NUMERO_EM_ESTADO_INDETERMINADO"])(
     expect(planoDeRetentativa(final).retentaveis.map(l => l.numeroLinha)).toEqual([3]);
   });
 
+test.each([true, false])("E0014 em RECEITA com indeterminado=%s respeita a conciliação", async indeterminado => {
+  const prisma = prismaFalso();
+  const lote = await montar(prisma, 2);
+  const emitir = jest.fn().mockResolvedValueOnce({
+    status: "rejected", camada: "RECEITA", codigo: "E0014", indeterminado,
+    conciliacao: { estado: indeterminado ? "INCONCLUSIVA" : "OUTRA" },
+    nfse: { id: "si-1", rpsNumero: "41", rpsSerie: "00001" },
+  }).mockResolvedValueOnce(emitiuOk(42));
+  const final = await processarLoteEmissao({ prisma, loteId: lote.id, companyId: COMPANY, emitir });
+  expect(emitir).toHaveBeenCalledTimes(indeterminado ? 1 : 2);
+  expect(final.status).toBe(indeterminado ? "parado_indeterminado" : "concluido");
+  expect(final.linhas[0]).toMatchObject({ desfecho: indeterminado ? "indeterminada" : "recusada_receita",
+    rpsNumero: "41", serviceInvoiceId: "si-1", codigo: "E0014" });
+  expect(podeRetentar(final.linhas[0], final)).toBe(false);
+  expect(final.linhas[1].desfecho).toBe(indeterminado ? "nao_tentada" : "emitida");
+});
+
 test("negação antes da reserva identifica autor, lote e linha sem tocar na nota", async () => {
   const prisma = prismaFalso();
   const lote = await montar(prisma, 1);

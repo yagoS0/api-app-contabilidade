@@ -1417,8 +1417,11 @@ Regras em `lib/emissaoDoLote.js` (43 testes).
   ⚠ **Sem nada bloqueado não há ressalva**: não existe mal-entendido a desfazer, e o critério do
   dono manda cortar a frase que só descreve uma ausência já visível.
 - ⚠ **Âmbar, nunca verde** — é PENDÊNCIA. Verde, nesta casa, é concluído e nunca ação.
-- ⚠ A tela **não escolhe linha nenhuma**: `api.retentarLoteEmissao(companyId, loteId)` não manda
-  lista. Reenviar o ARQUIVO cairia na impressão digital e não emitiria nada.
+- O Portal envia `companyId`, `loteId` e a `versao` atual ao retentar ou retomar, sem lista de
+  linhas. O 202 traz o relatório anterior e inicia consulta por GET enquanto `ativo` for verdadeiro.
+  Em 409, conferir o relatório novo antes de outro comando. Perda de acesso encerra a consulta.
+  Com execução inativa e linha em envio, a retomada apenas registra a incerteza para conferência.
+  Uma recusa local pode ter número reservado. E0014 não libera reenvio.
 - ⚠⚠ **O RELATÓRIO PASSOU A DIZER QUANDO** — coluna "Quando", por linha, de `tentadaEm` (carimbo
   que já existia no registro e não viajava). *"Recusada pela Receita"* sem hora é ambíguo assim que
   existe uma segunda tentativa, e um resultado das 11:41 foi lido como sendo das 12:41. ⚠ Linha

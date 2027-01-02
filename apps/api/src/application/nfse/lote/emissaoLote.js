@@ -504,7 +504,10 @@ export async function processarLoteEmissao({
     const reservada = await prisma.loteEmissaoNfseLinha.updateMany({
       where: { id: linha.id, loteId, desfecho: { in: saidaPermitida, equals: linha.desfecho },
         tentadaEm: linha.tentadaEm ?? null, serviceInvoiceId: linha.serviceInvoiceId ?? null },
-      data: { desfecho: DESFECHO_LINHA.ENVIANDO, tentadaEm: new Date() },
+      // O documento cancelado continua no histórico de notas. A nova tentativa
+      // começa sem reserva e nunca herda o número ou o ID daquela emissão.
+      data: { desfecho: DESFECHO_LINHA.ENVIANDO, tentadaEm: new Date(),
+        ...(linha.notaCancelada ? { serviceInvoiceId: null, rpsNumero: null, rpsSerie: null } : {}) },
     });
     if (reservada.count !== 1) {
       log?.warn?.(
@@ -596,13 +599,21 @@ export async function processarLoteEmissao({
       });
     }
 
+    const anterior = linha.notaCancelada ? {} : linha;
     const numeracao = {
-      rpsSerie: resultado?.nfse?.rpsSerie ?? vinculo.rpsSerie ?? linha.rpsSerie ?? null,
-      rpsNumero: resultado?.nfse?.rpsNumero ?? vinculo.rpsNumero ?? linha.rpsNumero ?? null,
-      serviceInvoiceId: resultado?.nfse?.id ?? vinculo.serviceInvoiceId ?? linha.serviceInvoiceId ?? null,
+      rpsSerie: resultado?.nfse?.rpsSerie ?? vinculo.rpsSerie ?? anterior.rpsSerie ?? null,
+      rpsNumero: resultado?.nfse?.rpsNumero ?? vinculo.rpsNumero ?? anterior.rpsNumero ?? null,
+      serviceInvoiceId: resultado?.nfse?.id ?? vinculo.serviceInvoiceId ?? anterior.serviceInvoiceId ?? null,
     };
 
     // ── 2. A PARADA DO TRANSPORTE ──────────────────────────────────────────────────────────────
+    if (resultado?.indeterminado === true
+      || (resultado?.camada === "TRANSPORTE" && !interromper && resultado.antesDoPost !== true)) {
+      return pararPorIndeterminada({
+        prisma, lote, linha, numeracao, log,
+        motivo: resultado.correcao || null, codigo: resultado.codigo || null, mensagem: resultado.message || null,
+      });
+    }
     if (interromper || resultado?.antesDoPost === true) {
       await gravarDesfecho(prisma, linha.id, {
         ...numeracao, desfecho: DESFECHO_LINHA.RECUSADA_NOSSA, camada: "NOSSA",
@@ -611,18 +622,6 @@ export async function processarLoteEmissao({
       });
       if (interromper) return parar(linha.numeroLinha);
       continue;
-    }
-    if (resultado?.camada === "TRANSPORTE") {
-      return await pararPorIndeterminada({
-        prisma,
-        lote,
-        linha,
-        numeracao,
-        motivo: resultado.correcao || null,
-        codigo: resultado.codigo || null,
-        mensagem: resultado.message || null,
-        log,
-      });
     }
 
     if (resultado?.status === "rejected") {
@@ -802,8 +801,9 @@ async function pararPorIndeterminada({ prisma, lote, linha, numeracao = {}, moti
       status: STATUS_LOTE.PARADO_INDETERMINADO,
       linhaIndeterminada: linha.numeroLinha,
       paradoEm: new Date(),
-      paradoMotivo:
-        "O pedido desta linha saiu, mas a resposta do sistema nacional não voltou — então NÃO se "
+      paradoMotivo: codigo === "E0014"
+        ? "Numeração ocupada. Não foi possível confirmar a correspondência com a nota anterior. Confira a DPS no sistema nacional antes de prosseguir."
+        : "O pedido desta linha saiu, mas a resposta do sistema nacional não voltou — então NÃO se "
         + "sabe se a nota foi emitida. O lote parou aqui de propósito: continuar sozinho é como se "
         + "duplica nota fiscal em série.",
     },

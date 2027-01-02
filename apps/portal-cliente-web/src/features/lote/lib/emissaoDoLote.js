@@ -325,6 +325,9 @@ function ressalvaDaRetentativa(plano) {
  */
 export function textoDoReconhecimento(lote) {
   const r = resumoDaEmissao(lote);
+  if (r.enviando || r.indeterminadas || r.outras || lote?.ativo) {
+    return "Esta planilha já foi enviada antes. Há resultados pendentes de confirmação. Reabrir o relatório não envia notas.";
+  }
   if (!r.total) return "Esta planilha já foi enviada antes. Abaixo está o que aconteceu naquela vez.";
 
   if (r.emitidas === 0) {

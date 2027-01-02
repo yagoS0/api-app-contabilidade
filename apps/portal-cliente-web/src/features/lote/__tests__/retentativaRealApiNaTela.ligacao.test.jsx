@@ -275,6 +275,44 @@ test("polling iniciado antes da retentativa não restaura oferta obsoleta após 
   expect(screen.getAllByText(`Recusa histórica · ${motivo}`)).toHaveLength(11);
 });
 
+test.each([401, 403])("GET %s encerra acompanhamento e remove os dados do lote", async status => {
+  loteInicial = { ...antigo(), ativo: true };
+  montar(); await subir({ bloqueado: true });
+  respostaPolling = responder(status, { error: "forbidden" });
+  await act(async () => { await poll(); });
+  expect(screen.getByRole("alert")).toHaveTextContent(/acesso ao lote interrompido/i);
+  expect(screen.queryByText("Tomador 0")).not.toBeInTheDocument();
+  expect(document.querySelector('[data-emissao="relatorio"]')).toBeNull();
+  expect(chamadasRetry()).toHaveLength(0);
+});
+
+test("envio interrompido na última linha oferece apenas a retomada protegida", async () => {
+  const linha = { ...antigo().linhas[0], desfecho: "enviando" };
+  loteInicial = { ...antigo(), linhas: [linha], ativo: false, versao: "atual" };
+  montar(); await subir({ bloqueado: true });
+  expect(screen.queryByText(/NENHUMA nota foi emitida/i)).toBeNull();
+  expect(document.querySelector('[data-emissao-conta="enviando"]')).toHaveTextContent("1 com envio interrompido");
+  respostaRetry = responder(202, { lote: { ...loteInicial, ativo: true } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Conferir envio interrompido" })); });
+  expect(document.querySelector('[data-emissao="reconhecido"]')).toBeNull();
+  expect(document.querySelector('[data-emissao-conta="enviando"]')).toHaveTextContent("1 em envio");
+  await consultar({ ...loteInicial, status: "parado_indeterminado", linhaIndeterminada: 2,
+    linhas: [{ ...linha, desfecho: "indeterminada" }] });
+  expect(document.querySelector('[data-emissao-conta="indeterminadas"]')).toHaveTextContent("1");
+  expect(chamadasRetry()).toHaveLength(0);
+  const comandos = global.fetch.mock.calls.filter(([u]) => u.endsWith("/retomar"));
+  expect(comandos).toHaveLength(1);
+  expect(JSON.parse(comandos[0][1].body)).toEqual({ versao: "atual" });
+});
+
+test("parada sem reserva comunica o motivo e mantém o relatório", async () => {
+  loteInicial = { ...antigo(), ativo: true };
+  montar(); await subir({ bloqueado: true });
+  await consultar({ ...loteInicial, ativo: false, status: "erro", paradoMotivo: "Linha 2 interrompida" });
+  expect(screen.getByRole("alert")).toHaveTextContent("Linha 2 interrompida");
+  expect(screen.getByText("Tomador 0", { selector: "td" })).toBeInTheDocument();
+});
+
 test("atividade entre reservas prevalece sobre 30 leituras e o clique leva a versão consultada", async () => {
   loteInicial = { ...antigo(), ativo: true, versao: "anterior" };
   montar(); await subir({ bloqueado: true });
