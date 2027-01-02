@@ -104,7 +104,7 @@ src/
                           `lib/impostosDaNota.js`   - quais campos de imposto a nota LEVA (e envia)
                           `lib/tomadoresEmitidos.js`- a memória de tomadores, do lado da TELA
                           `SeletorTomador.jsx`      - a busca "encontra, nunca escolhe"
-    lote/               - planilha de emissão em lote: modelo, leitura e CONFERÊNCIA (⚠ NÃO emite)
+    lote/               - conferência, emissão, relatório e retomada de lotes. Retentativa explícita com novo número para canceladas confirmadas. Downloads exigem leitura vigente.
     guias/              - guias + linha digitável
     fiscal/             - situação fiscal (SITFIS): a tabela que o escritório já salvou
                           ⚠ SÓ LEITURA, e o piso é CLIENT_ADMIN — ver a seção própria
@@ -1407,18 +1407,24 @@ Regras em `lib/emissaoDoLote.js` (43 testes).
   parcial diz *"2 de 3 linhas viraram nota"*; tudo emitido diz que as notas foram emitidas. Se um
   dia o texto e o relatório discordarem, é porque alguém escreveu um texto fixo aqui de novo.
 - ⚠⚠ **A RETENTATIVA É OFERECIDA** (`conviteParaRetentar`), e o que ela reemite é decidido **por
-  LINHA, no servidor**: só o desfecho que PROVA que não existe nota (`recusada_receita`,
-  `recusada_nossa`, `nao_tentada`). ⚠⚠ `emitida` e `indeterminada` **NUNCA**. A regra vive em
+  LINHA, no servidor**. São elegíveis recusas com ausência de emissão comprovada, linhas nunca
+  tentadas e, em retentativa explícita, canceladas confirmadas pelo servidor. A interface identifica
+  as canceladas e informa a nova numeração antes do comando, inclusive em lotes mistos.
+  Emitidas válidas e indeterminadas permanecem protegidas. A regra vive em
   `apps/api/.../lote/emissaoLote.js` e este módulo é **ESPELHO amarrado por teste** — o teste
   importa `podeRetentar` do backend e exige o mesmo veredito nos mesmos casos.
 - ⚠⚠ **O CASO PARCIAL:** lote com 2 emitidas e 1 recusada reemite **uma**. A `ressalva` vem ANTES
   do botão (molde da de `conviteParaRetomar`) e nomeia quantas ficam de fora e por quê — "tentar de
   novo" se lê como "refazer o lote", e refazer o lote reemitiria nota que já existe.
-  ⚠ **Sem nada bloqueado não há ressalva**: não existe mal-entendido a desfazer, e o critério do
-  dono manda cortar a frase que só descreve uma ausência já visível.
+  O aviso de nova numeração para canceladas também vale quando não há linhas bloqueadas.
 - ⚠ **Âmbar, nunca verde** — é PENDÊNCIA. Verde, nesta casa, é concluído e nunca ação.
-- ⚠ A tela **não escolhe linha nenhuma**: `api.retentarLoteEmissao(companyId, loteId)` não manda
-  lista. Reenviar o ARQUIVO cairia na impressão digital e não emitiria nada.
+- O Portal envia `companyId`, `loteId` e a `versao` atual ao retentar ou retomar, sem lista de
+  linhas. O 202 traz o relatório anterior e inicia consulta por GET enquanto `ativo` for verdadeiro.
+  Em 409, conferir o relatório novo antes de outro comando. Uma recusa 403 no comando exige
+  revalidar a leitura antes de manter o histórico. Perda de acesso encerra a consulta e remove os
+  dados. Falha transitória na consulta periódica sinaliza desatualização sem nova emissão.
+  Com execução inativa e linha em envio, a retomada apenas registra a incerteza para conferência.
+  Uma recusa local pode ter número reservado. E0014 não libera reenvio.
 - ⚠⚠ **O RELATÓRIO PASSOU A DIZER QUANDO** — coluna "Quando", por linha, de `tentadaEm` (carimbo
   que já existia no registro e não viajava). *"Recusada pela Receita"* sem hora é ambíguo assim que
   existe uma segunda tentativa, e um resultado das 11:41 foi lido como sendo das 12:41. ⚠ Linha

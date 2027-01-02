@@ -215,10 +215,10 @@ export function createRealApi() {
     // O preço é não ter o refresh single-flight — por isso o 401 é traduzido para o MESMO
     // `ApiError(401, "unauthorized")` que o resto do app já sabe ler.
     async fetchDanfseBlob(companyId, notaId) {
-      const { accessToken } = lerSessao();
+      const { accessToken, user } = lerSessao();
       const res = await fetchCru(
         `/client/companies/${encodeURIComponent(companyId)}/notas/${encodeURIComponent(notaId)}/danfse`,
-        { method: "GET" },
+        { method: "GET", cache: "no-store" },
         accessToken
       );
       if (!res.ok) {
@@ -234,7 +234,14 @@ export function createRealApi() {
         err.motivo = corpo?.motivo ?? null;
         throw err;
       }
-      return res.blob();
+      const blob = await res.blob();
+      // A renovação de tokens preserva o usuário da sessão. Logout ou nova
+      // autenticação durante a leitura invalidam o documento recebido.
+      const atual = lerSessao();
+      if (atual.user !== user || (accessToken && !atual.accessToken)) {
+        throw new ApiError(401, "session_expired");
+      }
+      return blob;
     },
 
     // O ZIP COM OS DANFSe DE VÁRIAS NOTAS — `GET /client/companies/:id/invoices/danfse/bulk`.
@@ -581,7 +588,7 @@ export function createRealApi() {
     // --- O LOTE POR PLANILHA: baixar o modelo e conferir o preenchido ------------------------
     //
     // ⚠⚠ **NENHUMA DAS DUAS EMITE NADA.** Uma baixa um .xlsx; a outra manda a planilha preenchida
-    // e recebe as linhas CLASSIFICADAS. A emissão em lote é fase seguinte e não existe nesta tela.
+    // e recebe as linhas CLASSIFICADAS. Os comandos fiscais ficam no bloco de emissão abaixo.
     //
     // Contrato lido em `apps/api/src/routes/nfseLoteRoutes.js` (não deduzido):
     //   GET  /client/companies/:companyId/nfse/lote/modelo   -> o .xlsx cru
@@ -682,7 +689,7 @@ export function createRealApi() {
     //   POST /client/companies/:id/nfse/lote/emissao/:loteId/retentar -> 202 {lote, retentativa}
     //                                                                   422 `nada_a_retentar`
     //
-    // ⚠ Com `INTEGRACAO_NFSE_LOTE` desligada as três respondem **503 `emissao_lote_desligada`**, e
+    // ⚠ Com `INTEGRACAO_NFSE_LOTE` desligada as quatro respondem **503 `emissao_lote_desligada`**, e
     // essa recusa é NOMEADA — ou seja, o fallback do mock **não a engole** (ver `api/index.js`).
 
     /**
@@ -719,26 +726,26 @@ export function createRealApi() {
      * A seleção lá é `numeroLinha > linhaIndeterminada`. Quem decide o que fazer com a linha cujo
      * desfecho não se sabe é o contador, olhando o portal nacional — não esta tela, e não sozinho.
      */
-    async retomarLoteEmissao(companyId, loteId) {
+    async retomarLoteEmissao(companyId, loteId, versao) {
       return pedir(
         `/client/companies/${encodeURIComponent(companyId)}/nfse/lote/emissao/${encodeURIComponent(loteId)}/retomar`,
-        { method: "POST" }
+        { method: "POST", body: versao ? { versao } : undefined }
       );
     },
 
     /**
-     * ⚠⚠ RETENTA — emite de novo **só as linhas cujo desfecho PROVA que não existe nota**
-     * (recusadas e não tentadas). `emitida` e `indeterminada` NUNCA entram, e quem garante isso é o
-     * servidor, no `where` da reserva atômica: esta chamada não manda lista de linhas nenhuma.
+     * O servidor seleciona recusas elegíveis e linhas não tentadas. Uma emitida só pode
+     * ser reemitida com novo número após cancelamento confirmado e comando explícito.
+     * Indeterminadas permanecem protegidas. O cliente informa a versão do relatório.
      *
      * ⚠ Lote em que nada é retentável responde **422 `nada_a_retentar`** — recusa NOMEADA, logo o
      * fallback do mock não a engole. É por ela que passa a idempotência de sempre: subir a mesma
      * planilha depois de emitir com sucesso continua não reemitindo nada.
      */
-    async retentarLoteEmissao(companyId, loteId) {
+    async retentarLoteEmissao(companyId, loteId, versao) {
       return pedir(
         `/client/companies/${encodeURIComponent(companyId)}/nfse/lote/emissao/${encodeURIComponent(loteId)}/retentar`,
-        { method: "POST" }
+        { method: "POST", body: versao ? { versao } : undefined }
       );
     },
 

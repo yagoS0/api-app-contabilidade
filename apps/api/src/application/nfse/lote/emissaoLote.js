@@ -49,7 +49,7 @@ export const DESFECHO_LINHA = Object.freeze({
   EMITIDA: "emitida",
   /** A Receita analisou e recusou (4xx com `E####`). Número liberado. */
   RECUSADA_RECEITA: "recusada_receita",
-  /** Nós recusamos antes de enviar. ⚠ NENHUM número foi reservado neste caminho. */
+  /** Recusa anterior ao envio, inclusive quando já existe uma reserva. */
   RECUSADA_NOSSA: "recusada_nossa",
   /** ⚠⚠ Desfecho DESCONHECIDO. A nota pode existir. Ninguém encosta nesta linha sem o contador. */
   INDETERMINADA: "indeterminada",
@@ -80,14 +80,12 @@ export const STATUS_LOTE = Object.freeze({
 //                       que `NfseService.issue` já se apoia para aceitar `retryInvoiceId` (lá: "só
 //                       é aceito quando a falha daquela linha LIBEROU o número — camadas `NOSSA` e
 //                       `RECEITA`"). Não é regra nova; é a regra que já existia, alcançando o lote.
-//   `RECUSADA_NOSSA`    nós recusamos no PRÉ-VOO. Nada saiu da máquina e nenhum número foi
-//                       reservado. É o mais seguro dos três.
+//   `RECUSADA_NOSSA`    nada foi transmitido. Preservar eventual reserva anterior.
 //   `NAO_TENTADA`       ninguém encostou nela.
 //
-// ⚠⚠ **E OS DOIS QUE NUNCA, EM HIPÓTESE NENHUMA:**
+// ⚠⚠ **PROTEÇÕES CONTRA DUPLICIDADE:**
 //
-//   `EMITIDA`           a nota EXISTE no mundo. Reemitir é duplicar documento fiscal, e duplicata
-//                       não se desfaz: cancela-se, e cancelar é outro ato.
+//   `EMITIDA`           só após cancelamento confirmado e comando explícito com novo número.
 //   `INDETERMINADA`     o pior estado deste sistema — a nota PODE existir e ninguém sabe qual.
 //                       Retentar aqui é a forma mais direta de duplicar nota em série.
 //
@@ -244,7 +242,6 @@ const CODIGOS_ANTES_DE_QUALQUER_ENVIO = new Set([
   "COMPANY_MISSING_FIELDS",
   "NFSE_NOT_CONFIGURED",
   "NFSE_RETRY_INVOICE_NOT_FOUND",
-  "NFSE_NUMERO_EM_ESTADO_INDETERMINADO",
   "NFSE_ULTIMA_NOTA_ILEGIVEL",
   "NFSE_LEITURA_ULTIMA_NOTA_FALHOU",
   "NFSE_ULTIMA_NOTA_SEM_EMPRESA",
@@ -336,7 +333,7 @@ export function linhasEmitiveis(classificacao) {
  * segunda requisição (duplo clique é o caso comum). Sem ele, o segundo clique viraria erro 500 numa
  * operação que, corretamente, é um no-op.
  */
-export async function criarOuReconhecerLote({ prisma, companyId, linhasProntas, criadoPor = null }) {
+export async function criarOuReconhecerLote({ prisma, companyId, linhasProntas, criadoPor = null, novoId }) {
   const impressaoDigital = impressaoDigitalDoLote(companyId, linhasProntas);
 
   const existente = await prisma.loteEmissaoNfse.findFirst({
@@ -356,6 +353,7 @@ export async function criarOuReconhecerLote({ prisma, companyId, linhasProntas, 
   try {
     const lote = await prisma.loteEmissaoNfse.create({
       data: {
+        ...(novoId ? { id: novoId } : {}),
         companyId,
         impressaoDigital,
         totalLinhas: dadosDasLinhas.length,
@@ -396,6 +394,10 @@ export async function processarLoteEmissao({
   loteId,
   companyId,
   emitir,
+  autorizar,
+  usuarioId,
+  conferirExclusao,
+  linhasConfirmadas,
   log = null,
   modo = MODO.RETOMADA,
 }) {
@@ -410,7 +412,25 @@ export async function processarLoteEmissao({
   // commitar e o POST voltar — encontrá-la aqui significa que o processo morreu no meio de um ato
   // fiscal, e o desfecho daquela nota não se sabe. Isto roda ANTES de qualquer seleção, senão a
   // retomada reprocessaria justamente a linha mais perigosa do lote.
-  const paradoPorQuedaNoMeio = await promoverEnviandoParaIndeterminada({ prisma, lote, log });
+  const paradoPorQuedaNoMeio = await promoverEnviandoParaIndeterminada({ prisma, lote, log, conferirExclusao });
+  async function parar(numeroLinha) {
+    await conferirExclusao?.();
+    await prisma.loteEmissaoNfse.update({
+      where: { id: loteId },
+      data: { status: STATUS_LOTE.ERRO, paradoEm: new Date(),
+        paradoMotivo: `Linha ${numeroLinha}: não foi possível confirmar o envio. Processamento interrompido.` },
+    });
+    return recontar({ prisma, loteId });
+  }
+  async function validar(numeroLinha, etapa) {
+    try {
+      if (autorizar && !(await autorizar())) throw new Error("Emissão do lote não autorizada");
+    } catch (erro) {
+      log?.warn?.({ usuarioId, companyId, loteId, numeroLinha, etapa }, "NFS-e lote: autorização não comprovada");
+      throw erro;
+    }
+    await conferirExclusao?.();
+  }
   if (paradoPorQuedaNoMeio) return paradoPorQuedaNoMeio;
 
   // ⚠⚠ O CONJUNTO DE DESFECHOS QUE PODEM SER TOCADOS NESTA PASSAGEM — e ele é UM SÓ, usado tanto
@@ -441,8 +461,18 @@ export async function processarLoteEmissao({
     pendentes = [...pendentes, ...marcadas].sort((a, b) => a.numeroLinha - b.numeroLinha);
   }
 
+  // A releitura pode retirar alvos, nunca acrescentar uma nova cancelada
+  // nem absorver outra tentativa posterior à confirmação.
+  const confirmadas = linhasConfirmadas && new Map(linhasConfirmadas.map(l => [l.id, l]));
   for (const linha of pendentes) {
-    if (modo === MODO.RETENTATIVA && !podeRetentar(linha, lote)) continue;
+    if (confirmadas) {
+      const anterior = confirmadas.get(linha.id);
+      if (!anterior || anterior.desfecho !== linha.desfecho
+        || anterior.serviceInvoiceId !== linha.serviceInvoiceId
+        || anterior.notaCancelada !== linha.notaCancelada
+        || anterior.tentadaEm?.valueOf() !== linha.tentadaEm?.valueOf()) continue;
+    }
+    if (!podeRetentar(linha, lote)) continue;
     // ⚠⚠ A RESERVA DA LINHA É ATÔMICA — `updateMany` COM O DESFECHO NO `where`, e o `count` é lido.
     //
     // Isto não é a mesma coisa que `update({ where: { id } })`, e a diferença é uma nota fiscal
@@ -452,8 +482,7 @@ export async function processarLoteEmissao({
     // afeta a linha; o outro recebe `count: 0` e PULA.
     //
     // ⚠ É esta cláusula — e não o lock da rota — que garante a não-duplicidade. O lock evita
-    // trabalho concorrente; esta linha evita o ato fiscal repetido. Lock vencido é ROUBADO
-    // (ver `GuideLockService`), então depender só dele seria depender de um TTL.
+    // trabalho concorrente e a condição também protege a versão da tentativa.
     //
     // ⚠⚠ O `desfecho` NO `where` CONTINUA SENDO A TRAVA, e o `in` **não a afrouxa**: ele nomeia,
     // por extenso, o conjunto FECHADO de estados de onde uma linha pode sair para `enviando`.
@@ -469,9 +498,14 @@ export async function processarLoteEmissao({
     const saidaPermitida = linha.notaCancelada === true
       ? [DESFECHO_LINHA.EMITIDA]
       : desfechosSelecionados;
+    try { await validar(linha.numeroLinha, "reserva"); } catch { return parar(linha.numeroLinha); }
     const reservada = await prisma.loteEmissaoNfseLinha.updateMany({
-      where: { id: linha.id, desfecho: { in: saidaPermitida } },
-      data: { desfecho: DESFECHO_LINHA.ENVIANDO, tentadaEm: new Date() },
+      where: { id: linha.id, loteId, desfecho: { in: saidaPermitida, equals: linha.desfecho },
+        tentadaEm: linha.tentadaEm ?? null, serviceInvoiceId: linha.serviceInvoiceId ?? null },
+      // O documento cancelado continua no histórico de notas. A nova tentativa
+      // começa sem reserva e nunca herda o número ou o ID daquela emissão.
+      data: { desfecho: DESFECHO_LINHA.ENVIANDO, tentadaEm: new Date(),
+        ...(linha.notaCancelada ? { serviceInvoiceId: null, rpsNumero: null, rpsSerie: null } : {}) },
     });
     if (reservada.count !== 1) {
       log?.warn?.(
@@ -482,10 +516,35 @@ export async function processarLoteEmissao({
     }
 
     let resultado;
+    let interromper = false;
+    let vinculo = {};
+    const negar = () => {
+      interromper = true;
+      throw new Error("Não foi possível confirmar o envio desta linha.");
+    };
     try {
       resultado = await emitir({
         data: { ...linha.dados, companyId },
         log,
+        // A DPS já está assinada. Absorve descompasso subsegundo com a SEFIN
+        // antes do POST, sem alterar dhEmi nem repetir o envio.
+        antesDeEnviar: async (id) => {
+          try {
+            const nota = await prisma.serviceInvoice.findUnique({
+              where: { id, companyId }, select: { rpsSerie: true, rpsNumero: true },
+            });
+            if (!nota?.rpsSerie || !nota.rpsNumero) throw new Error("Reserva não localizada");
+            vinculo = { serviceInvoiceId: id, rpsSerie: nota.rpsSerie, rpsNumero: nota.rpsNumero };
+            await prisma.loteEmissaoNfseLinha.update({
+              where: { id: linha.id, desfecho: DESFECHO_LINHA.ENVIANDO }, data: vinculo,
+            });
+          } catch { negar(); }
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        },
+        autorizarConciliacao: () => validar(linha.numeroLinha, "conciliacao"),
+        autorizarEnvioFinal: async () => {
+          try { await validar(linha.numeroLinha, "envio"); } catch { negar(); }
+        },
         // ⚠⚠ REUSA O NÚMERO JÁ RESERVADO NA TENTATIVA ANTERIOR — **não existe inutilização na
         // NFS-e**, então cada retentativa que reservasse número novo abriria um buraco PERMANENTE
         // na numeração da empresa. Numa linha `nao_tentada` isto é sempre `null` (não há tentativa
@@ -505,6 +564,13 @@ export async function processarLoteEmissao({
     } catch (err) {
       // ⚠⚠ EXCEÇÃO NÃO É DESFECHO. Só os códigos comprovadamente de pré-voo viram recusa local; o
       // resto PARA O LOTE como indeterminado, porque não se pode provar que nada saiu.
+      if (interromper) {
+        await gravarDesfecho(prisma, linha.id, {
+          ...vinculo, desfecho: DESFECHO_LINHA.RECUSADA_NOSSA, camada: "NOSSA",
+          codigo: "LOTE_ENVIO_INTERROMPIDO", mensagem: "Envio interrompido antes da transmissão.", correcao: null,
+        });
+        return parar(linha.numeroLinha);
+      }
       if (CODIGOS_ANTES_DE_QUALQUER_ENVIO.has(err?.code)) {
         await gravarDesfecho(prisma, linha.id, {
           desfecho: DESFECHO_LINHA.RECUSADA_NOSSA,
@@ -532,24 +598,29 @@ export async function processarLoteEmissao({
       });
     }
 
+    const anterior = linha.notaCancelada ? {} : linha;
     const numeracao = {
-      rpsSerie: resultado?.nfse?.rpsSerie ?? null,
-      rpsNumero: resultado?.nfse?.rpsNumero ?? null,
-      serviceInvoiceId: resultado?.nfse?.id ?? null,
+      rpsSerie: resultado?.nfse?.rpsSerie ?? vinculo.rpsSerie ?? anterior.rpsSerie ?? null,
+      rpsNumero: resultado?.nfse?.rpsNumero ?? vinculo.rpsNumero ?? anterior.rpsNumero ?? null,
+      serviceInvoiceId: resultado?.nfse?.id ?? vinculo.serviceInvoiceId ?? anterior.serviceInvoiceId ?? null,
     };
 
     // ── 2. A PARADA DO TRANSPORTE ──────────────────────────────────────────────────────────────
-    if (resultado?.camada === "TRANSPORTE") {
-      return await pararPorIndeterminada({
-        prisma,
-        lote,
-        linha,
-        numeracao,
-        motivo: resultado.correcao || null,
-        codigo: resultado.codigo || null,
-        mensagem: resultado.message || null,
-        log,
+    if (resultado?.indeterminado === true
+      || (resultado?.camada === "TRANSPORTE" && !interromper && resultado.antesDoPost !== true)) {
+      return pararPorIndeterminada({
+        prisma, lote, linha, numeracao, log,
+        motivo: resultado.correcao || null, codigo: resultado.codigo || null, mensagem: resultado.message || null,
       });
+    }
+    if (interromper || resultado?.antesDoPost === true) {
+      await gravarDesfecho(prisma, linha.id, {
+        ...numeracao, desfecho: DESFECHO_LINHA.RECUSADA_NOSSA, camada: "NOSSA",
+        codigo: resultado.codigo || "LOTE_ENVIO_INTERROMPIDO",
+        mensagem: resultado.message || "Envio interrompido antes da transmissão.", correcao: resultado.correcao || null,
+      });
+      if (interromper) return parar(linha.numeroLinha);
+      continue;
     }
 
     if (resultado?.status === "rejected") {
@@ -586,6 +657,7 @@ export async function processarLoteEmissao({
     });
   }
 
+  await conferirExclusao?.();
   return await fecharLote({ prisma, loteId });
 }
 
@@ -663,12 +735,13 @@ export async function selecionarParaRetomada({ prisma, lote, modo = MODO.RETOMAD
  * ⚠ Marca como indeterminada a linha de MENOR número entre as presas — as demais também ficam
  * indeterminadas, mas o ponto de retomada tem de ser o mais conservador possível.
  */
-async function promoverEnviandoParaIndeterminada({ prisma, lote, log }) {
+async function promoverEnviandoParaIndeterminada({ prisma, lote, log, conferirExclusao }) {
   const presas = await prisma.loteEmissaoNfseLinha.findMany({
     where: { loteId: lote.id, desfecho: DESFECHO_LINHA.ENVIANDO },
     orderBy: { numeroLinha: "asc" },
   });
   if (!presas.length) return null;
+  await conferirExclusao?.();
 
   log?.error?.(
     { loteId: lote.id, linhas: presas.map((l) => l.numeroLinha) },
@@ -727,8 +800,9 @@ async function pararPorIndeterminada({ prisma, lote, linha, numeracao = {}, moti
       status: STATUS_LOTE.PARADO_INDETERMINADO,
       linhaIndeterminada: linha.numeroLinha,
       paradoEm: new Date(),
-      paradoMotivo:
-        "O pedido desta linha saiu, mas a resposta do sistema nacional não voltou — então NÃO se "
+      paradoMotivo: codigo === "E0014"
+        ? "Numeração ocupada. Não foi possível confirmar a correspondência com a nota anterior. Confira a DPS no sistema nacional antes de prosseguir."
+        : "O pedido desta linha saiu, mas a resposta do sistema nacional não voltou — então NÃO se "
         + "sabe se a nota foi emitida. O lote parou aqui de propósito: continuar sozinho é como se "
         + "duplica nota fiscal em série.",
     },
@@ -739,7 +813,7 @@ async function pararPorIndeterminada({ prisma, lote, linha, numeracao = {}, moti
 
 function gravarDesfecho(prisma, linhaId, dados) {
   return prisma.loteEmissaoNfseLinha.update({
-    where: { id: linhaId },
+    where: { id: linhaId, desfecho: DESFECHO_LINHA.ENVIANDO },
     data: { ...dados, tentadaEm: new Date() },
   });
 }
@@ -761,7 +835,7 @@ async function fecharLote({ prisma, loteId }) {
  * ⚠ Contador incrementado a cada iteração diverge do fato na primeira queda de processo, e aí o
  * relatório diria um número e as linhas outro. As linhas são o fato.
  */
-export async function recontar({ prisma, loteId }) {
+export async function recontar({ prisma, loteId, somenteLeitura = false }) {
   const linhas = await prisma.loteEmissaoNfseLinha.findMany({
     where: { loteId },
     orderBy: { numeroLinha: "asc" },
@@ -772,6 +846,68 @@ export async function recontar({ prisma, loteId }) {
     recusadas: conta(DESFECHO_LINHA.RECUSADA_RECEITA) + conta(DESFECHO_LINHA.RECUSADA_NOSSA),
     naoTentadas: conta(DESFECHO_LINHA.NAO_TENTADA),
   };
+  if (somenteLeitura) {
+    const atual = await prisma.loteEmissaoNfse.findUnique({ where: { id: loteId } });
+    return { ...atual, ...totais, linhas };
+  }
   const lote = await prisma.loteEmissaoNfse.update({ where: { id: loteId }, data: totais });
   return { ...lote, linhas };
+}
+
+function chave(loteId) {
+  const hash = crypto.createHash("sha256").update("nfse:lote:" + loteId).digest();
+  return [hash.readUInt32BE(0) & 0x7fffffff, hash.readUInt32BE(4) & 0x7fffffff];
+}
+
+// Observação sem adquirir o lock: polling nunca disputa a sessão do executor.
+export async function loteAtivo(prisma, loteId) {
+  const [a, b] = chave(loteId);
+  const [estado] = await prisma.$queryRaw`
+    SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted
+      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND classid::bigint = ${a}::bigint AND objid::bigint = ${b}::bigint AND objsubid = 2) AS ativo`;
+  return estado.ativo;
+}
+
+// Uma sessão por execução, sem transação aberta. Encerrar a sessão libera o lock.
+export async function adquirirExclusao(loteId, Client) {
+  const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
+  const destino = connectionString && new URL(connectionString);
+  if (!destino || destino.searchParams.get("pgbouncer") === "true" || /pooler|pgbouncer/i.test(destino.hostname)) {
+    throw new Error("Conexão direta indisponível para o lote");
+  }
+  const client = new Client({ connectionString, connectionTimeoutMillis: 5000, query_timeout: 5000 });
+  const params = chave(loteId);
+  let perdida = false;
+  const perder = () => { perdida = true; };
+  client.on("error", perder);
+  client.on("end", perder);
+  const liberar = async () => {
+    perder();
+    await client.end();
+  };
+  let adquirida = false;
+  try {
+    await client.connect();
+    const { rows } = await client.query("SELECT pg_try_advisory_lock($1::int, $2::int) AS ok", params);
+    if (!rows[0].ok) return null;
+    adquirida = true;
+    return {
+      liberar,
+      async conferir() {
+        if (!perdida) {
+          try {
+            const { rowCount } = await client.query(
+              "SELECT 1 FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory' AND granted " +
+              "AND classid = $1::oid AND objid = $2::oid AND objsubid = 2", params);
+            if (!perdida && rowCount === 1) return;
+          } catch { perder(); }
+        }
+        perder();
+        throw new Error("Exclusão do lote perdida");
+      },
+    };
+  } finally {
+    if (!adquirida) await liberar();
+  }
 }

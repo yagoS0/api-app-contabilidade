@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import { AlertaErro, Chip } from "../../components/ui";
 import { baixarBlob } from "../../lib/baixarBlob";
@@ -28,6 +28,9 @@ import { consultarDocumentos } from "./lib/consultasDoLote";
 import { lerRecusaDaPlanilha } from "./lib/recusaDaPlanilha";
 import {
   aindaCorrendo,
+  DESFECHO,
+  STATUS_LOTE,
+  planoDeRetentativa,
   loteDaRetentativaRecusada,
   loteDaRespostaReconhecida,
   suspenderRetentativaSemDetalhes,
@@ -42,6 +45,49 @@ import {
   textoDoDesfecho,
   textoDoReconhecimento,
 } from "./lib/emissaoDoLote";
+
+// O 202 de retomar/retentar traz o retrato ANTERIOR. O GET também
+// pode conservar o status antigo até o fechamento. Acompanhar só as linhas
+// do plano, sem enviar seleção ao servidor nem alterar o status fiscal.
+function acompanharTentativa(lote, alvos) {
+  const numeros = new Set(alvos.map(l => l.numeroLinha));
+  const pendentes = lote.linhas.filter(l => numeros.has(l.numeroLinha));
+  return pendentes.length ? { ...lote, acompanhamento: { pendentes } } : lote;
+}
+
+function relatorioDoMesmoLote(atual, id) {
+  return atual?.id === id && Array.isArray(atual.linhas) && atual.linhas.length > 0
+    && atual.linhas.every(l => Number.isInteger(l?.numeroLinha) && typeof l.desfecho === "string");
+}
+
+function envioEmCurso(lote) {
+  return lote?.linhas?.some(l => l.desfecho === DESFECHO.ENVIANDO);
+}
+
+function atualizarAcompanhamento(anterior, consulta) {
+  const lote = anterior?.ativo && consulta.ativo === false ? consulta : atualizarLoteConsultado(anterior, consulta);
+  if (typeof lote.ativo === "boolean") return lote;
+  const acompanhamento = anterior?.acompanhamento;
+  if (lote.status === STATUS_LOTE.ERRO && anterior.status !== STATUS_LOTE.ERRO && !envioEmCurso(lote)) return lote;
+  const porNumero = new Map(lote.linhas.map(l => [l.numeroLinha, l]));
+  // Se o processo caiu, conservar a recuperação manual após 30 leituras
+  // consecutivas iguais. O temporizador nunca dispara uma emissão.
+  const mudou = anterior.status !== lote.status || anterior.linhas.some(l => {
+    const atual = porNumero.get(l.numeroLinha);
+    return atual?.desfecho !== l.desfecho || atual?.tentadaEm !== l.tentadaEm;
+  });
+  const semProgresso = mudou ? 0 : Math.min(30, (anterior.semProgresso ?? 0) + 1);
+  if (!acompanhamento || semProgresso >= 30) return { ...lote, semProgresso };
+  const { pendentes } = acompanhamento;
+  if (pendentes.some(l => porNumero.get(l.numeroLinha)?.desfecho === DESFECHO.INDETERMINADA)) return lote;
+  const restantes = pendentes.filter(l => {
+    const atual = porNumero.get(l.numeroLinha);
+    return !atual || atual.desfecho === DESFECHO.ENVIANDO
+      || (atual.desfecho === l.desfecho && atual.tentadaEm === l.tentadaEm);
+  });
+  if (!restantes.length) return lote;
+  return { ...lote, semProgresso, acompanhamento: { pendentes: restantes } };
+}
 
 /**
  * O LOTE POR PLANILHA — conferir e, no fim, EMITIR.
@@ -97,6 +143,8 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
   const [lote, setLote] = useState(null);
   const [emitindo, setEmitindo] = useState(false);
   const [erroEmissao, setErroEmissao] = useState(null);
+  const [emissaoNegada, setEmissaoNegada] = useState(null);
+  const [desatualizado, setDesatualizado] = useState(false);
   const [reconhecido, setReconhecido] = useState(false);
 
   // Identidade da navegação e ordem das operações, inclusive antes do próximo render.
@@ -104,11 +152,11 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
   if (contextoRef.current.companyId !== companyId) {
     contextoRef.current = { companyId, versao: 0, ocupado: false };
   }
-  useEffect(() => () => { contextoRef.current.versao += 1; }, []);
+  useLayoutEffect(() => () => { contextoRef.current.versao += 1; }, []);
 
-  function iniciarOperacao() {
+  function iniciarOperacao({ somenteLeitura = false } = {}) {
     const contexto = contextoRef.current;
-    if (contexto.ocupado) return null;
+    if (contexto.ocupado || (!somenteLeitura && (emissaoNegada || desatualizado))) return null;
     contexto.ocupado = true;
     const versao = ++contexto.versao;
     return {
@@ -167,7 +215,10 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
   // ⚠ E some ao sair da tela: um aviso sobre um estado que já não existe é pior que nenhum.
   useEffect(() => () => aoMudarTrabalho?.(null), [aoMudarTrabalho]);
 
-  useEffect(() => {
+  function limparDados() {
+    pararRef.current = true;
+    setFase("ocioso");
+    setDesatualizado(false);
     setArquivo(null);
     setLeitura(null);
     setRecusa(null);
@@ -183,13 +234,26 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
     setErroEmissao(null);
     setReconhecido(false);
     setEmitindo(false);
+  }
+
+  useEffect(() => {
+    limparDados();
+    setEmissaoNegada(null);
   }, [companyId]);
+
+  function interromperAcesso() {
+    contextoRef.current.versao += 1;
+    contextoRef.current.ocupado = false;
+    limparDados();
+    setEmissaoNegada("acesso");
+    setErro({ acessoLoteInterrompido: true });
+  }
 
   // ⚠⚠ O POLLING. O lote corre no servidor (uma nota pode levar até 15 s), e o desfecho de cada
   // linha já está gravado quando acontece — então fechar a aba não perde nada. Enquanto ela está
   // aberta, a tela pergunta a cada 2 s.
   useEffect(() => {
-    if (!lote?.id || !aindaCorrendo(lote)) return undefined;
+    if (emitindo || !lote?.id || lote.ativo === false || (!lote.ativo && !aindaCorrendo(lote) && !lote.acompanhamento && !envioEmCurso(lote))) return undefined;
     let vivo = true;
     let consultando = false;
     const contexto = contextoRef.current;
@@ -199,11 +263,21 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
       consultando = true;
       try {
         const r = await api.consultarLoteEmissao(companyId, lote.id);
-        if (vivo && contextoRef.current === contexto && contexto.versao === versao
-          && r?.lote?.id === lote.id) setLote(anterior => atualizarLoteConsultado(anterior, r.lote));
-      } catch {
-        // ⚠ Falha de polling NÃO é falha do lote — ele segue no servidor. Silenciar aqui é o certo:
-        // um erro na tela faria a pessoa achar que a emissão parou, e ela não parou.
+        if (!vivo || contextoRef.current !== contexto || contexto.versao !== versao) return;
+        if (!relatorioDoMesmoLote(r?.lote, lote.id)) {
+          setDesatualizado(true);
+          return;
+        }
+        setDesatualizado(false);
+        setLote(anterior => atualizarAcompanhamento(anterior, r.lote));
+      } catch (err) {
+        if (!vivo || contextoRef.current !== contexto || contexto.versao !== versao) return;
+        if ([401, 403].includes(err?.status)) {
+          vivo = false;
+          interromperAcesso();
+        } else {
+          setDesatualizado(true);
+        }
       } finally { consultando = false; }
     }, 2000);
     return () => {
@@ -230,6 +304,9 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
   const enviar = useCallback(
     async (arquivoAlvo, { consultas: mapaConsultas, ajustes: mapaAjustes }) => {
       if (!arquivoAlvo) return null;
+      const contexto = contextoRef.current;
+      const versao = contexto.versao;
+      const atual = () => contextoRef.current === contexto && contexto.versao === versao;
       setFase("lendo");
       setErro(null);
       setRecusa(null);
@@ -238,9 +315,15 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
           consultas: mapaConsultas,
           ajustes: mapaAjustes,
         });
+        if (!atual()) return null;
         setLeitura(resposta);
         return resposta;
       } catch (err) {
+        if (!atual()) return null;
+        if ([401, 403].includes(err?.status)) {
+          interromperAcesso();
+          return null;
+        }
         const lida = lerRecusaDaPlanilha(err);
         setRecusa(lida);
         // ⚠ RECUSA DE AJUSTE NÃO APAGA A PLANILHA JÁ LIDA. O que o servidor recusou foi a correção,
@@ -249,7 +332,7 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
         if (!lida.deAjuste) setLeitura(null);
         return null;
       } finally {
-        setFase("ocioso");
+        if (atual()) setFase("ocioso");
       }
     },
     [companyId]
@@ -259,7 +342,9 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
     contextoRef.current.versao += 1;
     contextoRef.current.ocupado = false;
     setEmitindo(false);
+    setConfirmando(false);
     const escolhido = evento.target.files?.[0] || null;
+    setDesatualizado(false);
     setArquivo(escolhido);
     setLeitura(null);
     setRecusa(null);
@@ -293,6 +378,9 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
    * "Parar" devolve o que já veio. Exigir o conjunto completo travaria a tela esperando tudo.
    */
   async function consultarPendentes() {
+    const contexto = contextoRef.current;
+    const versao = contexto.versao;
+    const atual = () => contextoRef.current === contexto && contexto.versao === versao;
     const alvos = leitura?.aConsultar || [];
     if (!alvos.length) return;
     pararRef.current = false;
@@ -300,13 +388,20 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
     setProgresso({ feitas: 0, total: alvos.length });
 
     const { resultados } = await consultarDocumentos(alvos, {
-      consultar: (cnpj) => api.consultarCnpj(cnpj, { companyId }),
+      consultar: async (cnpj) => {
+        try { return await api.consultarCnpj(cnpj, { companyId }); }
+        catch (err) {
+          if (atual() && [401, 403].includes(err?.status)) interromperAcesso();
+          throw err;
+        }
+      },
       municipios,
       jaConhecidos: consultas,
-      aoProgredir: ({ feitas, total }) => setProgresso({ feitas, total }),
-      deveParar: () => pararRef.current,
+      aoProgredir: ({ feitas, total }) => { if (atual()) setProgresso({ feitas, total }); },
+      deveParar: () => pararRef.current || !atual(),
     });
 
+    if (!atual()) return;
     setConsultas(resultados);
     setProgresso(null);
     await enviar(arquivo, { consultas: resultados, ajustes });
@@ -331,7 +426,12 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
       setReconhecido(Boolean(r?.reconhecido));
       setLote(loteDaRespostaReconhecida(r));
     } catch (err) {
-      if (operacao.atual()) setErroEmissao(err);
+      if (!operacao.atual()) return;
+      if ([401, 403].includes(err?.status)) {
+        await revalidarLeitura(err, operacao);
+        return;
+      }
+      setErroEmissao(err);
     } finally {
       if (operacao.atual()) { operacao.finalizar(); setEmitindo(false); }
     }
@@ -343,23 +443,103 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
    * Esta tela não decide isso e não pode contorná-lo: ela só pede a retomada. A ressalva aparece
    * ANTES do clique (ver `conviteParaRetomar`), porque "retomar" se lê como "resolver tudo".
    */
+  function atualizarConflito(err) {
+    if (err?.status !== 409 || err.corpo?.lote?.id !== lote.id) return false;
+    setLote(loteDaRespostaReconhecida({ ...err.corpo, reconhecido: true }));
+    return true;
+  }
+
+  async function revalidarLeitura(err, operacao, origem = "emissao") {
+    if (err.status === 401) {
+      interromperAcesso();
+      return;
+    }
+    setEmissaoNegada(origem);
+    try {
+      // Antes de criar o lote, a única prova de leitura é uma nova
+      // conferência autorizada da mesma planilha. Nunca repetir /emissao.
+      if (!lote) {
+        const atual = await api.lerPlanilhaDoLote(companyId, arquivo, { consultas, ajustes });
+        if (!operacao.atual()) return;
+        if (!Array.isArray(atual?.linhas) || !atual.linhas.length) {
+          interromperAcesso();
+          return;
+        }
+        setLeitura(atual);
+        return;
+      }
+      const resposta = await api.consultarLoteEmissao(companyId, lote.id);
+      if (!operacao.atual()) return;
+      const atual = resposta?.lote;
+      if (!relatorioDoMesmoLote(atual, lote.id)) {
+        interromperAcesso();
+        return;
+      }
+      setDesatualizado(false);
+      setLote(atual);
+    } catch {
+      if (operacao.atual()) interromperAcesso();
+    }
+  }
+
+  async function baixarDanfse(linha) {
+    const contexto = contextoRef.current;
+    if (contexto.ocupado || contexto.companyId !== companyId) return;
+    const versao = contexto.versao;
+    const atual = () => contextoRef.current === contexto && contexto.versao === versao;
+    try {
+      const blob = await api.fetchDanfseBlob(companyId, linha.serviceInvoiceId);
+      if (!atual()) return;
+      const base = String(linha.rpsNumero || linha.serviceInvoiceId).replace(/[^\w.-]/g, "");
+      baixarBlob(blob, `danfse-${base || "nota"}.pdf`);
+    } catch (err) {
+      if (!atual()) return;
+      if (err?.status === 401) return interromperAcesso();
+      if (err?.status !== 403) throw err;
+      // Invalida também outros PDFs em trânsito. Só o GET do relatório pode
+      // restabelecer a leitura, sem reabilitar comandos fiscais.
+      const operacao = iniciarOperacao({ somenteLeitura: true });
+      if (!operacao) return;
+      // A invalidação também torna obsoletos o progresso e o finally da consulta pendente.
+      pararRef.current = true;
+      setProgresso(null);
+      setFase("ocioso");
+      setEmitindo(true);
+      try {
+        await revalidarLeitura(err, operacao, "danfse");
+      } finally {
+        if (operacao.atual()) { operacao.finalizar(); setEmitindo(false); }
+      }
+    }
+  }
+
   async function retomar() {
     const operacao = iniciarOperacao();
     if (!operacao) return;
     setErroEmissao(null);
     setEmitindo(true);
     try {
-      const r = await api.retomarLoteEmissao(companyId, lote.id);
-      if (operacao.atual() && r?.lote?.id === lote.id) setLote(r.lote);
+      const r = await api.retomarLoteEmissao(companyId, lote.id, ...(lote.versao ? [lote.versao] : []));
+      if (operacao.atual() && r?.lote?.id === lote.id) {
+        setReconhecido(false);
+        setLote(acompanharTentativa(r.lote, r.lote.linhas.filter(l =>
+          l.desfecho === DESFECHO.NAO_TENTADA && l.numeroLinha > (r.lote.linhaIndeterminada ?? -Infinity))));
+      }
     } catch (err) {
-      if (operacao.atual()) setErroEmissao(err);
+      if (!operacao.atual()) return;
+      if ([401, 403].includes(err?.status)) {
+        await revalidarLeitura(err, operacao);
+        return;
+      }
+      atualizarConflito(err);
+      setErroEmissao(err);
     } finally {
       if (operacao.atual()) { operacao.finalizar(); setEmitindo(false); }
     }
   }
 
   /**
-   * ⚠⚠ RETENTAR — e o servidor emite **só as linhas cujo desfecho prova que não existe nota**.
+   * RETENTAR inclui também notas com cancelamento confirmado pelo servidor.
    *
    * Esta tela não escolhe nada: ela pede a retentativa e o servidor decide, no `where` da reserva
    * atômica. A ressalva (quantas ficam de fora, e por quê) aparece ANTES do clique — "tentar de
@@ -371,14 +551,20 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
     setErroEmissao(null);
     setEmitindo(true);
     try {
-      const r = await api.retentarLoteEmissao(companyId, lote.id);
+      const r = await api.retentarLoteEmissao(companyId, lote.id, ...(lote.versao ? [lote.versao] : []));
       if (!operacao.atual() || r?.lote?.id !== lote.id) return;
-      setLote(r.lote);
+      const alvos = r.retentativa?.retentaveis ?? planoDeRetentativa(r.lote).retentaveis;
+      setLote(acompanharTentativa(r.lote, alvos));
       // ⚠ A partir daqui o relatório é o da tentativa NOVA — a frase de "já foi enviada antes"
       // deixaria de descrever o que está na tela.
       setReconhecido(false);
     } catch (err) {
       if (!operacao.atual()) return;
+      if ([401, 403].includes(err?.status)) {
+        await revalidarLeitura(err, operacao);
+        return;
+      }
+      atualizarConflito(err);
       const atualizado = loteDaRetentativaRecusada(err, lote.id);
       if (atualizado) setLote(atualizado);
       else if (err?.status === 422 && err?.code === "nada_a_retentar") {
@@ -441,11 +627,12 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
         <label htmlFor="arquivo-lote">
           Planilha (.xlsx)
           <input
+            key={erro?.acessoLoteInterrompido ? "interrompido" : companyId}
             id="arquivo-lote"
             type="file"
             accept=".xlsx,.xls,.csv"
             onChange={escolherArquivo}
-            disabled={fase !== "ocioso"}
+            disabled={fase !== "ocioso" || (emissaoNegada && emitindo)}
           />
         </label>
         {fase === "lendo" ? (
@@ -461,7 +648,9 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
         ) : null}
       </div>
 
-      <AlertaErro erro={erro} padrao="Não foi possível falar com o servidor." />
+      <AlertaErro erro={erro} padrao={erro?.acessoLoteInterrompido
+        ? "Acesso ao lote interrompido. Confirme o resultado com o contador antes de tentar novamente."
+        : "Não foi possível falar com o servidor."} />
 
       {recusa ? (
         <div className="alerta alerta-erro" role="alert">
@@ -472,7 +661,8 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
         </div>
       ) : null}
 
-      {leitura ? (
+      {emissaoNegada && emitindo && <p role="status">Verificando acesso ao relatório…</p>}
+      {leitura && !(emissaoNegada && emitindo) ? (
         <>
           <div className="card">
             <h2>3. Confira, linha a linha</h2>
@@ -568,22 +758,27 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
               precisa existir —, e nunca enquanto a consulta em série ainda está correndo. */}
           {erroEmissao ? <AlertaErro erro={erroEmissao} /> : null}
 
+          {emissaoNegada && <p role="alert">{emissaoNegada === "danfse"
+            ? "Download do DANFSe não autorizado. Apenas a consulta está disponível."
+            : "Emissão não autorizada. A consulta permanece disponível."}</p>}
           {lote ? (
             <RelatorioDoLote
-              companyId={companyId}
+              aoBaixarDanfse={baixarDanfse}
               lote={lote}
               reconhecido={reconhecido}
-              ocupado={emitindo}
+              emissaoNegada={emissaoNegada}
+              desatualizado={desatualizado}
+              ocupado={emitindo || fase !== "ocioso" || Boolean(lote.acompanhamento)}
               aoRetomar={retomar}
               aoRetentar={retentar}
             />
-          ) : resumo.prontas > 0 && fase === "ocioso" ? (
+          ) : emissaoNegada ? null : resumo.prontas > 0 && fase === "ocioso" ? (
             <BlocoDeEmissao
               prontas={resumo.prontas}
               naoProntas={naoProntas}
               valorTotal={somarValorDasProntas(veredito.linhas)}
               confirmando={confirmando}
-              ocupado={emitindo}
+              ocupado={emitindo || fase !== "ocioso"}
               aoPedirConfirmacao={() => setConfirmando(true)}
               aoCancelar={() => setConfirmando(false)}
               aoConfirmar={emitirDeVerdade}
@@ -881,7 +1076,7 @@ function BlocoDeEmissao({
  * ⚠ Sem `serviceInvoiceId` a linha NÃO virou nota (recusada, não tentada), e aí não há o que
  * baixar. O traço diz isso; um botão desabilitado sugeriria que existe um PDF esperando.
  */
-function BotaoDanfseDaLinha({ linha, companyId }) {
+function BotaoDanfseDaLinha({ linha, aoBaixarDanfse }) {
   const [estado, setEstado] = useState({ fase: "ocioso", erro: null });
   /**
    * ⚠⚠ O DESFECHO DECIDE, NÃO A PRESENÇA DO id (31/08/2026).
@@ -900,11 +1095,7 @@ function BotaoDanfseDaLinha({ linha, companyId }) {
   async function baixar() {
     setEstado({ fase: "gerando", erro: null });
     try {
-      const blob = await api.fetchDanfseBlob(companyId, linha.serviceInvoiceId);
-      // ⚠ O nome leva o número da NOTA, não o da linha da planilha: é o número que o cliente vai
-      // procurar depois, e o da linha não significa nada fora desta tela.
-      const base = String(linha.rpsNumero || linha.serviceInvoiceId).replace(/[^\w.-]/g, "");
-      baixarBlob(blob, `danfse-${base || "nota"}.pdf`);
+      await aoBaixarDanfse(linha);
       setEstado({ fase: "ocioso", erro: null });
     } catch (err) {
       // ⚠⚠ A RECUSA CHEGA NOMEADA. `danfse_sem_qrcode` (503) é um DANFSe que não vale como
@@ -927,15 +1118,34 @@ function BotaoDanfseDaLinha({ linha, companyId }) {
   );
 }
 
-function RelatorioDoLote({ companyId, lote, reconhecido, ocupado, aoRetomar, aoRetentar }) {
+function RelatorioDoLote({ aoBaixarDanfse, lote, reconhecido, ocupado: solicitando, emissaoNegada, desatualizado, aoRetomar, aoRetentar }) {
   const resumo = resumoDaEmissao(lote);
+  const ocupado = solicitando || lote.ativo === true || (lote.ativo == null && lote.semProgresso !== 30 && (resumo.enviando > 0
+    || (aindaCorrendo(lote) && (!reconhecido || resumo.naoTentadas > 0))));
   const aviso = avisoDaLinhaIndeterminada(lote);
-  const convite = conviteParaRetomar(lote);
-  const retentativa = conviteParaRetentar(lote);
+  const interrompido = lote.ativo === false && resumo.enviando > 0;
+  const convite = interrompido
+    ? { ressalva: "O envio foi interrompido. A retomada marcará o resultado como desconhecido para conferência, sem enviar notas." }
+    : conviteParaRetomar(lote);
+  const retentativa = interrompido ? null : conviteParaRetentar(lote);
 
   return (
     <div style={{ marginTop: "12px" }} data-emissao="relatorio" data-status-lote={lote.status}>
-      {reconhecido ? (
+      {desatualizado && <p role="alert">Relatório desatualizado. A consulta falhou e será repetida automaticamente, sem reenviar notas.</p>}
+      <div role="status" aria-atomic="true">
+        {!desatualizado && (lote.ativo ? (
+          <p>Lote em processamento. O relatório será atualizado automaticamente.</p>
+        ) : !solicitando && !lote.acompanhamento && !resumo.enviando && (
+          <span className="sr-only">
+            Relatório atualizado com {resumo.emitidas} {resumo.emitidas === 1 ? "emitida" : "emitidas"}, {resumo.recusadas} {resumo.recusadas === 1 ? "recusada" : "recusadas"},
+            {" "}{resumo.naoTentadas} {resumo.naoTentadas === 1 ? "não tentada" : "não tentadas"} e {resumo.indeterminadas} com desfecho desconhecido.
+          </span>
+        ))}
+      </div>
+      {!lote.ativo && lote.status === STATUS_LOTE.ERRO && (
+        <p role="alert">{lote.paradoMotivo || "Processamento interrompido. Confira as linhas antes de continuar."}</p>
+      )}
+      {reconhecido && !lote.ativo ? (
         <p className="muted" style={{ fontSize: ".85rem" }} data-emissao="reconhecido">
           {/* ⚠⚠ ESTA FRASE AFIRMAVA "já havia sido emitida" MESMO COM ZERO NOTAS EMITIDAS — e foi
               ela que, em 21/08/2026, fez o dono achar que um erro consertado tinha voltado. Hoje
@@ -965,7 +1175,7 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado, aoRetomar, aoR
           </p>
           {/* ⚠⚠ O texto vem do SERVIDOR (`paradoMotivo`/`correcao`) — reescrevê-lo aqui criaria uma
               segunda explicação do mesmo fato, e as duas divergiriam na primeira correção. */}
-          {aviso.motivo ? <p style={{ margin: "4px 0" }}>{aviso.motivo}</p> : null}
+          {aviso.motivo && lote.status !== STATUS_LOTE.ERRO ? <p style={{ margin: "4px 0" }}>{aviso.motivo}</p> : null}
           {aviso.correcao ? <p className="muted" style={{ fontSize: ".85rem" }}>{aviso.correcao}</p> : null}
         </div>
       ) : null}
@@ -973,12 +1183,14 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado, aoRetomar, aoR
       {/* ⚠⚠ QUATRO CONTADORES, NÃO TRÊS. Faltava `indeterminadas`, e ela sumia da aritmética
           exatamente no estado que este arquivo chama de o pior do sistema: um lote de 3 linhas
           mostrava `1 + 0 + 1 = 2` sob um "de 3 linhas". Linha que não aparece em contador nenhum
-          é linha que ninguém procura — e esta é a que tem número de nota reservado. */}
+          é linha que ninguém procura e pode ter número reservado. */}
       <div className="grid-3" style={{ marginTop: "10px" }} data-resumo-emissao>
         <div className="card" style={{ padding: "12px" }}>
           <div className="rotulo">Emitidas</div>
           <div className="numero destaque" data-emissao-conta="emitidas">{resumo.emitidas}</div>
-          <div className="apoio">de {resumo.total} linhas</div>
+          <div className="apoio">de {resumo.total} linhas
+            {resumo.enviando > 0 && <span data-emissao-conta="enviando"> · {resumo.enviando} {interrompido ? "com envio interrompido" : "em envio"}</span>}
+          </div>
         </div>
         <div className="card" style={{ padding: "12px" }}>
           <div className="rotulo">Recusadas</div>
@@ -1000,7 +1212,7 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado, aoRetomar, aoR
             <div className="numero" style={{ color: "var(--warning)" }} data-emissao-conta="indeterminadas">
               {resumo.indeterminadas}
             </div>
-            <div className="apoio">o número já foi reservado — não reenvie</div>
+            <div className="apoio">confira o resultado e não reenvie</div>
           </div>
         ) : null}
       </div>
@@ -1010,7 +1222,7 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado, aoRetomar, aoR
           ⚠ Ele aparece SEMPRE que houver linha retentável, não só no lote reconhecido: um lote que
           acabou de terminar com recusa tem a mesma saída, e escondê-la ali obrigaria a pessoa a
           subir a planilha de novo só para reencontrar o botão. */}
-      {retentativa ? (
+      {retentativa && !emissaoNegada && !desatualizado ? (
         <div
           className="card"
           style={{ marginTop: "10px", padding: "14px", borderColor: "var(--warning-surface-border)" }}
@@ -1018,9 +1230,16 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado, aoRetomar, aoR
         >
           <h3 style={{ marginTop: 0 }}>
             {retentativa.quantas === 1
-              ? "1 linha não gerou nota e pode ser tentada de novo"
-              : `${retentativa.quantas} linhas não geraram nota e podem ser tentadas de novo`}
+              ? "1 linha pode ser tentada de novo"
+              : `${retentativa.quantas} linhas podem ser tentadas de novo`}
           </h3>
+          {retentativa.canceladas > 0 && (
+            <p style={{ margin: "4px 0" }}>
+              {retentativa.canceladas === 1
+                ? "1 nota cancelada está incluída. A reemissão usará um novo número."
+                : `${retentativa.canceladas} notas canceladas estão incluídas. Cada reemissão usará um novo número.`}
+            </p>
+          )}
           {/* ⚠⚠ A RESSALVA VEM ANTES DO BOTÃO, e é a frase que impede alguém de achar que retentar
               reemite TUDO. Sem nada bloqueado ela não existe — não há mal-entendido a desfazer, e o
               dono corta a legenda que só descreve uma ausência já visível. */}
@@ -1041,14 +1260,14 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado, aoRetomar, aoR
         </div>
       ) : null}
 
-      {convite ? (
+      {convite && !emissaoNegada && !desatualizado ? (
         <div style={{ marginTop: "10px" }} data-emissao="retomar">
           {/* ⚠⚠ A RESSALVA VEM ANTES DO BOTÃO. "Retomar" se lê como "resolver tudo", e a pergunta
               que fica é justamente sobre a linha duvidosa. Deixá-la implícita faria a pessoa clicar
               esperando que aquela nota fosse resolvida — e ela não será, nem deve ser. */}
           <p style={{ margin: "4px 0" }}>{convite.ressalva}</p>
           <button type="button" className="btn" onClick={aoRetomar} disabled={ocupado}>
-            {ocupado ? "Retomando…" : `Emitir as ${convite.quantas} linhas seguintes`}
+            {ocupado ? "Retomando…" : interrompido ? "Conferir envio interrompido" : `Emitir as ${convite.quantas} linhas seguintes`}
           </button>
         </div>
       ) : null}
@@ -1083,7 +1302,7 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado, aoRetomar, aoR
           </thead>
           <tbody>
             {(lote.linhas || []).map((l) => {
-              const d = textoDoDesfecho(l.desfecho);
+              const d = textoDoDesfecho(l.desfecho, l.notaCancelada, lote.ativo);
               return (
                 <tr key={l.numeroLinha} data-desfecho={l.desfecho}>
                   <td>{l.numeroLinha}</td>
@@ -1097,7 +1316,7 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado, aoRetomar, aoR
                       aqui carimbaria de fato o que nunca aconteceu. */}
                   <td>{fmtDataHora(l.tentadaEm)}</td>
                   <td>{observacaoDaLinha(l, lote)}</td>
-                  <td><BotaoDanfseDaLinha linha={l} companyId={companyId} /></td>
+                  <td><BotaoDanfseDaLinha linha={l} aoBaixarDanfse={aoBaixarDanfse} /></td>
                 </tr>
               );
             })}

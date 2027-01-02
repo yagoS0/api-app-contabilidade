@@ -86,7 +86,7 @@ import { NfseService } from "../NfseService.js";
 import { fingerprintConfirmacaoEmissao } from '../fingerprintConfirmacaoEmissao.js';
 import { prepararDadosFiscaisDoCliente } from '../preparacaoFiscalDoCliente.js';
 import { NfseRepository } from '../../../infrastructure/db/NfseRepository.js';
-import { criarOuReconhecerLote, processarLoteEmissao, DESFECHO_LINHA } from '../lote/emissaoLote.js';
+import { criarOuReconhecerLote, processarLoteEmissao, DESFECHO_LINHA, MODO } from '../lote/emissaoLote.js';
 
 const log = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
 
@@ -204,11 +204,19 @@ test('competência mensal com mudança de regime no mês recusa antes de reserva
   expect(postMock).not.toHaveBeenCalled();
 });
 
-test('lote persistido em JSON passa pelo serviço real e conserva o dia no XML, sem reemitir', async () => {
+async function prepararLoteDeUmaLinha() {
   montarCenario();
   let lote;
   let linha;
   const bancoLote = {
+    serviceInvoice: {
+      findMany: jest.fn(async () => [{ id: "original", status: "cancelled" }]),
+      findUnique: jest.fn(async ({ where }) => {
+        const reserva = prisma.serviceInvoice.create.mock.calls[0][0].data;
+        if (where.id !== "inv-1" || where.companyId !== reserva.companyId) return null;
+        return { rpsSerie: reserva.rpsSerie, rpsNumero: reserva.rpsNumero };
+      }),
+    },
     loteEmissaoNfse: {
       findFirst: jest.fn(async () => lote || null),
       create: jest.fn(async ({ data }) => {
@@ -236,6 +244,29 @@ test('lote persistido em JSON passa pelo serviço real e conserva o dia no XML, 
   };
   await criarOuReconhecerLote({ prisma: bancoLote, companyId: PAYLOAD_BASE.companyId,
     linhasProntas: [{ numero: 2, dados: PAYLOAD_BASE }] });
+  return { bancoLote, lote, linha };
+}
+
+test.each([false, true])("período indisponível no serviço real não envia nem reserva em lote (cancelada=%s)", async cancelada => {
+  const { bancoLote, lote, linha } = await prepararLoteDeUmaLinha();
+  prisma.apuracao.findUnique.mockRejectedValueOnce(new Error("indisponível"));
+  if (cancelada) Object.assign(linha, { desfecho: "emitida", serviceInvoiceId: "original", rpsNumero: "42", rpsSerie: "1" });
+  const emitir = jest.fn(NfseService.issue);
+  const resultado = await processarLoteEmissao({ prisma: bancoLote, loteId: lote.id, companyId: lote.companyId,
+    emitir, log, modo: cancelada ? MODO.RETENTATIVA : MODO.RETOMADA });
+  expect(emitir).toHaveBeenCalledTimes(1);
+  expect(emitir.mock.calls[0][0].retryInvoiceId).toBeNull();
+  expect(resultado.linhas[0]).toMatchObject({ desfecho: "recusada_nossa", camada: "NOSSA", codigo: "NFSE_PERIODO_INDISPONIVEL" });
+  expect(linha.serviceInvoiceId ?? null).toBeNull();
+  expect(linha.rpsNumero ?? null).toBeNull();
+  expect(__tx.$queryRaw).not.toHaveBeenCalled();
+  expect(prisma.serviceInvoice.create).not.toHaveBeenCalled();
+  expect(prisma.serviceInvoice.update).not.toHaveBeenCalled();
+  expect(postMock).not.toHaveBeenCalled();
+});
+
+test('lote persistido em JSON passa pelo serviço real e conserva o dia no XML, sem reemitir', async () => {
+  const { bancoLote, lote, linha } = await prepararLoteDeUmaLinha();
   expect(linha.dados.competencia).toBe('2026-01-23T00:00:00.000Z');
   const executar = () => processarLoteEmissao({ prisma: bancoLote, loteId: lote.id,
     companyId: PAYLOAD_BASE.companyId, emitir: NfseService.issue, log });
@@ -243,6 +274,8 @@ test('lote persistido em JSON passa pelo serviço real e conserva o dia no XML, 
   expect(resultado.emitidas).toBe(1);
   expect(resultado.recusadas).toBe(0);
   expect(linha.desfecho).toBe(DESFECHO_LINHA.EMITIDA);
+  expect(bancoLote.serviceInvoice.findUnique).toHaveBeenCalledTimes(1);
+  expect(linha).toMatchObject({ serviceInvoiceId: "inv-1", rpsNumero: "42" });
   expect(xmlEnviado()).toContain('<dCompet>2026-01-23</dCompet>');
   expect(prisma.serviceInvoice.create).toHaveBeenCalledWith(expect.objectContaining({
     data: expect.objectContaining({ competencia: new Date('2026-01-23T00:00:00.000Z') }),
@@ -1364,6 +1397,17 @@ describe('conciliação integrada E0014 sem duplicar operação', () => {
     expect(r).toMatchObject({ status: 'issued', recuperada: true, nfse: { numeroNfse: '265' } });
     expect(postMock).toHaveBeenCalledTimes(1); expect(get).toHaveBeenCalledTimes(3);
     expect(prisma.serviceInvoice.create).toHaveBeenCalledTimes(1);
+  });
+  it.each([1, 2, 3])('lote interrompido na etapa %i da conciliação preserva E0014 e não avança a numeração', async etapa => {
+    const get = preparar({ outra: true });
+    let passo = 0;
+    const autorizarConciliacao = async () => { if (++passo === etapa) throw new Error('controle perdido'); };
+    const r = await NfseService.issue({ data: PAYLOAD_BASE, log, autorizarConciliacao });
+    expect(r).toMatchObject({ codigo: 'E0014', antesDoPost: false, indeterminado: true });
+    expect(get).toHaveBeenCalledTimes(etapa - 1);
+    expect(postMock).toHaveBeenCalledTimes(1);
+    expect(prisma.serviceInvoice.create).toHaveBeenCalledTimes(1);
+    expect(prisma.serviceInvoice.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'inv-42' }, data: expect.objectContaining({ falhaCodigo: 'E0014' }) }));
   });
   it('OUTRA mantém tentativa rejeitada e reserva número diferente antes do segundoPOST', async () => {
     const get = preparar({ outra: true });

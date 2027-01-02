@@ -1786,15 +1786,10 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
     }
   );
 
-  // ── O LOTE DE NFS-e POR PLANILHA — as duas portas de LEITURA ───────────────────────────────
-  //
-  // ⚠⚠ **NENHUMA DAS DUAS EMITE NADA.** `GET /modelo` devolve um .xlsx; `POST /leitura` lê a
-  // planilha preenchida, classifica cada linha e devolve. Sem ADN, sem SERPRO, sem gravação. A
-  // emissão em lote é fase seguinte e **não passa por aqui** — ver `routes/nfseLoteRoutes.js`.
-  //
-  // ⚠ `requireClientCompanyAccess()` **sem `minRole`**: baixar um modelo e conferir uma planilha
-  // são LEITURA, e o piso das rotas financeiras deste arquivo é "membro ativo". O portão de
-  // emissão (`ensureEmissaoNfseAutorizada`) é da EMISSÃO, logo abaixo, e é lá que ele fica.
+  // Lote por planilha. Modelo, conferência e relatório são leituras. Os POSTs de emissão,
+  // retomada e retentativa exigem sessão, vínculo de cliente vigente (inclusive mestre),
+  // papel e liberação da empresa. Retentar pode reemitir com nova numeração após
+  // cancelamento confirmado. A visita autorizada continua restrita à leitura.
   //
   // ⚠⚠ **`resolveLegacyCompanyId` NÃO É DECORAÇÃO AQUI.** O `:companyId` deste router é um
   // `PortalClient.id`, e a memória de tomadores (`TomadorEmitido.companyId`) é da `Company`
@@ -1802,11 +1797,11 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
   // resolução, o `findMany` volta **vazio, sem erro**: todo CNPJ cairia em "consultar" e o
   // *"se já emitiu para este tomador antes, só preencher"* nunca aconteceria, em silêncio. É a
   // mesma família do `legacyCompanySelect`, que já mordeu três vezes.
-  // ⚠ Só o escopo da MEMÓRIA usa o id resolvido; o de ACESSO continua sendo o do path.
+  // A memória e o lote usam o id resolvido. O acesso usa o PortalClient do path.
   router.use(
     "/companies/:companyId/nfse/lote",
     requireClientCompanyAccess(),
-    createNfseLoteRouter({ log, resolverCompanyId: resolveLegacyCompanyId })
+    createNfseLoteRouter({ log, ensureAuthorized, resolverCompanyId: resolveLegacyCompanyId })
   );
 
   // ── OS TOMADORES PARA QUEM ESTA EMPRESA JÁ EMITIU ──────────────────────────────────────────
@@ -2046,12 +2041,41 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
     "/companies/:companyId/notas/:notaId/danfse",
     requireClientCompanyAccess(),
     async (req, res) => {
+      const portalClientId = String(req.params.companyId);
+      const userId = req.auth.user.id;
+      const visita = req.access?.visitaDoEscritorio === true;
+      const { role, accountType, podeAbrirPortalDoCliente } = req.auth.user;
+      // O OWNER sintético do mestre não substitui o vínculo. Só o middleware
+      // pode identificar uma visita e ela continua limitada à carteira vigente.
+      async function autorizarDocumento() {
+        const tabela = visita ? prisma.companyFirmAccess : prisma.companyClientUser;
+        const vinculo = userId && await tabela.findUnique({
+          where: { companyId_userId: { companyId: portalClientId, userId } },
+          select: { status: true },
+        });
+        const atual = req.auth?.user;
+        if (atual?.id === userId && atual.role === role && atual.accountType === accountType
+          && atual.podeAbrirPortalDoCliente === podeAbrirPortalDoCliente
+          && vinculo?.status === "ACTIVE" && (!visita || atual.podeAbrirPortalDoCliente === true)) return true;
+        log?.warn?.({ usuarioId: userId, empresaPortalId: portalClientId, acao: req.route.path, motivo: "leitura_nao_autorizada" },
+          "DANFSe do cliente: acesso negado");
+        res.status(403).json({ error: "forbidden" });
+        return false;
+      }
       try {
+        if (!(await autorizarDocumento())) return;
         const resultado = await gerarDanfseDaNota({
-          portalClientId: String(req.params.companyId),
+          portalClientId,
           notaId: String(req.params.notaId),
           incluirCanhoto: String(req.query.canhoto || "") === "1",
         });
+        // A geração pode atravessar a revogação da sessão ou da carteira.
+        if (!(await ensureAuthorized(req, res, { allowApiKeyFallback: false }))) {
+          log?.warn?.({ usuarioId: userId, empresaPortalId: portalClientId, acao: req.route.path, motivo: "sessao_nao_confirmada" },
+            "DANFSe do cliente: acesso negado");
+          return;
+        }
+        if (!(await autorizarDocumento())) return;
         return responderDanfse(res, resultado);
       } catch (err) {
         if (responderErroDanfse(res, err)) return;

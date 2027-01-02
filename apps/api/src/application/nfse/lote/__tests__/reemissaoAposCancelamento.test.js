@@ -150,6 +150,23 @@ describe("⚠⚠ a regra pura — a marca reabre, a ausência dela não", () => 
   });
 });
 
+test("cancelada e recusa sem reserva não transferem o número antigo para a emissão regularizada", async () => {
+  const { prisma, lote } = await loteEmitido();
+  const [cancelada, protegida] = lote.linhas;
+  prisma._cancelar(cancelada.serviceInvoiceId);
+  const emitir = jest.fn().mockResolvedValueOnce({
+    status: "falha_envio", camada: "NOSSA", codigo: "NO_COMPANY_CERT", nfse: null,
+  }).mockResolvedValueOnce(emitiuOk(99));
+  const repetir = () => processarLoteEmissao({ prisma, loteId: lote.id, companyId: COMPANY, emitir, modo: MODO.RETENTATIVA });
+  const recusa = await repetir();
+  expect(recusa.linhas[0]).toMatchObject({ desfecho: "recusada_nossa", serviceInvoiceId: null, rpsNumero: null, rpsSerie: null });
+  const final = await repetir();
+  expect(emitir.mock.calls.map(([p]) => p.retryInvoiceId)).toEqual([null, null]);
+  expect(final.linhas[0]).toMatchObject({ desfecho: "emitida", serviceInvoiceId: "si-99", rpsNumero: "99" });
+  expect(final.linhas[1]).toEqual(protegida);
+  expect((await marcarNotasCanceladas({ prisma, lote })).linhas[0].notaCancelada).toBe(true);
+});
+
 describe("⚠⚠ o ciclo inteiro: emitir → cancelar → reemitir a MESMA planilha", () => {
   it("o plano do lote com uma nota cancelada oferece SÓ ela", async () => {
     const { prisma, lote } = await loteEmitido();
