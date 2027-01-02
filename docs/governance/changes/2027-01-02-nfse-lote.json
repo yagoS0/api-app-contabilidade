@@ -16,6 +16,7 @@
     "web"
   ],
   "tests": [
+    "CI 53254067461 falhou somente na procuração simulada com validade vencida. Reutilizado o teste isolado já revisado de 57231ac7, sem impacto operacional ou código produtivo do SERPRO. Nenhuma mudança nas branches 335 e 341.",
     "Jest focal com dados sintéticos. API 396 testes em 13 suítes e Portal 182 em 10 suítes. Teste adicional de sessões PostgreSQL reservado à CI descartável.",
     "Simulação local separada com banco e provedor em memória. Reconhecimento 200, retentativa 202, GET do relatório reproduzido no Portal, oito autorizadas, uma indeterminada preservada e uma E0008. Segundo comando explícito seleciona só a recusada e conserva o número.",
     "Duas DPS novas com relógio simulado 500 ms atrasado. Onze XMLs sintéticos com 050102 validados em XmlSchemaSet 1.01. Sem homologação SEFIN.",

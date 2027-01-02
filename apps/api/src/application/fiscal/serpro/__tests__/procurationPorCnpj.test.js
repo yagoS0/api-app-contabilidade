@@ -4,14 +4,35 @@ jest.mock("../SerproHttpClient.js", () => ({ SerproHttpClient: jest.fn() }));
 import { prisma } from "../../../../infrastructure/db/prisma.js";
 import { SerproProcurationService, summarizeProcurationResponse, projetarProcuracaoSalva } from "../SerproProcurationService.js";
 
-it("consulta procuração pelo CNPJ sem criar ou exigir PortalClient", async () => {
-  const post = jest.fn(async () => ({ dados: JSON.stringify([{ dtexpiracao: "31/12/2026", sistemas: ["SITFIS"] }]) }));
-  const r = await new SerproProcurationService({ client: { post } }).checkCnpjProcuration({ cnpj: "11.222.333/0001-81" });
-  expect(r).toMatchObject({ cnpj: "11222333000181", procuradorCnpj: "12345678000199", status: "ATIVA", systems: ["SITFIS"] });
-  const body = post.mock.calls[0][1];
-  expect(body.contribuinte.numero).toBe("11222333000181");
-  expect(JSON.parse(body.pedidoDados.dados)).toMatchObject({ outorgante: "11222333000181", outorgado: "12345678000199" });
-  expect(prisma.portalClient.findUnique).not.toHaveBeenCalled(); expect(prisma.portalClient.create).not.toHaveBeenCalled(); expect(prisma.appSetting.upsert).not.toHaveBeenCalled();
+describe("consulta procuração pelo CNPJ sem criar ou exigir PortalClient", () => {
+  beforeEach(() => {
+    prisma.portalClient.findUnique.mockClear();
+    prisma.portalClient.create.mockClear();
+    prisma.appSetting.upsert.mockClear();
+    prisma.appSetting.update.mockClear();
+  });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it.each([
+    ["vigente", "2026-12-30T12:00:00-03:00", "31/12/2026", "ATIVA", ["SITFIS"]],
+    ["último dia de vigência", "2026-12-31T23:59:59.998-03:00", "20261231", "ATIVA", ["SITFIS"]],
+    ["limite exato de expiração", "2026-12-31T23:59:59.999-03:00", "20261231", "AUSENTE", []],
+    ["vencida", "2027-01-01T00:00:00-03:00", "20261231", "AUSENTE", []],
+    ["inexistente", "2026-12-30T12:00:00-03:00", null, "AUSENTE", []],
+  ])("%s", async (_, agora, dtexpiracao, status, systems) => {
+    jest.useFakeTimers({ now: new Date(agora) });
+    const documentos = dtexpiracao === null ? [] : [{ dtexpiracao, sistemas: ["SITFIS"] }];
+    const post = jest.fn(async () => ({ dados: JSON.stringify(documentos) }));
+    const r = await new SerproProcurationService({ client: { post } }).checkCnpjProcuration({ cnpj: "11.222.333/0001-81" });
+    expect(r).toMatchObject({ cnpj: "11222333000181", procuradorCnpj: "12345678000199", status, systems });
+    const body = post.mock.calls[0][1];
+    expect(body.contribuinte.numero).toBe("11222333000181");
+    expect(JSON.parse(body.pedidoDados.dados)).toMatchObject({ outorgante: "11222333000181", outorgado: "12345678000199" });
+    expect(prisma.portalClient.findUnique).not.toHaveBeenCalled();
+    expect(prisma.portalClient.create).not.toHaveBeenCalled();
+    expect(prisma.appSetting.upsert).not.toHaveBeenCalled();
+    expect(prisma.appSetting.update).not.toHaveBeenCalled();
+  });
 });
 it("lê formato oficial aaaammdd e reúne apenas sistemas de procurações vigentes", () => {
   const r = summarizeProcurationResponse({ status: 200, dados: JSON.stringify([
