@@ -28,6 +28,9 @@ import { consultarDocumentos } from "./lib/consultasDoLote";
 import { lerRecusaDaPlanilha } from "./lib/recusaDaPlanilha";
 import {
   aindaCorrendo,
+  DESFECHO,
+  STATUS_LOTE,
+  planoDeRetentativa,
   loteDaRetentativaRecusada,
   loteDaRespostaReconhecida,
   suspenderRetentativaSemDetalhes,
@@ -42,6 +45,43 @@ import {
   textoDoDesfecho,
   textoDoReconhecimento,
 } from "./lib/emissaoDoLote";
+
+// O 202 de retomar/retentar traz o retrato ANTERIOR. O GET também
+// pode conservar o status antigo até o fechamento. Acompanhar só as linhas
+// do plano, sem enviar seleção ao servidor nem alterar o status fiscal.
+function acompanharTentativa(lote, alvos) {
+  const numeros = new Set(alvos.map(l => l.numeroLinha));
+  const pendentes = lote.linhas.filter(l => numeros.has(l.numeroLinha));
+  return pendentes.length ? { ...lote, acompanhamento: { pendentes } } : lote;
+}
+
+function envioEmCurso(lote) {
+  return lote?.linhas?.some(l => l.desfecho === DESFECHO.ENVIANDO);
+}
+
+function atualizarAcompanhamento(anterior, consulta) {
+  const lote = atualizarLoteConsultado(anterior, consulta);
+  const acompanhamento = anterior?.acompanhamento;
+  if (lote.status === STATUS_LOTE.ERRO && anterior.status !== STATUS_LOTE.ERRO && !envioEmCurso(lote)) return lote;
+  const porNumero = new Map(lote.linhas.map(l => [l.numeroLinha, l]));
+  // Se o processo caiu, conservar a recuperação manual após 30 leituras
+  // consecutivas iguais. O temporizador nunca dispara uma emissão.
+  const mudou = anterior.status !== lote.status || anterior.linhas.some(l => {
+    const atual = porNumero.get(l.numeroLinha);
+    return atual?.desfecho !== l.desfecho || atual?.tentadaEm !== l.tentadaEm;
+  });
+  const semProgresso = mudou ? 0 : Math.min(30, (anterior.semProgresso ?? 0) + 1);
+  if (!acompanhamento || semProgresso >= 30) return { ...lote, semProgresso };
+  const { pendentes } = acompanhamento;
+  if (pendentes.some(l => porNumero.get(l.numeroLinha)?.desfecho === DESFECHO.INDETERMINADA)) return lote;
+  const restantes = pendentes.filter(l => {
+    const atual = porNumero.get(l.numeroLinha);
+    return !atual || atual.desfecho === DESFECHO.ENVIANDO
+      || (atual.desfecho === l.desfecho && atual.tentadaEm === l.tentadaEm);
+  });
+  if (!restantes.length) return lote;
+  return { ...lote, semProgresso, acompanhamento: { pendentes: restantes } };
+}
 
 /**
  * O LOTE POR PLANILHA — conferir e, no fim, EMITIR.
@@ -189,7 +229,7 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
   // linha já está gravado quando acontece — então fechar a aba não perde nada. Enquanto ela está
   // aberta, a tela pergunta a cada 2 s.
   useEffect(() => {
-    if (!lote?.id || !aindaCorrendo(lote)) return undefined;
+    if (!lote?.id || (!aindaCorrendo(lote) && !lote.acompanhamento && !envioEmCurso(lote))) return undefined;
     let vivo = true;
     let consultando = false;
     const contexto = contextoRef.current;
@@ -200,7 +240,7 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
       try {
         const r = await api.consultarLoteEmissao(companyId, lote.id);
         if (vivo && contextoRef.current === contexto && contexto.versao === versao
-          && r?.lote?.id === lote.id) setLote(anterior => atualizarLoteConsultado(anterior, r.lote));
+          && r?.lote?.id === lote.id) setLote(anterior => atualizarAcompanhamento(anterior, r.lote));
       } catch {
         // ⚠ Falha de polling NÃO é falha do lote — ele segue no servidor. Silenciar aqui é o certo:
         // um erro na tela faria a pessoa achar que a emissão parou, e ela não parou.
@@ -350,7 +390,10 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
     setEmitindo(true);
     try {
       const r = await api.retomarLoteEmissao(companyId, lote.id);
-      if (operacao.atual() && r?.lote?.id === lote.id) setLote(r.lote);
+      if (operacao.atual() && r?.lote?.id === lote.id) {
+        setLote(acompanharTentativa(r.lote, r.lote.linhas.filter(l =>
+          l.desfecho === DESFECHO.NAO_TENTADA && l.numeroLinha > (r.lote.linhaIndeterminada ?? -Infinity))));
+      }
     } catch (err) {
       if (operacao.atual()) setErroEmissao(err);
     } finally {
@@ -373,7 +416,8 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
     try {
       const r = await api.retentarLoteEmissao(companyId, lote.id);
       if (!operacao.atual() || r?.lote?.id !== lote.id) return;
-      setLote(r.lote);
+      const alvos = r.retentativa?.retentaveis ?? planoDeRetentativa(r.lote).retentaveis;
+      setLote(acompanharTentativa(r.lote, alvos));
       // ⚠ A partir daqui o relatório é o da tentativa NOVA — a frase de "já foi enviada antes"
       // deixaria de descrever o que está na tela.
       setReconhecido(false);
@@ -573,7 +617,7 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
               companyId={companyId}
               lote={lote}
               reconhecido={reconhecido}
-              ocupado={emitindo}
+              ocupado={emitindo || Boolean(lote.acompanhamento)}
               aoRetomar={retomar}
               aoRetentar={retentar}
             />
@@ -927,8 +971,10 @@ function BotaoDanfseDaLinha({ linha, companyId }) {
   );
 }
 
-function RelatorioDoLote({ companyId, lote, reconhecido, ocupado, aoRetomar, aoRetentar }) {
+function RelatorioDoLote({ companyId, lote, reconhecido, ocupado: solicitando, aoRetomar, aoRetentar }) {
   const resumo = resumoDaEmissao(lote);
+  const ocupado = solicitando || (lote.semProgresso !== 30 && (resumo.enviando > 0
+    || (aindaCorrendo(lote) && (!reconhecido || resumo.naoTentadas > 0))));
   const aviso = avisoDaLinhaIndeterminada(lote);
   const convite = conviteParaRetomar(lote);
   const retentativa = conviteParaRetentar(lote);

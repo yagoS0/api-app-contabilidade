@@ -1,0 +1,14 @@
+{
+  "summary": "Acompanhar a retentativa e retomada do lote após 202 e aguardar um segundo entre a assinatura da DPS e o envio em lote para mitigar E0008.",
+  "operationalImpact": "Seções 39, 42 e 44 a 44.3. Sem mudança de regra fiscal, dados, contrato, cálculo, autorização ou seleção. O Portal atualiza o relatório por GET mesmo com estado anterior e preserva recuperação manual após 30 leituras iguais. O processamento serial acrescenta 1 s por DPS assinada em lote. Não há reenvio automático nem alteração da data. Sem mudanças na emissão individual, no Simples ou na Apuração.",
+  "risk": "high",
+  "domains": ["accounting","api","commercial","communication","documentation","fiscal","guides","operations","portal","web"],
+  "tests": [
+    "Jest local com dados sintéticos. API 344 testes em 10 suítes e Portal 181 em 10 suítes.",
+    "Simulação local separada com banco e provedor em memória. Reconhecimento 200, retentativa 202, GET do relatório reproduzido no Portal, oito autorizadas, uma indeterminada preservada e uma E0008. Segundo comando explícito seleciona só a recusada e conserva o número.",
+    "Duas DPS novas com relógio simulado 500 ms atrasado. Onze XMLs sintéticos com 050102 validados em XmlSchemaSet 1.01. Sem homologação SEFIN.",
+    "Revisão local identificou risco preexistente de revogação durante o lote. O portão é chamado no início da operação. A espera amplia a janela. A ausência de progresso não comprova queda. Controlador em awaiting_remote, sem CI ou aprovação de publicação."
+  ],
+  "rollback": "Interromper novos comandos, aguardar o fim das execuções e restaurar as versões anteriores da API e do Portal. Preservar registros, numeração e históricos. Reconciliar desfechos incertos sem reenvio.",
+  "humanDecisions": ["Correção local delimitada ao lote e validação sintética. Sem emissão real, alteração cadastral, push, merge ou deploy. PRs 335 e 341 preservados."]
+}

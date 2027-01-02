@@ -224,6 +224,31 @@ describe("a impressão digital", () => {
 });
 
 describe("o laço", () => {
+  it("aguarda um segundo após gerar a DPS, antes do envio, sem repetir E0008", async () => {
+    const prisma = prismaFalso();
+    const lote = await montar(prisma, 1);
+    const envioSimulado = jest.fn();
+    const emitir = jest.fn(async ({ antesDeEnviar }) => {
+      await antesDeEnviar("si-1");
+      envioSimulado();
+      return { status: "rejected", codigo: "E0008" };
+    });
+    jest.useFakeTimers();
+    try {
+      const execucao = processarLoteEmissao({ prisma, loteId: lote.id, companyId: COMPANY, emitir });
+      await jest.advanceTimersByTimeAsync(999);
+      expect(emitir).toHaveBeenCalledTimes(1);
+      expect(envioSimulado).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      const final = await execucao;
+      expect(envioSimulado).toHaveBeenCalledTimes(1);
+      expect(emitir).toHaveBeenCalledTimes(1);
+      expect(final.linhas[0]).toMatchObject({ desfecho: DESFECHO_LINHA.RECUSADA_RECEITA, codigo: "E0008" });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("emite em SÉRIE e grava o desfecho de cada linha", async () => {
     const prisma = prismaFalso();
     const lote = await montar(prisma, 3);

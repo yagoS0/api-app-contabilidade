@@ -486,6 +486,9 @@ export async function processarLoteEmissao({
       resultado = await emitir({
         data: { ...linha.dados, companyId },
         log,
+        // A DPS já está assinada. Absorve descompasso subsegundo com a SEFIN
+        // antes do POST, sem alterar dhEmi nem repetir o envio.
+        antesDeEnviar: () => new Promise(resolve => setTimeout(resolve, 1000)),
         // ⚠⚠ REUSA O NÚMERO JÁ RESERVADO NA TENTATIVA ANTERIOR — **não existe inutilização na
         // NFS-e**, então cada retentativa que reservasse número novo abriria um buraco PERMANENTE
         // na numeração da empresa. Numa linha `nao_tentada` isto é sempre `null` (não há tentativa

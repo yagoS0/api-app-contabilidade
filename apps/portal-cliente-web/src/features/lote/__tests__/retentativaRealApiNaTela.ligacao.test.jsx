@@ -39,6 +39,7 @@ beforeEach(() => {
     if (url.endsWith("/leitura") && init.method === "POST") return responder(200, leitura);
     if (url.endsWith("/emissao") && init.method === "POST") return responder(200, { reconhecido: true, lote: loteInicial, retentativa: planoInicial });
     if (url.endsWith("/retentar") && init.method === "POST") return respostaRetry;
+    if (url.endsWith("/retomar") && init.method === "POST") return respostaRetry;
     if (/\/emissao\/lote-[ab]$/.test(url) && init.method === "GET") return respostaPolling;
     throw new Error(`Endpoint inesperado: ${url}`);
   });
@@ -52,11 +53,103 @@ async function subir({ bloqueado = false } = {}) {
   fireEvent.change(screen.getByLabelText(/Planilha \(.xlsx\)/), { target: { files: [new File(["fixture"], "atual.xlsx")] } });
   fireEvent.click(await screen.findByRole("button", { name: "Emitir 1 nota" }));
   fireEvent.click(screen.getByRole("button", { name: "Confirmar e emitir" }));
-  if (bloqueado) await screen.findByText("Tomador 0");
+  if (bloqueado) await screen.findByText("Tomador 0", { selector: "td" });
   else await screen.findByRole("button", { name: "Tentar emitir 11 notas de novo" });
 }
 const retentar = () => fireEvent.click(screen.getByRole("button", { name: "Tentar emitir 11 notas de novo" }));
 const chamadasRetry = () => global.fetch.mock.calls.filter(([url]) => url.endsWith("/retentar"));
+
+function parado(desfecho) {
+  const lote = antigo("lote-a", "parado_indeterminado");
+  lote.linhaIndeterminada = 2;
+  lote.linhas = lote.linhas.slice(0, 10).map(l => ({
+    ...l, desfecho: l.numeroLinha === 2 ? "indeterminada" : desfecho,
+    codigo: null, mensagem: null, rpsSerie: null, rpsNumero: null,
+  }));
+  return lote;
+}
+
+async function consultar(lote) {
+  respostaPolling = responder(200, { lote });
+  await act(async () => { await poll(); });
+}
+
+test("202 parado acompanha GET antigo, parcial e final sem novo POST e só oferece a linha 6", async () => {
+  loteInicial = parado("recusada_nossa");
+  respostaRetry = responder(202, { lote: loteInicial, retentativa: { retentaveis: loteInicial.linhas.slice(1) } });
+  montar(); await subir({ bloqueado: true });
+  expect(chamadasRetry()).toHaveLength(0);
+  const botao = screen.getByRole("button", { name: "Tentar emitir 9 notas de novo" });
+  await act(async () => { fireEvent.click(botao); });
+  await consultar(loteInicial);
+  expect(botao).toBeDisabled();
+  fireEvent.click(botao);
+  const parcial = parado("recusada_nossa");
+  parcial.linhas[1].desfecho = "emitida";
+  parcial.linhas[2].desfecho = "enviando";
+  await consultar(parcial);
+  expect(botao).toBeDisabled();
+  expect(document.querySelector('[data-emissao-conta="emitidas"]')).toHaveTextContent("1");
+  const final = parado("emitida");
+  final.status = "concluido";
+  Object.assign(final.linhas[4], { desfecho: "recusada_receita", codigo: "E0008", mensagem: "E0008" });
+  await consultar(final);
+  expect(document.querySelectorAll('tr[data-desfecho="emitida"]')).toHaveLength(8);
+  expect(screen.getByText("Tomador 0", { selector: "td" }).closest("tr")).toHaveAttribute("data-desfecho", "indeterminada");
+  expect(screen.getByText("Tomador 4").closest("tr")).toHaveTextContent("E0008");
+  expect(screen.getByRole("button", { name: "Tentar emitir 1 nota de novo" })).toBeEnabled();
+  expect(chamadasRetry()).toHaveLength(1);
+});
+
+test("reabertura acompanha envio mesmo com status antigo e preserva recuperação manual se estagnar", async () => {
+  loteInicial = parado("recusada_nossa");
+  loteInicial.linhas[1].desfecho = "enviando";
+  montar(); await subir({ bloqueado: true });
+  const botao = document.querySelector('[data-emissao="retentar-botao"]');
+  expect(botao).toBeDisabled();
+  for (let i = 0; i < 29; i++) await consultar(loteInicial);
+  expect(botao).toBeDisabled();
+  await consultar(loteInicial);
+  expect(botao).toBeEnabled();
+  const parcial = parado("recusada_nossa");
+  parcial.linhas[1].desfecho = "emitida";
+  parcial.linhas[2].desfecho = "enviando";
+  await consultar(parcial);
+  expect(botao).toBeDisabled();
+  expect(chamadasRetry()).toHaveLength(0);
+});
+
+test.each(["concluido", "erro"])("202 com status anterior %s acompanha novas recusas iguais pelo horário de cada tentativa", async status => {
+  loteInicial = antigo("lote-a", status);
+  respostaRetry = responder(202, { lote: loteInicial });
+  montar(); await subir();
+  await act(async () => { retentar(); });
+  await consultar(loteInicial);
+  expect(document.querySelector('[data-emissao="retentar-botao"]')).toBeDisabled();
+  const final = antigo();
+  final.linhas.forEach(l => { l.tentadaEm = "2026-10-01T14:00:00.000Z"; });
+  await consultar(final);
+  expect(screen.getByRole("button", { name: "Tentar emitir 11 notas de novo" })).toBeEnabled();
+  expect(chamadasRetry()).toHaveLength(1);
+});
+
+test("retomar para em outra indeterminada mesmo com linhas ainda não tentadas", async () => {
+  loteInicial = parado("nao_tentada");
+  respostaRetry = responder(202, { lote: loteInicial });
+  montar(); await subir({ bloqueado: true });
+  const botao = screen.getByRole("button", { name: "Emitir as 9 linhas seguintes" });
+  await act(async () => { fireEvent.click(botao); });
+  await consultar(loteInicial);
+  expect(botao).toBeDisabled();
+  expect(document.querySelector('[data-emissao="retentar-botao"]')).toBeDisabled();
+  const final = parado("nao_tentada");
+  final.linhas[1].desfecho = "indeterminada";
+  final.linhaIndeterminada = 3;
+  await consultar(final);
+  expect(screen.getByRole("button", { name: "Emitir as 8 linhas seguintes" })).toBeEnabled();
+  expect(global.fetch.mock.calls.filter(([url]) => url.endsWith("/retomar"))).toHaveLength(1);
+  expect(chamadasRetry()).toHaveLength(0);
+});
 
 test("422 real substitui snapshot, preserva histórico e mostra motivos sem continuar oferecendo 11 notas", async () => {
   const atual = antigo(); atual.linhas[0].tomadorNome = "Tomador atualizado";
