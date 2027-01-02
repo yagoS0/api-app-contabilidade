@@ -91,7 +91,7 @@ function planilha(linhas) {
   return XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
 }
 
-function app({ mestre = false, visita = false } = {}) {
+function app({ mestre = false, visita = false, log = null } = {}) {
   const a = express();
   a.use(express.json());
   a.use((req, _res, next) => {
@@ -101,7 +101,7 @@ function app({ mestre = false, visita = false } = {}) {
   });
   a.use(
     "/client/companies/:companyId/nfse/lote",
-    createNfseLoteRouter({ log: null, ensureAuthorized: sessao, resolverCompanyId: async () => "company-legada-1" })
+    createNfseLoteRouter({ log, ensureAuthorized: sessao, resolverCompanyId: async () => "company-legada-1" })
   );
   return a;
 }
@@ -389,10 +389,13 @@ describe("⚠⚠ retentar — o servidor recusa reemitir o que já virou nota", 
       mockGate.mockResolvedValue({ ok: true, via: "ESCRITORIO" });
       mockPrisma.companyClientUser.findUnique.mockResolvedValue(null);
       semear(LOTE_BASE, [linhaDoLote(2, "nao_tentada")]);
-      const envio = request(app({ mestre: true })).post(BASE + "/emissao" + caminho);
+      const log = { warn: jest.fn() };
+      const envio = request(app({ mestre: true, log })).post(BASE + "/emissao" + caminho);
       const r = await (caminho ? envio.send({ versao: "anterior" }) : envio.attach("arquivo", planilha([LINHA_OK]), "notas.xlsx"));
       expect(r.status).toBe(403);
       expect(r.body).toEqual({ error: "emissao_cliente_nao_autorizada" });
+      expect(log.warn).toHaveBeenCalledWith({ usuarioId: "u-1", empresaPortalId: "pc-1",
+        acao: "/emissao" + caminho.replace(/^\/[^/]+/, "/:loteId"), motivo: "emissao_cliente_nao_autorizada" }, expect.any(String));
       expect(mockPrisma.tomadorEmitido.findMany).not.toHaveBeenCalled();
       expect(mockPrisma.loteEmissaoNfse.findUnique).not.toHaveBeenCalled();
       expect(adquirirExclusao).not.toHaveBeenCalled();

@@ -1869,7 +1869,7 @@ export class NfseService {
       nfse: await NfseRepository.findById(anterior.id) };
   }
 
-  static async issue({ data, log, retryInvoiceId = null, antesDeEnviar = null, autorizarEnvioFinal = null, fingerprintConfirmado = null, exigirConfirmacao = false, controleExecucao = null }) {
+  static async issue({ data, log, retryInvoiceId = null, antesDeEnviar = null, autorizarEnvioFinal = null, autorizarConciliacao = null, fingerprintConfirmado = null, exigirConfirmacao = false, controleExecucao = null }) {
     const company = await prisma.company.findUnique({
       where: { id: data.companyId },
       include: { regimeHistorico: true },
@@ -2123,6 +2123,7 @@ export class NfseService {
     let rawXml = null;
     let requestUrl = null;
     let conciliacao = null;
+    let conciliacaoInterrompida = false;
     let postIniciado = false;
     let versaoDesfecho = controleExecucao ? await prisma.serviceInvoice.findUnique({ where: { id: record.id } }) : null;
     const gravarDesfecho = async dataDesfecho => {
@@ -2198,8 +2199,18 @@ export class NfseService {
       } catch (erroEnvio) {
         const falha = classificarFalha(erroEnvio);
         if (falha.codigo !== 'E0014') throw erroEnvio;
-        const protegerConsulta = transporte => controleExecucao ? { get: async (...args) => {
-          await conferirControleEmissao(controleExecucao);
+        // O primeiro POST já ocorreu. Uma negativa aqui preserva E0014 e
+        // nunca pode ser tratada como recusa local anterior à transmissão.
+        const validarConciliacao = async () => {
+          if (conciliacaoInterrompida) throw erroEnvio;
+          try { await autorizarConciliacao(); } catch {
+            conciliacaoInterrompida = true;
+            throw erroEnvio;
+          }
+        };
+        const protegerConsulta = transporte => (controleExecucao || autorizarConciliacao) ? { get: async (...args) => {
+          if (controleExecucao) await conferirControleEmissao(controleExecucao);
+          if (autorizarConciliacao) await validarConciliacao();
           return transporte.get(...args);
         } } : transporte;
         conciliacao = await conciliarDps({ client: protegerConsulta(client), clientEventos: protegerConsulta(clientEventosDaEmpresa(client)), idDps: construido.infId, xmlEnviado: rawXml,
@@ -2233,6 +2244,7 @@ export class NfseService {
           }
           // Só uma recusa explícita E0014 com XML de outra operação autoriza avançar.
           // A reserva usa o mesmo contador transacional das emissões concorrentes.
+          if (autorizarConciliacao) await validarConciliacao();
           const reserva = await reservarTentativa();
           record = reserva.linha;
           numeracao = { rpsSerie: reserva.rpsSerie, rpsNumero: reserva.rpsNumero };
@@ -2321,7 +2333,7 @@ export class NfseService {
       if (!postIniciado) Object.assign(desfecho, { camada: CAMADA.NOSSA, numeroReutilizavel: true });
 
       if (desfecho.codigo === 'E0014' && conciliacao) {
-        desfecho.correcao = conciliacao.estado === 'OUTRA'
+        desfecho.correcao = !conciliacaoInterrompida && conciliacao.estado === 'OUTRA'
           ? 'O limite de três DPS ocupadas foi atingido. Atualize o acervo de notas e confira a numeração antes de continuar.'
           : 'Não foi possível confirmar a operação da DPS ocupada. Consulte o resultado antes de emitir novamente.';
       }
@@ -2359,7 +2371,7 @@ export class NfseService {
         url: requestUrl,
         antesDoPost: !postIniciado,
         invoiceId: record.id,
-        indeterminado: postIniciado && (desfecho.camada === CAMADA.TRANSPORTE || (desfecho.codigo === 'E0014' && conciliacao?.estado !== 'OUTRA')),
+        indeterminado: postIniciado && (conciliacaoInterrompida || desfecho.camada === CAMADA.TRANSPORTE || (desfecho.codigo === 'E0014' && conciliacao?.estado !== 'OUTRA')),
         conciliacao: conciliacao ? { estado: conciliacao.estado, motivo: conciliacao.motivo || null } : null,
         nfse: gravado,
       };

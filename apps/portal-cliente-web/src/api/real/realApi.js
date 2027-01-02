@@ -727,9 +727,9 @@ export function createRealApi() {
     },
 
     /**
-     * ⚠⚠ RETENTA — emite de novo **só as linhas cujo desfecho PROVA que não existe nota**
-     * (recusadas e não tentadas). `emitida` e `indeterminada` NUNCA entram, e quem garante isso é o
-     * servidor, no `where` da reserva atômica: esta chamada não manda lista de linhas nenhuma.
+     * O servidor seleciona recusas elegíveis e linhas não tentadas. Uma emitida só pode
+     * ser reemitida com novo número após cancelamento confirmado e comando explícito.
+     * Indeterminadas permanecem protegidas. O cliente informa a versão do relatório.
      *
      * ⚠ Lote em que nada é retentável responde **422 `nada_a_retentar`** — recusa NOMEADA, logo o
      * fallback do mock não a engole. É por ela que passa a idempotência de sempre: subir a mesma

@@ -101,10 +101,20 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
     return res.send(modelo.buffer);
   });
 
+  function auditarNegativa(req, motivo) {
+    log?.warn?.({
+      usuarioId: req.auth?.user?.id ?? null,
+      empresaPortalId: req.params.companyId,
+      acao: req.route.path,
+      motivo,
+    }, "NFS-e lote: acesso negado");
+  }
+
   // O OWNER sintético do mestre não comprova vínculo no Portal.
   async function autorizarLeitura(req, res) {
     const userId = req.auth?.user?.id;
     if (!userId) {
+      auditarNegativa(req, "sessao_ausente");
       res.status(401).json({ error: "unauthorized" });
       return false;
     }
@@ -114,6 +124,7 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
       where: { companyId_userId: { companyId: String(req.params.companyId), userId } }, select: { status: true },
     });
     if (vinculo?.status === "ACTIVE" && (!visita || req.auth.user.podeAbrirPortalDoCliente === true)) return true;
+    auditarNegativa(req, "leitura_nao_autorizada");
     res.status(403).json({ error: "forbidden" });
     return false;
   }
@@ -370,9 +381,13 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
   }
 
   async function autorizarEmissao(req, res, companyId) {
-    if (!(await ensureEmissaoNfseAutorizada(req, res, companyId, { log })).ok) return false;
+    if (!(await ensureEmissaoNfseAutorizada(req, res, companyId, { log })).ok) {
+      auditarNegativa(req, "portao_de_emissao");
+      return false;
+    }
     const autorizar = autorizacao(req, companyId);
     if (await autorizar()) return true;
+    auditarNegativa(req, "emissao_cliente_nao_autorizada");
     res.status(403).json({ error: "emissao_cliente_nao_autorizada" });
     return false;
   }
@@ -383,7 +398,10 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
     let trava;
     let destacado = false;
     try {
-      if (!(await autorizar())) return res.status(403).json({ error: "emissao_cliente_nao_autorizada" });
+      if (!(await autorizar())) {
+        auditarNegativa(req, "revalidacao_antes_da_execucao");
+        return res.status(403).json({ error: "emissao_cliente_nao_autorizada" });
+      }
       trava = await adquirirExclusao(id, pg.Client);
       if (!trava) {
         return res.status(409).json({ error: "lote_em_execucao", message: "O lote já está em processamento.",
@@ -539,7 +557,7 @@ function paraTela(lote, ativo) {
        * traço, nunca a data do lote no lugar — seria carimbar de fato o que nunca aconteceu.
        */
       tentadaEm: l.tentadaEm,
-      /** ⚠ O número RESERVADO — informação fiscal. Nulo na recusa NOSSA, que não queima número. */
+      /** Preservar a reserva mesmo na recusa local posterior à numeração. */
       rpsSerie: l.rpsSerie,
       rpsNumero: l.rpsNumero,
       serviceInvoiceId: l.serviceInvoiceId,

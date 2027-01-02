@@ -1374,6 +1374,17 @@ describe('conciliação integrada E0014 sem duplicar operação', () => {
     expect(postMock).toHaveBeenCalledTimes(1); expect(get).toHaveBeenCalledTimes(3);
     expect(prisma.serviceInvoice.create).toHaveBeenCalledTimes(1);
   });
+  it.each([1, 2, 3])('lote interrompido na etapa %i da conciliação preserva E0014 e não avança a numeração', async etapa => {
+    const get = preparar({ outra: true });
+    let passo = 0;
+    const autorizarConciliacao = async () => { if (++passo === etapa) throw new Error('controle perdido'); };
+    const r = await NfseService.issue({ data: PAYLOAD_BASE, log, autorizarConciliacao });
+    expect(r).toMatchObject({ codigo: 'E0014', antesDoPost: false, indeterminado: true });
+    expect(get).toHaveBeenCalledTimes(etapa - 1);
+    expect(postMock).toHaveBeenCalledTimes(1);
+    expect(prisma.serviceInvoice.create).toHaveBeenCalledTimes(1);
+    expect(prisma.serviceInvoice.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'inv-42' }, data: expect.objectContaining({ falhaCodigo: 'E0014' }) }));
+  });
   it('OUTRA mantém tentativa rejeitada e reserva número diferente antes do segundoPOST', async () => {
     const get = preparar({ outra: true });
     const r = await NfseService.issue({ data: PAYLOAD_BASE, log });

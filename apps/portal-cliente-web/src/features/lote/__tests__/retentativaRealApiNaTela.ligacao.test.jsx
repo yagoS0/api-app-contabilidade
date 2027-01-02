@@ -74,6 +74,38 @@ async function consultar(lote) {
   await act(async () => { await poll(); });
 }
 
+test.each([[401, null], [403, 403], [403, 503], [403, 200]])("primeira emissão %i com releitura %s exige prova de acesso", async (status, acesso) => {
+  montar();
+  fireEvent.change(screen.getByLabelText(/Planilha \(.xlsx\)/), { target: { files: [new File(["fixture"], "atual.xlsx")] } });
+  fireEvent.click(await screen.findByRole("button", { name: "Emitir 1 nota" }));
+  global.fetch.mockResolvedValueOnce(responder(status, { error: "forbidden" }));
+  if (acesso) global.fetch.mockResolvedValueOnce(responder(acesso, leitura));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Confirmar e emitir" })));
+  expect(screen.getByRole("alert")).toHaveTextContent(acesso === 200 ? /Emissão não autorizada/ : /acesso ao lote interrompido/i);
+  expect(Boolean(screen.queryByText(/Confira, linha a linha/))).toBe(acesso === 200);
+  expect(screen.queryByRole("button", { name: /Emitir 1 nota|Confirmar e emitir/ })).toBeNull();
+  expect(global.fetch.mock.calls.filter(([url]) => url.endsWith("/emissao"))).toHaveLength(1);
+  expect(global.fetch.mock.calls.filter(([url]) => url.endsWith("/leitura"))).toHaveLength(acesso ? 2 : 1);
+});
+
+test.each(["consulta", "reclassificação"])("%s tardia não restaura dados após 403 no acompanhamento", async etapa => {
+  loteInicial = { ...antigo(), ativo: true };
+  const espera = pendente();
+  global.fetch.mockResolvedValueOnce(responder(200, { ...leitura, aConsultar: ["39254243000191"] }));
+  montar(); await subir({ bloqueado: true });
+  if (etapa === "reclassificação") global.fetch.mockResolvedValueOnce(responder(200, {}));
+  global.fetch.mockImplementationOnce(() => espera.promessa);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: /Consultar 1 CNPJ/ })));
+  expect(global.fetch.mock.calls.at(-1)[0].endsWith("/leitura")).toBe(etapa === "reclassificação");
+  respostaPolling = responder(403, { error: "forbidden" });
+  await act(async () => { await poll(); });
+  const chamadas = global.fetch.mock.calls.length;
+  await act(async () => { espera.resolver(responder(200, leitura)); });
+  expect(screen.getByRole("alert")).toHaveTextContent(/acesso ao lote interrompido/i);
+  expect(screen.queryByText(/Confira, linha a linha/)).toBeNull();
+  expect(global.fetch.mock.calls).toHaveLength(chamadas);
+});
+
 test("202 parado acompanha GET antigo, parcial e final sem novo POST e só oferece a linha 6", async () => {
   loteInicial = parado("recusada_nossa");
   respostaRetry = responder(202, { lote: loteInicial, retentativa: { retentaveis: loteInicial.linhas.slice(1) } });
@@ -94,6 +126,9 @@ test("202 parado acompanha GET antigo, parcial e final sem novo POST e só ofere
   final.status = "concluido";
   Object.assign(final.linhas[4], { desfecho: "recusada_receita", codigo: "E0008", mensagem: "E0008" });
   await consultar(final);
+  expect(screen.getByRole("status")).toHaveTextContent(/8 emitidas, 1 recusada, 0 não tentadas e 1 com desfecho desconhecido/);
+  expect(screen.queryByText(/número já foi reservado/)).toBeNull();
+  expect(screen.getByText(/confira o resultado e não reenvie/)).toBeInTheDocument();
   expect(document.querySelectorAll('tr[data-desfecho="emitida"]')).toHaveLength(8);
   expect(screen.getByText("Tomador 0", { selector: "td" }).closest("tr")).toHaveAttribute("data-desfecho", "indeterminada");
   expect(screen.getByText("Tomador 4").closest("tr")).toHaveTextContent("E0008");

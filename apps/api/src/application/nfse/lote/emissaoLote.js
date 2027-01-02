@@ -49,7 +49,7 @@ export const DESFECHO_LINHA = Object.freeze({
   EMITIDA: "emitida",
   /** A Receita analisou e recusou (4xx com `E####`). Número liberado. */
   RECUSADA_RECEITA: "recusada_receita",
-  /** Nós recusamos antes de enviar. ⚠ NENHUM número foi reservado neste caminho. */
+  /** Recusa anterior ao envio, inclusive quando já existe uma reserva. */
   RECUSADA_NOSSA: "recusada_nossa",
   /** ⚠⚠ Desfecho DESCONHECIDO. A nota pode existir. Ninguém encosta nesta linha sem o contador. */
   INDETERMINADA: "indeterminada",
@@ -80,14 +80,12 @@ export const STATUS_LOTE = Object.freeze({
 //                       que `NfseService.issue` já se apoia para aceitar `retryInvoiceId` (lá: "só
 //                       é aceito quando a falha daquela linha LIBEROU o número — camadas `NOSSA` e
 //                       `RECEITA`"). Não é regra nova; é a regra que já existia, alcançando o lote.
-//   `RECUSADA_NOSSA`    nós recusamos no PRÉ-VOO. Nada saiu da máquina e nenhum número foi
-//                       reservado. É o mais seguro dos três.
+//   `RECUSADA_NOSSA`    nada foi transmitido. Preservar eventual reserva anterior.
 //   `NAO_TENTADA`       ninguém encostou nela.
 //
-// ⚠⚠ **E OS DOIS QUE NUNCA, EM HIPÓTESE NENHUMA:**
+// ⚠⚠ **PROTEÇÕES CONTRA DUPLICIDADE:**
 //
-//   `EMITIDA`           a nota EXISTE no mundo. Reemitir é duplicar documento fiscal, e duplicata
-//                       não se desfaz: cancela-se, e cancelar é outro ato.
+//   `EMITIDA`           só após cancelamento confirmado e comando explícito com novo número.
 //   `INDETERMINADA`     o pior estado deste sistema — a nota PODE existir e ninguém sabe qual.
 //                       Retentar aqui é a forma mais direta de duplicar nota em série.
 //
@@ -543,6 +541,7 @@ export async function processarLoteEmissao({
           } catch { negar(); }
           await new Promise(resolve => setTimeout(resolve, 1000));
         },
+        autorizarConciliacao: () => validar(linha.numeroLinha, "conciliacao"),
         autorizarEnvioFinal: async () => {
           try { await validar(linha.numeroLinha, "envio"); } catch { negar(); }
         },
