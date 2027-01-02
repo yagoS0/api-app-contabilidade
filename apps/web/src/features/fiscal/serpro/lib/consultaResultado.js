@@ -16,15 +16,37 @@ export function resultadoContabil(accounting) {
   return { ok: true, message: partes.length ? `Lançamentos: ${partes.join("; ")}. Confira a contabilidade.` : "Nenhum lançamento retornado. Confira a contabilidade." };
 }
 
+export function recusaExtrato(err) {
+  const code = err?.code || err?.payload?.error || err?.error;
+  if (code === "forbidden" || err?.status === 403)
+    return { ok: false, code: "forbidden", message: "Sem autorização para concluir a consulta. Confira o acesso à empresa." };
+  if (code === "GUIA_ALTERADA")
+    return { ok: false, code, message: "A guia foi alterada durante a consulta. Confira a guia vigente e o pagamento do DAS." };
+  if (code === "SN_DAS_CUSTODIA_PENDENTE")
+    return { ok: false, code, message: "Confira os documentos do DAS antes de atualizar o pagamento." };
+  return null;
+}
+
+export function avisoGuiaExtrato(payload) {
+  const falha = payload?.result?.guideFetchError;
+  if (!falha) return "";
+  return recusaExtrato(falha)?.message || (falha.code === "DAS_PAGAMENTO_INDISPONIVEL"
+    ? "Não foi possível confirmar o pagamento do DAS. Confira o documento e os valores."
+    : "Não foi possível concluir a consulta da guia do DAS. Confira a guia e o pagamento.");
+}
+
 export function resultadoExtrato(payload) {
+  const recusa = recusaExtrato(payload);
+  if (recusa) return recusa;
   const result = payload?.result;
-  if (payload?.ok === false || !result?.circular) return { ok: false, message: payload?.message || "Sincronização sem confirmação. Confira os documentos antes de repetir." };
-  if (result.circular.serproSyncStatus === "NOT_FOUND") return { ok: false, message: "Nenhuma declaração PGDAS-D transmitida foi encontrada para essa competência." };
-  if (result.circular.serproSyncStatus !== "SUCCESS") return { ok: false, message: "Extrato incompleto ou indisponível. Confira os documentos e os valores antes de contabilizar." };
+  const aviso = avisoGuiaExtrato(payload);
+  const pendencia = mensagem => ({ ok: false, message: [mensagem, aviso].filter(Boolean).join(" ") });
+  if ((payload?.ok === false && !aviso) || !result?.circular) return pendencia((!aviso && payload?.message) || "Sincronização sem confirmação. Confira os documentos antes de repetir.");
+  if (result.circular.serproSyncStatus === "NOT_FOUND") return pendencia("Nenhuma declaração PGDAS-D transmitida foi encontrada para essa competência.");
+  if (result.circular.serproSyncStatus !== "SUCCESS") return pendencia("Extrato incompleto ou indisponível. Confira os documentos e os valores antes de contabilizar.");
   const contabil = resultadoContabil(result.accounting);
   const message = `${result.reutilizado ? "Extrato salvo reaproveitado" : "Extrato obtido"}. ${contabil.message}`;
-  if (result.guideFetchError?.code === "DAS_PAGAMENTO_INDISPONIVEL")
-    return { ok: false, message: message + " Não foi possível confirmar o pagamento do DAS. Confira o documento e os valores." };
+  if (aviso) return pendencia(message);
   return { ...contabil, message };
 }
 

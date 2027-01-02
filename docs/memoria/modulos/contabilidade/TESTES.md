@@ -25,3 +25,5 @@ Focal99 · PG99-01 a PG99-04 · Ver [44.4](../../../../REGRAS_OPERACIONAIS.md), 
 PG112-02 e 03 · Conferir valor principal, composição e parcial em SerproParcelaPagamentoService, circularBuscaPagamentoValor e acompanhamentoParcelamentos.
 
 01/01/2027 · PR335 · Focal120 · Oficial025 · §§44.3–44.5. PG120-03 · Conferir lançamento pelo extrato com e sem referência, retificação pendente, troca de arquivo, empresa ou guia, fechamento, repetição e falha transacional.
+
+02/01/2027 · Focal128 · §§44.3–44.5 · PG128-02 · Recusa financeira mantém provisão e estado anterior. Confirmar somente com a guia na mesma transação. PATCH de acréscimos preservado. Ver sincronizacaoFinanceiraDas.http.

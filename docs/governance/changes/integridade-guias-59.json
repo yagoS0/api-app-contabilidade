@@ -507,5 +507,26 @@
     "tests": "PG120-01 a PG120-03. HTTP sintético, serviços completos, PostgreSQL isolado e jornadas web. Manter as evidências anteriores apenas conforme impacto.",
     "limits": "Aplicação das regras vigentes. Sem alteração de governança, migração, ato fiscal, limpeza ou publicação. Manter bloqueios de privacidade e recuperação.",
     "rollback": "Interromper automações, preservar reservas, guias e evidências. Reverter apenas em versão compatível após conferência dos estados."
+  },
+  "correction128": {
+    "base": "9c3d1a33de3c1f3f051df822773e1d1929c40178",
+    "scope": "A sincronização publica a situação financeira do DAS na transação da guia. Revalida empresa, autorização, versão, custódia e situação de pagamento. Uma negativa não estorna a baixa existente. A provisão do extrato válido independe da quitação. A edição manual de valores da Circular não pode gravar baixa, trocar a referência PGDAS ou apagar a pendência. Preservar a recusa atual nas respostas, inclusive após transmissão, sem expor dados nem retransmitir. A recusa anterior é uma pendência compartilhada e não retira o acesso de outro operador autorizado.",
+    "rules": [
+      "39",
+      "42",
+      "43.14",
+      "44.2",
+      "44.3",
+      "44.4",
+      "44.5"
+    ],
+    "owners": "Guias, Contabilidade e Operações. Consumidores em Apuração, Circular, tarefas, rotinas e consultas individuais e em lote.",
+    "tests": [
+      "PG128-01 · Revogar acesso ou trocar a guia antes do commit, provocar rollback e repetir. Não confirmar a Circular isoladamente nem apagar pagamentos. Ver lote17Residual006Sync.postgres e extratoContabilizacaoPendente.",
+      "PG128-02 · Recusa financeira mantém provisão e estado anterior. Confirmar somente com a guia na mesma transação. PATCH de acréscimos preservado. Ver sincronizacaoFinanceiraDas.http.",
+      "PG128-03 · Verificar 403 e conflito de versão em tarefa, cache, agenda, extrato e lote por competência. Ver apuracaoTarefas, serproPgdasdAgenda, consultasContratos e consultasDesign."
+    ],
+    "limits": "Aplicação de regras vigentes. Sem nova regra, migração, mudança de governança ou publicação. Privacidade, retenção e restauração de PDFs continuam pendentes.",
+    "rollback": "Preservar declarações, estados financeiros e reservas. Suspender sincronização afetada e conferir consistência antes de retornar a uma versão compatível."
   }
 }

@@ -31,3 +31,5 @@ AE86-01/02 e AE82 · Revalidar papel do contador e atribuição do assistente an
 PG112-03 · Em agendaPagamentoLegado106 e consultasDesign, verificar recálculo, feriado e intervalo misto por competência. Conservar o limite de consultas e o estado parcial.
 
 01/01/2027 · PR335 · Focal120 · Oficial025 · §§44.3–44.5. PG120-02 · Repetir em 16 minutos, antes e no fim de 24 horas, inclusive após limite de lote. Verificar divergência, inconclusão, negativa, data de Brasília, disputa e ausência de transporte. Testar status de cliente, assistente, mestre e contador.
+
+02/01/2027 · Focal128 · §§44.3–44.5 · PG128-03 · Verificar 403 e conflito de versão em tarefa, cache, agenda, extrato e lote por competência. Ver apuracaoTarefas, serproPgdasdAgenda, consultasContratos e consultasDesign.

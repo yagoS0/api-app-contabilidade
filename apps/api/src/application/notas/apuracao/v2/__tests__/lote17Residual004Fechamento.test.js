@@ -55,3 +55,11 @@ pgSuite('real PostgreSQL closure version custody and concurrent connections',()=
   if(mode==='declaration-lock'){expect(lockFailure).toBeDefined();expect(String(lockFailure.message)).toMatch(/lock timeout|55P03/);expect((await db.companyMonthlyCircular.findUnique({where:{id:circular.id}})).pgdasNumeroDeclaracao).toBe('A');}
  });
 });
+test('recusa após transmissão não copia dados financeiros no retorno nem tenta outra captura', async () => {
+  const sync=jest.fn(async()=>({guideFetchError:{code:'forbidden',message:'privado'},circular:{receitaBruta:500,dasTotal:65}}));
+  const out=await load({},sync)({portalClientId:'p',competencia:'2026-10'});
+  expect(out.guia).toMatchObject({code:'forbidden',skipped:true});
+  expect(out.extrato).toMatchObject({skipped:true});
+  expect(JSON.stringify(out)).not.toMatch(/privado|receitaBruta|dasTotal/);
+  expect(sync).toHaveBeenCalledTimes(1);
+});

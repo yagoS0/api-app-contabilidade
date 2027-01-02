@@ -1,4 +1,4 @@
-import { registrarConfirmacaoManual } from './lib/confirmacaoManual.js';
+import { registrarConfirmacaoManual, consultarPagamentoVinculado } from './lib/confirmacaoManual.js';
 import { confirmarPagamentoCliente } from './ConfirmacaoPagamentoClienteService.js';
 import { atualizarGuiaComEvidencia, exigirSnapshotGuia, erroGuiaAlterada } from "./atualizarGuiaComEvidencia.js";
 import { prisma } from "../../infrastructure/db/prisma.js";
@@ -33,7 +33,7 @@ export {
 
 // O índice pertence à versão consultada. A trava da circular e o CAS da guia
 // impedem que uma retificadora receba a intenção de pagamento anterior.
-async function atualizarPagamentoDaDeclaracao(guideId, construirDados, esperado, { guiaEsperada, assertActive, guardarComprovante } = {}) {
+async function atualizarPagamentoDaDeclaracao(guideId, construirDados, esperado, { guiaEsperada, assertActive, guardarComprovante, publicarIndice, abrir } = {}) {
   if (guiaEsperada) {
     try {
       return await prisma.$transaction(async tx => {
@@ -50,10 +50,20 @@ async function atualizarPagamentoDaDeclaracao(guideId, construirDados, esperado,
             || atual.sourceFileId !== guiaEsperada.sourceFileId || atual.driveFinalFileId !== guiaEsperada.driveFinalFileId
             || atual.extracted?.ordemDeclaracaoLpPendente) throw erroGuiaAlterada();
         if (esperado) conferirGuiaDas(atual, esperado);
+        if (publicarIndice) {
+          // Uma negativa do índice não estorna uma baixa, inclusive parcial, nem
+          // substitui a evidência que já vincula esta guia à provisão mensal.
+          if (atual.paymentStatus === 'PARTIAL' || (abrir && (
+            atual.baixada || atual.lancamentoId || atual.paymentStatus === 'PAID'
+            || atual.clienteConfirmouEm || atual.paymentConfirmedAt || atual.comprovantePdfFileId
+            || await consultarPagamentoVinculado(tx, atual)
+          ))) recusarDeclaracao();
+        }
         const include = { parcelamento: { select: SELECT_PARCELAMENTO_DA_GUIA } };
         const confirmada = await atualizarGuiaComEvidencia(tx, guideId, construirDados, {
           esperado: guiaEsperada, include,
         });
+        await publicarIndice?.(tx, confirmada);
         // Apenas a confirmação vencedora chega ao storage. O vínculo com o PDF
         // será publicado no mesmo commit do pagamento, sob a trava da guia.
         const comprovantePdfFileId = await guardarComprovante?.();
@@ -63,7 +73,7 @@ async function atualizarPagamentoDaDeclaracao(guideId, construirDados, esperado,
         });
       }, { isolationLevel: 'Serializable' });
     } catch (err) {
-      if (err.code === 'P2034' || err.meta?.code === '40001') throw erroGuiaAlterada();
+      if ((publicarIndice && err.code === 'P2025') || err.code === 'P2034' || err.meta?.code === '40001') throw erroGuiaAlterada();
       throw err;
     }
   }
@@ -161,7 +171,7 @@ export async function markGuidePaidByCliente({ guideId, companyId, userId, pagoE
     eventId, canal: 'PORTAL', autor: { userId } }, prisma);
 }
 
-export async function markGuidePaidBySerpro({ guideId, esperado, guiaEsperada, assertActive }) {
+export async function markGuidePaidBySerpro({ guideId, esperado, guiaEsperada, assertActive, publicarIndice }) {
   const now = new Date();
   return atualizarPagamentoDaDeclaracao(guideId, atual => {
     // O índice positivo da declaração é prova independente. Uma baixa ou
@@ -178,7 +188,7 @@ export async function markGuidePaidBySerpro({ guideId, esperado, guiaEsperada, a
       paymentConfirmedAt: null,
       paymentConfirmedByUserId: null,
     };
-  }, esperado, { guiaEsperada, assertActive });
+  }, esperado, { guiaEsperada, assertActive, publicarIndice });
 }
 
 // Q40: pagamento confirmado pelo comprovante oficial (PAGTOWEB/COMPARRECADACAO).
@@ -228,7 +238,7 @@ export async function markGuideOverdueBySerpro({ guideId }) {
  * distinção fica no REGISTRO — o `paymentStatus` continua `OPEN`, que é o estado em que a guia já
  * estava, e nada aqui marca inadimplência.
  */
-export async function markGuideOpenBySerpro({ guideId, checkResult = "FOUND", esperado, guiaEsperada, assertActive, recalculo }) {
+export async function markGuideOpenBySerpro({ guideId, checkResult = "FOUND", esperado, guiaEsperada, assertActive, recalculo, publicarIndice }) {
   if (recalculo) {
     const { protegerRecalculo } = await import('./protegerRecalculo.js');
     const agora = new Date();
@@ -247,7 +257,7 @@ export async function markGuideOpenBySerpro({ guideId, checkResult = "FOUND", es
     serproLastCheckedAt: now,
     serproLastSeenAt: now,
     serproLastCheckResult: checkResult,
-  }, esperado, { guiaEsperada, assertActive });
+  }, esperado, { guiaEsperada, assertActive, publicarIndice, abrir: true });
 }
 
 /** O que se grava quando o PAGTOWEB não localizou o comprovante. Vocabulário do mock desde sempre. */

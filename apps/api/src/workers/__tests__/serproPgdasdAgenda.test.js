@@ -279,3 +279,12 @@ test('LP68 agenda informa ordem indefinida sem registrar emissão', async () => 
     status:'error', retryable:false, error:aviso.code, reason:aviso.message, warnings:[aviso],
   })]);
 });
+
+test('recusa pendente da guia não se torna sucesso ao reutilizar documentos', async () => {
+  prisma.guide.findFirst.mockImplementation(selecionarDocumento(documentoCustodiado()));
+  prisma.companyMonthlyCircular.findUnique.mockResolvedValue({ ...circularCompleta, metadata:{guideFetchError:{code:'GUIA_ALTERADA'}} });
+  const out = await runSerproPgdasdWorkerOnce({routines:['das','extrato'], competencia:'2026-08'});
+  expect(out.extratoJaSincronizado).toBe(0);
+  expect(out.extratoResults[0]).toMatchObject({status:'extrato_incompleto',requerAcao:true,code:'GUIA_ALTERADA'});
+  expect(syncPgdasByCompetencia).not.toHaveBeenCalled();
+});

@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { taskTitles, taskStatuses, taskRunning, taskPath } from "./taskLabels";
+import { avisoGuiaExtrato, recusaExtrato } from "../fiscal/serpro/lib/consultaResultado";
 import { resultadoImportacao } from "../notas/lib/resultadoImportacao";
 import { mensagemCapturaAdn, avisoCapturaParcial } from "../notas/lib/mensagemCapturaAdn";
 import "./tasks.css";
@@ -11,6 +12,10 @@ import { useTaskCenterTarget } from './TaskCenterPlacement.shared.js';
 
 function Resultado({ result, tipo, descricao }) {
   if (!result) return null;
+  if (tipo === "consulta-extrato") {
+    const aviso = recusaExtrato(result)?.message || avisoGuiaExtrato(result);
+    if (aviso) return <div className="task-center__result"><p>{aviso}</p></div>;
+  }
   if (["import-nfe", "import-nfse"].includes(tipo) && ("importadas" in result || "created" in result)) {
     const summary = resultadoImportacao(result, tipo === "import-nfe" ? "NFE" : "NFSE");
     return <div className="task-center__result"><p>{summary.mensagem}</p>{summary.problemas.map((p, i) => <p key={i}><strong>{p.arquivo}:</strong> {p.mensagem}</p>)}</div>;

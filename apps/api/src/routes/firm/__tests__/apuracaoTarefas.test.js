@@ -81,3 +81,19 @@ test("retificação exige a segunda confirmação sem transmitir nada", async ()
  await request(app()).post('/companies/minha/fechamento/2026-09/calcular').set('Prefer','respond-async').send({}).expect(202);
  const result=await execute(jest.fn());expect(result.statusCode).toBe(status);expect(result.body.error).toBe(code);
 });
+
+test.each(['transmitir','retificar'])('revogação posterior ao ato fiscal protege resposta e tarefa de %s',async action=>{
+  const pos={guia:{skipped:true,code:'forbidden'}};
+  const result={ok:true, snapshot:{dados:'privado'},numeroDeclaracao:'privado',posTransmissao:pos,posRetificacao:pos};
+  transmitirFechamento.mockResolvedValueOnce(result).mockResolvedValueOnce(result);
+  const post=()=>request(app()).post('/companies/minha/fechamento/2026-09/'+action);
+  const body={confirmCompetencia:'2026-09',confirmRetificar:true,calculoId:'calculo-1'};
+  const direct=await post().send(body);
+  expect(direct.status).toBe(403);
+  expect(direct.text).not.toContain('privado');
+  expect(direct.body.message).toMatch(/não retransmita/i);
+  await post().set('Prefer','respond-async').send(body).expect(202);
+  const task=await execute(jest.fn());
+  expect(task).toEqual({statusCode:403,body:direct.body});
+  expect(transmitirFechamento).toHaveBeenCalledTimes(2);
+});

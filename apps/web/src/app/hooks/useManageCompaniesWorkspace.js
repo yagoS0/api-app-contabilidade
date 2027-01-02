@@ -1,5 +1,5 @@
 import { avisosDeclaracaoLp } from '../../features/guides/lib/avisosDeclaracaoLp';
-import { resultadoExtrato, resultadoPagamento, resultadoDocumento } from "../../features/fiscal/serpro/lib/consultaResultado";
+import { avisoGuiaExtrato, recusaExtrato, resultadoExtrato, resultadoPagamento, resultadoDocumento } from "../../features/fiscal/serpro/lib/consultaResultado";
 import { useEffect, useRef, useState } from "react";
 import { detalhesDaConfirmacaoDoResponsavel } from "../../lib/portal/responsavelCompartilhado";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -531,8 +531,9 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
       }
       return { ...payload?.result, ...resumo };
     } catch (err) {
-      if (stillCurrent()) feedback.setError(err?.message || "Falha ao sincronizar o PGDAS-D.");
-      return false;
+      const recusa = recusaExtrato(err);
+      if (stillCurrent()) feedback.setError(recusa?.message || err?.message || "Falha ao sincronizar o PGDAS-D.");
+      return recusa || false;
     } finally {
       setSyncingSerproPgdas(false);
     }
@@ -638,6 +639,8 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
         }
         case "conciliar": {
           const payload = await api.syncPgdasCircular(companyId, competencia, { somenteDocumentos: true });
+          const aviso = avisoGuiaExtrato(payload);
+          if (aviso || payload?.ok === false) return { ok: false, message: aviso || payload?.message || "Documentação não confirmada. Confira o resultado na Apuração." };
           const circular = payload?.result?.circular;
           const completa = circular?.pgdasNumeroDeclaracao && circular?.pgdasDeclaracaoFileId && circular?.pgdasReciboFileId;
           return { ok: Boolean(completa), message: completa ? "Entrega confirmada; extrato e recibo disponíveis." : "Documentação não confirmada. Confira o resultado na Apuração." };
@@ -692,6 +695,10 @@ export function useManageCompaniesWorkspace({ api, page, setPage, feedback, onIn
           return { ok: false, message: `Operação desconhecida: ${op}` };
       }
     } catch (err) {
+      if (op === "extrato" || op === "conciliar") {
+        const recusa = recusaExtrato(err);
+        if (recusa) return recusa;
+      }
       return { ok: false, code: err?.code || err?.payload?.error, message: err?.message || "Falha na operação SERPRO." };
     }
   }

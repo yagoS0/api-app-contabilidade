@@ -83,6 +83,9 @@ async function executarPgdasd(options = {}) {
     const procurationService = new SerproProcurationService();
     const results = [];
     const extratoResults = [];
+    const resultadoExtrato = (erro, status) => erro
+      ? { status: "extrato_incompleto", requerAcao: true, code: erro.code || "DAS_PAGAMENTO_INDISPONIVEL" }
+      : { status };
     const parcelaResults = []; // Q22: guias de parcelamento trazidas pelo worker
     const startedAt = Date.now();
 
@@ -165,8 +168,8 @@ async function executarPgdasd(options = {}) {
           const faltaExtrato = !consultaNegativa && janelaAberta("extrato") && idsExtrato.has(company.id) && !documentos.extrato;
           const temParcelamento = INTEGRACAO_SERPRO_PARCELAMENTO && janelaAberta("parcelamento") && idsParcelamento.has(company.id);
           if (!faltaDas && !faltaExtrato && !temParcelamento) {
-            results.push({ companyId: company.id, competencia, status: consultaNegativa || (dasMensalExistente && !documentos.das) ? "aguardando_conferencia" : "documentos_ja_recuperados" });
-            if (!consultaNegativa && janelaAberta("extrato") && idsExtrato.has(company.id)) extratoResults.push({ companyId: company.id, competencia, status: "extrato_ja_sincronizado" });
+            results.push({ companyId: company.id, competencia, status: circular?.metadata?.guideFetchError || consultaNegativa || (dasMensalExistente && !documentos.das) ? "aguardando_conferencia" : "documentos_ja_recuperados" });
+            if (!consultaNegativa && janelaAberta("extrato") && idsExtrato.has(company.id)) extratoResults.push({ companyId: company.id, competencia, ...resultadoExtrato(circular?.metadata?.guideFetchError, "extrato_ja_sincronizado") });
             return;
           }
         }
@@ -301,7 +304,8 @@ async function executarPgdasd(options = {}) {
                 const sincronizada = await syncPgdasByCompetencia({ portalClientId: company.id, competencia, somenteDocumentos: true });
               extratoResults.push({
                 companyId: company.id, razao: company.razao, competencia,
-                status: (await consultarDisponibilidadePgdas(sincronizada?.circular, null, company, competencia)).extrato ? "extrato_ok" : "extrato_incompleto",
+                ...resultadoExtrato(sincronizada?.guideFetchError || sincronizada?.circular?.metadata?.guideFetchError,
+                  (await consultarDisponibilidadePgdas(sincronizada?.circular, null, company, competencia)).extrato ? "extrato_ok" : "extrato_incompleto"),
               });
             } catch (err) {
               extratoResults.push({
@@ -312,7 +316,7 @@ async function executarPgdasd(options = {}) {
               });
             }
           } else {
-            extratoResults.push({ companyId: company.id, competencia, status: "extrato_ja_sincronizado" });
+            extratoResults.push({ companyId: company.id, competencia, ...resultadoExtrato(circ?.metadata?.guideFetchError, "extrato_ja_sincronizado") });
           }
         }
 

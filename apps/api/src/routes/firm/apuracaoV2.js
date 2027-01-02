@@ -245,6 +245,14 @@ export function createApuracaoV2Router({ log } = {}) {
     return res.status(status).json({ ok: false, error, message, ...extra });
   }
 
+  function respostaTransmissao(res, result) {
+    // O ato já foi confirmado. Não devolver snapshot, número ou valores após revogação.
+    if ([result?.posTransmissao, result?.posRetificacao].some(pos => pos?.guia?.code === "forbidden" || pos?.motivo === "forbidden")) {
+      return bad(res, 403, "forbidden", "Acesso revogado após a transmissão. Não retransmita. Solicite a conferência a um responsável autorizado.");
+    }
+    return res.json({ ok: true, result });
+  }
+
   function detalheFechamento(err) {
     if (err?.code === 'SERPRO_CHAMADA_REPETIDA') {
       const seconds = Number(err?.detalhe?.segundosRestantes);
@@ -943,7 +951,7 @@ export function createApuracaoV2Router({ log } = {}) {
           { origem: "fechamento:transmitir", userId: req.auth?.user?.id, forcar: podeForcarSerpro(req) },
           () => transmitirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, calculoId, chaveIdempotencia, transmissaoInterativa: true }),
         );
-        return res.json({ ok: true, result });
+        return respostaTransmissao(res, result);
       } catch (err) {
         log?.warn?.({ err: err?.message, portalClientId, competencia }, "Falha transmitirFechamento");
         return bad(res, err?.code === "ESTADO_INVALIDO" ? 409 : statusForFechamentoErr(err), err?.code || "transmitir_failed", err?.message || "Erro");
@@ -1059,7 +1067,7 @@ export function createApuracaoV2Router({ log } = {}) {
           { origem: "fechamento:retificar", userId: req.auth?.user?.id, forcar: podeForcarSerpro(req) },
           () => transmitirFechamento({ portalClientId, competencia, userId: req.auth?.user?.id, retificar: true, calculoId, chaveIdempotencia, transmissaoInterativa: true }),
         );
-        return res.json({ ok: true, result });
+        return respostaTransmissao(res, result);
       } catch (err) {
         log?.warn?.({ err: err?.message, portalClientId, competencia }, "Falha retificar (transmitir)");
         return bad(res, err?.code === "ESTADO_INVALIDO" ? 409 : statusForFechamentoErr(err), err?.code || "retificar_failed", err?.message || "Erro");

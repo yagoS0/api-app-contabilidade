@@ -57,7 +57,8 @@ suite('006 real PostgreSQL circular and snapshot races',()=>{
   const update = db.companyMonthlyCircular.update.bind(db.companyMonthlyCircular);
   let tentou = false;
   jest.spyOn(db.companyMonthlyCircular, 'update').mockImplementation(async args => {
-    if (!args.data.dasPago) return update(args);
+    // A prova da guia agora integra o CAS declaratório antes da baixa transacional.
+    if (args.where.portalClient?.guides?.some?.id !== guide.id) return update(args);
     tentou = true;
     if (modo === 'troca') {
       await other.guide.update({ where: { id: guide.id }, data: { valor: 106 } });
@@ -84,6 +85,62 @@ suite('006 real PostgreSQL circular and snapshot races',()=>{
   expect((await db.guide.findUnique({ where: { id: guide.id } })).paymentStatus).toBe(guide.paymentStatus);
  });
 
+ test.each(['revogacao', 'versao', 'rollback', 'sucesso'])('124 pagamento e Circular na mesma transação (%s)', async modo => {
+  const { company, circular } = await fixture();
+  const user = await db.user.create({ data: {
+    email: randomUUID() + '@synthetic.invalid', passwordHash: 'synthetic',
+    role: 'contador', accountType: 'FIRM', status: 'active',
+  } });
+  const pdfBytes = Buffer.from('%PDF-' + randomUUID());
+  const hash = createHash('sha256').update(pdfBytes).digest('hex');
+  const guia = await db.guide.create({ data: {
+    portalClientId: company.id, cnpj: company.cnpj, competencia, tipo: 'SIMPLES', source: 'SERPRO',
+    status: 'PROCESSED', pdfBytes, hash, valor: 105,
+    extracted: { numeroDocumento: '123456', custodiaDas: { numeroDeclaracao: 'A', portalClientId: company.id, competencia, hash } },
+  } });
+  const indiceExistente = { dados: JSON.stringify({ numeroDeclaracao: 'A',
+    indiceDas: { numeroDas: '123456', dasPago: true, principal: 100, multa: 2, juros: 3, total: 105 } }) };
+  transport(async () => {});
+  const lerCircular = client => client.companyMonthlyCircular.findUnique({ where: { id: circular.id } });
+  const lerGuia = client => client.guide.findUnique({ where: { id: guia.id } });
+  const pagamentos = require('../../../guides/GuidePaymentStatusService.js');
+  const confirmar = pagamentos.markGuidePaidBySerpro;
+  let antes, interna;
+  const chamada = jest.spyOn(pagamentos, 'markGuidePaidBySerpro').mockImplementationOnce(async args => {
+    antes = await lerCircular(other);
+    if (modo === 'revogacao') await other.user.update({ where: { id: user.id }, data: { status: 'inactive' } });
+    if (modo === 'versao') await other.guide.update({ where: { id: guia.id }, data: { valor: 106, updatedAt: new Date(+guia.updatedAt + 1000) } });
+    if (modo !== 'rollback') return confirmar(args);
+    return confirmar({ ...args, publicarIndice: async (tx, atual) => {
+      await args.publicarIndice(tx, atual);
+      interna = [(await lerGuia(tx)).paymentStatus, (await lerCircular(tx)).dasPago];
+      throw Object.assign(new Error('Falha após gravar ambos'), { code: 'GUIA_ALTERADA' });
+    } });
+  });
+  const out = await comContextoSerpro({ userId: user.id }, () =>
+    syncPgdasByCompetencia({ portalClientId: company.id, competencia, atualizar: true, indiceExistente }));
+  expect(chamada).toHaveBeenCalledTimes(1);
+  expect(antes.pgdasDeclaracaoFileId).not.toBe(circular.pgdasDeclaracaoFileId);
+  expect(antes.dasPago).toBe(false);
+  if (modo === 'rollback') expect(interna).toEqual(['PAID', true]);
+  const final = await lerCircular(other);
+  const atual = await lerGuia(other);
+  if (modo === 'sucesso') {
+    expect(out.guideFetchError).toBeFalsy();
+    expect(atual).toMatchObject({ paymentStatus: 'PAID', paymentStatusSource: 'SERPRO' });
+    expect(final).toMatchObject({ dasPago: true, dasStatus: 'SUCCESS_PAID', dasNumeroDocumento: '123456' });
+    expect(out.circular).toMatchObject({ dasPago: true, dasStatus: 'SUCCESS_PAID' });
+  } else {
+    const code = modo === 'revogacao' ? 'forbidden' : 'GUIA_ALTERADA';
+    expect(out).toMatchObject({ guide: null, guideFetchError: { code }, dasIndex: null });
+    expect(final).toMatchObject({ dasPago: false, dasStatus: circular.dasStatus, metadata: { guideFetchError: { code } } });
+    expect(atual.paymentStatus).toBe(guia.paymentStatus);
+    expect(atual.serproLastCheckedAt).toEqual(guia.serproLastCheckedAt);
+    if (modo === 'versao') expect(Number(atual.valor)).toBe(106);
+  }
+  expect(Number(final.dasTotal)).toBe(100);
+  expect(await other.accountingEntry.count({ where: { portalClientId: company.id, eventType: 'DAS_SIMPLES' } })).toBe(1);
+ });
  test.each(['same','snapshot-other'])('snapshot annotation respects its own declaration: %s',async mode=>{
   const {company}=await fixture();const snap=await db.apuracaoSnapshot.create({data:{portalClientId:company.id,competencia,rbt12:1000,receitaPorTipo:{},idempotencyKey:randomUUID(),numeroDeclaracao:mode==='same'?'A':'B',tributosPorTributo:{preserved:true}}});
   transport(async()=>{});

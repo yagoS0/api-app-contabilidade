@@ -19,3 +19,5 @@ Focal92 · A consulta empresarial e o lote revalidam a autorização na gravaç�
 Focal112 · ConsultaPagamentoAutomaticaService verifica a janela D+2 da rotina legada e revalida antes do transporte. O resumo de pagamento e consultaResultado distinguem divergência, erro, negativa e truncamento.
 
 01/01/2027 · PR335 · Focal120 · Oficial025 · §§44.3–44.5. Acompanhamento, Circular, Consultas e Rotinas exibem a tentativa anterior. Os status gerais restringem detalhes agregados da carteira a mestre e contador ativos do escritório. O log original permanece intacto.
+
+02/01/2027 · Focal128 · §§44.3–44.5 · Preservar a recusa atual nas respostas, inclusive após transmissão, sem expor dados nem retransmitir. A recusa anterior é uma pendência compartilhada e não retira o acesso de outro operador autorizado.

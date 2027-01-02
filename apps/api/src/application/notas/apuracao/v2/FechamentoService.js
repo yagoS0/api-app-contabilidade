@@ -1351,6 +1351,9 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
     const r = await syncPgdasByCompetencia({ portalClientId, competencia, indiceExistente, atualizar });
     guiaSincronizada = r?.guide;
     erroSincronizacaoGuia = r?.guideFetchError;
+    if (erroSincronizacaoGuia?.code === 'forbidden' && !erroSincronizacaoGuia.anterior) {
+      return { extrato: { skipped: true }, guia: { skipped: true, code: 'forbidden' } };
+    }
     const disponibilidade = await consultarDisponibilidadePgdas(r?.circular, r?.guide, r?.company, competencia);
     out.extrato = {
       ok: disponibilidade.extrato,
@@ -1360,6 +1363,7 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
       dasTotal: r?.circular?.dasTotal ?? null,
     };
   } catch (err) {
+    if (err?.code === 'forbidden') return { extrato: { skipped: true }, guia: { skipped: true, code: 'forbidden' } };
     out.extrato = { skipped: true, reason: err?.message || "erro" };
     // sync pode falhar depois da captura/contabilização. Sem retorno conclusivo,
     // não sabemos se o efeito externo já ocorreu: impedir fallback duplicado.
@@ -1411,6 +1415,9 @@ async function sincronizarExtratoEGuia({ portalClientId, competencia, liberarRee
       };
     }
   } catch (err) {
+    if (err?.code === 'forbidden' && !erroSincronizacaoGuia?.anterior) {
+      return { extrato: { skipped: true }, guia: { skipped: true, code: 'forbidden' } };
+    }
     out.guia = { skipped: true, reason: err?.message || "erro" };
   }
 

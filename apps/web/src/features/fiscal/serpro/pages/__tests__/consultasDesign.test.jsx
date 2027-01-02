@@ -68,3 +68,16 @@ test("extrato e contabilização válidos não ocultam pagamento de DAS inconclu
   expect(r.message).toMatch(/Extrato obtido.*criados.*pagamento do DAS/i);
   expect(r.message).not.toContain("interno");
 });
+
+test("lote preserva recusas do extrato por competência após outro erro", async () => {
+  const onRunOp = jest.fn().mockResolvedValueOnce({ok:false,message:"Sem autorização"})
+    .mockResolvedValueOnce({ok:false,message:"Guia alterada"});
+  render(<MemoryRouter><SerproFuncoesPage settingsStatus="ready" settings={{enabled:true,certificate:{hasCertificate:true}}} companies={[{companyId:"c",razao:"Empresa"}]} onRunOp={onRunOp}/></MemoryRouter>);
+  fireEvent.click(screen.getByRole("checkbox",{name:"Selecionar Empresa"}));
+  fireEvent.click(screen.getByRole("checkbox",{name:/Extrato do Simples/}));
+  fireEvent.change(screen.getByLabelText("De"),{target:{value:"2026-01"}});
+  fireEvent.change(screen.getByLabelText("Até"),{target:{value:"2026-02"}});
+  fireEvent.click(screen.getByRole("button",{name:"Rodar"}));
+  await screen.findByText(/1 com pendências/);
+  expect(document.body).toHaveTextContent(/2026-01.*Sem autorização.*2026-02.*Guia alterada/);
+});

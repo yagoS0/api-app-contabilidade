@@ -27,3 +27,5 @@ Focal99 · EstornoBaixaService distingue marca manual, baixa contábil e evidên
 Focal112 · Pagamento parcial comprovado continua protegendo a guia contra recálculo. Não promover indício a quitação nem substituir histórico por resposta inconclusiva. Circular e acompanhamento consomem o resultado por competência.
 
 01/01/2027 · PR335 · Focal120 · Oficial025 · §§44.3–44.5. SerproPgdasDeclaracaoService confronta o índice com a guia custodiada da mesma revisão. Falta de prova preserva o financeiro e sinaliza conferência. Não substituir o principal do extrato pelo total da guia com encargos.
+
+02/01/2027 · Focal128 · §§44.3–44.5 · A provisão do extrato válido independe da quitação. A edição manual de valores da Circular não pode gravar baixa, trocar a referência PGDAS ou apagar a pendência.

@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { createBackgroundTaskClient } from "../../../api/real/backgroundTasks";
 import { useManageCompaniesWorkspace } from "../useManageCompaniesWorkspace";
 import { resultadoExtrato, resultadoPagamento } from "../../../features/fiscal/serpro/lib/consultaResultado";
 
@@ -44,4 +45,38 @@ test.each([
 test("negativa válida não comunica quitação nem falha técnica", () => {
   const r = resultadoPagamento({ ok: true, result: { total: 1, paid: 0, errors: 0, naoLocalizado: 1 } });
   expect(r.message).toMatch(/1 não localizado/);
+});
+
+test.each([
+  [200, "forbidden", /autorização/i, false, true],
+  [200, "GUIA_ALTERADA", /guia.*alterada/i, true, true],
+  [200, "DAS_PAGAMENTO_INDISPONIVEL", /pagamento do DAS/i, true, false],
+  [200, "FALHA_INTERNA", /guia do DAS/i, false, false],
+  [403, "forbidden", /autorização/i, false, false],
+  [409, "GUIA_ALTERADA", /guia.*alterada/i, false, false],
+  [409, "SN_DAS_CUSTODIA_PENDENTE", /documentos do DAS/i, false, false],
+])("extrato individual e lote preservam pendência HTTP %i %s", async (responseStatus, code, motivo, reutilizado, ok) => {
+  const payload = responseStatus === 200 ? { ok, result: {
+    reutilizado, circular: { serproSyncStatus: "SUCCESS" },
+    accounting: { ok: true, generatedEntries: [{ action: "created" }] },
+    guideFetchError: { code, message: "interno" },
+  } } : { error: code, message: "interno" };
+  const request = jest.fn(async () => ({ task: { responseStatus, status: "error", result: payload } }));
+  const client = createBackgroundTaskClient(request);
+  const api = { listCompanies: jest.fn(async () => []), getCompanyGuides: jest.fn(async () => []),
+    getSerproSettings: jest.fn(async () => ({})), syncPgdasCircular: jest.fn(() => client.result({ taskId: "t" })) };
+  const feedback = { clearFeedback: jest.fn(), setError: jest.fn(), setMessage: jest.fn() };
+  const wrapper = ({ children }) => <MemoryRouter>{children}</MemoryRouter>;
+  const { result } = renderHook(() => useManageCompaniesWorkspace({ api, page: "companyDetail", setPage: jest.fn(), feedback }), { wrapper });
+  let individual, lote;
+  await act(async () => { individual = await result.current.handleSyncSerproPgdas("c", { competencia: "2026-09" }); });
+  await act(async () => { lote = await result.current.runSerproOp("extrato", "c", "2026-09"); });
+  expect(feedback.setMessage).not.toHaveBeenCalled();
+  expect(feedback.setError).toHaveBeenCalledWith(expect.stringMatching(motivo));
+  for (const resumo of [individual, lote]) {
+    expect(resumo).toMatchObject({ ok: false, message: expect.stringMatching(motivo) });
+    expect(resumo.message).not.toMatch(/interno/);
+    if (responseStatus === 200) expect(resumo.message).toMatch(reutilizado ? /reaproveitado.*criados/ : /obtido.*criados/);
+  }
+  expect(api.syncPgdasCircular).toHaveBeenCalledTimes(2);
 });

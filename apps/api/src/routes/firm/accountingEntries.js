@@ -1336,30 +1336,27 @@ export function createAccountingEntriesRouter({ log }) {
     if (!competencia) return res.status(400).json({ error: "competencia_required" });
 
     const body = req.body || {};
+    // O PATCH manual não é uma baixa nem uma substituição da declaração.
+    // Uma atualização de metadata também apagaria a recusa persistida pelo servidor.
+    if (["dasPago", "dasStatus", "dasNumeroDocumento", "dasDataEmissao", "pgdasNumeroDeclaracao",
+      "pgdasDeclaracaoFileId", "pgdasDeclaracaoFileUrl", "pgdasReciboFileId", "pgdasReciboFileUrl",
+      "metadata"].some(key => Object.hasOwn(body, key))) {
+      return res.status(400).json({ok:false, error:"DAS_CAMPO_PROTEGIDO", message:"Confira o pagamento e os documentos pela guia do DAS."});
+    }
     const data = {};
     if (body.receitaBruta !== undefined) data.receitaBruta = parseMoney(body.receitaBruta);
     if (body.receitaServicos !== undefined) data.receitaServicos = parseMoney(body.receitaServicos) ?? 0;
     if (body.receitaVendas !== undefined) data.receitaVendas = parseMoney(body.receitaVendas) ?? 0;
     if (body.dasTotal !== undefined) data.dasTotal = parseMoney(body.dasTotal);
-    if (body.dasNumeroDocumento !== undefined) data.dasNumeroDocumento = String(body.dasNumeroDocumento || "").trim() || null;
-    if (body.dasPago !== undefined) data.dasPago = body.dasPago === null ? null : Boolean(body.dasPago);
-    if (body.dasDataEmissao !== undefined) data.dasDataEmissao = parseOptionalDate(body.dasDataEmissao);
     if (body.inssTotal !== undefined) data.inssTotal = parseMoney(body.inssTotal);
     if (body.inssVencimento !== undefined) data.inssVencimento = parseOptionalDate(body.inssVencimento);
     if (body.inssPdfFileId !== undefined) data.inssPdfFileId = String(body.inssPdfFileId || "").trim() || null;
     if (body.inssPdfUrl !== undefined) data.inssPdfUrl = String(body.inssPdfUrl || "").trim() || null;
     if (body.inssStatus !== undefined) data.inssStatus = String(body.inssStatus || "").trim().toUpperCase() || null;
-    if (body.pgdasNumeroDeclaracao !== undefined) data.pgdasNumeroDeclaracao = String(body.pgdasNumeroDeclaracao || "").trim() || null;
-    if (body.pgdasDeclaracaoFileId !== undefined) data.pgdasDeclaracaoFileId = String(body.pgdasDeclaracaoFileId || "").trim() || null;
-    if (body.pgdasDeclaracaoFileUrl !== undefined) data.pgdasDeclaracaoFileUrl = String(body.pgdasDeclaracaoFileUrl || "").trim() || null;
-    if (body.pgdasReciboFileId !== undefined) data.pgdasReciboFileId = String(body.pgdasReciboFileId || "").trim() || null;
-    if (body.pgdasReciboFileUrl !== undefined) data.pgdasReciboFileUrl = String(body.pgdasReciboFileUrl || "").trim() || null;
     if (body.receitaStatus !== undefined) data.receitaStatus = String(body.receitaStatus || "").trim().toUpperCase() || null;
-    if (body.dasStatus !== undefined) data.dasStatus = String(body.dasStatus || "").trim().toUpperCase() || null;
     if (body.serproSyncStatus !== undefined) data.serproSyncStatus = String(body.serproSyncStatus || "").trim().toUpperCase() || null;
     if (body.serproLastSyncAt !== undefined) data.serproLastSyncAt = parseOptionalDate(body.serproLastSyncAt);
     if (body.serproLastError !== undefined) data.serproLastError = String(body.serproLastError || "").trim() || null;
-    if (body.metadata !== undefined) data.metadata = body.metadata && typeof body.metadata === "object" ? body.metadata : null;
     // Frente B: split principal/juros/multa por tributo (editável pelo contador).
     if (body.acrescimos !== undefined) data.acrescimos = body.acrescimos && typeof body.acrescimos === "object" ? body.acrescimos : null;
 
@@ -1381,25 +1378,15 @@ export function createAccountingEntriesRouter({ log }) {
         receitaServicos: data.receitaServicos ?? 0,
         receitaVendas: data.receitaVendas ?? 0,
         dasTotal: data.dasTotal ?? null,
-        dasNumeroDocumento: data.dasNumeroDocumento ?? null,
-        dasPago: data.dasPago ?? null,
-        dasDataEmissao: data.dasDataEmissao ?? null,
         inssTotal: data.inssTotal ?? null,
         inssVencimento: data.inssVencimento ?? null,
         inssPdfFileId: data.inssPdfFileId ?? null,
         inssPdfUrl: data.inssPdfUrl ?? null,
         inssStatus: data.inssStatus ?? null,
-        pgdasNumeroDeclaracao: data.pgdasNumeroDeclaracao ?? null,
-        pgdasDeclaracaoFileId: data.pgdasDeclaracaoFileId ?? null,
-        pgdasDeclaracaoFileUrl: data.pgdasDeclaracaoFileUrl ?? null,
-        pgdasReciboFileId: data.pgdasReciboFileId ?? null,
-        pgdasReciboFileUrl: data.pgdasReciboFileUrl ?? null,
         receitaStatus: data.receitaStatus ?? null,
-        dasStatus: data.dasStatus ?? null,
         serproSyncStatus: data.serproSyncStatus ?? null,
         serproLastSyncAt: data.serproLastSyncAt ?? null,
         serproLastError: data.serproLastError ?? null,
-        metadata: data.metadata ?? null,
         acrescimos: data.acrescimos ?? null,
       },
       update: {
@@ -1407,25 +1394,15 @@ export function createAccountingEntriesRouter({ log }) {
         ...(body.receitaServicos !== undefined ? { receitaServicos: data.receitaServicos } : {}),
         ...(body.receitaVendas !== undefined ? { receitaVendas: data.receitaVendas } : {}),
         ...(body.dasTotal !== undefined ? { dasTotal: data.dasTotal } : {}),
-        ...(body.dasNumeroDocumento !== undefined ? { dasNumeroDocumento: data.dasNumeroDocumento } : {}),
-        ...(body.dasPago !== undefined ? { dasPago: data.dasPago } : {}),
-        ...(body.dasDataEmissao !== undefined ? { dasDataEmissao: data.dasDataEmissao } : {}),
         ...(body.inssTotal !== undefined ? { inssTotal: data.inssTotal } : {}),
         ...(body.inssVencimento !== undefined ? { inssVencimento: data.inssVencimento } : {}),
         ...(body.inssPdfFileId !== undefined ? { inssPdfFileId: data.inssPdfFileId } : {}),
         ...(body.inssPdfUrl !== undefined ? { inssPdfUrl: data.inssPdfUrl } : {}),
         ...(body.inssStatus !== undefined ? { inssStatus: data.inssStatus } : {}),
-        ...(body.pgdasNumeroDeclaracao !== undefined ? { pgdasNumeroDeclaracao: data.pgdasNumeroDeclaracao } : {}),
-        ...(body.pgdasDeclaracaoFileId !== undefined ? { pgdasDeclaracaoFileId: data.pgdasDeclaracaoFileId } : {}),
-        ...(body.pgdasDeclaracaoFileUrl !== undefined ? { pgdasDeclaracaoFileUrl: data.pgdasDeclaracaoFileUrl } : {}),
-        ...(body.pgdasReciboFileId !== undefined ? { pgdasReciboFileId: data.pgdasReciboFileId } : {}),
-        ...(body.pgdasReciboFileUrl !== undefined ? { pgdasReciboFileUrl: data.pgdasReciboFileUrl } : {}),
         ...(body.receitaStatus !== undefined ? { receitaStatus: data.receitaStatus } : {}),
-        ...(body.dasStatus !== undefined ? { dasStatus: data.dasStatus } : {}),
         ...(body.serproSyncStatus !== undefined ? { serproSyncStatus: data.serproSyncStatus } : {}),
         ...(body.serproLastSyncAt !== undefined ? { serproLastSyncAt: data.serproLastSyncAt } : {}),
         ...(body.serproLastError !== undefined ? { serproLastError: data.serproLastError } : {}),
-        ...(body.metadata !== undefined ? { metadata: data.metadata } : {}),
         ...(body.acrescimos !== undefined ? { acrescimos: data.acrescimos } : {}),
       },
     });
@@ -1456,6 +1433,14 @@ export function createAccountingEntriesRouter({ log }) {
       });
     }
 
+    const recusa = code => {
+      if (code === "forbidden") return res.status(403).json({ok:false,error:code,message:"Você não tem permissão para atualizar esta guia."});
+      if (code === "GUIA_ALTERADA" || code === "SN_DAS_CUSTODIA_PENDENTE") {
+        const message = code === "GUIA_ALTERADA" ? MENSAGEM_GUIA_ALTERADA : "Confira os documentos do DAS antes de atualizar o pagamento.";
+        return res.status(409).json({ok:false,error:code,message});
+      }
+      return null;
+    };
     try {
       // Duas chamadas PAGAS por clique (CONSDECLARACAO13 + CONSULTIMADECREC14). O contexto leva
       // quem disparou para o registro e permite ao ADMIN furar o teto diário com `?forcar=1`.
@@ -1469,9 +1454,21 @@ export function createAccountingEntriesRouter({ log }) {
           contratanteCnpj: contratanteCnpj || undefined,
         }),
       );
+      if (result?.reutilizado && result.guideFetchError?.anterior && result.guideFetchError.code === "forbidden") {
+        const message = "A conferência anterior do DAS não foi autorizada. Confira a guia antes de confirmar o pagamento.";
+        return res.json({ ok:false, message, result:{ ...result,
+          guideFetchError:{code:"DAS_PAGAMENTO_INDISPONIVEL", motivo:"forbidden", message} } });
+      }
+      if (result?.guideFetchError) {
+        return recusa(result.guideFetchError.code) || res.json({
+          ok:false, result, message:"Extrato consultado. Confira a pendência da guia do DAS antes de considerar o pagamento confirmado.",
+        });
+      }
       return res.json({ ok: true, result });
     } catch (err) {
       const code = err?.code || "SERPRO_PGDASD_SYNC_FAILED";
+      const refusal = recusa(code);
+      if (refusal) return refusal;
       const message = err?.message || "Erro ao sincronizar PGDAS-D.";
       if (
         [

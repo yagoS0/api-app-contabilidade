@@ -40,3 +40,5 @@ PG99-02 · pagtoWebNegativa.test.js cobre mesmo total com códigos previdenciár
 PG112-01, 02 e 04 · Exercitar parcelaPagamento, pagtoWebNegativa, dasPagamentoIndice, pagamentoEnvelope112 e PagamentoEmpresarial90.postgres. Conferir acesso e retenção separadamente do rollback.
 
 01/01/2027 · PR335 · Focal120 · Oficial025 · §§44.3–44.5. PG120-01 · Usar pedido direto e serializado, ausente, incompleto, com duplicidade ou divergência, em confirmação e negativa. Conferir persistência, isolamento, concorrência e rollback.
+
+02/01/2027 · Focal128 · §§44.3–44.5 · PG128-01 · Revogar acesso ou trocar a guia antes do commit, provocar rollback e repetir. Não confirmar a Circular isoladamente nem apagar pagamentos. Ver lote17Residual006Sync.postgres e extratoContabilizacaoPendente.

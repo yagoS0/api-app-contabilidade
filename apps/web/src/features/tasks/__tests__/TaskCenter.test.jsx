@@ -122,3 +122,11 @@ test.each([
   fireEvent.click(screen.getByRole('button', { name: /Tarefas/ }));
   expect(screen.queryByText(/Declaração confirmada:/)).not.toBeInTheDocument();
 });
+
+test("resultado do extrato preserva a pendência da guia em Tarefas", () => {
+  const result = { ok: false, result: { guideFetchError: { code: "GUIA_ALTERADA", message: "interno" } } };
+  render(<MemoryRouter><TaskCenter background={{ tarefas: [{ jobId: "ext", tipo: "consulta-extrato", status: "partial", result }] }} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole("button", { name: /Tarefas/ }));
+  expect(screen.getByText(/guia.*alterada/i)).toBeVisible();
+  expect(screen.queryByText(/interno/)).not.toBeInTheDocument();
+});
