@@ -497,6 +497,35 @@ beforeEach(() => {
   prisma.serviceInvoice.update.mockImplementation(async ({ data }) => ({ id: "inv-1", ...data }));
 });
 
+it('NO_DAS mantém a DPS 1.01 de dezembro, exceto a competência', async () => {
+  const config = jest.requireMock('../../../config.js');
+  const perfil = { id: 'p1', ativo: true, codigoServicoNacional: '171201', categoriaObrigacaoIbscbs: 'SERVICO_ISS',
+    tribISSQN: '1', regApTribSN: '1', codigoNbs: '1.1502.10.00' };
+  const resolver = jest.spyOn(require('../perfilEmissao/resolverPerfilDeEmissao.js'), 'resolverPerfilDeEmissao')
+    .mockResolvedValue({ temPerfil: true, perfisAtivos: 1, perfil });
+  config.INTEGRACAO_PERFIL_EMISSAO_NFSE = true;
+  jest.useFakeTimers().setSystemTime(new Date('2027-01-10T15:00:00Z'));
+  try {
+    const gerar = async competencia => {
+      montarCenario({ empresa: { regimeHistorico: [
+        { regime: 'SIMPLES', vigenciaInicio: '2026-01-01', vigenciaFim: '2026-12-31' },
+        { regime: 'SIMPLES', vigenciaInicio: '2027-01-01', apuracaoIbsCbs: 'NO_DAS' },
+      ] } });
+      expect((await NfseService.issue({ data: { ...PAYLOAD_BASE, competencia }, log })).status).toBe('issued');
+      const xml = xmlEnviado();
+      expect(recusasDoXsd(xml)).toEqual([]);
+      expect(xml).toContain('<cNBS>115021000</cNBS>');
+      expect(xml).not.toMatch(/IBSCBS|cAtvSN|gTribSN/);
+      return xml.replace(competencia, 'DIA').replace(/<dhEmi>[^<]+/, '<dhEmi>');
+    };
+    expect(await gerar('2027-01-01')).toBe(await gerar('2026-12-31'));
+  } finally {
+    config.INTEGRACAO_PERFIL_EMISSAO_NFSE = false;
+    resolver.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
 it('preserva CNPJ alfanumérico no prestador, tomador e ID da DPS', async () => {
   montarCenario({ empresa: { cnpj: '12.ABC.345/01DE-35' } });
   await NfseService.issue({ data: { ...PAYLOAD_BASE,

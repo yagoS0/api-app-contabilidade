@@ -13,6 +13,9 @@
 
 import { validateNfsePayload } from "../nfsePayload.js";
 import { regimeDaCompetencia } from '../../nfse/regimeDaCompetencia.js';
+import { resolverContextoFiscalDaNota } from '../../nfse/resolverContextoFiscalDaNota.js';
+import { pAliqDaDps } from '../../nfse/pAliqDaDps.js';
+import { resolverTpRetIssqn } from '../../nfse/dpsCodigos.js';
 
 const BASE = {
   companyId: "portal-1",
@@ -43,6 +46,168 @@ describe('competência preservada até o histórico', () => {
   it('preserva o dia civil da competência quando o fuso atravessa o mês em UTC', () => {
     expect(validateNfsePayload({ ...BASE, competencia: '2026-01-31T23:00:00-03:00' }).data.competencia).toEqual(new Date('2026-01-31T00:00:00Z'));
   });
+});
+
+const nota = { ...BASE, competencia: '2027-01-01', codigoServicoNacional: '171201' };
+function contexto(data, regime = 'SIMPLES') {
+  return resolverContextoFiscalDaNota({ pedido: data, servico: data.servico, competencia: data.competencia,
+    codigoServico: '171201', regime, instanteEmissao: new Date('2027-01-02T12:00:00Z'),
+    company: { codigoMunicipioIbge: '3304557', regimeHistorico: [
+      { regime, vigenciaInicio: '2026-01-01', vigenciaFim: '2026-12-31' },
+      { regime, vigenciaInicio: '2027-01-01', apuracaoIbsCbs: regime === 'SIMPLES' ? 'NO_DAS' : null },
+    ] },
+    perfil: { id: 'p1', ativo: true, codigoServicoNacional: '171201', tribISSQN: '1', regApTribSN: '1',
+      categoriaObrigacaoIbscbs: 'SERVICO_ISS' }, ibscbsLigado: false });
+}
+
+function conferirVeto(body) {
+  const r = validateNfsePayload({ ...body, conflitoDispensaSimples: false });
+  expect(r).toMatchObject({ ok: true, data: { conflitoDispensaSimples: true } });
+  const revalidada = validateNfsePayload(JSON.parse(JSON.stringify(r.data)));
+  expect(revalidada).toMatchObject({ ok: true, data: { conflitoDispensaSimples: true } });
+  for (const dados of [r.data, revalidada.data]) {
+    expect(contexto(dados)).toMatchObject({ ok: false, codigo: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE' });
+  }
+}
+test.each(['IBSCBS', 'ibsCbs', 'ibscbsCst', 'cIndOp', 'cClassTrib', 'apuracaoIbsCbs', 'vIBS', 'pCBS'])('não descarta %s na normalização', campo => {
+  conferirVeto({ ...nota, [campo]: '1' });
+  conferirVeto({ ...nota, servico: { ...nota.servico, [campo]: '1' } });
+});
+describe('aliases da dispensa transitória NO_DAS', () => {
+  const retencao = tpRetISSQN => ({ valores: { trib: { tribMun: { tpRetISSQN } } } });
+  test.each([
+    ['ISS não retido', { issRetido: false }, retencao('2')],
+    ['ISS retido', { issRetido: true }, retencao(1)],
+    ['ISS do intermediário', { issRetido: true }, retencao('3')],
+    ['município na raiz', { cLocPrestacao: '3304557' }, { cLocPrestacao: '3550308' }],
+    ['município no serviço', { cLocPrestacao: '3304557', codigoMunicipioPrestacao: '3550308' }],
+    ['valor', { valor: 0 }],
+    ['vServ', { vServ: 200 }],
+    ['doc', {}, { tomador: { ...nota.tomador, doc: '12ABC34501DE35' } }],
+    ['documento', {}, { tomador: { ...nota.tomador, documento: '12ABC34501DE35' } }],
+    ['pTotTribSN', {}, { totTrib: { pTotTribSN: 6 }, pTotTribSN: 8 }],
+    ['pTotTribSN zero', {}, { totTrib: { pTotTribSN: 0 }, pTotTribSN: 6 }],
+    ['pTotTribSN vazio suprime zero', {}, { totTrib: { pTotTribSN: '' }, pTotTribSN: 0 }],
+    ['alíquota vazia suprime pAliq', { aliquota: '', pAliq: 5 }],
+    ['pAliq vazio suprime pIss', { aliquota: null, pAliq: '', pIss: 0 }],
+    ['pAliq vazio entre alíquotas divergentes', { aliquota: 5, pAliq: '', pIss: 2 }],
+    ['descrição vazia entre valores divergentes', { descricaoServico: '', xDescServ: 'Outro serviço' }],
+    ['pAliq', { issRetido: true, aliquota: 2, pAliq: 5 }],
+    ['pIss', { issRetido: true, pIss: 0 }],
+    ['xDescServ', { xDescServ: 'Outro serviço' }],
+    ['descricaoServico', { descricaoServico: 'Outro serviço' }],
+    ['razaoSocial', {}, { tomador: { ...nota.tomador, razaoSocial: 'Outra empresa' } }],
+    ['name', {}, { tomador: { ...nota.tomador, name: 'Outro nome' } }],
+  ])('preserva o veto por divergência em %s', (_, servico, corpo = {}) => {
+    const pedido = { ...nota, ...corpo, servico: { ...nota.servico, ...servico } };
+    conferirVeto(pedido);
+    expect(contexto(pedido).codigo).toBe('NFSE_CONTRATO_SIMPLES_2027_PENDENTE');
+    expect(contexto(validateNfsePayload({ ...pedido, competencia: BASE.competencia }).data).ok).toBe(true);
+    expect(contexto(validateNfsePayload(pedido).data, 'LUCRO_REAL').codigo).toBe('NFSE_IBSCBS_OBRIGATORIO_DESLIGADO');
+  });
+
+  test.each([false, true])('alíquotas vazias não divergem e a DPS confere a obrigação com issRetido=%s', issRetido => {
+    const { data } = validateNfsePayload({ ...nota,
+      servico: { ...nota.servico, issRetido, aliquota: '', pAliq: '', pIss: null } });
+    expect(data.servico.aliquota).toBeNull();
+    expect(data.conflitoDispensaSimples).toBeUndefined();
+    expect(contexto(data).ok).toBe(true);
+    const { tpRetISSQN } = resolverTpRetIssqn(data.servico.issRetido);
+    expect(pAliqDaDps({ opSimpNac: '3', regApTribSN: '1', tpRetISSQN, aliquota: data.servico.aliquota }))
+      .toMatchObject(issRetido ? { ok: false, codigo: 'NFSE_PALIQ_OBRIGATORIA_AUSENTE' } : { ok: true, informar: false });
+  });
+
+  test('pTotTribSN vazio nas duas fontes permanece ausente', () => {
+    const { data } = validateNfsePayload({ ...nota, totTrib: { pTotTribSN: '' }, pTotTribSN: '' });
+    expect(data.totTrib.pTotTribSN).toBeNull();
+    expect(data.conflitoDispensaSimples).toBeUndefined();
+  });
+
+  test.each([
+    [{ aliquota: 5, pAliq: '' }, {}],
+    [{ aliquota: null, pAliq: 5, pIss: '' }, {}],
+    [{ aliquota: 5, pAliq: '', pIss: '5,00' }, {}],
+    [{}, { totTrib: { pTotTribSN: 0 }, pTotTribSN: '' }],
+  ])('ignora vazio após percentual escolhido por ?? em %j e %j', (servico, corpo) => {
+    const pedido = { ...nota, ...corpo, servico: { ...nota.servico, ...servico } };
+    const r = validateNfsePayload(pedido);
+    expect(r.data.servico.aliquota).toBe(5);
+    if (corpo.totTrib) expect(r.data.totTrib.pTotTribSN).toBe(0);
+    expect(r.data.conflitoDispensaSimples).toBeUndefined();
+    expect(contexto(r.data).ok).toBe(true);
+  });
+
+  test('ignora strings vazias quando o validador usa o próximo alias por ||', () => {
+    const pedido = { ...nota,
+      tomador: { ...nota.tomador, nome: '', razaoSocial: nota.tomador.nome, cnpjCpf: '', doc: nota.tomador.cnpjCpf },
+      servico: { ...nota.servico, descricao: '', descricaoServico: nota.servico.descricao,
+        valorServicos: '', valor: 100, cLocPrestacao: '', codigoMunicipioPrestacao: '3304557' } };
+    const r = validateNfsePayload(pedido);
+    expect(r.data.conflitoDispensaSimples).toBeUndefined();
+    expect(contexto(r.data).ok).toBe(true);
+  });
+
+  test.each([['sim', 2], [false, '1']])('aceita representações equivalentes com issRetido=%s', (issRetido, tipo) => {
+    const r = validateNfsePayload({ ...nota, ...retencao(tipo),
+      tomador: { nome: 'Empresa', razaoSocial: ' Empresa ', name: 'Empresa',
+        cnpjCpf: '12.abc.345/01de-35', documento: '12ABC34501DE35', doc: '12abc34501de35' },
+      cLocPrestacao: 3304557, totTrib: { pTotTribSN: 0 }, pTotTribSN: '0,00',
+      servico: { ...nota.servico, issRetido, pAliq: '5,00', pIss: '5.0', valor: '100,00', vServ: '100.0',
+        cLocPrestacao: '3304557', codigoMunicipioPrestacao: '3304557',
+        descricaoServico: nota.servico.descricao, xDescServ: ' serviços contabeis ' } });
+    expect(r.data.conflitoDispensaSimples).toBeUndefined();
+    expect(contexto(validateNfsePayload(JSON.parse(JSON.stringify(r.data))).data).ok).toBe(true);
+  });
+});
+
+test('regApIBSCBSSN continua recusado já na entrada', () => {
+  expect(validateNfsePayload({ ...nota, regApIBSCBSSN: '1' }).error).toBe('nfse_recurso_nao_suportado');
+  expect(validateNfsePayload({ ...nota, servico: { ...nota.servico, regApIBSCBSSN: '1' } }).error).toBe('nfse_recurso_nao_suportado');
+});
+test.each([{ dCompet: '2027-02-01' }, { cTribNac: '171901' }, { regApTribSN: '2' },
+  { tribISSQN: '3' }, { trib: { IBSCBS: {} } }])('preserva conflito no serviço %#', patch => {
+  conferirVeto({ ...nota, servico: { ...nota.servico, ...patch } });
+});
+test.each([
+  { prest: { regTrib: { cAtvSN: '1' } } },
+  { serv: { cServ: { cTribNac: '070201' } } },
+  { infDPS: { dCompet: '2027-03-01' } },
+  { itens: [{ servico: { codigoServicoNacional: '070201' } }] },
+  { itens: [{ infDPS: { competencia: '2027-02-01' } }] },
+  { serv: { cServ: { cTribNac: ['171201'] } } },
+  { infDPS: { dCompet: { toString: null } } },
+  { valores: { trib: { totTrib: { gTribSN: {} } } } },
+  { serv: { cServ: { vReceitaBrutaSN: 0 } } },
+  { servico: { ...nota.servico, cServ: { gPgtoVinc: {} } } },
+  { prest: { regTrib: { regApIBSCBSSN: '1' } } },
+  { serv: { cServ: { gIBSCBSAjuste: {} } } },
+  { valores: { trib: { totTrib: { vAjusteBC: 0 } } } },
+  { servico: { ...nota.servico, cServ: { finNFSe: '1' } } },
+  { serv: { cServ: { IBS_CBS: {} } } },
+  { servico: { ...nota.servico, cServ: { CST: '000' } } },
+  { valores: { trib: { tribFed: { piscofins: { CST: '07', vCBS: 0 } } } } },
+  { itens: [{ serv: { cServ: { detalhes: [{ cClassTrib: '000001' }] } } }] },
+])('preserva veto da dispensa em grupos aninhados %#', patch => {
+  conferirVeto({ ...nota, ...patch });
+});
+test('aceita CST de PIS/COFINS e finalidade regular em grupos aninhados', () => {
+  const r = validateNfsePayload({ ...nota, serv: { cServ: { finNFSe: '0' } },
+    valores: { trib: { tribFed: { piscofins: { CST: '07' } } } } });
+  expect(r.data.conflitoDispensaSimples).toBeUndefined();
+  expect(contexto(validateNfsePayload(JSON.parse(JSON.stringify(r.data))).data).ok).toBe(true);
+});
+test('preserva destaque de totais, aceita aliases equivalentes e distingue CST federal', () => {
+  conferirVeto({ ...nota, totTrib: { IBSCBS: {} } });
+  const r = validateNfsePayload({ ...nota, tribFed: { piscofins: { CST: '07' } },
+    itens: [{ infDPS: { dCompet: '2027-01-01T00:00:00Z', serv: { cServ: { cTribNac: '17.12.01' } } } }],
+    servico: { ...nota.servico, cTribNac: '171201', dCompet: nota.competencia } });
+  expect(r.data.conflitoDispensaSimples).toBeUndefined();
+  expect(contexto(r.data).ok).toBe(true);
+});
+test('veto da dispensa não muda 2026 nem a obrigação de outro regime em 2027', () => {
+  expect(contexto(validateNfsePayload({ ...BASE, IBSCBS: {} }).data).ok).toBe(true);
+  const dados = validateNfsePayload({ ...nota, IBSCBS: {} }).data;
+  expect(contexto(dados, 'LUCRO_REAL').codigo).toBe('NFSE_IBSCBS_OBRIGATORIO_DESLIGADO');
 });
 
 describe('documentos alfanuméricos na emissão', () => {

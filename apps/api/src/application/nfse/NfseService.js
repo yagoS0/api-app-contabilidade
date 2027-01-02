@@ -31,7 +31,8 @@ import { motivoValido, motivosDoEvento, validarJustificativa } from "./motivosDe
 
 import { escolherCodigoServicoNacional } from "./codigoServicoDaNota.js";
 import { resolverPerfilDeEmissao } from "./perfilEmissao/resolverPerfilDeEmissao.js";
-import { resolverContextoFiscalDaNota } from './resolverContextoFiscalDaNota.js';
+import { resolverContextoFiscalDaNota, vigenciaDaDispensaConfirmada } from './resolverContextoFiscalDaNota.js';
+import { VERSAO_DISPENSA_SIMPLES } from './obrigacaoIbscbs.js';
 import { localDaPrestacao } from './localDaPrestacao.js';
 import { pAliqDaDps } from "./pAliqDaDps.js";
 import { tributacaoMunicipalDoPerfil } from "./tributacaoMunicipalDoPerfil.js";
@@ -645,7 +646,7 @@ function buildDpsXml({ company, data, numeracao, regime, perfil = null }) {
 
   // Ambiente: 1=producao, 2=homolog
   const tpAmb = NFSE_ENV === "homolog" ? "2" : "1";
-  const dhEmi = formatDateTimeWithOffset(new Date());
+  const instanteEmissao = new Date();
   const verAplic = "SefinNacional_1.5.0";
 
   const serieTag = serieVal; // XML padded (ex.: 00001)
@@ -946,10 +947,14 @@ function buildDpsXml({ company, data, numeracao, regime, perfil = null }) {
     throw err;
   }
 
-  const contextoFiscal = resolverContextoFiscalDaNota({ company, perfil, regime,
+  const contextoFiscal = resolverContextoFiscalDaNota({ company, perfil, regime, instanteEmissao, pedido: data,
     competencia: data.competencia, codigoServico: cTribNac, servico: data.servico, ibscbsLigado: INTEGRACAO_NFSE_IBSCBS });
   if (!contextoFiscal.ok) throw Object.assign(new Error(contextoFiscal.message), { code: contextoFiscal.codigo, correcao: contextoFiscal.correcao });
   const nbsDaNota = contextoFiscal.nbs;
+  // Na janela de 2027 Brasília é UTC−03. A mesma leitura rege o enquadramento e o XML.
+  const dhEmi = contextoFiscal.obrigacao.versao === VERSAO_DISPENSA_SIMPLES
+    ? new Date(instanteEmissao.getTime() - 3 * 3600000).toISOString().slice(0, 19) + '-03:00'
+    : formatDateTimeWithOffset(instanteEmissao);
   const ibsCbs = contextoFiscal.ibscbs;
   // ⚠ A ORDEM DOS FILHOS É A DO `xs:sequence` de `TCRTCInfoIBSCBS` e de `TCRTCInfoTributosSitClas`
   // (XSD 1.01). O oráculo `dpsContraXsd.test.js` confere isso contra o arquivo — e confere contra a
@@ -1375,7 +1380,7 @@ function buildDpsXml({ company, data, numeracao, regime, perfil = null }) {
   </infDPS>
 </DPS>`;
 
-  return { xml, infId, localPrestacaoAssumido, cLocEmi, cLocPrestacao, opSimpNac, tpRetISSQN, contextoFiscal };
+  return { xml, infId, localPrestacaoAssumido, cLocEmi, cLocPrestacao, opSimpNac, tpRetISSQN, contextoFiscal, dhEmi };
 }
 
 function buildDpsPayload({ company, data, numeracao, regime, certificadoAssinatura, perfil = null }) {
@@ -1907,8 +1912,8 @@ export class NfseService {
     // queda para o A1 do escritório.
     // Recusa de PRÉ-VOO: nada foi escrito ainda, então nem linha nem numeração existem para
     // gravar o motivo. A resposta em camadas é a mesma, com `nfse: null`.
-    const recusaAntesDeEscrever = (err, contexto) => {
-      const desfecho = classificarFalha(err);
+    const recusaAntesDeEscrever = (err, contexto, preVooFiscal = false) => {
+      const desfecho = classificarFalha(err, { preVooFiscal });
       log.error(
         { companyId: company.id, code: err?.code, camada: desfecho.camada },
         `NFS-e: emissão recusada antes de reservar numeração (${contexto})`
@@ -1968,6 +1973,7 @@ export class NfseService {
     // buraco permanente; (2) `buildDpsXml` **não é alcançado**, então não há caminho em que um
     // código não cadastrado chegue a virar `<cTribNac>`. Há teste sobre as duas coisas.
     let codigoServicoDaNota = null;
+    let confirmacaoTransicao = null;
     try {
       validarCamposXmlDaDps({ company, data, perfil: perfilDeEmissao });
       tributacaoMunicipalDoPerfil(perfilDeEmissao);
@@ -2007,9 +2013,16 @@ export class NfseService {
       // ⚠ As MESMAS funções puras são chamadas de novo dentro de `buildDpsXml`, com as mesmas
       // entradas — e é por isso que o resultado não pode divergir. Não passe a decisão por
       // parâmetro: seriam duas fontes para a mesma resposta.
-      const contextoFiscal = resolverContextoFiscalDaNota({ company, perfil: perfilDeEmissao, regime,
+      const contextoFiscal = resolverContextoFiscalDaNota({ company, perfil: perfilDeEmissao, regime, instanteEmissao: new Date(), pedido: data,
         competencia: data.competencia, codigoServico: codigoServicoDaNota, servico: data.servico, ibscbsLigado: INTEGRACAO_NFSE_IBSCBS });
-      if (!contextoFiscal.ok) throw Object.assign(new Error(contextoFiscal.message), { code: contextoFiscal.codigo, correcao: contextoFiscal.correcao });
+      if (!contextoFiscal.ok) return recusaAntesDeEscrever(Object.assign(new Error(contextoFiscal.message),
+        { code: contextoFiscal.codigo, correcao: contextoFiscal.correcao }), 'contexto fiscal', true);
+      if (contextoFiscal.obrigacao.versao === VERSAO_DISPENSA_SIMPLES) {
+        if (new URL(NFSE_BASE_URL).pathname.replace(/\/+$/, '') !== '/SefinNacional' || NFSE_PATH !== '/nfse') {
+          throw Object.assign(new Error('Confira o endpoint de emissão da Sefin Nacional.'), { code: 'NFSE_INVALID_BASE_URL' });
+        }
+        confirmacaoTransicao = fingerprint(company, perfilDeEmissao, regime);
+      }
       validarPercentualSimples(data.totTrib?.pTotTribSN, regTrib.opSimpNac === "3");
 
       // ⚠⚠ A ALÍQUOTA DO ISSQN, pelo mesmo motivo: recusar aqui custa zero; recusar depois queima
@@ -2176,11 +2189,12 @@ export class NfseService {
       requestUrl = `${client.defaults.baseURL}${NFSE_PATH}`;
       // Agendamentos persistem o vínculo com a tentativa ANTES de qualquer envio externo.
       if (antesDeEnviar) await antesDeEnviar(record.id);
-      if (exigirConfirmacao) {
+      if (exigirConfirmacao || confirmacaoTransicao) {
         const cadastroAtual = await prisma.company.findUnique({ where: { id: company.id }, include: { regimeHistorico: true } });
         const perfilAtual = await carregarPerfilDeEmissao(cadastroAtual, data.perfilId);
         const vigenciaAtual = regimeDaCompetencia({ historico: cadastroAtual?.regimeHistorico, competencia: data.competencia });
-        exigirFingerprintConfirmado(fingerprintConfirmado, vigenciaAtual.ok ? fingerprint(cadastroAtual, perfilAtual, vigenciaAtual.regime) : null);
+        exigirFingerprintConfirmado(exigirConfirmacao ? fingerprintConfirmado : confirmacaoTransicao,
+          vigenciaAtual.ok ? fingerprint(cadastroAtual, perfilAtual, vigenciaAtual.regime) : null);
       }
       let response;
       try {
@@ -2191,6 +2205,11 @@ export class NfseService {
           await conferirControleEmissao(controleExecucao);
         }
         if (autorizarEnvioFinal) await autorizarEnvioFinal(record.id);
+        if (confirmacaoTransicao && !vigenciaDaDispensaConfirmada(company, regimeVigente, new Date(), construido.dhEmi.slice(0, 10))) {
+          throw Object.assign(new Error('A data ou a vigência da dispensa do Simples mudou durante a preparação. A DPS não foi enviada.'),
+            { code: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE',
+              correcao: 'Confira a competência e a vigência da opção NO_DAS com o escritório antes de preparar uma nova prévia.' });
+        }
         postIniciado = true;
         ({ data: response } = await client.post(NFSE_PATH, {
           dpsXmlGZipB64: construido.dpsXmlGZipB64,
@@ -2316,7 +2335,7 @@ export class NfseService {
       // ⚠ Timeout, DNS, 500 do provedor e recusa da Receita eram TODOS `status:"rejected"`, sem
       // coluna de motivo — e as validações NOSSAS, lançadas de dentro deste mesmo `try`, caíam no
       // mesmo balde: uma nota que nunca saiu da máquina ficava gravada como recusada pela Receita.
-      const desfecho = classificarFalha(err);
+      const desfecho = classificarFalha(err, { preVooFiscal: !postIniciado });
 
       if (!postIniciado) Object.assign(desfecho, { camada: CAMADA.NOSSA, numeroReutilizavel: true });
 

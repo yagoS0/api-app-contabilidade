@@ -3,6 +3,14 @@ import { resolverContextoFiscalDaNota } from '../resolverContextoFiscalDaNota.js
 import { localDaPrestacao } from '../localDaPrestacao.js';
 import { classificarFalha } from '../desfechoEmissao.js';
 import { snapshotFiscal } from '../snapshotFiscal.js';
+import { CODIGOS_SERVICO_NACIONAL } from '../codigosServicoNacional.data.js';
+import { SERVICOS_NACIONAIS } from '../../../../../web/src/lib/servicosNacionais/servicosNacionais.data.js';
+
+test('códigos do backend correspondem exatamente ao Anexo B usado pelo seletor', () => {
+  expect(CODIGOS_SERVICO_NACIONAL).toEqual(SERVICOS_NACIONAIS.map(([codigo]) => codigo));
+  expect(CODIGOS_SERVICO_NACIONAL).toContain('171201');
+  expect(CODIGOS_SERVICO_NACIONAL).not.toContain('171299');
+});
 
 const base = { competencia: '2026-10-01', opSimpNac: '1', codigoServico: '171901', categoria: 'SERVICO_ISS' };
 test.each([
@@ -83,6 +91,60 @@ test.each(['2026-02-30', '', null, 'ontem'])('competência inválida não autori
 
 const entrada = { company: { codigoMunicipioIbge: '3304557' }, regime: 'LUCRO_PRESUMIDO', competencia: '2026-10-01',
   codigoServico: '171901', perfil: { categoriaObrigacaoIbscbs: 'SERVICO_ISS' }, servico: {}, ibscbsLigado: false };
+describe('dispensa delimitada pela seção 45', () => {
+  const periodo = { regime: 'SIMPLES', vigenciaInicio: '2027-01-01', apuracaoIbsCbs: 'NO_DAS' };
+  const perfil = { ...entrada.perfil, id: 'p1', ativo: true, tribISSQN: '1', regApTribSN: '1', codigoServicoNacional: '171901' };
+  const nota = { ...entrada, regime: 'SIMPLES', perfil, competencia: '2027-01', instanteEmissao: new Date('2027-02-19T12:00:00Z'),
+    company: { ...entrada.company, regimeHistorico: [periodo] } };
+  test('calendário do verificador permanece conservador sem contexto explícito', () => {
+    const op = { ...base, opSimpNac: '3', competencia: '2027-01' };
+    expect(obrigacaoIbscbs(op).estado).toBe('INDETERMINADO');
+    expect(obrigacaoIbscbs({ ...op, apuracaoIbsCbs: 'NO_DAS' }).estado).toBe('INDETERMINADO');
+    expect(resolverContextoFiscalDaNota(nota)).toMatchObject({ ok: true, obrigacao: { inicio: '2027-03-01', estado: 'FACULTATIVO' } });
+  });
+  test.each([
+    [], [periodo, periodo], [{ ...periodo, vigenciaInicio: '2027-02-30' }], [{ ...periodo, vigenciaFim: '2027-01-31' }],
+    [{ ...periodo, vigenciaFim: '2027-01-31' }, { regime: 'LUCRO_REAL', vigenciaInicio: '2027-02-01' }],
+    [periodo, { regime: 'LUCRO_REAL', vigenciaInicio: '2027-02-01' }],
+    [{ ...periodo, apuracaoIbsCbs: 'REGULAR', comprovanteOpcaoIbsCbs: 'teste' }],
+    [{ ...periodo, apuracaoIbsCbs: null }],
+  ].map(regimeHistorico => [regimeHistorico]))('não presume vigência ou opção %#', regimeHistorico => {
+    expect(resolverContextoFiscalDaNota({ ...nota, company: { ...nota.company, regimeHistorico } }).ok).toBe(false);
+  });
+  test.each([
+    { ativo: false }, { cAtvSN: '09' }, { codigoServicoNacional: '170601' }, { categoriaObrigacaoIbscbs: null },
+    { categoriaObrigacaoIbscbs: 'PLATAFORMA_DIGITAL' }, { tribISSQN: '3' }, { regApTribSN: '2' },
+    { regEspTrib: '1' }, { exigSuspTipo: '1' }, { ibscbsCIndOp: '100301' },
+    { ibscbsCst: '000', ibscbsCClassTrib: '000001', ibscbsCIndOp: '100301', codigoNbs: '1.1502.10.00' },
+  ])('perfil fora da hipótese não perde dados %#', patch => {
+    for (const ibscbsLigado of [true, false]) {
+      expect(resolverContextoFiscalDaNota({ ...nota, ibscbsLigado, perfil: { ...perfil, ...patch } }).ok).toBe(false);
+    }
+  });
+  test.each(['010301', '010501', '010901', '160101', '070201', '030101', '999999', '179901', '171299'])('serviço não ordinário %s', codigoServico => {
+    expect(resolverContextoFiscalDaNota({ ...nota, codigoServico, perfil: { ...perfil, codigoServicoNacional: codigoServico },
+      servico: { cLocPrestacao: '3550308' } }).ok).toBe(false);
+  });
+  test('CST federal não é destaque de IBS/CBS', () => {
+    const pedido = { tribFed: { piscofins: { CST: '07' } } };
+    expect(resolverContextoFiscalDaNota({ ...nota, pedido }).ok).toBe(true);
+  });
+  test('serviço normalizado não esconde o destaque do pedido bruto', () => {
+    expect(resolverContextoFiscalDaNota({ ...nota, pedido: { servico: { trib: { IBSCBS: {} } } } }))
+      .toMatchObject({ ok: false, codigo: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE' });
+  });
+  test.each([{ tribISSQN: '3' }, { regApTribSN: '2' }, { trib: { IBSCBS: {} } },
+    { dCompet: '2027-02-01' }, { cTribNac: '171201' }])('serviço bruto do lote em conflito %#', servico => {
+    expect(resolverContextoFiscalDaNota({ ...nota, servico })).toMatchObject({
+      ok: false, codigo: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE',
+    });
+  });
+  test.each([{ competencia: '2027-03' }, { instanteEmissao: undefined }, { servico: { codigoServicoNacional: '170601' } },
+    { pedido: { IBSCBS: {} } }, { pedido: { destinatario: {} } }, { servico: { cLocPrestacao: '0000000' } },
+    { company: { ...nota.company, beneficioMunicipalNumero: 'teste' } }])('recusa operação sem prova %#', patch => {
+    expect(resolverContextoFiscalDaNota({ ...nota, ...patch }).ok).toBe(false);
+  });
+});
 test.each([
   [false, 'NFSE_IBSCBS_OBRIGATORIO_DESLIGADO'], [true, 'NFSE_IBSCBS_OBRIGATORIO_AUSENTE'],
 ])('obrigação impede omissão com integração %s', (ibscbsLigado, codigo) => {

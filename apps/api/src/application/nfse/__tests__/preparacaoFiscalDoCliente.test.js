@@ -33,6 +33,15 @@ function contexto({ regime = "LUCRO_PRESUMIDO", regimeCadastro = null, company: 
   return { client, resolverPerfil: jest.fn(async () => ({ temPerfil: Boolean(perfil), perfil, perfisAtivos, campos: {}, avisos: [] })), perfisHabilitados: false, agora: new Date("2026-09-09T12:00:00Z") };
 }
 
+test('prévia do cliente conserva a carga do Simples e valida o ISS retido na transição', async () => {
+  const perfil = { id: 'p1', ativo: true, codigoServicoNacional: '170601', categoriaObrigacaoIbscbs: 'SERVICO_ISS', tribISSQN: '1', regApTribSN: '1' };
+  const deps = { ...contexto({ perfil, company: { regimeHistorico: [{ regime: 'SIMPLES', vigenciaInicio: '2027-01-01', apuracaoIbsCbs: 'NO_DAS' }] } }),
+    perfisHabilitados: true, agora: new Date('2027-02-10T12:00:00Z') };
+  const nota = { ...pedido, competencia: '2027-01', pTotTribSN: 6 };
+  expect(await prepararDadosFiscaisDoCliente(nota, deps)).toMatchObject({ ok: true, pTotTribSN: 6, contextoFiscal: { ibscbs: { informar: false } } });
+  expect(await prepararDadosFiscaisDoCliente({ ...nota, servico: { ...pedido.servico, issRetido: true } }, deps))
+    .toMatchObject({ ok: false, motivo: 'NFSE_PALIQ_OBRIGATORIA_AUSENTE' });
+});
 test("não Simples reutiliza carga do cadastro e não pergunta taxa nem consulta histórico", async () => {
   const deps = contexto({ company: { pTotTribFed: { toString: () => "11.33" } } });
   const r = await prepararDadosFiscaisDoCliente(pedido, deps);

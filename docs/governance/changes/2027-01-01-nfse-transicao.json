@@ -1,0 +1,17 @@
+{
+  "summary": "NFS-e · dispensa transitória de destaque para Simples NO_DAS e recusas locais anteriores ao envio.",
+  "operationalImpact": "Seções 31, 39, 42, 44–44.3 e 45. Fiscal/NFS-e decide a elegibilidade por histórico, perfil, serviço e relógio de Brasília em janeiro e fevereiro de 2027. O validador conserva um veto de conflito. Prévia, emissão e lote compartilham a guarda. Contrato SEFIN 1.01 e cálculo de ISS e retenções preservados. Sem opção explícita no contexto, o verificador de XML conserva a política anterior. Sem mudança de interface, banco, autorização, Apuração ou gates. Sincronização documental 43.13–15, 44.3–5 e decisão 45 revisada separadamente em 32146460. Demais consumidores sem mudança de contrato.",
+  "risk": "high",
+  "domains": ["accounting","api","commercial","communication","documentation","fiscal","governance","guides","operations","portal","web"],
+  "tests": [
+    "Base 22b037ab, Jest focal 497 testes em 14 suítes e suíte estrutural de DPS com 21 testes.",
+    "Candidata funcional c68dccf7, Jest focal do executor 525 testes em 12 suítes. Testes com dados sintéticos e transporte simulado.",
+    "DPS contra XSD, 22 testes. XmlSchemaSet 1.01 local validou 28 capturas de DPS, incluindo repetições, com 24 capturas anteriores equivalentes após normalizar assinatura e dhEmi.",
+    "Após a revisão independente, cf466830 protege campos aninhados. Achado reproduzido de datas e códigos aninhados justificou a terceira correção delimitada na seção 39, oito chamadas do controlador até aqui. Em 7c9f6a98 passaram 756 testes em 20 suítes Jest, repetidas a validação XSD e a comparação acima.",
+    "Ciclo local autorizado sobre 57231ac7, §§39 e 45. Sem alteração normativa. Oito famílias de campos divergentes vetam a dispensa. A prévia do contador acompanha retenção e alíquota da emissão nessa hipótese. Quatro correções focais com reprodução e revisão independente de vazios, precedência e retenção. Nenhuma substituição de indicador ou de regime.",
+    "Jest offline na candidata local, 2098 testes em 87 suítes da API e 176 em 10 suítes de lote no portal. Simulação adicional temporária em janeiro, fevereiro e março de 2027 com serviço e banco simulados, emissão individual e lote novo para Presumido, Real e Simples NO_DAS. Dos 18 cenários, 16 DPS passaram no XmlSchemaSet 1.01 e coincidiram byte a byte com a base do ciclo, e dois bloqueios de março foram preservados.",
+    "Controlador 2027-01-02T03-05-04-667Z-f46ae659 em awaiting_remote. Revisões locais técnica, sistêmica e fiscal sem impedimento remanescente no escopo. CI autenticada e revisão independente do novo SHA e homologação do autorizador pendentes. Commit, push, merge e deploy fora deste ciclo."
+  ],
+  "rollback": "Suspender novas tentativas afetadas e restaurar a versão anterior autorizada do serviço. Reverter os commits funcionais na sequência 7c9f6a98, cf466830, c68dccf7 e 71954ceb, sem tocar nos históricos ou na numeração. Reconciliar individualmente respostas incertas e não reenviar automaticamente. Volta o bloqueio do Simples em 2027.",
+  "humanDecisions": ["Desenvolvimento e homologação sintética da seção 45, sincronização documental separada e PR emergencial autorizados. Sem merge, deploy, emissão real ou alteração de cadastros. Exceção local até 1 GiB adicional, reserva mínima de 2 GiB, sem novas instalações ou bancos."]
+}

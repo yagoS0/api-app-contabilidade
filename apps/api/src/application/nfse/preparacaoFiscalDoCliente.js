@@ -89,7 +89,7 @@ export async function prepararDadosFiscaisDoCliente({ portalClientId, perfilId =
     const escolhaCodigo = escolherCodigoServicoNacional({ escolhido: perfil?.codigoServicoNacional || servico.codigoServicoNacional, lista: company.codigosServicoNacional, singular: company.codigoServicoNacional });
     if (!escolhaCodigo.ok || !escolhaCodigo.codigo) return recusa(escolhaCodigo.ok ? "NFSE_CODIGO_SERVICO_AUSENTE" : escolhaCodigo.codigo, "O escritório precisa conferir o código de serviço cadastrado antes de montar a nota.", ["codigoServicoNacional"]);
     const contextoFiscal = resolverContextoFiscalDaNota({ company, perfil, regime: regimeBruto, competencia: comp.valor,
-      codigoServico: escolhaCodigo.codigo, servico, ibscbsLigado });
+      codigoServico: escolhaCodigo.codigo, servico, ibscbsLigado, instanteEmissao: agora });
     if (!contextoFiscal.ok) return recusa(contextoFiscal.codigo, contextoFiscal.message, [], { correcao: contextoFiscal.correcao });
     const aliquota = numero(informado(perfil?.pAliq) ? perfil.pAliq : servico.aliquota);
     const retencao = resolverTpRetIssqn(servico.issRetido === true);

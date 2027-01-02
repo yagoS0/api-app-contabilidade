@@ -20,6 +20,9 @@ import {
 } from "../emissaoLote.js";
 import { ESTADO } from "../classificarLinhaLote.js";
 import { regimeDaCompetencia } from '../../regimeDaCompetencia.js';
+import { resolverContextoFiscalDaNota } from '../../resolverContextoFiscalDaNota.js';
+import { classificarFalha } from '../../desfechoEmissao.js';
+import { validateNfsePayload } from '../../../validators/nfsePayload.js';
 import { lerCompetenciaDaPlanilha } from '../celulasLote.js';
 
 // ─── UM PRISMA DE MENTIRA, EM MEMÓRIA ────────────────────────────────────────────────────────
@@ -224,6 +227,45 @@ describe("a impressão digital", () => {
 });
 
 describe("o laço", () => {
+  it('continua nas duas recusas locais do Simples e para no mesmo código vindo do transporte', async () => {
+    const prisma = prismaFalso();
+    const linhasProntas = [2, 3, 4, 5, 6].map(numero => {
+      const linha = linhaPronta(numero, { competencia: numero === 2 ? '2027-01-01' : '2027-02-01' });
+      const validada = validateNfsePayload({ ...linha.dados, companyId: COMPANY,
+        ...(numero === 3 ? { totTrib: { IBSCBS: {} } } : {}) });
+      expect(validada.ok).toBe(true);
+      return { ...linha, dados: JSON.parse(JSON.stringify(validada.data)) };
+    });
+    const { lote } = await criarOuReconhecerLote({ prisma, companyId: COMPANY, linhasProntas });
+    const emitir = jest.fn(async ({ data }) => {
+      const contexto = resolverContextoFiscalDaNota({
+        regime: 'SIMPLES', competencia: data.competencia.slice(0, 10), instanteEmissao: new Date('2027-02-02T12:00:00Z'),
+        company: { codigoMunicipioIbge: '3304557', regimeHistorico: [
+          { regime: 'SIMPLES', vigenciaInicio: '2027-01-01', vigenciaFim: '2027-01-31' },
+          { regime: 'SIMPLES', vigenciaInicio: '2027-02-01', apuracaoIbsCbs: 'NO_DAS' },
+        ] },
+        codigoServico: '171201', servico: data.servico, pedido: data,
+        perfil: { id: 'p1', ativo: true, codigoServicoNacional: '171201', tribISSQN: '1',
+          regApTribSN: '1', categoriaObrigacaoIbscbs: 'SERVICO_ISS' },
+      });
+      const local = !contexto.ok;
+      if (!local && data.tomador.nome === 'TOMADOR 4') return emitiuOk(1);
+      const erro = local ? Object.assign(new Error(contexto.message), { code: contexto.codigo, correcao: contexto.correcao })
+        : Object.assign(new Error('timeout'), { code: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE' });
+      const falha = classificarFalha(erro, { preVooFiscal: local });
+      return { ...falha, message: falha.mensagem, nfse: local ? null : transporte(2).nfse };
+    });
+    const final = await processarLoteEmissao({ prisma, loteId: lote.id, companyId: COMPANY, emitir });
+    expect(emitir).toHaveBeenCalledTimes(4);
+    expect(final.status).toBe(STATUS_LOTE.PARADO_INDETERMINADO);
+    expect(final.linhas).toMatchObject([
+      { desfecho: DESFECHO_LINHA.RECUSADA_NOSSA, codigo: 'NFSE_IBSCBS_OPCAO_PENDENTE', rpsNumero: null },
+      { desfecho: DESFECHO_LINHA.RECUSADA_NOSSA, codigo: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE', rpsNumero: null },
+      { desfecho: DESFECHO_LINHA.EMITIDA },
+      { desfecho: DESFECHO_LINHA.INDETERMINADA, camada: 'TRANSPORTE', rpsNumero: '2' },
+      { desfecho: DESFECHO_LINHA.NAO_TENTADA },
+    ]);
+  });
   it("emite em SÉRIE e grava o desfecho de cada linha", async () => {
     const prisma = prismaFalso();
     const lote = await montar(prisma, 3);

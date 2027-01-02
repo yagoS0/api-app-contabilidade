@@ -11,6 +11,48 @@ function preparar(company = {}, extras = {}) {
   const deps = { db, perfisHabilitados: false, ibscbsLigado: false, ambiente: 'homolog', ...extras };
   return { db, executar: (entrada = {}) => previaFiscalDoContador({ portalClientId: 'portal-1', competencia: '2025-12', ...entrada }, deps) };
 }
+function prepararDispensa(pAliq) {
+  const perfil = { id: 'p1', ativo: true, codigoServicoNacional: '170601', categoriaObrigacaoIbscbs: 'SERVICO_ISS',
+    tribISSQN: '1', regApTribSN: '1', pAliq };
+  return preparar({ regimeHistorico: [{ regime: 'SIMPLES', vigenciaInicio: '2027-01-01', apuracaoIbsCbs: 'NO_DAS' }] },
+    { perfisHabilitados: true, resolverPerfil: async () => ({ temPerfil: true, perfisAtivos: 1, perfil }) });
+}
+test('prévia do contador confere NO_DAS pelo relógio do servidor', async () => {
+  const { executar } = prepararDispensa();
+  jest.useFakeTimers().setSystemTime(new Date('2027-03-01T02:59:59Z'));
+  try {
+    expect(await executar({ competencia: '2027-02' })).toMatchObject({ ok: true, contextoFiscal: { ibscbs: { informar: false } } });
+    const servico = { issRetido: 'sim', tpRetISSQN: 2, aliquota: 5 };
+    expect(await executar({ competencia: '2027-02', servico })).toMatchObject({
+      ok: true, iss: { retido: true, informar: true, pAliq: '5.00' },
+    });
+    expect(await executar({ competencia: '2027-02', servico: { ...servico, tpRetISSQN: 1 } }))
+      .toMatchObject({ ok: false, pendencias: [{ codigo: 'NFSE_CONTRATO_SIMPLES_2027_PENDENTE' }] });
+    jest.setSystemTime(new Date('2027-03-01T03:00:00Z'));
+    expect((await executar({ competencia: '2027-02' })).ok).toBe(false);
+  } finally { jest.useRealTimers(); }
+});
+test.each([
+  [{ pAliq: 5 }, null, '5.00', 'OPERACAO'],
+  [{ aliquota: null, pAliq: null, pIss: '2,75' }, null, '2.75', 'OPERACAO'],
+  [{ pAliq: '3,50', pIss: '' }, null, '3.50', 'OPERACAO'],
+  [{ pIss: 5 }, 3, '3.00', 'PERFIL'],
+])('prévia NO_DAS usa a alíquota da emissão para %j com perfil %s', async (campos, pAliq, esperado, fonteAliquota) => {
+  const { executar } = prepararDispensa(pAliq);
+  jest.useFakeTimers().setSystemTime(new Date('2027-02-10T12:00:00Z'));
+  try {
+    const servico = { issRetido: 'sim', tpRetISSQN: 2, ...campos };
+    expect(await executar({ competencia: '2027-02', servico })).toMatchObject({
+      ok: true, iss: { retido: true, informar: true, pAliq: esperado, fonteAliquota },
+    });
+  } finally { jest.useRealTimers(); }
+});
+test('prévia anterior à dispensa preserva a leitura estrita da retenção', async () => {
+  expect(await preparar().executar({ servico: { issRetido: 'sim', aliquota: 5 } }))
+    .toMatchObject({ ok: true, iss: { retido: false, informar: false } });
+  expect(await preparar().executar({ servico: { issRetido: true, pAliq: 5 } }))
+    .toMatchObject({ ok: false, pendencias: [{ codigo: 'NFSE_PALIQ_OBRIGATORIA_AUSENTE' }] });
+});
 test('prévia usa histórico e mesmo núcleo da emissão, sem escrita ou rede', async () => {
   const { executar, db } = preparar();
   const r = await executar();
