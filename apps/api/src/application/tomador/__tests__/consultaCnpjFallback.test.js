@@ -1,4 +1,20 @@
+import { once } from "node:events";
+import { symbols } from "pino";
+import { log as logPadrao } from "../../../config.js";
 import { consultarCnpj } from "../consultaCnpj.js";
+
+// O transporte do logger importado por consultaCnpj termina a inicialização
+// em nextTick. Restaurar o relógio antes desse callback pode reter o worker.
+const transporte = logPadrao[symbols.streamSym];
+beforeAll(async () => {
+  if (transporte.worker && !transporte.ready) await once(transporte, "ready");
+});
+afterAll(async () => {
+  if (!transporte.worker || transporte.closed) return;
+  const fechado = once(transporte, "close");
+  transporte.end();
+  await fechado;
+});
 
 const CNPJ = "12345678000190";
 const OUTRO = "11222333000181";
