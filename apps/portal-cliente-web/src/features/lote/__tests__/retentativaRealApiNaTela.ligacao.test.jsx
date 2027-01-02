@@ -274,3 +274,19 @@ test("polling iniciado antes da retentativa não restaura oferta obsoleta após 
   expect(document.querySelector('[data-emissao="retentar-botao"]')).toBeNull();
   expect(screen.getAllByText(`Recusa histórica · ${motivo}`)).toHaveLength(11);
 });
+
+test("atividade entre reservas prevalece sobre 30 leituras e o clique leva a versão consultada", async () => {
+  loteInicial = { ...antigo(), ativo: true, versao: "anterior" };
+  montar(); await subir({ bloqueado: true });
+  const botao = document.querySelector('[data-emissao="retentar-botao"]');
+  for (let i = 0; i < 31; i++) await consultar(loteInicial);
+  expect(botao).toBeDisabled();
+  expect(chamadasRetry()).toHaveLength(0);
+  await consultar({ ...antigo(), ativo: false, versao: "atual" });
+  expect(botao).toBeEnabled();
+  respostaRetry = responder(409, { error: "lote_em_execucao", lote: loteInicial });
+  await act(async () => { retentar(); });
+  expect(JSON.parse(chamadasRetry()[0][1].body)).toEqual({ versao: "atual" });
+  expect(botao).toBeDisabled();
+  expect(chamadasRetry()).toHaveLength(1);
+});

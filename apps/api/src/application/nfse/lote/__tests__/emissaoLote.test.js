@@ -36,6 +36,7 @@ function prismaFalso() {
   return {
     _lotes: lotes,
     _linhas: linhas,
+    serviceInvoice: { findUnique: async () => ({ rpsSerie: "1", rpsNumero: "1" }) },
     loteEmissaoNfse: {
       async create({ data }) {
         const id = uid();
@@ -693,3 +694,71 @@ describe("⚠⚠ o laço em MODO.RETENTATIVA", () => {
    expect(emitir).not.toHaveBeenCalled();
    expect(podeRetentar({desfecho:DESFECHO_LINHA.RECUSADA_RECEITA,codigo:"E0014"})).toBe(false);
  });
+
+test.each(["NFSE_RETRY_NAO_PERMITIDO", "NFSE_NUMERO_EM_ESTADO_INDETERMINADO"])(
+  "%s preserva a reserva sob conferência e interrompe a tentativa", async code => {
+    const prisma = prismaFalso();
+    const lote = await montar(prisma, 2);
+    Object.assign([...prisma._linhas.values()][0], {
+      desfecho: "recusada_receita", rpsNumero: "74", serviceInvoiceId: "si-74",
+    });
+    const emitir = jest.fn().mockRejectedValue(Object.assign(new Error("Conferir"), { code }));
+    const final = await processarLoteEmissao({ prisma, loteId: lote.id, companyId: COMPANY,
+      modo: MODO.RETENTATIVA, emitir });
+    expect(emitir).toHaveBeenCalledTimes(1);
+    expect(final.linhas[0]).toMatchObject({ desfecho: "indeterminada", rpsNumero: "74", serviceInvoiceId: "si-74" });
+    expect(final.linhas[1].desfecho).toBe("nao_tentada");
+    expect(planoDeRetentativa(final).retentaveis.map(l => l.numeroLinha)).toEqual([3]);
+  });
+
+test("negação antes da reserva identifica autor, lote e linha sem tocar na nota", async () => {
+  const prisma = prismaFalso();
+  const lote = await montar(prisma, 1);
+  const log = { warn: jest.fn() }, emitir = jest.fn();
+  const final = await processarLoteEmissao({ prisma, loteId: lote.id, companyId: COMPANY,
+    emitir, autorizar: async () => false, usuarioId: "u-1", log });
+  expect(emitir).not.toHaveBeenCalled();
+  expect(final.linhas[0].desfecho).toBe("nao_tentada");
+  expect(log.warn).toHaveBeenCalledWith({ usuarioId: "u-1", companyId: COMPANY,
+    loteId: lote.id, numeroLinha: 2, etapa: "reserva" }, expect.any(String));
+});
+
+test("revogação após espera preserva a reserva e não tenta a linha seguinte", async () => {
+  const prisma = prismaFalso();
+  const lote = await montar(prisma, 2);
+  const autorizar = jest.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+  const enviar = jest.fn();
+  const emitir = jest.fn(async ({ antesDeEnviar, autorizarEnvioFinal }) => {
+    await antesDeEnviar("si-1");
+    try { await autorizarEnvioFinal("si-1"); }
+    catch { return { antesDoPost: true, camada: "TRANSPORTE", status: "falha_envio" }; }
+    return enviar();
+  });
+  jest.useFakeTimers();
+  try {
+    const execucao = processarLoteEmissao({ prisma, loteId: lote.id, companyId: COMPANY, emitir, autorizar });
+    await jest.advanceTimersByTimeAsync(999);
+    expect(autorizar).toHaveBeenCalledTimes(1);
+    expect([...prisma._linhas.values()][0]).toMatchObject({ serviceInvoiceId: "si-1", rpsNumero: "1" });
+    await jest.advanceTimersByTimeAsync(1);
+    const final = await execucao;
+    expect(autorizar).toHaveBeenCalledTimes(2);
+    expect(enviar).not.toHaveBeenCalled();
+    expect(emitir).toHaveBeenCalledTimes(1);
+    expect(final.linhas[0]).toMatchObject({ desfecho: "recusada_nossa", serviceInvoiceId: "si-1", rpsNumero: "1" });
+    expect(final.linhas[1].desfecho).toBe("nao_tentada");
+  } finally { jest.useRealTimers(); }
+});
+
+test("perda da exclusão não promove envio ativo ao recuperar", async () => {
+  const prisma = prismaFalso();
+  const lote = await montar(prisma, 2);
+  const linha = [...prisma._linhas.values()][0];
+  linha.desfecho = "enviando";
+  const emitir = jest.fn();
+  await expect(processarLoteEmissao({ prisma, loteId: lote.id, companyId: COMPANY, emitir,
+    conferirExclusao: async () => { throw new Error("sessão perdida"); },
+  })).rejects.toThrow("sessão perdida");
+  expect(linha.desfecho).toBe("enviando");
+  expect(emitir).not.toHaveBeenCalled();
+});

@@ -50,6 +50,9 @@
 // exatamente `{...body, companyId}` invertido que produziu o furo de multi-tenancy medido na F1 do
 // WhatsApp.
 
+import { randomUUID, createHash } from "node:crypto";
+import pg from "pg";
+import { decidirEmissaoCliente } from "../application/nfse/emissaoClienteAutorizacao.js";
 import { Router } from "express";
 import multer from "multer";
 import { prisma } from "../infrastructure/db/prisma.js";
@@ -64,6 +67,8 @@ import { INTEGRACAO_NFSE_LOTE } from "../config.js";
 import { NfseService } from "../application/nfse/NfseService.js";
 import { ensureEmissaoNfseAutorizada } from "./middlewares/emissaoNfseGate.js";
 import {
+  adquirirExclusao,
+  loteAtivo,
   criarOuReconhecerLote,
   processarLoteEmissao,
   linhasEmitiveis,
@@ -78,7 +83,7 @@ const TAMANHO_MAXIMO = 10 * 1024 * 1024;
 
 const TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-export function createNfseLoteRouter({ log = null, resolverCompanyId = null } = {}) {
+export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ensureAuthorized } = {}) {
   // `mergeParams` porque o `:companyId` vem do caminho do router pai.
   const router = Router({ mergeParams: true });
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: TAMANHO_MAXIMO } });
@@ -275,8 +280,7 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null } = 
     if (!companyId) return res.status(404).json({ error: "company_not_found" });
 
     // ⚠ O PORTÃO, ANTES DA PRIMEIRA LINHA (regra 7). Empresa não liberada não emite NENHUMA — e
-    // isso se descobre agora, não na décima nota. Ele continua valendo por nota, porque quem emite
-    // é `NfseService.issue` pela mesma fachada.
+    // isso se descobre agora. O lote também revalida a sessão por linha e antes do envio.
     const portao = await ensureEmissaoNfseAutorizada(req, res, companyId, { log });
     if (!portao.ok) return;
 
@@ -302,169 +306,124 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null } = 
       });
     }
 
-    const { lote, reconhecido } = await criarOuReconhecerLote({
-      prisma,
-      companyId,
-      linhasProntas: prontas,
-      criadoPor: req.auth?.user?.id || null,
-    });
+    // Trancar o UUID antes de tornar o lote visível. Em colisão de impressão
+    // digital, só consultar o vencedor, sem iniciar outro processamento.
+    return iniciar(req, res, { id: randomUUID(), companyId }, MODO.RETOMADA, prontas);
+  });
 
-    // ⚠⚠ A SEGUNDA SUBIDA DA MESMA PLANILHA **NÃO REEMITE** — devolve o lote que já existe, com o
-    // relatório dele. Não é 409: o que a pessoa precisa ver é o que aconteceu da primeira vez.
-    //
-    // ⚠⚠ **E ISTO NÃO QUER DIZER "JÁ FOI EMITIDA".** Era o que a tela afirmava até 21/08/2026, e a
-    // frase era FALSA no caso que a produziu: lote com **0 emitidas e 3 recusadas** — nenhuma nota
-    // no mundo, e a tela dizendo que já havia emitido. Quem responde o que de fato aconteceu é o
-    // relatório (que vai junto) e, para "dá para tentar de novo?", `planoDeRetentativa`, POR LINHA.
-    // Reemitir tem porta própria (`/retentar`); esta continua sendo um no-op, de propósito.
-    if (reconhecido) {
-      const atual = await recontar({ prisma, loteId: lote.id });
-      return res.status(200).json({
-        reconhecido: true,
-        lote: paraTela(atual),
-        /** ⚠ O que uma retentativa faria — para a tela oferecer sem uma segunda ida ao servidor. */
-        // ⚠ Enriquecido com as notas que NÓS cancelamos — é o que faz a linha cancelada aparecer
-        // como retentável no plano (31/08/2026). Só leitura; nada é gravado.
-        retentativa: planoDeRetentativa(await marcarNotasCanceladas({ prisma, lote: atual })),
+  async function consultar(lote) {
+    // Se terminar durante a leitura, uma última consulta traz o fechamento.
+    const emCurso = await loteAtivo(prisma, lote.id);
+    const atual = await relatorio(lote.id);
+    const ativo = emCurso || await loteAtivo(prisma, lote.id);
+    return { lote: paraTela(atual, ativo), retentativa: planoDeRetentativa(atual) };
+  }
+
+  async function relatorio(loteId) {
+    return marcarNotasCanceladas({ prisma, lote: await recontar({ prisma, loteId, somenteLeitura: true }) });
+  }
+
+  function autorizacao(req, companyId) {
+    const portalId = String(req.params.companyId);
+    const userId = req.auth?.user?.id;
+    const visita = req.access?.visitaDoEscritorio || req.visitaDoEscritorio || req.auth?.user?.podeAbrirPortalDoCliente;
+    // Guardar só o necessário para revalidar o bearer, sem reter upload ou
+    // permitir que o middleware escreva na resposta HTTP já encerrada.
+    const bearer = req.get("authorization");
+    const path = req.path;
+    return async () => {
+      const sessao = { path, get: nome => nome === "authorization" ? bearer : undefined };
+      const resposta = { status() { return this; }, json() {} };
+      if (!userId || visita || !ensureAuthorized || !resolverCompanyId
+        || !(await ensureAuthorized(sessao, resposta, { allowApiKeyFallback: false }))
+        || sessao.auth?.user?.id !== userId || sessao.auth.user.podeAbrirPortalDoCliente
+        || await resolverCompanyId(portalId) !== companyId) return false;
+      const portal = await prisma.portalClient.findUnique({
+        where: { id: portalId }, select: { companyId: true, emissaoClienteLiberada: true },
       });
+      if (portal?.companyId !== companyId) return false;
+      const vinculo = await prisma.companyClientUser.findUnique({
+        where: { companyId_userId: { companyId: portalId, userId } }, select: { role: true, status: true },
+      });
+      return decidirEmissaoCliente({
+        ladoEscritorio: false, empresaLiberada: portal.emissaoClienteLiberada === true,
+        papelCliente: vinculo?.status === "ACTIVE" ? vinculo.role : null,
+      }).ok;
+    };
+  }
+
+  async function iniciar(req, res, alvo, modo, prontas) {
+    const { id, companyId } = alvo;
+    const autorizar = autorizacao(req, companyId);
+    let trava;
+    let destacado = false;
+    try {
+      if (!(await autorizar())) return res.status(403).json({ error: "emissao_cliente_nao_autorizada" });
+      trava = await adquirirExclusao(id, pg.Client);
+      if (!trava) {
+        return res.status(409).json({ error: "lote_em_execucao", message: "O lote já está em processamento.",
+          ...(!prontas ? await consultar(alvo) : {}) });
+      }
+      if (prontas) {
+        const { lote, reconhecido } = await criarOuReconhecerLote({
+          prisma, companyId, linhasProntas: prontas, criadoPor: req.auth.user.id, novoId: id,
+        });
+        if (reconhecido) return res.status(200).json({ reconhecido, ...await consultar(lote) });
+      }
+      const atual = await relatorio(id);
+      if (atual.companyId !== companyId) return res.status(404).json({ error: "lote_nao_encontrado" });
+      const plano = planoDeRetentativa(atual);
+      const inicial = paraTela(atual, false);
+      if (modo === MODO.RETENTATIVA && !plano.quantas) {
+        return res.status(422).json({
+          error: "nada_a_retentar", codigo: "NADA_A_RETENTAR",
+          message: "Nenhuma linha deste lote pode ser emitida de novo. Só voltam a ser tentadas as linhas "
+            + "cujo desfecho prova que nenhuma nota foi gerada — recusadas e não tentadas.",
+          retentativa: plano, lote: inicial,
+        });
+      }
+      if (!prontas && req.body?.versao !== inicial.versao) {
+        return res.status(409).json({ error: "lote_alterado", lote: inicial, retentativa: plano,
+          message: "O lote mudou. Confira o relatório atualizado antes de continuar." });
+      }
+      await trava.conferir();
+      processarLoteEmissao({
+        prisma, loteId: id, companyId, emitir: NfseService.issue, log, modo, autorizar,
+        usuarioId: req.auth.user.id,
+        conferirExclusao: trava.conferir, linhasConfirmadas: atual.linhas,
+      }).finally(trava.liberar).catch(() => {
+        log?.error?.({ loteId: id }, "NFS-e lote: processamento interrompido");
+      });
+      destacado = true;
+      return res.status(202).json({
+        lote: paraTela(atual, true),
+        ...(prontas ? { reconhecido: false } : {}),
+        ...(modo === MODO.RETENTATIVA ? { retentativa: plano } : {}),
+      });
+    } catch {
+      if (!res.headersSent) return res.status(503).json({ error: "lote_indisponivel" });
+    } finally {
+      if (trava && !destacado) await trava.liberar();
     }
+  }
 
-    // ⚠ DESTACADO, e o cliente acompanha por polling — o desenho de `NotasCapturaJob`. Um lote de
-    // 50 pode levar minutos (teto de 15 s por nota em `NfseService`), e o `requestTimeout` do Node
-    // mata a requisição aos 300 s: segurar a resposta perderia o relatório no meio de uma série de
-    // atos fiscais. O desfecho de cada linha já está gravado quando acontece.
-    // ⚠ A fotografia da resposta é tirada ANTES de disparar o laço: `recontar` escreve no lote, e
-    // chamá-lo depois disputaria a linha com o próprio processamento.
-    const inicial = paraTela(await recontar({ prisma, loteId: lote.id }));
+  function existente(modo) {
+    return async (req, res) => {
+      if (recusarSeDesligada(res)) return;
+      const idDoPath = String(req.params.companyId || "");
+      const companyId = resolverCompanyId ? await resolverCompanyId(idDoPath) : idDoPath;
+      if (!companyId) return res.status(404).json({ error: "company_not_found" });
+      if (modo && !(await ensureEmissaoNfseAutorizada(req, res, companyId, { log })).ok) return;
+      const lote = await prisma.loteEmissaoNfse.findUnique({ where: { id: String(req.params.loteId) } });
+      if (!lote || lote.companyId !== companyId) return res.status(404).json({ error: "lote_nao_encontrado" });
+      if (modo) return iniciar(req, res, lote, modo);
+      return res.json(await consultar(lote));
+    };
+  }
 
-    processarLoteEmissao({ prisma, loteId: lote.id, companyId, emitir: NfseService.issue, log })
-      .catch((err) => {
-        log?.error?.({ err: err?.message, loteId: lote.id }, "NFS-e lote: falha não tratada no processamento");
-        return prisma.loteEmissaoNfse
-          .update({ where: { id: lote.id }, data: { status: "erro", paradoMotivo: String(err?.message || err) } })
-          .catch(() => {});
-      });
-
-    return res.status(202).json({ reconhecido: false, lote: inicial });
-  });
-
-  /** O relatório do lote — é isto que a tela consulta enquanto o laço corre. */
-  router.get("/emissao/:loteId", async (req, res) => {
-    if (recusarSeDesligada(res)) return;
-    const idDoPath = String(req.params.companyId || "");
-    const companyId = resolverCompanyId ? await resolverCompanyId(idDoPath) : idDoPath;
-    const lote = await prisma.loteEmissaoNfse.findUnique({ where: { id: String(req.params.loteId) } });
-    // ⚠ 404 e não 403: confirmar a existência de um lote de outra empresa já é vazamento.
-    if (!lote || lote.companyId !== companyId) return res.status(404).json({ error: "lote_nao_encontrado" });
-    return res.json({ lote: paraTela(await recontar({ prisma, loteId: lote.id })) });
-  });
-
-  /**
-   * ⚠⚠ RETOMAR — e ela **JAMAIS** reprocessa a linha indeterminada.
-   *
-   * A seleção é `numeroLinha > linhaIndeterminada`, uma QUERY (ver `selecionarParaRetomada`). Quem
-   * decide o que fazer com a linha cujo desfecho não se sabe é o CONTADOR, olhando o portal
-   * nacional — nunca este código, e nunca automaticamente.
-   *
-   * ⚠ NÃO ACEITA A PLANILHA DE NOVO: trabalha sobre as linhas já persistidas, com o payload
-   * congelado. Subir o arquivo outra vez é o outro caminho, e ele cai na impressão digital.
-   */
-  router.post("/emissao/:loteId/retomar", async (req, res) => {
-    if (recusarSeDesligada(res)) return;
-    const idDoPath = String(req.params.companyId || "");
-    const companyId = resolverCompanyId ? await resolverCompanyId(idDoPath) : idDoPath;
-    if (!companyId) return res.status(404).json({ error: "company_not_found" });
-
-    const portao = await ensureEmissaoNfseAutorizada(req, res, companyId, { log });
-    if (!portao.ok) return;
-
-    const lote = await prisma.loteEmissaoNfse.findUnique({ where: { id: String(req.params.loteId) } });
-    if (!lote || lote.companyId !== companyId) return res.status(404).json({ error: "lote_nao_encontrado" });
-
-    const inicial = paraTela(await recontar({ prisma, loteId: lote.id }));
-
-    processarLoteEmissao({ prisma, loteId: lote.id, companyId, emitir: NfseService.issue, log })
-      .catch((err) => {
-        log?.error?.({ err: err?.message, loteId: lote.id }, "NFS-e lote: falha não tratada na retomada");
-      });
-
-    return res.status(202).json({ lote: inicial });
-  });
-
-  /**
-   * ⚠⚠ RETENTAR — emite de novo **só as linhas cujo desfecho PROVA que não existe nota**.
-   *
-   * > Caso real, 21/08/2026: lote de 3 notas recusado pela Receita por erro de esquema (`E1235`).
-   * > O erro do XML foi consertado e está em produção; o dono subiu a mesma planilha e a tela
-   * > respondeu que ela "já havia sido emitida". **Zero notas emitidas, e nenhuma saída.**
-   *
-   * ⚠⚠ **A REGRA NÃO MORA AQUI — E ISSO É O DESENHO.** Quem decide o que é retentável é
-   * `bloqueioDaRetentativa`/`planoDeRetentativa` (`emissaoLote.js`), e é a MESMA regra que o laço
-   * aplica no `where` da reserva atômica. Esta rota **não** filtra linha, **não** monta lista de ids
-   * e **não** aceita do corpo o que emitir: ela consulta o plano, recusa se ele estiver vazio, e
-   * chama o laço em `MODO.RETENTATIVA`. Uma segunda peneira aqui seria uma segunda regra, e a que
-   * discordasse seria a que emite.
-   *
-   * ⚠⚠ **O CASO PARCIAL É O QUE ESTA ROTA PRECISA ACERTAR:** lote com 2 emitidas e 1 recusada
-   * reemite **uma** nota. As `EMITIDA` voltam em `bloqueadas`, nomeadas, e o laço nunca as alcança
-   * — nem por esta rota, nem por um `curl` que a chame direto, porque o `where` da reserva não as
-   * contém.
-   *
-   * ⚠ **NÃO ACEITA A PLANILHA DE NOVO**, pelo mesmo motivo da retomada: o payload de cada linha
-   * está CONGELADO em `dados`, e os `ajustes` não persistem. Reler o arquivo emitiria conteúdo
-   * diferente do que foi conferido.
-   */
-  router.post("/emissao/:loteId/retentar", async (req, res) => {
-    if (recusarSeDesligada(res)) return;
-    const idDoPath = String(req.params.companyId || "");
-    const companyId = resolverCompanyId ? await resolverCompanyId(idDoPath) : idDoPath;
-    if (!companyId) return res.status(404).json({ error: "company_not_found" });
-
-    // ⚠ O PORTÃO, ANTES DE QUALQUER COISA. Retentar é emitir.
-    const portao = await ensureEmissaoNfseAutorizada(req, res, companyId, { log });
-    if (!portao.ok) return;
-
-    const lote = await prisma.loteEmissaoNfse.findUnique({ where: { id: String(req.params.loteId) } });
-    if (!lote || lote.companyId !== companyId) return res.status(404).json({ error: "lote_nao_encontrado" });
-
-    const atual = await marcarNotasCanceladas({
-      prisma,
-      lote: await recontar({ prisma, loteId: lote.id }),
-    });
-    const plano = planoDeRetentativa(atual);
-
-    // ⚠⚠ NADA RETENTÁVEL É **422 NOMEADO**, nunca um 202 que não emite nada. É por aqui que passa a
-    // idempotência de sempre: o lote inteiramente EMITIDO cai exatamente neste ramo, e a resposta
-    // diz por que — linha por linha, com o motivo de cada bloqueio.
-    if (!plano.quantas) {
-      return res.status(422).json({
-        error: "nada_a_retentar",
-        codigo: "NADA_A_RETENTAR",
-        message:
-          "Nenhuma linha deste lote pode ser emitida de novo. Só voltam a ser tentadas as linhas "
-          + "cujo desfecho prova que nenhuma nota foi gerada — recusadas e não tentadas.",
-        retentativa: plano,
-        lote: paraTela(atual),
-      });
-    }
-
-    // ⚠ A fotografia é tirada ANTES de disparar o laço — `recontar` escreve no lote, e chamá-lo
-    // depois disputaria a linha com o próprio processamento. Mesma razão do `POST /emissao`.
-    const inicial = paraTela(atual);
-
-    processarLoteEmissao({
-      prisma,
-      loteId: lote.id,
-      companyId,
-      emitir: NfseService.issue,
-      log,
-      modo: MODO.RETENTATIVA,
-    }).catch((err) => {
-      log?.error?.({ err: err?.message, loteId: lote.id }, "NFS-e lote: falha não tratada na retentativa");
-    });
-
-    return res.status(202).json({ lote: inicial, retentativa: plano });
-  });
+  router.get("/emissao/:loteId", existente());
+  router.post("/emissao/:loteId/retomar", existente(MODO.RETOMADA));
+  router.post("/emissao/:loteId/retentar", existente(MODO.RETENTATIVA));
 
   /**
    * Lê a planilha e reclassifica — exatamente o que `POST /leitura` faz, pelos MESMOS módulos.
@@ -518,8 +477,13 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null } = 
  * ⚠ O `dados` de cada linha (o payload congelado da nota) **não sai daqui**: a tela já tem o que
  * mostrar em `tomadorNome`/`valorServicos`, e devolver o bloco inteiro só engordaria o polling.
  */
-function paraTela(lote) {
+function paraTela(lote, ativo) {
+  const versao = createHash("sha256").update(JSON.stringify([
+    lote.id, ativo, lote.status, lote.linhaIndeterminada, lote.paradoEm,
+    lote.linhas.map(l => [l.id, l.desfecho, l.tentadaEm, l.serviceInvoiceId, l.codigo, l.mensagem, l.notaCancelada]),
+  ])).digest("hex");
   return {
+    ativo, versao,
     id: lote.id,
     status: lote.status,
     totalLinhas: lote.totalLinhas,

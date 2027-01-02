@@ -1,14 +1,29 @@
 {
-  "summary": "Acompanhar a retentativa e retomada do lote após 202 e aguardar um segundo entre a assinatura da DPS e o envio em lote para mitigar E0008.",
-  "operationalImpact": "Seções 39, 42 e 44 a 44.3. Sem mudança de regra fiscal, dados, contrato, cálculo, autorização ou seleção. O Portal atualiza o relatório por GET mesmo com estado anterior e preserva recuperação manual após 30 leituras iguais. O processamento serial acrescenta 1 s por DPS assinada em lote. Não há reenvio automático nem alteração da data. Sem mudanças na emissão individual, no Simples ou na Apuração.",
+  "summary": "Acompanhar a emissão em lote, impedir execução concorrente e revalidar a autorização antes da reserva e do POST. Mitigar E0008 sem alterar dhEmi.",
+  "operationalImpact": "Seções 39, 42 e 44 a 44.3. Sem nova regra de negócio. O Portal consulta o andamento e confirma a versão do relatório na retomada e na retentativa. Uma sessão direta do PostgreSQL por execução exclui comandos concorrentes do mesmo lote. Revogação interrompe o processamento. A espera após assinatura acrescenta um segundo por DPS em série. Sem mudança em cálculo, cadastro, emissão individual, contrato SEFIN, Apuração ou Simples. A sincronização documental da referência e do hash foi revisada separadamente em 32146460.",
   "risk": "high",
-  "domains": ["accounting","api","commercial","communication","documentation","fiscal","guides","operations","portal","web"],
+  "domains": [
+    "accounting",
+    "api",
+    "commercial",
+    "communication",
+    "documentation",
+    "fiscal",
+    "governance",
+    "guides",
+    "operations",
+    "portal",
+    "web"
+  ],
   "tests": [
-    "Jest local com dados sintéticos. API 344 testes em 10 suítes e Portal 181 em 10 suítes.",
+    "Jest focal com dados sintéticos. API 396 testes em 13 suítes e Portal 182 em 10 suítes. Teste adicional de sessões PostgreSQL reservado à CI descartável.",
     "Simulação local separada com banco e provedor em memória. Reconhecimento 200, retentativa 202, GET do relatório reproduzido no Portal, oito autorizadas, uma indeterminada preservada e uma E0008. Segundo comando explícito seleciona só a recusada e conserva o número.",
     "Duas DPS novas com relógio simulado 500 ms atrasado. Onze XMLs sintéticos com 050102 validados em XmlSchemaSet 1.01. Sem homologação SEFIN.",
-    "Revisão local identificou risco preexistente de revogação durante o lote. O portão é chamado no início da operação. A espera amplia a janela. A ausência de progresso não comprova queda. Controlador em awaiting_remote, sem CI ou aprovação de publicação."
+    "Relógio simulado com 9, 100, 1000 e 5000 linhas sequenciais. Acréscimo máximo testado de 5000 segundos apenas pela espera. Cobertura de concorrência, relatório obsoleto, visita após reserva, interrupção parcial e recusa auditada por item.",
+    "Controlador local inicial em awaiting_remote. Executor da continuação alcançou o timeout de 600 s (escalated). Correção focal e validação local pelo coordenador no mesmo incremento. Revisão local de segurança confirmou o tratamento de visita e auditoria. Revisão técnica motivou manter a parada em disputa ou numeração indeterminada, com dois testes. Parecer remoto sobre SHA e CI pendentes."
   ],
-  "rollback": "Interromper novos comandos, aguardar o fim das execuções e restaurar as versões anteriores da API e do Portal. Preservar registros, numeração e históricos. Reconciliar desfechos incertos sem reenvio.",
-  "humanDecisions": ["Correção local delimitada ao lote e validação sintética. Sem emissão real, alteração cadastral, push, merge ou deploy. PRs 335 e 341 preservados."]
+  "rollback": "Suspender novos comandos, aguardar encerramento das execuções e restaurar em conjunto as versões anteriores da API e do Portal. Não misturar executores antigos e novos durante a transição. Preservar históricos, numeração e resultados incertos, sem reenvio automático. Sem migração.",
+  "humanDecisions": [
+    "Autorizados continuidade local, revisão, commit e push somente na branch codex/nfse-lote-20270102, PR e CI. Sem emissão real, alteração cadastral, merge ou deploy. PRs 335 e 341 preservados."
+  ]
 }

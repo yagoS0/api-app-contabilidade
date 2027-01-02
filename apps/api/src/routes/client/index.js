@@ -1806,7 +1806,7 @@ export function createClientPortalRouter({ ensureAuthorized, log }) {
   router.use(
     "/companies/:companyId/nfse/lote",
     requireClientCompanyAccess(),
-    createNfseLoteRouter({ log, resolverCompanyId: resolveLegacyCompanyId })
+    createNfseLoteRouter({ log, ensureAuthorized, resolverCompanyId: resolveLegacyCompanyId })
   );
 
   // ── OS TOMADORES PARA QUEM ESTA EMPRESA JÁ EMITIU ──────────────────────────────────────────

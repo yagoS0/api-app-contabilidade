@@ -38,6 +38,7 @@ describe("⚠⚠ o id da MEMÓRIA é resolvido; o do ACESSO é o do path", () =>
   const bloco = blocoDaMontagem();
 
   it("`resolverCompanyId: resolveLegacyCompanyId` é passado à fábrica", () => {
+    expect(bloco).toContain("ensureAuthorized");
     expect(bloco).toMatch(/resolverCompanyId:\s*resolveLegacyCompanyId/);
   });
 

@@ -719,10 +719,10 @@ export function createRealApi() {
      * A seleção lá é `numeroLinha > linhaIndeterminada`. Quem decide o que fazer com a linha cujo
      * desfecho não se sabe é o contador, olhando o portal nacional — não esta tela, e não sozinho.
      */
-    async retomarLoteEmissao(companyId, loteId) {
+    async retomarLoteEmissao(companyId, loteId, versao) {
       return pedir(
         `/client/companies/${encodeURIComponent(companyId)}/nfse/lote/emissao/${encodeURIComponent(loteId)}/retomar`,
-        { method: "POST" }
+        { method: "POST", body: versao ? { versao } : undefined }
       );
     },
 
@@ -735,10 +735,10 @@ export function createRealApi() {
      * fallback do mock não a engole. É por ela que passa a idempotência de sempre: subir a mesma
      * planilha depois de emitir com sucesso continua não reemitindo nada.
      */
-    async retentarLoteEmissao(companyId, loteId) {
+    async retentarLoteEmissao(companyId, loteId, versao) {
       return pedir(
         `/client/companies/${encodeURIComponent(companyId)}/nfse/lote/emissao/${encodeURIComponent(loteId)}/retentar`,
-        { method: "POST" }
+        { method: "POST", body: versao ? { versao } : undefined }
       );
     },
 

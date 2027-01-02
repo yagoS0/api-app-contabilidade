@@ -209,6 +209,13 @@ test('lote persistido em JSON passa pelo serviço real e conserva o dia no XML, 
   let lote;
   let linha;
   const bancoLote = {
+    serviceInvoice: {
+      findUnique: jest.fn(async ({ where }) => {
+        const reserva = prisma.serviceInvoice.create.mock.calls[0][0].data;
+        if (where.id !== "inv-1" || where.companyId !== reserva.companyId) return null;
+        return { rpsSerie: reserva.rpsSerie, rpsNumero: reserva.rpsNumero };
+      }),
+    },
     loteEmissaoNfse: {
       findFirst: jest.fn(async () => lote || null),
       create: jest.fn(async ({ data }) => {
@@ -243,6 +250,8 @@ test('lote persistido em JSON passa pelo serviço real e conserva o dia no XML, 
   expect(resultado.emitidas).toBe(1);
   expect(resultado.recusadas).toBe(0);
   expect(linha.desfecho).toBe(DESFECHO_LINHA.EMITIDA);
+  expect(bancoLote.serviceInvoice.findUnique).toHaveBeenCalledTimes(1);
+  expect(linha).toMatchObject({ serviceInvoiceId: "inv-1", rpsNumero: "42" });
   expect(xmlEnviado()).toContain('<dCompet>2026-01-23</dCompet>');
   expect(prisma.serviceInvoice.create).toHaveBeenCalledWith(expect.objectContaining({
     data: expect.objectContaining({ competencia: new Date('2026-01-23T00:00:00.000Z') }),

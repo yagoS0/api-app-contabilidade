@@ -60,7 +60,8 @@ function envioEmCurso(lote) {
 }
 
 function atualizarAcompanhamento(anterior, consulta) {
-  const lote = atualizarLoteConsultado(anterior, consulta);
+  const lote = anterior?.ativo && consulta.ativo === false ? consulta : atualizarLoteConsultado(anterior, consulta);
+  if (typeof lote.ativo === "boolean") return lote;
   const acompanhamento = anterior?.acompanhamento;
   if (lote.status === STATUS_LOTE.ERRO && anterior.status !== STATUS_LOTE.ERRO && !envioEmCurso(lote)) return lote;
   const porNumero = new Map(lote.linhas.map(l => [l.numeroLinha, l]));
@@ -229,7 +230,7 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
   // linha já está gravado quando acontece — então fechar a aba não perde nada. Enquanto ela está
   // aberta, a tela pergunta a cada 2 s.
   useEffect(() => {
-    if (!lote?.id || (!aindaCorrendo(lote) && !lote.acompanhamento && !envioEmCurso(lote))) return undefined;
+    if (!lote?.id || lote.ativo === false || (!lote.ativo && !aindaCorrendo(lote) && !lote.acompanhamento && !envioEmCurso(lote))) return undefined;
     let vivo = true;
     let consultando = false;
     const contexto = contextoRef.current;
@@ -383,19 +384,25 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
    * Esta tela não decide isso e não pode contorná-lo: ela só pede a retomada. A ressalva aparece
    * ANTES do clique (ver `conviteParaRetomar`), porque "retomar" se lê como "resolver tudo".
    */
+  function atualizarConflito(err) {
+    if (err?.status !== 409 || err.corpo?.lote?.id !== lote.id) return false;
+    setLote(loteDaRespostaReconhecida({ ...err.corpo, reconhecido: true }));
+    return true;
+  }
+
   async function retomar() {
     const operacao = iniciarOperacao();
     if (!operacao) return;
     setErroEmissao(null);
     setEmitindo(true);
     try {
-      const r = await api.retomarLoteEmissao(companyId, lote.id);
+      const r = await api.retomarLoteEmissao(companyId, lote.id, ...(lote.versao ? [lote.versao] : []));
       if (operacao.atual() && r?.lote?.id === lote.id) {
         setLote(acompanharTentativa(r.lote, r.lote.linhas.filter(l =>
           l.desfecho === DESFECHO.NAO_TENTADA && l.numeroLinha > (r.lote.linhaIndeterminada ?? -Infinity))));
       }
     } catch (err) {
-      if (operacao.atual()) setErroEmissao(err);
+      if (operacao.atual()) { atualizarConflito(err); setErroEmissao(err); }
     } finally {
       if (operacao.atual()) { operacao.finalizar(); setEmitindo(false); }
     }
@@ -414,7 +421,7 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
     setErroEmissao(null);
     setEmitindo(true);
     try {
-      const r = await api.retentarLoteEmissao(companyId, lote.id);
+      const r = await api.retentarLoteEmissao(companyId, lote.id, ...(lote.versao ? [lote.versao] : []));
       if (!operacao.atual() || r?.lote?.id !== lote.id) return;
       const alvos = r.retentativa?.retentaveis ?? planoDeRetentativa(r.lote).retentaveis;
       setLote(acompanharTentativa(r.lote, alvos));
@@ -423,6 +430,7 @@ export function LotePlanilhaPage({ empresa, aoVoltar, aoMudarTrabalho }) {
       setReconhecido(false);
     } catch (err) {
       if (!operacao.atual()) return;
+      atualizarConflito(err);
       const atualizado = loteDaRetentativaRecusada(err, lote.id);
       if (atualizado) setLote(atualizado);
       else if (err?.status === 422 && err?.code === "nada_a_retentar") {
@@ -973,7 +981,7 @@ function BotaoDanfseDaLinha({ linha, companyId }) {
 
 function RelatorioDoLote({ companyId, lote, reconhecido, ocupado: solicitando, aoRetomar, aoRetentar }) {
   const resumo = resumoDaEmissao(lote);
-  const ocupado = solicitando || (lote.semProgresso !== 30 && (resumo.enviando > 0
+  const ocupado = solicitando || lote.ativo === true || (lote.ativo == null && lote.semProgresso !== 30 && (resumo.enviando > 0
     || (aindaCorrendo(lote) && (!reconhecido || resumo.naoTentadas > 0))));
   const aviso = avisoDaLinhaIndeterminada(lote);
   const convite = conviteParaRetomar(lote);
@@ -981,6 +989,7 @@ function RelatorioDoLote({ companyId, lote, reconhecido, ocupado: solicitando, a
 
   return (
     <div style={{ marginTop: "12px" }} data-emissao="relatorio" data-status-lote={lote.status}>
+      {lote.ativo && <p role="status">Lote em processamento. O relatório será atualizado automaticamente.</p>}
       {reconhecido ? (
         <p className="muted" style={{ fontSize: ".85rem" }} data-emissao="reconhecido">
           {/* ⚠⚠ ESTA FRASE AFIRMAVA "já havia sido emitida" MESMO COM ZERO NOTAS EMITIDAS — e foi
