@@ -1,3 +1,6 @@
+import { normalizarDocumento } from '@contabilidade/shared/documentos-fiscais';
+import { onlyDigits, toBoolean } from '../../utils/normalizers.js';
+import { resolverTpRetIssqn } from './dpsCodigos.js';
 import { normalizarCodigoServicoNacional } from './codigoServicoDaNota.js';
 import { diaFiscal } from './regimeDaCompetencia.js';
 
@@ -44,9 +47,46 @@ const camposDestaque = new Set([
   'pibs', 'pibsuf', 'pibsmun', 'pcbs', 'gibs', 'gibsuf', 'gibsmun', 'gcbs',
 ]);
 
+// Compara o pedido bruto antes que validateNfsePayload escolha um único alias.
+// Ausência não declara um valor. Zero, inclusive nos percentuais, declara.
+function aliasesDivergem(normalizar, ...aliases) {
+  const informados = aliases.filter(valor => valor != null);
+  if (informados.length < 2) return false;
+  if (informados.some(valor => typeof valor !== 'string' && typeof valor !== 'number')) return true;
+  const [primeiro, ...outros] = informados.map(normalizar);
+  return outros.some(valor => valor !== primeiro);
+}
+
+// Com || o validador pula strings vazias. Zero continua sendo uma declaração.
+function aliasesComOuDivergem(normalizar, ...aliases) {
+  return aliasesDivergem(normalizar, ...aliases.filter(valor => valor !== ''));
+}
+
+const texto = valor => String(valor).trim().normalize('NFC');
+const decimal = valor => texto(valor) === '' ? NaN : Number(texto(valor).replace(',', '.'));
+
+function percentuaisDivergem(...aliases) {
+  if (aliases.every(valor => valor == null || valor === '')) return false;
+  // Com ?? o primeiro campo não nulo prevalece, mesmo vazio. Só descarte
+  // strings vazias posteriores a um número, sem ocultar outras divergências.
+  const escolhido = aliases.find(valor => valor != null);
+  const numerico = (typeof escolhido === 'number' || typeof escolhido === 'string') &&
+    Number.isFinite(decimal(escolhido));
+  return aliasesDivergem(decimal, ...aliases.filter(valor => !numerico || valor !== ''));
+}
+
 export function conflitoComDispensa(pedido, competencia, codigoServico) {
   const s = pedido.servico ?? {};
   if (pedido.conflitoDispensaSimples === true || s.obra || s.destinatario) return true;
+  const t = pedido.tomador ?? {};
+  if (aliasesComOuDivergem(onlyDigits, s.cLocPrestacao, s.codigoMunicipioPrestacao, pedido.cLocPrestacao) ||
+      aliasesComOuDivergem(decimal, s.valorServicos, s.valor, s.vServ) ||
+      aliasesComOuDivergem(normalizarDocumento, t.cnpjCpf, t.documento, t.doc) ||
+      aliasesComOuDivergem(texto, t.nome, t.razaoSocial, t.name) ||
+      percentuaisDivergem(pedido.totTrib?.pTotTribSN, pedido.pTotTribSN) ||
+      percentuaisDivergem(s.aliquota, s.pAliq, s.pIss) ||
+      aliasesComOuDivergem(texto, s.descricao, s.descricaoServico, s.xDescServ)) return true;
+  const { tpRetISSQN } = resolverTpRetIssqn(toBoolean(s.issRetido));
   const competenciaEsperada = competenciaCivil(competencia);
   const pendentes = [[pedido, true]];
   const comCst = new WeakSet();
@@ -59,6 +99,7 @@ export function conflitoComDispensa(pedido, competencia, codigoServico) {
     for (const [chave, valor] of Object.entries(grupo)) {
       if (valor == null) continue;
       const campo = chave.toLowerCase().replaceAll('_', '');
+      if (campo === 'tpretissqn' && (typeof valor === 'object' || String(valor).trim() !== tpRetISSQN)) return true;
       if (campo === 'competencia' || campo === 'dcompet') {
         if (typeof valor !== 'string' && !(valor instanceof Date)) return true;
         if (competenciaCivil(valor) !== competenciaEsperada) return true;
