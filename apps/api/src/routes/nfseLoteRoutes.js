@@ -101,6 +101,23 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
     return res.send(modelo.buffer);
   });
 
+  // O OWNER sintético do mestre não comprova vínculo no Portal.
+  async function autorizarLeitura(req, res) {
+    const userId = req.auth?.user?.id;
+    if (!userId) {
+      res.status(401).json({ error: "unauthorized" });
+      return false;
+    }
+    const visita = req.access?.visitaDoEscritorio === true;
+    const tabela = visita ? prisma.companyFirmAccess : prisma.companyClientUser;
+    const vinculo = await tabela.findUnique({
+      where: { companyId_userId: { companyId: String(req.params.companyId), userId } }, select: { status: true },
+    });
+    if (vinculo?.status === "ACTIVE" && (!visita || req.auth.user.podeAbrirPortalDoCliente === true)) return true;
+    res.status(403).json({ error: "forbidden" });
+    return false;
+  }
+
   /**
    * A LEITURA. Recebe a planilha, classifica cada linha e devolve.
    *
@@ -132,6 +149,7 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
    * nomeada**, e nada é aplicado.
    */
   router.post("/leitura", upload.single("arquivo"), async (req, res) => {
+    if (!(await autorizarLeitura(req, res))) return;
     // ⚠ O id do PATH é o que o portão já autorizou. A memória de tomadores fala outro id — ver o
     // cabeçalho deste arquivo. A tradução acontece AQUI e não muda o escopo de acesso.
     const idDoPath = String(req.params.companyId || "");
@@ -281,8 +299,7 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
 
     // ⚠ O PORTÃO, ANTES DA PRIMEIRA LINHA (regra 7). Empresa não liberada não emite NENHUMA — e
     // isso se descobre agora. O lote também revalida a sessão por linha e antes do envio.
-    const portao = await ensureEmissaoNfseAutorizada(req, res, companyId, { log });
-    if (!portao.ok) return;
+    if (!(await autorizarEmissao(req, res, companyId))) return;
 
     if (!req.file?.buffer?.length) {
       return res.status(400).json({
@@ -352,6 +369,14 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
     };
   }
 
+  async function autorizarEmissao(req, res, companyId) {
+    if (!(await ensureEmissaoNfseAutorizada(req, res, companyId, { log })).ok) return false;
+    const autorizar = autorizacao(req, companyId);
+    if (await autorizar()) return true;
+    res.status(403).json({ error: "emissao_cliente_nao_autorizada" });
+    return false;
+  }
+
   async function iniciar(req, res, alvo, modo, prontas) {
     const { id, companyId } = alvo;
     const autorizar = autorizacao(req, companyId);
@@ -374,17 +399,17 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
       if (atual.companyId !== companyId) return res.status(404).json({ error: "lote_nao_encontrado" });
       const plano = planoDeRetentativa(atual);
       const inicial = paraTela(atual, false);
-      if (modo === MODO.RETENTATIVA && !plano.quantas && !atual.linhas.some(l => l.desfecho === "enviando")) {
-        return res.status(422).json({
-          error: "nada_a_retentar", codigo: "NADA_A_RETENTAR",
-          message: "Nenhuma linha deste lote pode ser emitida de novo. Só voltam a ser tentadas as linhas "
-            + "cujo desfecho prova que nenhuma nota foi gerada — recusadas e não tentadas.",
-          retentativa: plano, lote: inicial,
-        });
-      }
       if (!prontas && req.body?.versao !== inicial.versao) {
         return res.status(409).json({ error: "lote_alterado", lote: inicial, retentativa: plano,
           message: "O lote mudou. Confira o relatório atualizado antes de continuar." });
+      }
+      if (modo === MODO.RETENTATIVA && !plano.quantas && !atual.linhas.some(l => l.desfecho === "enviando")) {
+        return res.status(422).json({
+          error: "nada_a_retentar", codigo: "NADA_A_RETENTAR",
+          message: "Nenhuma linha deste lote pode ser emitida de novo. Só são elegíveis linhas recusadas, "
+            + "não tentadas ou com cancelamento confirmado.",
+          retentativa: plano, lote: inicial,
+        });
       }
       await trava.conferir();
       processarLoteEmissao({
@@ -410,24 +435,11 @@ export function createNfseLoteRouter({ log = null, resolverCompanyId = null, ens
   function existente(modo) {
     return async (req, res) => {
       if (recusarSeDesligada(res)) return;
+      if (!modo && !(await autorizarLeitura(req, res))) return;
       const idDoPath = String(req.params.companyId || "");
       const companyId = resolverCompanyId ? await resolverCompanyId(idDoPath) : idDoPath;
       if (!companyId) return res.status(404).json({ error: "company_not_found" });
-      if (modo && !(await ensureEmissaoNfseAutorizada(req, res, companyId, { log })).ok) return;
-      // O middleware legado concede OWNER ao mestre. O relatório requer
-      // vínculo atual de cliente ou visita de leitura autorizada no servidor.
-      if (!modo) {
-        const userId = req.auth?.user?.id;
-        if (!userId) return res.status(401).json({ error: "unauthorized" });
-        const visita = req.access?.visitaDoEscritorio === true;
-        const tabela = visita ? prisma.companyFirmAccess : prisma.companyClientUser;
-        const vinculo = await tabela.findUnique({
-          where: { companyId_userId: { companyId: idDoPath, userId } }, select: { status: true },
-        });
-        if (vinculo?.status !== "ACTIVE" || (visita && req.auth.user.podeAbrirPortalDoCliente !== true)) {
-          return res.status(403).json({ error: "forbidden" });
-        }
-      }
+      if (modo && !(await autorizarEmissao(req, res, companyId))) return;
       const lote = await prisma.loteEmissaoNfse.findUnique({ where: { id: String(req.params.loteId) } });
       if (!lote || lote.companyId !== companyId) return res.status(404).json({ error: "lote_nao_encontrado" });
       if (modo) return iniciar(req, res, lote, modo);

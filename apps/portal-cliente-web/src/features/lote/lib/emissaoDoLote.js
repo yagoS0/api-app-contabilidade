@@ -52,7 +52,13 @@ const TEXTOS = {
   [DESFECHO.NAO_TENTADA]: { rotulo: "Não tentada", chip: "cancelada" },
 };
 
-export function textoDoDesfecho(desfecho) {
+export function textoDoDesfecho(desfecho, notaCancelada, ativo) {
+  if (desfecho === DESFECHO.EMITIDA && notaCancelada === true) {
+    return { rotulo: "Nota cancelada", chip: "cancelada" };
+  }
+  if (desfecho === DESFECHO.ENVIANDO && ativo === false) {
+    return { rotulo: "Envio interrompido", chip: "rascunho" };
+  }
   return (
     TEXTOS[desfecho] || {
       // ⚠ Desfecho que esta tela não conhece sai NOMEADO, nunca silencioso e nunca como "ok": um
@@ -277,6 +283,8 @@ export function conviteParaRetentar(lote) {
 
   return {
     quantas: plano.quantas,
+    // Apenas emitidas com cancelamento confirmado entram no plano de retentativa.
+    canceladas: plano.retentaveis.filter(l => l.desfecho === DESFECHO.EMITIDA).length,
     naoSeraoTentadas: plano.bloqueadas.length,
     emitidas: plano.emitidas,
     indeterminadas: plano.indeterminadas,
@@ -307,7 +315,7 @@ function ressalvaDaRetentativa(plano) {
   }
 
   return (
-    `Só as ${plano.quantas === 1 ? "1 linha" : `${plano.quantas} linhas`} que não geraram nota `
+    `Somente ${plano.quantas === 1 ? "1 linha" : `${plano.quantas} linhas`} `
     + `${plano.quantas === 1 ? "será tentada" : "serão tentadas"} de novo: `
     + `${partes.join("; ")}. Emitir uma nota que já existe não se desfaz — cancela-se, e cancelar é outro ato.`
   );

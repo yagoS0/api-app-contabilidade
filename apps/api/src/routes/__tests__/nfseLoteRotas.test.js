@@ -3,7 +3,7 @@
 // ⚠ NADA AQUI EMITE COISA ALGUMA. O Prisma é um dublê e o único I/O é o upload em memória.
 
 jest.mock("../../infrastructure/db/prisma.js", () => ({
-  prisma: { tomadorEmitido: { findMany: jest.fn(async () => []) } },
+  prisma: { companyClientUser: { findUnique: jest.fn() }, companyFirmAccess: { findUnique: jest.fn() }, tomadorEmitido: { findMany: jest.fn(async () => []) } },
 }));
 
 import express from "express";
@@ -42,8 +42,13 @@ function planilha(linhas) {
   return XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
 }
 
-function app(opcoes = {}) {
+function app({ visita = false, mestre = false, ...opcoes } = {}) {
   const a = express();
+  a.use((req, _res, next) => {
+    req.auth = { user: { id: "u-1", role: mestre ? "admin" : "client", podeAbrirPortalDoCliente: visita } };
+    req.access = { visitaDoEscritorio: visita };
+    next();
+  });
   a.use(
     "/companies/:companyId/nfse/lote",
     createNfseLoteRouter({ log: { warn: jest.fn() }, ...opcoes })
@@ -55,7 +60,27 @@ const BASE = "/companies/company-1/nfse/lote";
 
 beforeEach(() => {
   jest.clearAllMocks();
+  prisma.companyClientUser.findUnique.mockResolvedValue({ status: "ACTIVE" });
   prisma.tomadorEmitido.findMany.mockResolvedValue([]);
+});
+
+test.each([null, { status: "INACTIVE" }])("leitura recusa mestre sem vínculo vigente (%j) antes da memória", async vinculo => {
+  prisma.companyClientUser.findUnique.mockResolvedValueOnce(vinculo);
+  const r = await request(app({ mestre: true })).post(BASE + "/leitura").attach("arquivo", planilha([NOTA]), "notas.xlsx");
+  expect(r.status).toBe(403);
+  expect(prisma.companyClientUser.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+    where: { companyId_userId: { companyId: "company-1", userId: "u-1" } },
+  }));
+  expect(prisma.tomadorEmitido.findMany).not.toHaveBeenCalled();
+});
+
+test("visita lê somente enquanto vigente, sem somar o vínculo de cliente", async () => {
+  prisma.companyFirmAccess.findUnique.mockResolvedValueOnce({ status: "ACTIVE" }).mockResolvedValueOnce(null);
+  const ler = () => request(app({ visita: true })).post(BASE + "/leitura").attach("arquivo", planilha([NOTA]), "notas.xlsx");
+  expect((await ler()).status).toBe(200);
+  expect((await ler()).status).toBe(403);
+  expect(prisma.tomadorEmitido.findMany).toHaveBeenCalledTimes(1);
+  expect(prisma.companyClientUser.findUnique).not.toHaveBeenCalled();
 });
 
 describe("GET /modelo", () => {

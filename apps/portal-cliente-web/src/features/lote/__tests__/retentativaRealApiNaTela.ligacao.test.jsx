@@ -167,8 +167,95 @@ test("422 real substitui snapshot, preserva histórico e mostra motivos sem cont
   expect(chamadasRetry()[0][1].headers.Authorization).toBe("Bearer token-isolado");
 });
 
+const consultasLote = () => global.fetch.mock.calls.filter(([url, init]) => url.endsWith("/emissao/lote-a") && init.method === "GET");
+
+async function recusarComando(acao, status = 403) {
+  if (acao === "retomar") loteInicial = parado("nao_tentada");
+  respostaRetry = responder(status, { error: "forbidden" });
+  const tela = montar();
+  await subir({ bloqueado: true });
+  const nome = acao === "retomar" ? "Emitir as 9 linhas seguintes" : "Tentar emitir 11 notas de novo";
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: nome })); });
+  return tela;
+}
+
+test.each(["retentar", "retomar"])("403 ao %s mantém só a consulta após GET autorizado", async acao => {
+  const atual = acao === "retomar" ? parado("nao_tentada") : antigo();
+  atual.linhas[1].tomadorNome = "Nome atualizado";
+  respostaPolling = responder(200, { lote: atual });
+  await recusarComando(acao);
+  expect(consultasLote()).toHaveLength(1);
+  expect(screen.getByText("Tomador 0", { selector: "td" })).toBeInTheDocument();
+  expect(screen.getByText("Nome atualizado")).toBeInTheDocument();
+  expect(screen.getByText(/Emissão não autorizada/)).toHaveAttribute("role", "alert");
+  expect(screen.queryByRole("button", { name: /Tentar emitir|Emitir as|Conferir envio/ })).toBeNull();
+  expect(global.fetch.mock.calls.filter(([u]) => /\/(retentar|retomar)$/.test(u))).toHaveLength(1);
+  expect(screen.queryByText(motivo)).toBeNull();
+});
+
 test.each([
-  [403, { error: "forbidden" }],
+  ["retentar", 403, 403], ["retomar", 403, 503], ["retentar", 403, 200],
+  ["retomar", 401, null], ["retentar", 401, null],
+])("%s com POST %s e leitura não comprovada (%s) limpa o relatório", async (acao, status, leituraStatus) => {
+  respostaPolling = responder(leituraStatus, { lote: antigo("lote-b") });
+  await recusarComando(acao, status);
+  expect(consultasLote()).toHaveLength(status === 401 ? 0 : 1);
+  expect(screen.getByRole("alert")).toHaveTextContent(/acesso ao lote interrompido/i);
+  expect(screen.queryByText("Tomador 0")).toBeNull();
+  expect(screen.queryByText(/Confira, linha a linha/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /emitir/i })).toBeNull();
+});
+
+test.each([200, 403])("GET tardio %s após negativa não altera o relatório da outra empresa", async status => {
+  const espera = pendente();
+  respostaPolling = espera.promessa;
+  const tela = await recusarComando("retentar");
+  expect(consultasLote()).toHaveLength(1);
+  expect(screen.queryByText("Tomador 0")).toBeNull();
+  tela.rerender(<StrictMode><LotePlanilhaPage empresa={{ ...empresa, companyId: "portal-b" }} /></StrictMode>);
+  loteInicial = antigo("lote-b");
+  loteInicial.linhas[0].tomadorNome = "Outro tomador";
+  await subir();
+  await act(async () => espera.resolver(responder(status, { lote: antigo() })));
+  expect(screen.getByText("Outro tomador")).toBeInTheDocument();
+  expect(screen.queryByText("Tomador 0")).toBeNull();
+  expect(screen.getByRole("button", { name: /Tentar emitir 11/ })).toBeEnabled();
+});
+
+test("rede e 503 preservam o relatório, avisam e recuperam por GET sem nova emissão", async () => {
+  loteInicial = { ...antigo(), ativo: true };
+  montar(); await subir({ bloqueado: true });
+  const posts = () => global.fetch.mock.calls.filter(([, init]) => init.method === "POST").length;
+  const antes = posts();
+  global.fetch.mockRejectedValueOnce(new Error("rede"));
+  respostaPolling = responder(503, {});
+  for (let i = 0; i < 2; i++) {
+    await act(async () => { await poll(); });
+    expect(screen.getByText(/Relatório desatualizado/)).toHaveAttribute("role", "alert");
+    expect(screen.queryByText(/será atualizado automaticamente/)).toBeNull();
+    expect(screen.getByText("Tomador 0")).toBeInTheDocument();
+  }
+  await consultar({ ...antigo(), ativo: false });
+  expect(screen.queryByText(/Relatório desatualizado/)).toBeNull();
+  expect(screen.getByRole("button", { name: /Tentar emitir 11/ })).toBeEnabled();
+  expect(consultasLote()).toHaveLength(3);
+  expect(posts()).toBe(antes);
+});
+
+test.each([[1, 1], [2, 4]])("%i canceladas em %i linhas mostram novo número antes do clique", async (quantas, total) => {
+  loteInicial.linhas = loteInicial.linhas.slice(0, total);
+  loteInicial.linhas.slice(0, quantas).forEach(l => Object.assign(l, { desfecho: "emitida", notaCancelada: true }));
+  if (total > quantas) loteInicial.linhas[total - 1].desfecho = "emitida";
+  montar(); await subir({ bloqueado: true });
+  expect(screen.getAllByText("Nota cancelada")).toHaveLength(quantas);
+  const convite = document.querySelector('[data-emissao="retentar"]');
+  expect(convite).toHaveTextContent(quantas === 1 ? /1 nota cancelada.*novo número/ : /2 notas canceladas.*novo número/);
+  expect(convite).not.toHaveTextContent(/não ger(ou|aram) nota/);
+  expect(convite.querySelector("button")).toHaveTextContent(quantas === 1 ? /1 nota/ : /3 notas/);
+  expect(chamadasRetry()).toHaveLength(0);
+});
+
+test.each([
   [500, recusa()],
 ])("recusa %s sem snapshot válido preserva evidência anterior", async (status, corpo) => {
   respostaRetry = responder(status, corpo);
@@ -292,6 +379,8 @@ test("envio interrompido na última linha oferece apenas a retomada protegida", 
   montar(); await subir({ bloqueado: true });
   expect(screen.queryByText(/NENHUMA nota foi emitida/i)).toBeNull();
   expect(document.querySelector('[data-emissao-conta="enviando"]')).toHaveTextContent("1 com envio interrompido");
+  expect(screen.getByText("Tomador 0").closest("tr")).toHaveTextContent("Envio interrompido");
+  expect(screen.queryByText("Enviando…")).toBeNull();
   respostaRetry = responder(202, { lote: { ...loteInicial, ativo: true } });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Conferir envio interrompido" })); });
   expect(document.querySelector('[data-emissao="reconhecido"]')).toBeNull();

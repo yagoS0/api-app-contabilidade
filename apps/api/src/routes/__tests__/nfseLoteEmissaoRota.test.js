@@ -384,6 +384,35 @@ const LOTE_BASE = {
 };
 
 describe("⚠⚠ retentar — o servidor recusa reemitir o que já virou nota", () => {
+  test.each(["", "/lote-1/retentar", "/inexistente/retentar", "/lote-1/retomar", "/inexistente/retomar"])(
+    "mestre sem vínculo recebe o mesmo 403 antes de classificar ou localizar o lote (%s)", async caminho => {
+      mockGate.mockResolvedValue({ ok: true, via: "ESCRITORIO" });
+      mockPrisma.companyClientUser.findUnique.mockResolvedValue(null);
+      semear(LOTE_BASE, [linhaDoLote(2, "nao_tentada")]);
+      const envio = request(app({ mestre: true })).post(BASE + "/emissao" + caminho);
+      const r = await (caminho ? envio.send({ versao: "anterior" }) : envio.attach("arquivo", planilha([LINHA_OK]), "notas.xlsx"));
+      expect(r.status).toBe(403);
+      expect(r.body).toEqual({ error: "emissao_cliente_nao_autorizada" });
+      expect(mockPrisma.tomadorEmitido.findMany).not.toHaveBeenCalled();
+      expect(mockPrisma.loteEmissaoNfse.findUnique).not.toHaveBeenCalled();
+      expect(adquirirExclusao).not.toHaveBeenCalled();
+      expect(mockIssue).not.toHaveBeenCalled();
+    });
+
+  it("a última linha já foi emitida — 409 para versão antiga e 422 para a atual", async () => {
+    const banco = semear({ ...LOTE_BASE, totalLinhas: 1 }, [linhaDoLote(2, "nao_tentada")]);
+    const url = BASE + "/emissao/lote-1";
+    const { body: { lote } } = await request(app()).get(url);
+    banco.get("linha-2").desfecho = "emitida";
+    const postar = versao => request(app()).post(url + "/retentar").send({ versao });
+    const conflito = await postar(lote.versao);
+    expect(conflito.status).toBe(409);
+    expect(conflito.body.error).toBe("lote_alterado");
+    expect(conflito.body.retentativa.quantas).toBe(0);
+    expect((await postar(conflito.body.lote.versao)).status).toBe(422);
+    expect(mockIssue).not.toHaveBeenCalled();
+  });
+
   it("⚠⚠ lote inteiramente EMITIDO responde 422 `nada_a_retentar` e NÃO emite nada", async () => {
     semear({ ...LOTE_BASE, emitidas: 3, recusadas: 0 }, [
       linhaDoLote(2, "emitida", { serviceInvoiceId: "si-2", rpsNumero: "2", rpsSerie: "00001" }),
@@ -589,7 +618,7 @@ describe("exclusão e autorização vigente do lote", () => {
     });
     expect((await tentarAtual()).status).toBe(202);
     await drenar();
-    expect(sessao.mock.calls.map(c => c[2])).toEqual(Array(3).fill({ allowApiKeyFallback: false }));
+    expect(sessao.mock.calls.map(c => c[2])).toEqual(Array(4).fill({ allowApiKeyFallback: false }));
     expect(mockIssue).toHaveBeenCalledTimes(1);
     expect(banco.get("linha-2").desfecho).toBe("recusada_nossa");
     expect(banco.get("linha-3").desfecho).toBe("nao_tentada");

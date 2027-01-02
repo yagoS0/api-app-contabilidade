@@ -1036,7 +1036,7 @@ verdade — inclusive o 502 que para o lote, a retomada que pula a indeterminada
 e a concorrência) + `routes/__tests__/nfseLoteEmissaoRota.test.js` (22 — a flag, o portão antes da
 primeira linha, a reconferência no servidor e a idempotência).
 
-#### ⚠⚠ A RETENTATIVA — reemitir SÓ o que provadamente não virou nota (21/08/2026)
+#### Retentativa por linha e reemissão após cancelamento confirmado
 
 > Caso real: lote de 3 notas (ALTAN, VAGALO, ARAUJO E SILVA 2) **recusado pela Receita** por erro de
 > esquema (`E1235`). O erro do XML foi consertado e está em produção (`961e9c07`). O dono subiu a
@@ -1054,7 +1054,7 @@ existe agora é uma porta própria que reemite por linha, com o portão e a regr
 | `RECUSADA_RECEITA` | condicionada | requer recusa definitiva sem impedimento de reutilização. E0014 fica bloqueado e conciliação inconclusiva para o lote como indeterminada |
 | `RECUSADA_NOSSA` | condicionada | confirmar ausência de envio, conferir a reserva e preservar bloqueios de numeração |
 | `NAO_TENTADA` | **sim** | ninguém encostou nela |
-| `EMITIDA` | ⚠⚠ **NUNCA** | a nota EXISTE. Reemitir é duplicar documento fiscal |
+| `EMITIDA` | bloqueada enquanto válida | somente o cancelamento confirmado em `ServiceInvoice.status` permite nova emissão explícita com nova numeração |
 | `INDETERMINADA` | ⚠⚠ **NUNCA** | a nota PODE existir e ninguém sabe qual |
 | qualquer outro | **não** | a lista é de INCLUSÃO: estado novo entra bloqueado por construção |
 
@@ -1063,18 +1063,20 @@ existe agora é uma porta própria que reemite por linha, com o portão e a regr
   regra nova; é a que já existia, alcançando o lote.
 - ⚠⚠ **O CASO PARCIAL É O QUE SEPARA UM CONSERTO DE UM DESASTRE:** lote com 2 emitidas e 1 recusada
   reemite **uma** nota. A decisão é **por LINHA** — nada neste caminho lê o status do LOTE.
-- ⚠⚠ **A TRAVA É O `where` DA RESERVA ATÔMICA**, que passou de `desfecho: NAO_TENTADA` para
-  `desfecho: { in: <conjunto do modo> }`. `emitida` e `indeterminada` não estão em conjunto nenhum —
-  nem por default, nem por modo desconhecido (`desfechosDoModo` cai no conjunto MAIS ESTREITO). Um
-  `curl` direto na rota bate nessa cláusula, não na tela.
+- A reserva atômica filtra os desfechos permitidos. A retentativa trata a emissão com
+  cancelamento comprovado separadamente e exige o vínculo original e a versão conferida.
+  A retomada nunca reemite canceladas. Linhas indeterminadas permanecem protegidas.
 - ⚠ **`selecionarParaRetomada` ganhou `modo`**: na RETOMADA continua `numeroLinha > linhaIndeterminada`
   (a regra 3, intacta); na RETENTATIVA é `not: linhaIndeterminada` — ela não é uma continuação, volta
   em linhas já tentadas, inclusive ANTES do ponto de parada. Nos dois, a linha indeterminada também
   está fora pelo DESFECHO.
-- ⚠⚠ **A RETENTATIVA REUSA O NÚMERO** (`retryInvoiceId: linha.serviceInvoiceId`): não existe
+- A retentativa de uma recusa reutiliza a reserva permitida. Após cancelamento confirmado,
+  a nova emissão começa com `retryInvoiceId` nulo. Para recusas, lembrar que não existe
   inutilização na NFS-e, e reservar número novo a cada tentativa abriria buraco permanente. Numa
   linha nunca tentada isso é `null` e o comportamento é o de antes. Quem recusa o reuso continua
   sendo `NfseService.issue` (falha de TRANSPORTE não libera número).
+- Antes de consultar tomadores ou lotes, comprovar acesso de leitura ou, nos comandos fiscais,
+  autorização de emissão como cliente da empresa. Visita autorizada permite somente leitura.
 - Em `POST /emissao/:loteId/retentar` e `/retomar`, enviar a `versao` do relatório atual.
   A exclusão por lote dura toda a execução na sessão direta de PostgreSQL. Conflito ou versão
   vencida retorna 409. O 202 inicia acompanhamento por GET enquanto `ativo` for verdadeiro.
